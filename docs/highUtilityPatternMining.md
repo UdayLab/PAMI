@@ -56,7 +56,7 @@ Each row in a utility database must contain the following information:
 - total sum of utilties of all items in a transaction and 
 - individual utility values of the items within a transaction.
 
-All of the above three fields have to be seperated using the colan symbol.
+All of the above three fields have to be separated using the colan symbol.
 
 A sample utility database, say  [sampleUtility.txt](sampleUtility.txt), is shown below:
 
@@ -107,7 +107,7 @@ The input parameters to a frequent pattern mining algorithm are:
 
 * __minUtil__  <br> specified in 
 > * __count__
-* __seperator__ <br> default seperator is '\t' (tab space)
+* __separator__ <br> default separator is '\t' (tab space)
 
 ## 6. How to store the output of a high utility pattern mining algorithm?
 The patterns discovered by a high utility pattern mining algorithm can be saved into a file or a data frame.
@@ -121,7 +121,7 @@ foo@bar: cd PAMI/highUtilityPattern/basic
 ```
 * Execute the python program on their terminal using the following syntax:
 ```console
-foo@bar: python3 algorithmName.py iFile outputFile minUtil seperator
+foo@bar: python3 algorithmName.py iFile outputFile minUtil separator
 ```
 
 __Example:__ python3 `EFIM.py` `inputFile.txt` `outputFile.txt` $20$ &nbsp; `' '`
@@ -136,10 +136,10 @@ import PAMI.highUtilityPattern.basic.EFIM as alg
 
 iFile = 'sampleUtility.txt'  #specify the input utility database <
 minUtil = 20                #specify the minSupvalue
-seperator = ' '               #specify the seperator. Default seperator is tab space. 
+separator = ' '               #specify the separator. Default separator is tab space. 
 oFile = 'utilityPatterns.txt'   #specify the output file name
 
-obj = alg.EFIM(iFile, minUtil, seperator) #initialize the algorithm 
+obj = alg.EFIM(iFile, minUtil, separator) #initialize the algorithm 
 obj.mine()                       #start the mining process 
 obj.save(oFile)               #store the patterns in file 
 df = obj.getPatternsAsDataFrame()     #Get the patterns discovered into a dataframe 

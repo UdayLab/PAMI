@@ -102,7 +102,7 @@ The input parameters to a weighted frequent regular pattern mining algorithm are
 > * __count (beween 0 to length of a database)__ or 
 > * [0, 1]
 
-* __seperator__ <br> default seperator is '\t' (tab space)
+* __separator__ <br> default separator is '\t' (tab space)
 
 ## 5. How to store the output of a weighted frequent regular pattern mining algorithm?
 The patterns discovered by a weighted frequent regular pattern mining algorithm can be saved into a file or a data frame.
@@ -114,7 +114,7 @@ The patterns discovered by a weighted frequent regular pattern mining algorithm 
 * Enter into weightedFrequentRegularPattern folder
 * Enter into a specific folder and execute the  following command on terminal.
 
-__syntax:__ python3 algorithmName.py `<path to the input file>` `<path to the output file>` `<path to the weight file>` `<minWS>` `<regularity>` `<seperator>`
+__syntax:__ python3 algorithmName.py `<path to the input file>` `<path to the output file>` `<path to the weight file>` `<minWS>` `<regularity>` `<separator>`
 
 ## 7. Sample command to execute the WFRIM code in weightedFrequentRegularPattern folder
 
@@ -133,10 +133,10 @@ iFile = 'WFRISample.txt'  #specify the input transactional database <br>
 wFile = 'WFRIWeightSample.txt'  #specify the input transactional database <br>
 minWS = 2  #specify the minSupvalue <br>
 regularity = 3    #specify the minWeight value <br>
-seperator = ' ' #specify the seperator. Default seperator is tab space. <br>
+separator = ' ' #specify the separator. Default separator is tab space. <br>
 oFile = 'weightedFrequentRegularPatterns.txt'   #specify the output file name<br>
 
-obj = alg.WFRIMiner(iFile, wFile, minWS, regularity, seperator) #initialize the algorithm <br>
+obj = alg.WFRIMiner(iFile, wFile, minWS, regularity, separator) #initialize the algorithm <br>
 obj.mine()                       #start the mining process <br>
 obj.save(oFile)               #store the patterns in file <br>
 df = obj.getPatternsAsDataFrame()     #Get the patterns discovered into a dataframe <br>

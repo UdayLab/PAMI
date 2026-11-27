@@ -31,9 +31,9 @@ __Note:__  Duplicate items must not exist in a transaction.
 
 ## 3. What is acceptable format of a fuzzy transactional database in PAMI?
 
-Each row in a fuzzy transactional database must contain list of fuzzy items, colon as a seperator, and their list of fuzzy values. <br>
-- Colon ':' must be used as a seperator to distinguish fuzzy items and their fuzzy values. This seperator is fixed and cannot be over-written by the users.
-- fuzzy items and fuzzy values have to be seperated from each other with a delimitar. The default delimitar is 'tab space,' however, users can over-ride this default seperator.
+Each row in a fuzzy transactional database must contain list of fuzzy items, colon as a separator, and their list of fuzzy values. <br>
+- Colon ':' must be used as a separator to distinguish fuzzy items and their fuzzy values. This separator is fixed and cannot be over-written by the users.
+- fuzzy items and fuzzy values have to be separated from each other with a delimiter. The default delimiter is 'tab space,' however, users can over-ride this default separator.
 
 A sample fuzzy transactional database file, say [fuzzyTransactionalDatabase.txt](fuzzyTransactionalDatabase.txt), is provided below:
 
@@ -85,7 +85,7 @@ The input parameters to a fuzzy frequent pattern mining algorithm are:
 * __minSup__  <br> specified in 
 > * __count (beween 0 to length of a database)__ or 
 > * [0, 1]
-* __seperator__ <br> default seperator is '\t' (tab space)
+* __separator__ <br> default separator is '\t' (tab space)
 
 ## 6. How to store the output of a fuzzy frequent pattern mining algorithm?
 The patterns discovered by a fuzzy frequent pattern mining algorithm can be saved into a file or a data frame.
@@ -103,7 +103,7 @@ foo@bar: cd PAMI/fuzzyFrequentPatterns/basic
 * Execute the python program on the terminal using the following syntax:
 
 ```console
-foo@bar: python3 algorithmName.py inputFile outputFile minSup seperator
+foo@bar: python3 algorithmName.py inputFile outputFile minSup separator
 ```
 
 
@@ -119,10 +119,10 @@ import PAMI.fuzzyFrequentPattern.basic.FFIMiner as alg
 
 iFile = 'fuzzyTransactionalDatabase.txt'  # specify the input utility database 
 minSup = 0.9  # specify the minSupvalue 
-seperator = ' '  # specify the seperator. Default seperator is tab space. 
+separator = ' '  # specify the separator. Default separator is tab space. 
 oFile = 'fuzzyPatterns.txt'  # specify the output file name
 
-obj = alg.FFIMiner(iFile, minSup, seperator)  # initialize the algorithm 
+obj = alg.FFIMiner(iFile, minSup, separator)  # initialize the algorithm 
 obj.mine()  # start the mining process 
 obj.save(oFile)  # store the patterns in file 
 df = obj.getPatternsAsDataFrame()  # Get the patterns discovered into a dataframe 

@@ -32,7 +32,7 @@ totalNumberOfItems_I=500      #total number of items that must exist in a databa
 maximumLengthOfTransaction_T=20  #Maximum number of items that must exist in a database
 probabilityOfRecurrenceOfTimeStamp_P=0   #Set the above value to 0 to create an irregular temporal database of Type-II.
 
-sep = '\t'    "Specify the seperator. \t is the default seperator"
+sep = '\t'    "Specify the separator. \t is the default separator"
 outputFile='D1000I500T20P0.tsv'   #Specify the file name. 
 # 'D' represents the database size, 
 # 'I' represents the total number of items and 

@@ -21,7 +21,7 @@ import PAMI.extras.dbStats.TemporalDatabase as tds
 inputFile = "fileName"
 # initialize the program
 obj = tds.TemporalDatabase(inputFile)
-# obj = tds.TemporalDatabase(inputFile, sep=',')  #overrride default tab seperator
+# obj = tds.TemporalDatabase(inputFile, sep=',')  #override default tab separator
 # execute the program
 obj.run()
 ```
@@ -133,7 +133,7 @@ Once the program is executed, users can call different methods to get the statis
     import PAMI.extras.dbStats.TemporalDatabase as tds
           
     obj = tds.TemporalDatabase(inputFile)
-    # obj = tds.TemporalDatabase(inputFile, sep=',')  #overrride default tab seperator
+    # obj = tds.TemporalDatabase(inputFile, sep=',')  #override default tab separator
     obj.run()
     
     print(f'Database size : {obj.getDatabaseSize()}')
