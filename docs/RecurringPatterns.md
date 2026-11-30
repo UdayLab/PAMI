@@ -98,7 +98,7 @@ The input parameters to a periodic frequent pattern mining algorithm are:
 * __minRec__  <br> specified in 
 > * [0, 1]
 
-* __seperator__ <br> default seperator is '\t' (tab space)
+* __separator__ <br> default separator is '\t' (tab space)
 
 ## How to store the output of a recurring pattern mining algorithm?
 The patterns discovered by a recurring pattern mining algorithm can be saved into a file or a data frame.
@@ -110,7 +110,7 @@ The patterns discovered by a recurring pattern mining algorithm can be saved int
 * Enter into recurringPattern folder
 * Enter into specific folder execute the  following command on terminal.
 
-__syntax:__ python3 algorithmName.py `<path to the input file>` `<path to the output file>` `<minSup>` `<maxPer>`  `<minRec>`  `<seperator>`
+__syntax:__ python3 algorithmName.py `<path to the input file>` `<path to the output file>` `<minSup>` `<maxPer>`  `<minRec>`  `<separator>`
 
 __Example:__ python3 `RPGrowth` `inputFile.txt` `outputFile.txt` `4`  `3` `2` `' '`
 
@@ -127,10 +127,10 @@ iFile = 'sampleInputFile.txt'  #specify the input temporal database <br>
 minSup = 4  #specify the minSup value <br>
 maxPer = 4   #specify the maxPer value <br>
 minRec = 1.5    #specify the maxRec Value <br>
-seperator = ' ' #specify the seperator. Default seperator is tab space. <br>
+separator = ' ' #specify the separator. Default separator is tab space. <br>
 oFile = 'recurringPatterns.txt'   #specify the output file name<br>
 
-obj = alg.RPGrowth(iFile, minSup, maxPer, minRec, seperator) #initialize the algorithm <br>
+obj = alg.RPGrowth(iFile, minSup, maxPer, minRec, separator) #initialize the algorithm <br>
 obj.mine()                       #start the mining process <br>
 obj.save(oFile)               #store the patterns in file <br>
 df = obj.getPatternsAsDataFrame()     #Get the patterns discovered into a dataframe <br>

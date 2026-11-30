@@ -82,7 +82,7 @@ The input parameters to a partial periodic pattern mining algorithm are:
 > * __count (beween 0 to length of a database)__ or 
 > * [0, 1]
 
-* __seperator__ <br> default seperator is '\t' (tab space)
+* __separator__ <br> default separator is '\t' (tab space)
 
 ## 6. How to store the output of a frequent pattern mining algorithm?
 The patterns discovered by a frequent pattern mining algorithm can be saved into a file or a data frame.
@@ -99,7 +99,7 @@ foo@bar: cd PAMI/periodicPeriodicPattern/basic
 * Execute the python program on ther terminal using the following syntax:
 
 ```console 
-foo@bar:python3 algorithmName.py inputFile outputFile minSup seperator
+foo@bar:python3 algorithmName.py inputFile outputFile minSup separator
 ```
 
 __Example:__ python3 `PPPGrowth.py` `inputFile.txt` `outputFile.txt` `4`  `3` `' '`
@@ -116,10 +116,10 @@ import PAMI.partialPeriodicPattern.basic.PPPGrowth as alg
 iFile = 'sampleTemporalDatabase.txt'  #specify the input temporal database 
 minPS = 5                       #specify the minPS value 
 maxIAT = 2                      #specify the maxIAT value 
-seperator = ' '                  #specify the seperator. Default seperator is tab space. 
+separator = ' '                  #specify the separator. Default separator is tab space. 
 oFile = 'partialPatterns.txt'   #specify the output file name
 
-obj = alg.PPPGrowth(iFile, minPS, maxIAT, seperator) #initialize the algorithm 
+obj = alg.PPPGrowth(iFile, minPS, maxIAT, separator) #initialize the algorithm 
 obj.mine()                       #start the mining process 
 obj.save(oFile)               #store the patterns in file
 df = obj.getPatternsAsDataFrame()     #Get the patterns discovered into a dataframe
@@ -156,7 +156,7 @@ The dataframe containing the patterns is shown below:
 
 
 ```python
-df  #The dataframe containing the patterns is shown below. In each pattern, items were seperated from each other with a tab space (or \t). 
+df  #The dataframe containing the patterns is shown below. In each pattern, items were separated from each other with a tab space (or \t). 
 ```
 
 

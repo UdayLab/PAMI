@@ -30,9 +30,9 @@ __Note:__  Duplicate items must not exist within a transaction.
 
 ## What is the acceptable format of a fuzzy transactional database in PAMI?
 
-Each row in a fuzzy transactional database must contain fuzzy items, a seperator, and their fuzzy values. <br>
-- Colon ':' must be used as a seperator to distinguish fuzzy items and their fuzzy values. This seperator is fixed and cannot be over-written by the users.
-- fuzzy items and fuzzy values have to be seperated from each other with a delimitar. The default delimitar is 'tab space,' however, users can over-ride this default seperator.
+Each row in a fuzzy transactional database must contain fuzzy items, a separator, and their fuzzy values. <br>
+- Colon ':' must be used as a separator to distinguish fuzzy items and their fuzzy values. This separator is fixed and cannot be over-written by the users.
+- fuzzy items and fuzzy values have to be separated from each other with a delimiter. The default delimiter is 'tab space,' however, users can over-ride this default separator.
 
 A sample fuzzy transactional database file, say fuzzyTransactionalDatabase.txt, is provided below:
 
@@ -84,7 +84,7 @@ The input parameters to a frequent pattern mining algorithm are:
 * __minAllConf__  <br> specified in 
 > * [0, 1]
 
-* __seperator__ <br> default seperator is '\t' (tab space)
+* __separator__ <br> default separator is '\t' (tab space)
 
 ## How to store the output of a fuzzy correlated pattern mining algorithm?
 The patterns discovered by a fuzzy correlated pattern mining algorithm can be saved into a file or a data frame.
@@ -96,7 +96,7 @@ The patterns discovered by a fuzzy correlated pattern mining algorithm can be sa
 * Enter into fuzzyCorrelated pattern  folder
 * Enter into the folder and execute the  following command on terminal.
 
-__syntax:__ python3 algorithmName.py `<path to the input file>` `<path to the output file>` `<minSup>`  `<minAllConf>`  `<seperator>`
+__syntax:__ python3 algorithmName.py `<path to the input file>` `<path to the output file>` `<minSup>`  `<minAllConf>`  `<separator>`
 
 __Example:__ python3 `FCPGrowth.py` `inputFile.txt` `outputFile.txt` `4`  `0.5`  `' '`
 
@@ -111,11 +111,11 @@ import PAMI.fuzzyCorrelatedPattern.basic.FCPGrowth as alg
 
 iFile = 'sampleUtility.txt'  #specify the input temporal database <br>
 minSup = 4  #specify the minSupvalue <br>    #specify the maxPerAllConfValue <br>
-seperator = ' ' #specify the seperator. Default seperator is tab space. <br>
+separator = ' ' #specify the separator. Default separator is tab space. <br>
 minAllConf = 0.5
 oFile = 'FuzzyCorrelatedPatterns.txt'   #specify the output file name<br>
 
-obj = alg.FCPGrowth(iFile, minSup, minAllConf, seperator) #initialize the algorithm <br>
+obj = alg.FCPGrowth(iFile, minSup, minAllConf, separator) #initialize the algorithm <br>
 obj.mine()                       #start the mining process <br>
 obj.save(oFile)               #store the patterns in file <br>
 df = obj.getPatternsAsDataFrame()     #Get the patterns discovered into a dataframe <br>

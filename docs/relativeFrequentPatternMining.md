@@ -82,7 +82,7 @@ Algorithms to mine the frequent patterns with relative support requires transact
 > * [0, 1]
 * __minRelativeSupport__  <br> specified in 
 > * [0, 1]
-* __seperator__ <br> default seperator is '\t' (tab space)
+* __separator__ <br> default separator is '\t' (tab space)
 
 ## 6. How to store the output of a relative frequent pattern mining algorithm?
 The patterns discovered by a relative frequent pattern mining algorithm can be saved into a file or a data frame.
@@ -100,7 +100,7 @@ foo@bar: cd PAMI/relativeFrequentPattern/basic
 * Execute the python program on ther terminal using the following syntax:
 
 ```console
-foo@bar: python3 algorithmName.py inputFile outputFile minSup minRatio seperator
+foo@bar: python3 algorithmName.py inputFile outputFile minSup minRatio separator
 ```
 
 
@@ -117,10 +117,10 @@ import PAMI.relativeFrequentPattern.basic.RSFPGrowth as alg
 iFile = 'sampleTransactionalDatabase.txt'  # specify the input transactional database 
 minSup = 5  # specify the minSupvalue 
 minRS = 0.6  # specify the minimum relative support  
-seperator = ' '  # specify the seperator. Default seperator is tab space. 
+separator = ' '  # specify the separator. Default separator is tab space. 
 oFile = 'frequentPatterns.txt'  # specify the output file name
 
-obj = alg.RSFPGrowth(iFile, minSup, minRS, seperator)  # initialize the algorithm 
+obj = alg.RSFPGrowth(iFile, minSup, minRS, separator)  # initialize the algorithm 
 obj.mine()  # start the mining process 
 obj.save(oFile)  # store the patterns in file 
 df = obj.getPatternsAsDataFrame()  # Get the patterns discovered into a dataframe 
@@ -162,7 +162,7 @@ The dataframe contains the following information:
 
 ```python
 df
-#The dataframe containing the patterns is shown below. In each pattern, items were seperated from each other with a tab space (or \t). 
+#The dataframe containing the patterns is shown below. In each pattern, items were separated from each other with a tab space (or \t). 
 ```
 
 

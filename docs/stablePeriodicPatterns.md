@@ -84,7 +84,7 @@ The input parameters to a frequent pattern mining algorithm are:
 > * __count (beween 0 to length of a database)__ or 
 > * [0, 1]
 
-* __seperator__ <br> default seperator is '\t' (tab space)
+* __separator__ <br> default separator is '\t' (tab space)
 
 ## How to store the output of a stable periodic frequent pattern mining algorithm?
 The patterns discovered by a stable periodic frequent pattern mining algorithm can be saved into a file or a data frame.
@@ -97,7 +97,7 @@ The patterns discovered by a stable periodic frequent pattern mining algorithm c
 * You will find different types of folders like **basic, topk**
 * Enter into **basic** folder execute the  following command on terminal.
 
-__syntax:__ python3 algorithmName.py `<path to the input file>` `<path to the output file>` `<minSup>` `<maxPer>`  `<maxLa>`  `<seperator>`
+__syntax:__ python3 algorithmName.py `<path to the input file>` `<path to the output file>` `<minSup>` `<maxPer>`  `<maxLa>`  `<separator>`
 
 
 
@@ -116,10 +116,10 @@ iFile = 'sampleInputFile.txt'  #specify the input temporal database <br>
 minSup = 5  #specify the minSupvalue <br>
 maxPer = 3   #specify the maxPervalue <br>
 maxLa = 3    #specify the minLavalue <br>
-seperator = ' ' #specify the seperator. Default seperator is tab space. <br>
+separator = ' ' #specify the separator. Default separator is tab space. <br>
 oFile = 'stablePatterns.txt'   #specify the output file name<br>
 
-obj = alg.SPPGrowth(iFile, minSup, maxPer, maxLa, seperator) #initialize the algorithm <br>
+obj = alg.SPPGrowth(iFile, minSup, maxPer, maxLa, separator) #initialize the algorithm <br>
 obj.mine()                       #start the mining process <br>
 obj.savePatterns(oFile)               #store the patterns in file <br>
 df = obj.getPatternsAsDataFrame()     #Get the patterns discovered into a dataframe <br>

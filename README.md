@@ -91,6 +91,11 @@ PAttern MIning (PAMI) is a Python library containing several algorithms to disco
 ***
 # Recent Updates
 
+- **Version 2026.11.30**
+  - Added the CPU **FuzzyCMine** coverage pattern miner, a synthetic fuzzy transaction generator, and a [worked notebook](https://github.com/UdayLab/PAMI/blob/main/notebooks/coveragePattern/basic/FuzzyCMine.ipynb).
+  - Added `getCandidatePatterns()` to inspect the candidates generated during mining, including rejected candidates.
+  - Corrected spelling in the documentation and exercise examples.
+
 - **Version 2026.10.06.2:**
 Since Version 2026.07.29, the following updates have been made:
   - Added **BinaryApriori, BinaryECLAT, and BinaryFPGrowth** to mine frequent patterns directly from binary (0/1) databases.

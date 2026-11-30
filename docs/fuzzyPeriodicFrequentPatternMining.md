@@ -29,10 +29,10 @@ __Note:__  Duplicate items must not exist in a transaction.
 
 ## 3. What is acceptable format of a fuzzy temporal database in PAMI?
 
-Each row in a fuzzy temporal database must contain timeStamp, list of fuzzy items, colon as a seperator, and their list of fuzzy values. <br>
-- Colon ':' must be used as a seperator to distinguish fuzzy items and their fuzzy values. This seperator is fixed and cannot be over-written by the users.
-- fuzzy items and fuzzy values have to be seperated from each other with a delimitar. The default delimitar is 'tab space,' however, users can over-ride this default seperator.
-- There is no need for a seperator to distinct timestamp and fuzzy items. The first element in a transaction is considered as a timestamp by default. 
+Each row in a fuzzy temporal database must contain timeStamp, list of fuzzy items, colon as a separator, and their list of fuzzy values. <br>
+- Colon ':' must be used as a separator to distinguish fuzzy items and their fuzzy values. This separator is fixed and cannot be over-written by the users.
+- fuzzy items and fuzzy values have to be separated from each other with a delimiter. The default delimiter is 'tab space,' however, users can over-ride this default separator.
+- There is no need for a separator to distinct timestamp and fuzzy items. The first element in a transaction is considered as a timestamp by default. 
 
 A sample fuzzy temporal database file, say [fuzzyTemporalDatabase.txt](fuzzyTemporalDatabase.txt), is provided below:
 
@@ -86,7 +86,7 @@ obj.printStats()
 * __maxPer__  <br> specified in 
 > * __count (beween 0 to length of a database)__ or
 > * [0, 1]
-* __seperator__ <br> default seperator is '\t' (tab space)
+* __separator__ <br> default separator is '\t' (tab space)
 
 ## 6. How to store the output of a fuzzy periodic-frequent patternn mining algorithm?
 The patterns discovered by a fuzzy periodic frequent pattern mining algorithm can be saved into a file or a data frame.
@@ -104,7 +104,7 @@ foo@bar: cd PAMI/fuzzyPeriodicFrequentPattern/basic
 * Execute the python program on the terminal using the following syntax:
 
 ```console
-foo@bar: python3 algorithmName.py inputFile outputFile minSup maxPer seperator
+foo@bar: python3 algorithmName.py inputFile outputFile minSup maxPer separator
 ```
 
 __Example:__ python3 `FPFPMiner.py` `inputFile.txt` `outputFile.txt` `3` `4` `' '`
@@ -120,12 +120,12 @@ import PAMI.fuzzyPeriodicFrequentPattern.basic.FPFPMiner as alg
 
 iFile = 'sampleFuzzyTemporal.txt'      #specify the input temporal database 
 minSup = 0.9                      #specify the minSup value
-seperator = ' '                 #specify the seperator. Default seperator is tab space.
+separator = ' '                 #specify the separator. Default separator is tab space.
 maxPer = 3                      #specify the maxPer value
 oFile = 'FuzzyPeriodicPatterns.txt'   #specify the output file name
 
 
-obj = alg.FPFPMiner(iFile, minSup, maxPer, seperator) 
+obj = alg.FPFPMiner(iFile, minSup, maxPer, separator) 
 obj.mine() 
 obj.save(oFile)           #(to store the patterns in file) 
 Df = obj.getPatternsAsDataFrame() #(to store the patterns in dataframe) 

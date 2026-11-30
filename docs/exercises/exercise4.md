@@ -73,7 +73,7 @@ The cuda version of ECLAT algorithm can be executed by calling `cudaECLAT` class
     from PAMI.frequentPattern.cuda import cudaECLAT  as alg
           
     minSup=0.8     #minimum support of a pattern
-    sep='\t'       #default seperator used to seperate items in a database
+    sep='\t'       #default separator used to separate items in a database
 
     obj = alg.cudaECLAT(inputFile,minSup,sep)
     obj.mine()

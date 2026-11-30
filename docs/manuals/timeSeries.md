@@ -27,8 +27,8 @@ An example of this series is shown below.
 1. First column must contain an integer representing an windowID. 
 2. Remaining columns must contain items and their timestamps within braces.
 3. In the braces, starting from left hand side, the first word/letter represents an item and the other word/letter represents an timestamp.
-3. Columns are seperated with a seperator. 
-4. '_Tab space_' is the default seperator.   However, transactional databases can be constructed using other seperators, such as comma and space.
+3. Columns are separated with a separator. 
+4. '_Tab space_' is the default separator.   However, transactional databases can be constructed using other separators, such as comma and space.
 
 #### Format of a binary multiple time series
  

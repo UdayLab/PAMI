@@ -9,7 +9,7 @@ When you are writing algorithms for PAMI, please ensure the following:
    - text file or
    - data frame
    
-       The data frame will contain multiple rows but only single column. In text file or data frame, items are seperated by a seperator.
+       The data frame will contain multiple rows but only single column. In text file or data frame, items are separated by a separator.
         
 2. Algorithm specific constraints. For example, minimum support, maximum periodicity, and top-k.
 

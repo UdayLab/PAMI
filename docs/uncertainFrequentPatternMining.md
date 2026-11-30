@@ -49,7 +49,7 @@ The input parameters to a frequent pattern mining algorithm are:
 * __minSup__  <br> specified in 
 > * __count (beween 0 to length of a database)__ or 
 > * [0, 1]
-* __seperator__ <br> default seperator is '\t' (tab space)
+* __separator__ <br> default separator is '\t' (tab space)
 
 ## How to store the output of a frequent pattern mining algorithm?
 The patterns discovered by a frequent pattern mining algorithm can be saved into a file or a data frame.
@@ -63,7 +63,7 @@ The patterns discovered by a frequent pattern mining algorithm can be saved into
 * You will find folder like **basic**
 * Enter into a specific folder and execute the  following command on terminal.
 
-__syntax:__ python3 algorithmName.py `<path to the input file>` `<path to the output file>` `<minSup>` `<seperator>`
+__syntax:__ python3 algorithmName.py `<path to the input file>` `<path to the output file>` `<minSup>` `<separator>`
 
 __Example:__ python3 `PUFGrowth.py` `inputFile.txt` `outputFile.txt` 0.05 `' '`
 
@@ -80,10 +80,10 @@ import PAMI.uncertainFrequentPattern.basic.PUFGrowth as alg
 
 iFile = 'sampleInputFile.txt'  #specify the input transactional database <br>
 minSup = 0.5                  #specify the minSup value <br>
-seperator = ' '                #specify the seperator. Default seperator is tab space. <br>
+separator = ' '                #specify the separator. Default separator is tab space. <br>
 oFile = 'frequentPatterns.txt'   #specify the output file name<br>
 
-obj = alg.PUFGrowth(iFile, minSup, seperator) #initialize the algorithm <br>
+obj = alg.PUFGrowth(iFile, minSup, separator) #initialize the algorithm <br>
 obj.mine()                       #start the mining process <br>
 obj.savePatterns(oFile)               #store the patterns in file <br>
 df = obj.getPatternsAsDataFrame()     #Get the patterns discovered into a dataframe <br>
