@@ -13,7 +13,10 @@ sys.path.insert(0, os.path.abspath('..'))
 project = 'PAMI'
 copyright = '2024, RAGE Uday Kiran'
 author = 'RAGE Uday Kiran'
-release = '2024.04.23'
+from pathlib import Path
+from runpy import run_path
+
+release = run_path(str(Path(__file__).resolve().parents[1] / 'PAMI' / '__init__.py'))['__version__']
 
 # -- General configuration ---------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#general-configuration

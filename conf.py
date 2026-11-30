@@ -22,7 +22,10 @@ copyright = '2024, RAGE UDAY KIRAN'
 author = 'RAGE UDAY KIRAN'
 
 # The full version, including alpha/beta/rc tags
-release = '2024.04.19'
+from pathlib import Path
+from runpy import run_path
+
+release = run_path(str(Path(__file__).resolve().parent / 'PAMI' / '__init__.py'))['__version__']
 
 
 # -- General configuration ---------------------------------------------------

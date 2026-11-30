@@ -1,3 +1,6 @@
+from pathlib import Path
+from runpy import run_path
+
 import setuptools
 
 with open('README.md', 'r') as fh:
@@ -5,7 +8,7 @@ with open('README.md', 'r') as fh:
 
 setuptools.setup(
     name='pami',
-    version='2026.10.13.1',
+    version=run_path(str(Path(__file__).parent / 'PAMI' / '__init__.py'))['__version__'],
     author='Rage Uday Kiran',
     author_email='uday.rage@gmail.com',
     description='This software is being developed at the University of Aizu, Aizu-Wakamatsu, Fukushima, Japan',
