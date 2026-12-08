@@ -113,7 +113,7 @@ The input parameters to a frequent pattern mining algorithm are:
 > * URL  : E.g., https://u-aizu.ac.jp/~udayrage/datasets/transactionalDatabases/transactional_T10I4D100K.csv
 > * DataFrame with the header titled 'item' and 'MIS'
 
-* __seperator__ <br> default seperator is '\t' (tab space)
+* __separator__ <br> default separator is '\t' (tab space)
 
 ## 8. How to store the output of a frequent pattern mining with multiple minimum support algorithm?
 The patterns discovered by a frequent pattern mining with multiple minimum support algorithm can be saved into a file or a data frame.
@@ -126,7 +126,7 @@ foo@bar: cd PAMI/multipleminimumSupportbasedFrequentPattern/basic
 ```
 * Execute the python program on the terminal using the following syntax:
 ```console
-foo@bar: python3 algorithmName.py inputFile outputFile multipleMinSupFile.txt seperator
+foo@bar: python3 algorithmName.py inputFile outputFile multipleMinSupFile.txt separator
 ```
 
 
@@ -145,10 +145,10 @@ import PAMI.multipleMinimumSupportBasedFrequentPattern.basic.CFPGrowth as alg
 
 iFile = 'sampleTransactionalDatabase.txt'     #specify the input transactional database 
 mFile = 'MIS.txt'                 #specify the multiple minsup file
-seperator = ' '                  #specify the seperator. Default seperator is tab space. 
+separator = ' '                  #specify the separator. Default separator is tab space. 
 oFile = 'frequentPatterns.txt'   #specify the output file name
 
-obj = alg.CFPGrowth(iFile, mFile, seperator) #initialize the algorithm 
+obj = alg.CFPGrowth(iFile, mFile, separator) #initialize the algorithm 
 obj.mine()                       #start the mining process 
 obj.save(oFile)               #store the patterns in file 
 df = obj.getPatternsAsDataFrame()     #Get the patterns discovered into a dataframe 

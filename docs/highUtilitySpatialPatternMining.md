@@ -115,7 +115,7 @@ Algorithms to mine the high utility spatial patterns require utility database, n
 
 * __minUtil__  <br> specified in 
 > * __count__
-* __seperator__ <br> default seperator is '\t' (tab space)
+* __separator__ <br> default separator is '\t' (tab space)
 
 ## 8.How to store the output of a frequent pattern mining algorithm?
 The patterns discovered by a high utility spatial pattern mining algorithm can be saved into a file or a data frame.
@@ -130,7 +130,7 @@ foo@bar: cg PAMI/highUtilitySpatialPattern/basiv
 ```
 * Execute the python program on theri terminal using the following syntax:
 ```console
-foo@bar: python3 algorithmName.py inputFile outputFile neighbourFile minUtil seperator
+foo@bar: python3 algorithmName.py inputFile outputFile neighbourFile minUtil separator
 ```
 
 
@@ -148,10 +148,10 @@ import PAMI.highUtilitySpatialPattern.basic.HDSHUIM as alg
 iFile = 'sampleUtilitySpatial.txt'  #specify the input utility database
 nFile = 'sampleNeighbourFile.txt'      #specify the neighbour file of database 
 minUtil = 20                        #specify the minUtil value 
-seperator = ' ' #specify the seperator. Default seperator is tab space. 
+separator = ' ' #specify the separator. Default separator is tab space. 
 oFile = 'utilityPatterns.txt'   #specify the output file name
 
-obj = alg.HDSHUIM(iFile, nFile, minUtil, seperator) #initialize the algorithm
+obj = alg.HDSHUIM(iFile, nFile, minUtil, separator) #initialize the algorithm
 obj.mine()                       #start the mining process
 obj.save(oFile)               #store the patterns in file
 df = obj.getPatternsAsDataFrame()     #Get the patterns discovered into a dataframe

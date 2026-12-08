@@ -91,6 +91,40 @@ PAttern MIning (PAMI) is a Python library containing several algorithms to disco
 ***
 # Recent Updates
 
+- **Version 2026.11.30**
+  - Added the CPU **FuzzyCMine** coverage pattern miner, a synthetic fuzzy transaction generator, and a [worked notebook](https://github.com/UdayLab/PAMI/blob/main/notebooks/coveragePattern/basic/FuzzyCMine.ipynb).
+  - Added `getCandidatePatterns()` to inspect the candidates generated during mining, including rejected candidates.
+  - Corrected spelling in the documentation and exercise examples.
+
+- **Version 2026.10.06.2:**
+Since Version 2026.07.29, the following updates have been made:
+  - Added **BinaryApriori, BinaryECLAT, and BinaryFPGrowth** to mine frequent patterns directly from binary (0/1) databases.
+  - Added **MSECLAT**, a vertical frequent pattern miner with an individual minimum support threshold for each item.
+  - Added **MFFIMiner** and its CUDA implementation, **cuMFFIMiner**, for mining multiple fuzzy frequent itemsets. Both retain all frequent regions and allow at most one region of each item in a pattern.
+  - Added the **generateBinaryDatabase** and **BinaryDatabase** synthetic binary database generators.
+  - Fixed custom separator handling in **CFPGrowth**, standardized pattern formatting and saved output in **CFPGrowthPlus**, and reset shared mining state in both algorithms between runs.
+  - Fixed double conversion of minimum support and neighbor selection in **GPFPMiner**, skipped blank transaction and neighborhood rows, reset its transaction counter between runs, and removed a duplicate command-line mining call.
+  - Fixed item ordering for equal-support items in **FPGrowth** and retained single-item transactions in **MaxFPGrowth**.
+  - Preserved configured minimum support thresholds between mining runs in **Apriori, Aprioribitset, ECLAT, ECLATDiffset, ECLATbitset, FPGrowth, CHARM, GenMax, MaxMiner, MaxFPGrowth, PFECLAT, and PFPGrowth**. **PFECLAT** and **PFPGrowth** also preserve their configured maximum periodicity thresholds.
+  - Cleared previous patterns on each `mine()` call in **Apriori, ECLAT, FPGrowth, and PFPGrowth**.
+  - Optimized **Apriori** by reusing prefix and parent intersections, **ECLAT** by carrying prefix transaction IDs through recursion, and **FPGrowth** by aggregating identical filtered transaction paths.
+  - Added the **MFFIMiner** user manual, Sphinx API and usage documentation, notebook examples, and README links for the CPU and CUDA miners.
+  - Moved **Sphinx** and **sphinx-rtd-theme** from core dependencies into the `docs` and `all` extras, removed the duplicate `validators` requirement, and updated the package version.
+  - Updated **Read the Docs** to install PAMI with the `docs` extra.
+
+Total number of algorithms: 140
+
+- **Version 2026.07.29:**
+In this latest version, the following updates have been made:
+  - Added four new pattern-mining algorithms: **CorrelatedECLAT** (a vertical correlated pattern miner), **FTECLAT** (a vertical fault-tolerant frequent pattern miner), and two new maximal-pattern miners, **GenMax** and **MaxMiner**.
+  - Added CUDA implementations for the fuzzy pattern-mining algorithms **FFIMiner, FPFPMiner, F3PMiner, FCPGrowth, FFSPMiner, and FGPFPMiner**, and for **CMine** (coverage pattern mining).
+  - Fixed a bug in **CMine** where the first item of a transaction was dropped, and optimized its bitset construction.
+  - Made the `plotGraphs()` charts in **TransactionalDatabase** interactive, with hover tooltips showing the item name and value at each point.
+  - Fixed a crash in the `plotGraphs()` method of the database statistics classes, and in the underlying line-graph and pattern-visualization utilities.
+  - Optimized **CoMine, CoMinePlus, FCPGrowth, FPFPMiner, FTApriori, FTFPGrowth, MaxFPGrowth, cuApriori, cuAprioriBit, cuEclat, and cuEclatBit**.
+
+Total number of algorithms: 134
+
 - **Version 2026.07.01:**
 In this latest version, the following updates have been made:
   - Added a **k (maximum-cardinality)** parameter to the fuzzy pattern-mining algorithms -- **FFIMiner, FPFPMiner, FFSPMiner, FGPFPMiner, FCPGrowth, and F3PMiner** -- to control how many top fuzzy terms are retained per item during mining. `k=1` (default) keeps only the highest-support term per item, `k=2` keeps the top two, and `k<=0` disables the filter (mines every term).
@@ -180,6 +214,11 @@ print('Runtime: ' + str(obj.getRuntime())) #measure the runtime
 print('Memory (RSS): ' + str(obj.getMemoryRSS()))
 print('Memory (USS): ' + str(obj.getMemoryUSS()))
 ```
+
+Use `obj.getCandidatePatterns()` to retrieve distinct explicit candidates, and
+`len(obj.getCandidatePatterns())` to count them. This includes rejected candidates
+from the latest run and requires additional memory. Algorithms without explicit
+candidate generation, including FP Growth in this example, return an empty list.
 
 ```
 Output:
@@ -453,9 +492,10 @@ We invite and encourage all community members to contribute, report bugs, fix bu
 ### 5. Mining  patterns from fuzzy transactional/temporal/geo-referenced databases
 #### 5.1. Fuzzy Frequent pattern mining: [Sample](https://udaylab.github.io/PAMI/fuzzyFrequentPatternMining.html)
 
-| Basic                                                                                                                                                                                                                                                   |
-|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| FFI-Miner <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/fuzzyFrequentPattern/basic/FFIMiner.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> |
+| Basic                                                                                                                                                                                                                                                   | CUDA |
+|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|------|
+| FFI-Miner <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/fuzzyFrequentPattern/basic/FFIMiner.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> | cuFFIMiner |
+| [MFFI-Miner](./PAMI/fuzzyFrequentPattern/basic/MFFIMiner.py) <a target="_blank" href="https://colab.research.google.com/github/UdayLab/PAMI/blob/main/notebooks/fuzzyFrequentPattern/basic/MFFIMiner.ipynb"> <img src="https://colab.research.google.com/assets/colab-badge.svg" alt="Open In Colab"/> </a> | [cuMFFIMiner](./PAMI/fuzzyFrequentPattern/cuda/cuMFFIMiner.py) |
 
 
 #### 5.2. Fuzzy correlated pattern mining: [Sample](https://udaylab.github.io/PAMI/fuzzyCorrelatedPatternMining.html)

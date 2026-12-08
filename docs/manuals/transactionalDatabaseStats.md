@@ -61,7 +61,7 @@ inputFile = "<provide the name of a transactional database>"
 
 # initialize the program
 obj = tds.TransactionalDatabase(inputFile)
-# obj = tds.TransactionalDatabase(inputFile,sep='\t') #override default tab seperator
+# obj = tds.TransactionalDatabase(inputFile,sep='\t') #override default tab separator
 
 # execute the program
 obj.run()

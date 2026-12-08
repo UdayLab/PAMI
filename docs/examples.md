@@ -44,7 +44,7 @@ Key concepts in each link were briefly mentioned to save your valuable time. Cli
     
 4. [Format to create different types of databases](createDatabases.html)
 
-   PAMI considers "tab space" as the default separator to distinguish items within a transaction. However, users can override this seperator.
+   PAMI considers "tab space" as the default separator to distinguish items within a transaction. However, users can override this separator.
 
    The algorithms in PAMI support both numeric and string data types. Thus, the items within a database can be numbers or strings.  
 
@@ -152,7 +152,7 @@ derive the statistical details of a database.
             import PAMI.extras.dbStats.TransactionalDatabase as tds
             
             obj = tds.TransactionalDatabase(inputFile)
-            # obj = tds.TransactionalDatabase(inputFile, sep=',')  #overrride default tab seperator
+            # obj = tds.TransactionalDatabase(inputFile, sep=',')  #override default tab separator
             obj.run()
           
             print(f'Database size : {obj.getDatabaseSize()}')
@@ -176,7 +176,7 @@ derive the statistical details of a database.
             import PAMI.extras.dbStats.TemporalDatabase as tds
           
             obj = tds.TemporalDatabase(inputFile)
-            # obj = tds.TemporalDatabase(inputFile, sep=',')  #overrride default tab seperator
+            # obj = tds.TemporalDatabase(inputFile, sep=',')  #override default tab separator
             obj.run()
             
             print(f'Database size : {obj.getDatabaseSize()}')
@@ -242,7 +242,7 @@ derive the statistical details of a database.
           import PAMI.extras.graph.plotLineGraphFromDictionary as plt
           
           obj = tds.TransactionalDatabase(inputFile)
-          # obj = tds.TransactionalDatabase(inputFile, sep=',')  #overrride default tab seperator
+          # obj = tds.TransactionalDatabase(inputFile, sep=',')  #override default tab separator
           obj.run()
           
           import PAMI.extras.graph.plotLineGraphFromDictionary as plt   
@@ -282,5 +282,5 @@ derive the statistical details of a database.
    
            from PAMI.extras.neighbours import createNeighborhoodFileUsingEuclideanDistance as alg
           
-           obj = alg.createNeighborhoodFileUsingEuclideanDistance(inputFile,outputFile,maxEuclideanDistance,seperator) 
+           obj = alg.createNeighborhoodFileUsingEuclideanDistance(inputFile,outputFile,maxEuclideanDistance,separator) 
           

@@ -54,7 +54,7 @@ Each row in a utility database must contain the following information:
 - total sum of utilties of all items in a transaction and 
 - individual utility values of the items within a transaction.
 
-All of the above three fields have to be seperated using the colan symbol.
+All of the above three fields have to be separated using the colan symbol.
 
 A sample utility database, say  [sampleUtility.txt](sampleUtility.txt), is shown below:
 
@@ -107,7 +107,7 @@ Algorithms to mine the high-utility patterns requires utility database, minUtil,
 * __minSup__  <br> specified in 
 > * __count (beween 0 to length of a database)__ or 
 > * [0, 1]
-* __seperator__ <br> default seperator is '\t' (tab space)
+* __separator__ <br> default separator is '\t' (tab space)
 
 ## 6. How to store the output of a high-utility frequent pattern mining algorithm?
 
@@ -123,7 +123,7 @@ foo@bar: cd PAMI/highUtilityFrequent/basic
 ```
 * Execute the python program on their terminal using the following syntax:
 ```console
-foo@bar: python3 algorithmName.py inputFile outputFile minUtil minSup seperator
+foo@bar: python3 algorithmName.py inputFile outputFile minUtil minSup separator
 ```
 
 __Example:__ python3 `HUFIM.py` `inputFile.txt` `outputFile.txt` $20$ &nbsp; $5$ &nbsp; `' '`
@@ -139,10 +139,10 @@ import PAMI.highUtilityFrequentPattern.basic.HUFIM as alg
 iFile = 'sampleUtility.txt'  # specify the input transactional database 
 minUtil = 25  # specify the minUtil value 
 minSup = 5  # specify the minSup value 
-seperator = ' '  # specify the seperator. Default seperator is tab space. 
+separator = ' '  # specify the separator. Default separator is tab space. 
 oFile = 'utilityfrequentPatterns.txt'  # specify the output file name
 
-obj = alg.HUFIM(iFile, minUtil, minSup, seperator)  # initialize the algorithm 
+obj = alg.HUFIM(iFile, minUtil, minSup, separator)  # initialize the algorithm 
 obj.mine()  # start the mining process 
 obj.save(oFile)  # store the patterns in file 
 df = obj.getPatternsAsDataFrame()  # Get the patterns discovered into a dataframe 

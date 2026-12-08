@@ -26,7 +26,7 @@ Input parameters:
     import PAMI.extras.graph.plotLineGraphFromDictionary as plt
             
     obj = tds.TransactionalDatabase(inputFile)
-    # obj = tds.TransactionalDatabase(inputFile, sep=',')  #overrride default tab seperator
+    # obj = tds.TransactionalDatabase(inputFile, sep=',')  #override default tab separator
     obj.run()
           
     print(f'Database size : {obj.getDatabaseSize()}')
@@ -54,7 +54,7 @@ Input parameters:
     import PAMI.extras.graph.plotLineGraphFromDictionary as plt
           
     obj = tds.TemporalDatabase(inputFile)
-    # obj = tds.TemporalDatabase(inputFile, sep=',')  #overrride default tab seperator
+    # obj = tds.TemporalDatabase(inputFile, sep=',')  #override default tab separator
     obj.run()
     
     print(f'Database size : {obj.getDatabaseSize()}')

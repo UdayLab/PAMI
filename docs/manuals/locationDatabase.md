@@ -18,7 +18,7 @@ f   | Point(5 1)
 ### Rules to create a location database
 
 1. Every row must contain only two columns, namely _item_ and its _spatial information_.
-2. An item and its spatial information have to be seperated using a seperator, such as tab space.
+2. An item and its spatial information have to be separated using a separator, such as tab space.
 
 
 ### Format of a location database

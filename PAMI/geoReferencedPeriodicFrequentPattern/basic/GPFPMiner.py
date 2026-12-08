@@ -56,7 +56,10 @@ from  PAMI.geoReferencedPeriodicFrequentPattern.basic import abstract as _ab
 from deprecated import deprecated
 
 
-class GPFPMiner(_ab._geoReferencedPeriodicFrequentPatterns):
+from PAMI._candidatePatterns import CandidatePatternsMixin
+
+
+class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatterns):
     """
     :Description:   GPFPMiner is an Extension of ÉCLAT algorithm,which  stands for Equivalence Class Clustering and
     bottom-up Lattice Traversal to mine the geo referenced periodic frequent patterns.
@@ -253,6 +256,8 @@ class GPFPMiner(_ab._geoReferencedPeriodicFrequentPatterns):
 
         candidate = {}
         for i in self._Database:
+            if not i:
+                continue
             self._lno += 1
             n = int(i[0])
             for j in i[1:]:
@@ -266,9 +271,11 @@ class GPFPMiner(_ab._geoReferencedPeriodicFrequentPatterns):
         self._minSup = self._convert(self._minSup)
         self._maxPer = self._convert(self._maxPer)
         #print(self._minSup, self._maxPer)
+        self._recordCandidates((item,) for item in candidate)
         self._tidList = {k: v[3] for k, v in candidate.items() if v[0] >= self._minSup and v[1] <= self._maxPer}
         candidate = {k: [v[0], v[1]] for k, v in candidate.items() if v[0] >= self._minSup and v[1] <= self._maxPer}
         plist = [key for key, value in sorted(candidate.items(), key=lambda x: (x[1][0], x[0]), reverse=True)]
+        self._recordCandidates((item,) for item in self._tidList)
         return plist
 
     def _convert(self, value):
@@ -362,11 +369,12 @@ class GPFPMiner(_ab._geoReferencedPeriodicFrequentPatterns):
             itemSetX = [itemX]
             neighboursItemsI = self._getNeighbourItems(itemSets[i])
             for j in range(i + 1, len(itemSets)):
-                neighboursItemsJ = self._getNeighbourItems(itemSets[i])
+                neighboursItemsJ = self._getNeighbourItems(itemSets[j])
                 if not itemSets[j] in neighboursItemsI:
                     continue
                 itemJ = itemSets[j]
                 tidSetJ = tidSets[j]
+                self._recordCandidate(tuple(prefix) + (itemX, itemJ))
                 y = list(set(tidSetX).intersection(tidSetJ))
                 if len(y) >= self._minSup:
                     ne = list(set(neighboursItemsI).intersection(neighboursItemsJ))
@@ -419,18 +427,20 @@ class GPFPMiner(_ab._geoReferencedPeriodicFrequentPatterns):
             if _ab._validators.url(self._nFile):
                 data = _ab._urlopen(self._nFile)
                 for line in data:
-                    line.strip()
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._sep)]
                     temp = [x for x in temp if x]
+                    if not temp:      # skip blank lines (e.g. a trailing newline)
+                        continue
                     self._NeighboursMap[temp[0]] = temp[1:]
             else:
                 try:
                     with open(self._nFile, 'r', encoding='utf-8') as f:
                         for line in f:
-                            line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
+                            if not temp:      # skip blank lines (e.g. a trailing newline)
+                                continue
                             self._NeighboursMap[temp[0]] = temp[1:]
                 except IOError:
                     print("File Not Found")
@@ -442,6 +452,7 @@ class GPFPMiner(_ab._geoReferencedPeriodicFrequentPatterns):
         Frequent pattern mining process will start from here
         """
 
+        self._resetCandidatePatterns()
         self.mine()
 
     def mine(self):
@@ -450,13 +461,16 @@ class GPFPMiner(_ab._geoReferencedPeriodicFrequentPatterns):
         """
 
         # global items_sets, endTime, startTime
+        self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
+        self._lno = 0
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
         self.mapNeighbours()
         self._finalPatterns = {}
+        # _frequentOneItem() converts minSup and maxPer; converting minSup here as well would
+        # scale a float/percentage threshold twice (e.g. 0.5 -> 5 -> 50) and silently drop patterns.
         plist = self._frequentOneItem()
         for i in range(len(plist)):
             itemX = plist[i]
@@ -470,6 +484,7 @@ class GPFPMiner(_ab._geoReferencedPeriodicFrequentPatterns):
                     continue
                 itemJ = plist[j]
                 tidSetJ = self._tidList[itemJ]
+                self._recordCandidate((itemX, itemJ))
                 y1 = list(set(tidSetX).intersection(tidSetJ))
                 if len(y1) >= self._minSup:
                     itemSets.append(itemJ)
@@ -573,7 +588,6 @@ if __name__ == "__main__":
             _ap = GPFPMiner(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4], _ab._sys.argv[5], _ab._sys.argv[6])
         if len(_ab._sys.argv) == 6:
             _ap = GPFPMiner(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4], _ab._sys.argv[5])
-        _ap.mine()
         _ap.mine()
         print("Total number of Spatial Periodic-Frequent Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])

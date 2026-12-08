@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.abspath('..'))
 project = 'PAMI'
 copyright = '2024, RAGE Uday Kiran'
 author = 'RAGE Uday Kiran'
-release = '2024.04.23'
+release = '2026.11.30'
 
 # -- General configuration ---------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#general-configuration

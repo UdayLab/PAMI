@@ -78,7 +78,7 @@ Algorithms to mine the periodic-frequent patterns requires temporal database, mi
 * maxPer should be mentioned in 
 > * __count (beween 0 to length of database)__ 
 > * [0, 1]
-* seperator  <br> default seperator is '\t' (tab space)
+* separator  <br> default separator is '\t' (tab space)
 
 ## 6. How to run a periodic-frequent pattern algorithm on a terminal?
 * Download the PAMI source code from [Github](https://github.com/udayRage/PAMI/archive/refs/heads/main.zip).
@@ -91,7 +91,7 @@ foo@bar: cd PAMI/periodicFrequentPattern/basic
 * Execute the python program on ther terminal using the following syntax:
 
 ```console 
-foo@bar:python3 algorithmName.py inputFile outputFile minSup seperator
+foo@bar:python3 algorithmName.py inputFile outputFile minSup separator
 ```
 
 __Example:__ python3 `PFPGrowth.py` `inputFile.txt` `outputFile.txt` `3`  `4` `' '`
@@ -108,10 +108,10 @@ import PAMI.periodicFrequentPattern.basic.PFPGrowth as alg
 iFile = 'sampleTemporalDatabase.txt'  #specify the input transactional database
 minSup = 5                     #specify the minSup value
 maxPer = 3                     #specify the maxPer value
-seperator = ' '                #specify the seperator. Default seperator is tab space.
+separator = ' '                #specify the separator. Default separator is tab space.
 oFile = 'periodicFrequentPatterns.txt'   #specify the output file name
 
-obj = alg.PFPGrowth(iFile, minSup, maxPer, seperator) #initialize the algorithm 
+obj = alg.PFPGrowth(iFile, minSup, maxPer, separator) #initialize the algorithm 
 obj.mine()                       #start the mining process 
 obj.save(oFile)               #store the patterns in file 
 df = obj.getPatternsAsDataFrame()     #Get the patterns discovered into a dataframe 
@@ -152,7 +152,7 @@ The dataframe containing the patterns is shown below:
 
 
 ```python
-df #The dataframe containing the patterns is shown below. In each pattern, items were seperated from each other with a tab space (or \t). 
+df #The dataframe containing the patterns is shown below. In each pattern, items were separated from each other with a tab space (or \t). 
 ```
 
 

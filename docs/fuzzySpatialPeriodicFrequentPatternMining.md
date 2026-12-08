@@ -29,9 +29,9 @@ __Note:__  Duplicate items must not exist in a transaction.
 
 ## 3. What is the acceptable format of a fuzzy temporal database in PAMI?
 
-Each row in a fuzzy temporal database must contains list of fuzzy items, colon as a seperator, and their list of fuzzy values. <br>
-- Colon ':' must be used as a seperator to distinguish fuzzy items and their fuzzy values. This seperator is fixed and cannot be over-written by the users.
-- fuzzy items and fuzzy values have to be seperated from each other with a delimitar. The default delimitar is 'tab space,' however, users can over-ride this default seperator.
+Each row in a fuzzy temporal database must contains list of fuzzy items, colon as a separator, and their list of fuzzy values. <br>
+- Colon ':' must be used as a separator to distinguish fuzzy items and their fuzzy values. This separator is fixed and cannot be over-written by the users.
+- fuzzy items and fuzzy values have to be separated from each other with a delimiter. The default delimiter is 'tab space,' however, users can over-ride this default separator.
 
 A sample fuzzy temporal database file, say [fuzzyTemporalDatabase.txt](fuzzyTemporalDatabase.txt), is provided below:
 
@@ -121,7 +121,7 @@ should be mentioned in
 should be mentioned in 
 > * __count (beween 0 to length of database)__ 
 > * [0, 1]
-* __seperator__ <br> default seperator is '\t' (tab space)
+* __separator__ <br> default separator is '\t' (tab space)
 
 ## 8. How to store the output of a geo referenced fuzzy periodic-frequent pattern mining algorithm?
 The patterns discovered by a geo-referenced fuzzy periodic frequent pattern mining algorithm can be saved into a file or a data frame.
@@ -139,7 +139,7 @@ foo@bar: cd PAMI/fuzzySpatialPeriodicFrequentPattern/basic
 * Execute the python program on the terminal using the following syntax:
 
 ```console
-foo@bar: python3 algorithmName.py inputFile outputFile neighbourFile minSup maxPer seperator
+foo@bar: python3 algorithmName.py inputFile outputFile neighbourFile minSup maxPer separator
 ```
 
 __Example:__ python3 `FGPFPMiner.py` `inputFile.txt` `outputFile.txt` `neighbourFile.txt` `5` `3` &nbsp; `' '`
@@ -155,11 +155,11 @@ import PAMI.fuzzyGeoreferencedPeriodicFrequentPattern.basic.FGPFPMiner as alg
 iFile = 'sampleFuzzyTemporal.txt'  # specify the input utility database <br>
 minSup = 0.8  # specify the minSupvalue <br>
 maxPer = 4
-seperator = ' '
+separator = ' '
 oFile = 'fuzzySpatialPeriodicFrequentPatterns.txt'  # specify the output file name<br>
 nFile = 'sampleNeighbourFile.txt'  # specify the neighbour file of database <br>
 
-obj = alg.FGPFPMiner(iFile, nFile, minSup, maxPer, seperator)  # initialize the algorithm <br>
+obj = alg.FGPFPMiner(iFile, nFile, minSup, maxPer, separator)  # initialize the algorithm <br>
 obj.mine()  # start the mining process <br>
 obj.save(oFile)  # store the patterns in file <br>
 df = obj.getPatternsAsDataFrame()  # Get the patterns discovered into a dataframe <br>

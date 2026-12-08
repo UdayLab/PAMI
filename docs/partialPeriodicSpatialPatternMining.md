@@ -111,7 +111,7 @@ The input parameters to a partial periodic spatial pattern mining algorithm are:
 > * __count (beween 0 to length of a database)__ or 
 > * [0, 1]
 
-* __seperator__ <br> default seperator is '\t' (tab space)
+* __separator__ <br> default separator is '\t' (tab space)
 
 ## 7. How to store the output of a partial periodic spatial pattern mining algorithm?
 The patterns discovered by a partial periodic spatial pattern mining algorithm can be saved into a file or a data frame.
@@ -123,7 +123,7 @@ The patterns discovered by a partial periodic spatial pattern mining algorithm c
 * Enter into partialPeriodicSpatialPattern folder
 * Enter into a specific folder of your choice and execute the  following command on terminal.
 
-__syntax:__ python3 algorithmName.py `<path to the input file>` `<path to the output file>` `<path to the neighbour file>` `<minPS>` `<maxIAT>` `<seperator>`
+__syntax:__ python3 algorithmName.py `<path to the input file>` `<path to the output file>` `<path to the neighbour file>` `<minPS>` `<maxIAT>` `<separator>`
 
 __Example:__ python3 `STECLAT.py` `inputFile.txt` `outputFile.txt` `neighbourFile.txt` `3`  `4` `' '`
 
@@ -139,10 +139,10 @@ iFile = 'sampleTemporalDatabase.txt'  # specify the input transactional database
 nFile = 'sampleNeighbourFile.txt'  # specify the input transactional database <br>
 minPS = 5  # specify the minSupvalue <br>
 maxIAT = 3  # specify the minSupvalue <br>
-seperator = ' '  # specify the seperator. Default seperator is tab space. <br>
+separator = ' '  # specify the separator. Default separator is tab space. <br>
 oFile = 'partialSpatialPatterns.txt'  # specify the output file name<br>
 
-obj = alg.STEclat(iFile, nFile, minPS, maxIAT, seperator)  # initialize the algorithm <br>
+obj = alg.STEclat(iFile, nFile, minPS, maxIAT, separator)  # initialize the algorithm <br>
 obj.mine()  # start the mining process <br>
 obj.save(oFile)  # store the patterns in file <br>
 df = obj.getPatternsAsDataFrame()  # Get the patterns discovered into a dataframe <br>

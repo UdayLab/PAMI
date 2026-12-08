@@ -114,7 +114,7 @@ Algorithms to mine the spatial weighted frequent patterns require transactional 
 > * __count (beween 0 to length of a database)__ or 
 > * [0, 1]
 
-* __seperator__ <br> default seperator is '\t' (tab space)
+* __separator__ <br> default separator is '\t' (tab space)
 
 ## 8. How to store the output of a weighted frequent neighbourhood pattern mining algorithm?
 The patterns discovered by a weighted frequent neighbourhood pattern mining algorithm can be saved into a file or a data frame.
@@ -126,7 +126,7 @@ The patterns discovered by a weighted frequent neighbourhood pattern mining algo
 * Enter into weightedFrequentNeighbourhoodPattern folder
 * Enter into a specific folder and execute the  following command on terminal.
 
-__syntax:__ python3 algorithmName.py `<path to the input file>` `<path to the output file>` `<path to the neighbourhood file>` `<path to the weight file>` `<minSup>` `<minWeight>` `<seperator>`
+__syntax:__ python3 algorithmName.py `<path to the input file>` `<path to the output file>` `<path to the neighbourhood file>` `<path to the weight file>` `<minSup>` `<minWeight>` `<separator>`
 
 ## Sample command to execute the WFIM code in weightedFrequentPattern folder
 
@@ -145,10 +145,10 @@ import PAMI.weightedFrequentNeighbourhoodPattern.basic.SWFPGrowth as alg
 iFile = 'SWFPWeightSample.txt'     #specify the input transactional database 
 nFile = 'SWFPNeighbourSample.txt'  #specify the input neighbourhood database 
 minWS = 150  #specify the minSupvalue  
-seperator = ' ' #specify the seperator. Default seperator is tab space. 
+separator = ' ' #specify the separator. Default separator is tab space. 
 oFile = 'weightedSpatialPatterns.txt'   #specify the output file name
 
-obj = alg.SWFPGrowth(iFile, nFile, minWS, seperator) #initialize the algorithm 
+obj = alg.SWFPGrowth(iFile, nFile, minWS, separator) #initialize the algorithm 
 obj.mine()                       #start the mining process 
 obj.save(oFile)               #store the patterns in file
 df = obj.getPatternsAsDataFrame()     #Get the patterns discovered into a dataframe 

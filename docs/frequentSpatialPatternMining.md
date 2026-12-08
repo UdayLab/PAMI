@@ -112,7 +112,7 @@ Algorithms to mine the frequent spatial patterns require transactional database,
 * __minSup__  <br> specified in 
 > * __count (beween 0 to length of a database)__ or 
 > * [0, 1]
-* __seperator__ <br> default seperator is '\t' (tab space)
+* __separator__ <br> default separator is '\t' (tab space)
 
 ## 8. How to store the output of a frequent spatial pattern mining algorithm?
 The patterns discovered by a frequent spatial pattern mining algorithm can be saved into a file or a data frame.
@@ -129,7 +129,7 @@ foo@bar: cd PAMI/frequentSpatialPattern/basic
 * Execute the python program on their terminal using the following syntax:
 
 ```console
-foo@bar:  python3 algorithmName.py inputFile outputFile neighbourFile minSup seperator
+foo@bar:  python3 algorithmName.py inputFile outputFile neighbourFile minSup separator
 ```
 
  __Example:__ python3 `FSPGrowth.py` `inputFile.txt` `outputFile.txt` `neighbourFile.txt`   3 `' '`
@@ -145,10 +145,10 @@ import PAMI.frequentSpatialPattern.basic.FSPGrowth as alg
 iFile = 'sampleTransactionalDatabase.txt'  # specify the input transactional database 
 nFile = 'sampleNeighbourFile.txt'  # specify the neighbour file name
 minSup = 5  # specify the minSup value
-seperator = ' '  # specify the seperator. Default seperator is tab space. 
+separator = ' '  # specify the separator. Default separator is tab space. 
 oFile = 'frequentSpatialPatterns.txt'  # specify the output file name
 
-obj = alg.FSPGrowth(iFile, nFile, minSup, seperator)  # initialize the algorithm 
+obj = alg.FSPGrowth(iFile, nFile, minSup, separator)  # initialize the algorithm 
 obj.mine()  # start the mining process 
 df = obj.getPatternsAsDataFrame()  # Get the patterns discovered into a dataframe 
 obj.save(oFile)  # store the patterns in file 

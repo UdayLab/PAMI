@@ -129,8 +129,8 @@ result = pd.DataFrame(columns=['algorithm', 'minSup', 'patterns', 'runtime', 'me
 #Specify the name of the input file
 inputFile = 'Transactional_T10I4D100K.csv'
 
-#specify the seperator
-seperator = '\t'
+#specify the separator
+separator = '\t'
 
 #Create a list of constraint values
 minimumSupportList = [500, 600, 700, 800]
@@ -143,7 +143,7 @@ algorithm = 'FP-growth'  #specify the algorithm name
 #Run the for loop for each minSup value
 for minSup in minimumSupportList:
     #Create the object
-    obj = alg.FPGrowth(inputFile, minSup, seperator)
+    obj = alg.FPGrowth(inputFile, minSup, separator)
     #start the mining process
     obj.mine()
     #store the results in the data frame

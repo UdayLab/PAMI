@@ -88,7 +88,7 @@ The input parameters to a correlated pattern mining algorithm are:
 * __minAllConf__  <br> specified in 
 > * [0, 1]
 
-* __seperator__ <br> default seperator is '\t' (tab space)
+* __separator__ <br> default separator is '\t' (tab space)
 
 ## 6. How to store the output of a correlated pattern mining algorithm?
 The patterns discovered by a correlated pattern mining algorithm can be saved into a file or a data frame.
@@ -102,7 +102,7 @@ foo@bar: cd PAMI/correlatedPattern/basic
 ```
 * Execute the python program on the terminal using the following syntax:
 ```console
-foo@bar: python3 algorithmName.py inputFile outputFile minSup minAllConf seperator
+foo@bar: python3 algorithmName.py inputFile outputFile minSup minAllConf separator
 ```
 
 __Example:__ python3 `CPGrowth.py` `inputFile.txt` `outputFile.txt` `3` `0.4` `' '`
@@ -117,10 +117,10 @@ import PAMI.correlatedPattern.basic.CoMine as alg
 iFile = 'sampleTransactionalDatabase.txt'  # specify the input transactional database
 minSup = 4  # specify the minSupvalue
 minAllConf = 0.7  # specify the minAllConf value
-seperator = ' '  # specify the seperator. Default seperator is tab space.
+separator = ' '  # specify the separator. Default separator is tab space.
 oFile = 'correlatedPattern.txt'  # specify the output file name<
 
-obj = alg.CPGrowth(iFile, minSup, minAllConf, seperator)  # initialize the algorithm
+obj = alg.CPGrowth(iFile, minSup, minAllConf, separator)  # initialize the algorithm
 obj.mine()  # start the mining process
 obj.save(oFile)  # store the patterns in file
 df = obj.getPatternsAsDataFrame()  # Get the patterns discovered into a dataframe
@@ -155,7 +155,7 @@ The dataframe contains the following information:
 
 
 ```python
-df #The dataframe containing the patterns is shown below. In each pattern, items were seperated from each other with a tab space (or \t). 
+df #The dataframe containing the patterns is shown below. In each pattern, items were separated from each other with a tab space (or \t). 
 ```
 
 
