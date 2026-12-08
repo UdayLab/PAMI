@@ -102,7 +102,7 @@ get the statistical details of a database.
             import PAMI.extras.dbStats.TemporalDatabase as tds
           
             obj = tds.TemporalDatabase(inputFile)
-            # obj = tds.TemporalDatabase(inputFile, sep=',')  #overrride default tab seperator
+            # obj = tds.TemporalDatabase(inputFile, sep=',')  #override default tab separator
             obj.run()
             
             print(f'Database size : {obj.getDatabaseSize()}')

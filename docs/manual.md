@@ -82,7 +82,7 @@ get the statistical details of a database.
             import PAMI.extras.dbStats.TransactionalDatabase as tds
             
             obj = tds.TransactionalDatabase(inputFile)
-            # obj = tds.TransactionalDatabase(inputFile, sep=',')  #overrride default tab seperator
+            # obj = tds.TransactionalDatabase(inputFile, sep=',')  #override default tab separator
             obj.run()
           
             print(f'Database size : {obj.getDatabaseSize()}')
@@ -106,7 +106,7 @@ get the statistical details of a database.
             import PAMI.extras.dbStats.TemporalDatabase as tds
           
             obj = tds.TemporalDatabase(inputFile)
-            # obj = tds.TemporalDatabase(inputFile, sep=',')  #overrride default tab seperator
+            # obj = tds.TemporalDatabase(inputFile, sep=',')  #override default tab separator
             obj.run()
             
             print(f'Database size : {obj.getDatabaseSize()}')
@@ -172,7 +172,7 @@ get the statistical details of a database.
           import PAMI.extras.graph.plotLineGraphFromDictionary as plt
           
           obj = tds.TransactionalDatabase(inputFile)
-          # obj = tds.TransactionalDatabase(inputFile, sep=',')  #overrride default tab seperator
+          # obj = tds.TransactionalDatabase(inputFile, sep=',')  #override default tab separator
           obj.run()
            
           plt.plotLineGraphFromDictionary(obj.getSortedListOfItemFrequencies(),percentageOfItemsToPlot,title,xLabel,yLabel) 
@@ -182,7 +182,7 @@ get the statistical details of a database.
           import PAMI.extras.graph.plotLineGraphFromDictionary as plt
           
           obj = tds.TransactionalDatabase(inputFile)
-          # obj = tds.TransactionalDatabase(inputFile, sep=',')  #overrride default tab seperator
+          # obj = tds.TransactionalDatabase(inputFile, sep=',')  #override default tab separator
           obj.run()
            
           plt.plotLineGraphFromDictionary(obj.getTransanctionalLengthDistribution(),percentageOfItemsToPlot,title,xLabel,yLabel) 

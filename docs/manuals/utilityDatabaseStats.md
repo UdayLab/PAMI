@@ -21,7 +21,7 @@ The TransactionalDatabase.py program is located in PAMI.extras.dbStats folder. T
     
     #initialize the program
     obj = tds.TransactionalDatabase(inputFile)
-    #obj = tds.TransactionalDatabase(inputFile,sep=',') #override default tab seperator
+    #obj = tds.TransactionalDatabase(inputFile,sep=',') #override default tab separator
     #execute the program
     obj.run()
     

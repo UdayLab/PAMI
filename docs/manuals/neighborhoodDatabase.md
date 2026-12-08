@@ -17,12 +17,12 @@
 ### Rules to create a neighborhood database
 1. Every row in the neighborhood file must contain only geo-referenced items.
 2. First item in a row is the main geo-referenced item. Remaining items in a row represent the neighbors of main item.
-3. All items in a row are seperated with a seperator, say tab space.
+3. All items in a row are separated with a separator, say tab space.
 4. __Note:__ Every item must repeat only once in a row.
 
 ### Format to create a neighborhood database
 
-    item<seperator>NeighboringItem1<seperator>NeighboringItem2<seperator>...
+    item<separator>NeighboringItem1<separator>NeighboringItem2<separator>...
 
  
 ### An example
@@ -45,11 +45,11 @@ from PAMI.extras.neighbours import  createNeighborhoodFileUsingEuclideanDistance
 inputLocationFile='geoReferencedInputFile.csv'  #name of the input file 
 outputNeighborhoodFile='neighborhoodFile.csv'       #name of the output file
 maximumDistance=10      #specify your own value
-seperator='\t'      #default seperator.
+separator='\t'      #default separator.
 ```
 
 #### Step 3: Call the program
 
 ```Python
-alg.createNeighborhoodFileUsingEuclideanDistance(inputLocationFile,outputNeighborhoodFile,maximumDistance,seperator)
+alg.createNeighborhoodFileUsingEuclideanDistance(inputLocationFile,outputNeighborhoodFile,maximumDistance,separator)
 ```

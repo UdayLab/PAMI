@@ -19,9 +19,9 @@
 3. The timestamp of the first transaction must always start from 1. The timestamps of remaining transactions follow thereafter. __In other words, the timestamps in a temporal database must be relative to each other, rather than being absolute timestamps.__
 4. Irregular time gaps can exist between the transactions.
 5. Multiple transactions can have a same timestamp. In other words, multiple transactions can occur at a particular timestamp. (Please note that some pattern mining algorithms, especially variants of ECLAT, may not work properly if multiple transactions share a common timestamp.)
-6. All items in a transaction must be seperated with a separator.
+6. All items in a transaction must be separated with a separator.
 7. The items in a temporal database can be integers or strings.
-8. '_Tab space_' is the default seperator.   However, temporal databases can be constructed using other seperators, such as comma and space.
+8. '_Tab space_' is the default separator.   However, temporal databases can be constructed using other separators, such as comma and space.
 
 ### Format of a temporal database
 

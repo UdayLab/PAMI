@@ -54,7 +54,10 @@ Copyright (C)  2026 Rage Uday Kiran
 from PAMI.frequentPattern.basic import abstract as _ab
 from deprecated import deprecated
 
-class ECLAT(_ab._frequentPatterns):
+from PAMI._candidatePatterns import CandidatePatternsMixin
+
+
+class ECLAT(CandidatePatternsMixin, _ab._frequentPatterns):
     """
     **About this algorithm**
 
@@ -210,9 +213,10 @@ class ECLAT(_ab._frequentPatterns):
         Frequent pattern mining process will start from here
         """
 
+        self._resetCandidatePatterns()
         self.mine()
 
-    def __recursive(self, items, cands, memorySaver, candTids=None):
+    def __recursive(self, items, cands, memorySaver, candTids=None, prefixTids=None):
         """
 
         This function generates new candidates by taking input as original candidates.
@@ -231,6 +235,7 @@ class ECLAT(_ab._frequentPatterns):
                 newCands = []
                 newTids = {}
                 for j in range(i + 1, len(cands)):
+                    self._recordCandidate(cands[i] + (cands[j][-1],))
                     intersection = candTids[cands[i]].intersection(candTids[cands[j]])
                     if len(intersection) >= self._minSup:
                         newCand = cands[i] + (cands[j][-1],)
@@ -240,32 +245,38 @@ class ECLAT(_ab._frequentPatterns):
                 if len(newCands) > 1:
                     self.__recursive(items, newCands, memorySaver, newTids)
         else:
-            for i in range(len(cands)):
+            for i in range(len(cands) - 1):
                 newCands = []
+                parent = cands[i]
+                # Reuse the common prefix without storing every candidate's TIDs.
+                parentTids = items[(parent[-1],)]
+                if prefixTids is not None:
+                    parentTids = prefixTids.intersection(parentTids)
                 for j in range(i + 1, len(cands)):
-                    newCand = cands[i] + (cands[j][-1],)
-                    intersection = items[(newCand[0],)]
-                    for k in newCand[1:]:
-                        intersection = intersection.intersection(items[(k,)])
+                    newCand = parent + (cands[j][-1],)
+                    self._recordCandidate(newCand)
+                    intersection = parentTids.intersection(items[(cands[j][-1],)])
                     if len(intersection) >= self._minSup:
                         newCands.append(newCand)
                         self._finalPatterns[newCand] = len(intersection)
                 if len(newCands) > 1:
-                    self.__recursive(items, newCands, memorySaver)
+                    self.__recursive(items, newCands, memorySaver, prefixTids=parentTids)
 
     def mine(self, memorySaver = True) -> None:
         """
         Frequent pattern mining process will start from here
         """
 
+        self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
+        self._finalPatterns = {}
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
         if self._minSup is None:
             raise Exception("Please enter the Minimum Support")
         self._creatingItemSets()
 
-        self._minSup = self._convert(self._minSup)
+        self._minSup = self._convert(self._minSupInput)
 
 
         items = {}
@@ -277,6 +288,7 @@ class ECLAT(_ab._frequentPatterns):
                 items[item].append(index)
             index += 1
 
+        self._recordCandidates((k,) for k in items)
         items = {tuple([k]): set(v) for k, v in items.items() if len(v) >= self._minSup}
         items = {k: v for k, v in sorted(items.items(), key=lambda item_: len(item_[1]), reverse=False)}
         for k, v in items.items():

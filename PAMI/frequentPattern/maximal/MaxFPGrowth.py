@@ -402,7 +402,10 @@ class _MPTree(object):
 #maximalTree = _MPTree()
 
 
-class MaxFPGrowth(_ab._frequentPatterns):
+from PAMI._candidatePatterns import CandidatePatternsMixin
+
+
+class MaxFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
     """
     :Description: MaxFP-Growth is one of the fundamental algorithm to discover maximal frequent patterns in a transactional database.
 
@@ -597,7 +600,7 @@ class MaxFPGrowth(_ab._frequentPatterns):
             for i in range(0, len(tr)):
                 if tr[i] in oneLength:
                     list2.append(self._rank[tr[i]])
-            if len(list2) >= 2:
+            if list2:
                 list2.sort()
                 list1.append(list2)
         return list1
@@ -656,6 +659,7 @@ class MaxFPGrowth(_ab._frequentPatterns):
         Mining process will start from this function
         """
 
+        self._resetCandidatePatterns()
         self.mine()
 
     def mine(self):
@@ -663,6 +667,7 @@ class MaxFPGrowth(_ab._frequentPatterns):
         Mining process will start from this function
         """
 
+        self._resetCandidatePatterns()
         global _minSup
         self._startTime = _ab._time.time()
         if self._iFile is None:
@@ -670,7 +675,7 @@ class MaxFPGrowth(_ab._frequentPatterns):
         if self._minSup is None:
             raise Exception("Please enter the Minimum Support")
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
+        self._minSup = self._convert(self._minSupInput)
         _minSup = self._minSup
         generatedItems, pfList = self._frequentOneItem()
         updatedTransactions = self._updateTransactions(generatedItems)

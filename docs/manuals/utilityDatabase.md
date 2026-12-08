@@ -36,7 +36,7 @@ _The 'total utility' represents the total utility value of items in a transactio
 1. The default separator, i.e., <sep>, used in PAMI is tab space (or \t). However, the users can override the default 
    separator with their choice. Since spatial objects, such as Point, Line, and Polygon, are represented using space 
    and comma, usage of tab space facilitates us to effectively distinguish the spatial objects. 
-2. Items, total utility, and individual utilities of the items within a transaction have to be seperated by the symbol ':'
+2. Items, total utility, and individual utilities of the items within a transaction have to be separated by the symbol ':'
 
 #### An example
 
@@ -70,7 +70,7 @@ _The 'total utility' represents the total utility value of items in a transactio
    separator with their choice. Since spatial objects, such as Point, Line, and Polygon, are represented using space 
    and comma, usage of tab space facilitates us to effectively distinguish the spatial objects.
     
-1. Timestamp, items, total utility, and individual utilities of the items within a transaction have to be seperated by the symbol ':'
+1. Timestamp, items, total utility, and individual utilities of the items within a transaction have to be separated by the symbol ':'
 
 #### An example
 

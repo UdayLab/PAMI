@@ -94,7 +94,7 @@ Algorithms to mine the local periodic patterns requires temporal database, maxPe
 * minDur should be mentioned in 
 > * __count (beween 0 to length of database)__ 
 > * [0, 1]
-* seperator  <br> default seperator is '\t' (tab space)
+* separator  <br> default separator is '\t' (tab space)
 
 ## How to run the local periodic pattern algorithm in terminal
 
@@ -103,7 +103,7 @@ Algorithms to mine the local periodic patterns requires temporal database, maxPe
 * Enter into localPeriodicPattern folder
 * Enter into a **basic** folder of your choice and execute the  following command on terminal.
 
-__syntax:__ python3 algorithmName.py `<path to the input file>` `<path to the output file>` `<maxPer>` `<maxSoPer>` `<minDur>` `<seperator>`
+__syntax:__ python3 algorithmName.py `<path to the input file>` `<path to the output file>` `<maxPer>` `<maxSoPer>` `<minDur>` `<separator>`
 
 ## Sample command to execute the LPPGrowth algorithm in localPeriodicPattern/basic folder
 
@@ -125,10 +125,10 @@ iFile = 'sampleTemporalDatabase.txt'  #specify the input transactional database 
 maxPer = 3  #specify the maxPer value <br>
 maxSoPer = 5  #specify the maxSoPer value <br>
 minDur = 5  #specify the minDur value <br>
-seperator = ' ' #specify the seperator. Default seperator is tab space. <br>
+separator = ' ' #specify the separator. Default separator is tab space. <br>
 oFile = 'localPeriodicPatterns.txt'   #specify the output file name<br>
 
-obj = alg.LPPGrowth(iFile, maxPer, maxSoPer, minDur, seperator) #initialize the algorithm <br>
+obj = alg.LPPGrowth(iFile, maxPer, maxSoPer, minDur, separator) #initialize the algorithm <br>
 obj.mine()                       #start the mining process <br>
 obj.save(oFile)               #store the patterns in file <br>
 df = obj.getPatternsAsDataFrame()     #Get the patterns discovered into a dataframe <br>

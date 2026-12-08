@@ -41,7 +41,7 @@ _The 'total probability' represents the sum of probabilities of all items in a t
     separator with their choice. Since spatial objects, such as Point, Line, and Polygon, are represented using space
     and comma, usage of tab space facilitates us to effectively distinguish the spatial objects.
 
-2. Items, total probability, and individual probabilities of the items within a transaction have to be seperated by the symbol ':'
+2. Items, total probability, and individual probabilities of the items within a transaction have to be separated by the symbol ':'
 3. The probability values of an item must be within the range [0,1]. 
 
 ### An example of an uncertain transactional database
@@ -76,7 +76,7 @@ _The 'total probability' represents the sum of probabilities of all items in a t
    separator with their choice. Since spatial objects, such as Point, Line, and Polygon, are represented using space
    and comma, usage of tab space facilitates us to effectively distinguish the spatial objects.
 
-3. Items, total probability, and individual probabilities of the items within a transaction have to be seperated by the symbol ':'
+3. Items, total probability, and individual probabilities of the items within a transaction have to be separated by the symbol ':'
 4. The probability values of an item must be within the range [0,1].
 
 ### An example of an uncertain temporal database

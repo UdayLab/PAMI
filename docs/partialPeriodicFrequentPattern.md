@@ -140,7 +140,7 @@ Algorithms to mine the partial periodic-frequent patterns requires temporal data
 > * [0, 1]
 * minPR should be mentioned in  
 > * [0, 1]
-* seperator  <br> default seperator is '\t' (tab space)
+* separator  <br> default separator is '\t' (tab space)
 
 ## How to run the partial periodic-frequent pattern algorithm in terminal
 
@@ -150,7 +150,7 @@ Algorithms to mine the partial periodic-frequent patterns requires temporal data
 * You will another folder like **basic**
 * Enter and execute the  following command on terminal.
 
-__syntax:__ python3 algorithmName.py `<path to the input file>` `<path to the output file>` `<minSup>` `<maxPer>` `<minPR>` `<seperator>`
+__syntax:__ python3 algorithmName.py `<path to the input file>` `<path to the output file>` `<minSup>` `<maxPer>` `<minPR>` `<separator>`
 
 __Example:__ python3 `GPFGrowth.py` `inputFile.txt` `outputFile.txt` `3` `4` `0.5` `' '`
 
@@ -167,10 +167,10 @@ iFile = 'sampleTemporalDatabase.txt'  #specify the input transactional database
 minSup = 5                     #specify the minSup value
 maxPer = 3                     #specify the maxPer value
 minPR = 0.4                   #specify the minSup value
-seperator = ' '                #specify the seperator. Default seperator is tab space.
+separator = ' '                #specify the separator. Default separator is tab space.
 oFile = 'partialPeriodicFrequentPatterns.txt'   #specify the output file name
 
-obj = alg.PPF_DFS(iFile, minSup, maxPer, minPR, seperator) #initialize the algorithm 
+obj = alg.PPF_DFS(iFile, minSup, maxPer, minPR, separator) #initialize the algorithm 
 obj.mine()                       #start the mining process 
 obj.savePatterns(oFile)               #store the patterns in file 
 df = obj.getPatternsAsDataFrame()     #Get the patterns discovered into a dataframe 
@@ -183,9 +183,9 @@ obj.printResults()                      #Print the stats of mining process
     TypeError                                 Traceback (most recent call last)
 
     Input In [5], in <cell line: 10>()
-          7 seperator = ' '                #specify the seperator. Default seperator is tab space.
+          7 separator = ' '                #specify the separator. Default separator is tab space.
           8 oFile = 'partialPeriodicFrequentPatterns.txt'   #specify the output file name
-    ---> 10 obj = alg.PPF_DFS(iFile, minSup, maxPer, minPR, seperator) #initialize the algorithm 
+    ---> 10 obj = alg.PPF_DFS(iFile, minSup, maxPer, minPR, separator) #initialize the algorithm 
          11 obj.mine()                       #start the mining process 
          12 obj.savePatterns(oFile)               #store the patterns in file 
 

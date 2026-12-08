@@ -23,14 +23,14 @@ inputFile = '/userData/likhitha/new/frequentPattern/transactional_T10I4D100K.csv
 
 minimumSupportCount=1000  #Users can also specify this constraint between 0 to 1.
 
-seperator='\t'       
+separator='\t'       
 ```
 
 #### Step 3: Execute the Apriori algorithm
 
 
 ```python
-obj = alg.Apriori(iFile=inputFile, minSup=minimumSupportCount, sep=seperator)    #initialize
+obj = alg.Apriori(iFile=inputFile, minSup=minimumSupportCount, sep=separator)    #initialize
 obj.mine()            #Start the mining process
 ```
 

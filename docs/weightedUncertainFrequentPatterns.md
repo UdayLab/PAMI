@@ -86,7 +86,7 @@ The input parameters to a frequent pattern mining algorithm are:
 > * __count (beween 0 to length of a database)__ or 
 > * [0, 1]
 
-* __seperator__ <br> default seperator is '\t' (tab space)
+* __separator__ <br> default separator is '\t' (tab space)
 
 ## How to store the output of a uncertain weighted frequent pattern mining algorithm?
 The patterns discovered by a correlated pattern mining algorithm can be saved into a file or a data frame.
@@ -98,7 +98,7 @@ The patterns discovered by a correlated pattern mining algorithm can be saved in
 * Enter into weightedUncertainFrequentPattern folder
 * Enter into a specific folder and execute the  following command on terminal.
 
-__syntax:__ python3 algorithmName.py `<path to the input file>` `<path to the output file>` `<path to the weight file>` `<minSup>` `<minWeight>` `<seperator>`
+__syntax:__ python3 algorithmName.py `<path to the input file>` `<path to the output file>` `<path to the weight file>` `<minSup>` `<minWeight>` `<separator>`
 
 ## Sample command to execute the WUFIM code in weightedUncertainFrequentPattern folder
 
@@ -117,10 +117,10 @@ iFile = 'sample.txt'  #specify the input transactional database <br>
 wFile = 'HEWIWeightSample.txt'  #specify the input transactional database <br>
 minSup = 1.4  #specify the minSupvalue <br>
 minWeight = 1.5    #specify the minWeight value <br>
-seperator = ' ' #specify the seperator. Default seperator is tab space. <br>
+separator = ' ' #specify the separator. Default separator is tab space. <br>
 oFile = 'weightedPatterns.txt'   #specify the output file name<br>
 
-obj = alg.WUFIM(iFile, wFile, minSup, minWeight, seperator) #initialize the algorithm <br>
+obj = alg.WUFIM(iFile, wFile, minSup, minWeight, separator) #initialize the algorithm <br>
 obj.mine()                       #start the mining process <br>
 obj.savePatterns(oFile)               #store the patterns in file <br>
 df = obj.getPatternsAsDataFrame()     #Get the patterns discovered into a dataframe <br>
