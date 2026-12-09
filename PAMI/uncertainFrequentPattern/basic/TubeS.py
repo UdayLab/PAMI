@@ -52,6 +52,7 @@ __copyright__ = """
 
 from PAMI.uncertainFrequentPattern.basic import abstract as _fp
 import deprecated
+from PAMI import _databaseIO as _dbIO
 
 _minSup = float()
 _fp._sys.setrecursionlimit(20000)
@@ -547,7 +548,7 @@ class TubeS(CandidatePatternsMixin, _fp._frequentPatterns):
             # print(self.Database)
         if isinstance(self._iFile, str):
             if _fp._validators.url(self._iFile):
-                data = _fp._urlopen(self._iFile)
+                data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line = line.strip()
                     line = line.decode("utf-8")
@@ -564,7 +565,7 @@ class TubeS(CandidatePatternsMixin, _fp._frequentPatterns):
                     self._Database.append(temp)
             else:
                 try:
-                    with open(self._iFile, 'r') as f:
+                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             temp1 = line.strip()
                             temp1 = temp1.split(':')
@@ -778,14 +779,19 @@ class TubeS(CandidatePatternsMixin, _fp._frequentPatterns):
             dataframe = _fp._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataframe
 
-    def save(self, outFile):
+    def save(self, outFile, fileFormat="csv"):
         """
 
         Complete set of frequent patterns will be loaded in to an output file
 
         :param outFile: name of the output file
         :type outFile: file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self.oFile = outFile
         writer = open(self.oFile, 'w+')
         for x, y in self._finalPatterns.items():

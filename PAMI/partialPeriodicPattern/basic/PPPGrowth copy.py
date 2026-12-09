@@ -16,7 +16,7 @@
 #
 #         obj.save(oFile)
 #
-#         Df = obj.getPatternInDf()
+#         Df = obj.getPatternsAsDataFrame()
 #
 #         memUSS = obj.getMemoryUSS()
 #
@@ -408,7 +408,7 @@ class PPPGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
 
             obj.save(oFile)
 
-            Df = obj.getPatternInDf()
+            Df = obj.getPatternsAsDataFrame()
 
             memUSS = obj.getMemoryUSS()
 

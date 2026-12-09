@@ -18,7 +18,7 @@
 #
 #             obj.save(oFile)
 #
-#             Df = obj.getPatternInDataFrame()
+#             Df = obj.getPatternsAsDataFrame()
 #
 #             memUSS = obj.getMemoryUSS()
 #
@@ -56,6 +56,7 @@ from deprecated import deprecated
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
 
 
 class ECLATbitset(CandidatePatternsMixin, _ab._frequentPatterns):
@@ -67,8 +68,8 @@ class ECLATbitset(CandidatePatternsMixin, _ab._frequentPatterns):
     :*Reference*:  Mohammed Javeed Zaki: Scalable Algorithms for Association Mining. IEEE Trans. Knowl. Data Eng. 12(3):
                    372-390 (2000), https://ieeexplore.ieee.org/document/846291
 
-    :**Parameters**:    - **iFile** (*str or URL or dataFrame*) -- *Name of the Input file to mine complete set of frequent patterns.*
-                        - **oFile** (*str*) -- *Name of the output file to store complete set of frequent patterns*
+    :**Parameters**:    - **iFile** (*str or URL or dataFrame*) -- *Name of the Input file to mine complete set of frequent patterns. The format of the file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from its extension.*
+                        - **oFile** (*str*) -- *Name of the output file to store complete set of frequent patterns. The format of the file is chosen with the fileFormat parameter of save(); the default format is csv.*
                         - **minSup** (*int or float or str*) -- *The user can specify minSup either in count or proportion of database size. If the program detects the data type of minSup is integer, then it treats minSup is expressed in count.*
                         - **sep** (*str*) -- *This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.*
 
@@ -116,7 +117,7 @@ class ECLATbitset(CandidatePatternsMixin, _ab._frequentPatterns):
 
             obj.save(oFile)
 
-            Df = obj.getPatternInDataFrame()
+            Df = obj.getPatternsAsDataFrame()
 
             memUSS = obj.getMemoryUSS()
 
@@ -171,41 +172,15 @@ class ECLATbitset(CandidatePatternsMixin, _ab._frequentPatterns):
                 value = int(value)
         return value
 
-    def _creatingItemSets(self):
+    def _creatingItemSets(self) -> None:
         """
-        Storing the complete transactions of the database/input file in a database variable
-        """
-        self._Database = []
-        self._mapSupport = {}
-        if isinstance(self._iFile, _ab._pd.DataFrame):
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                self._Database = self._iFile['Transactions'].tolist()
-                self._Database = [x.split(self._sep) for x in self._Database]
-            else:
-                print("The column name should be Transactions and each line should be separated by tab space or a seperator specified by the user")
+        Storing the complete transactions of the database/input file in a database variable.
 
-        if isinstance(self._iFile, str):
-            if _ab._validators.url(self._iFile):
-                data = _ab._urlopen(self._iFile)
-                for line in data:
-                    line.strip()
-                    line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self._sep)]
-                    temp = [x for x in temp if x]
-                    self._Database.append(temp)
-            else:
-                try:
-                    with open(self._iFile, 'r') as f:
-                        for line in f:
-                            self._lno += 1
-                            splitter = [i.rstrip() for i in line.split(self._sep)]
-                            splitter = [x for x in splitter if x]
-                            self._Database.append(splitter)
-                except IOError:
-                    print("File Not Found")
+        The input can be a dataframe, a URL or a file. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx)
+        is detected from its extension. A file with any other extension is read as a text file.
+        """
+        self._mapSupport = {}
+        self._Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
         self._minSup = self._convert(self._minSupInput)
 
     @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
@@ -229,10 +204,10 @@ class ECLATbitset(CandidatePatternsMixin, _ab._frequentPatterns):
         :param maxIndex: It converts the data into bits By taking the maxIndex value as condition.
         :type maxIndex: int
         """
-        s = ['0'] * (maxIndex + 1)
+        packed = bytearray(b'0') * (maxIndex + 1)
         for i in data:
-            s[i] = '1'
-        return int(''.join(s), 2)
+            packed[i] = 49  # the character '1'
+        return int(packed, 2)
 
     @staticmethod
     def _popcount(x):
@@ -299,15 +274,16 @@ class ECLATbitset(CandidatePatternsMixin, _ab._frequentPatterns):
 
         self._creatingItemSets()
 
-        items = {}
-        index = 0
-        for line in self._Database:
+        tids = {}
+        for index, line in enumerate(self._Database):
             for item in line:
-                if tuple([item]) in items:
-                    items[tuple([item])].append(index)
+                if item in tids:
+                    tids[item].append(index)
                 else:
-                    items[tuple([item])] = [index]
-            index += 1
+                    tids[item] = [index]
+        index = len(self._Database)
+        items = {(item,): tidList for item, tidList in tids.items()}
+        del tids
 
         # sort by length in descending order
         items = dict(sorted(items.items(), key=lambda x: len(x[1]), reverse=True))
@@ -383,27 +359,19 @@ class ECLATbitset(CandidatePatternsMixin, _ab._frequentPatterns):
         dataFrame = _ab._pd.DataFrame(list([self._sep.join(x), y] for x,y in self._finalPatterns.items()), columns=['Patterns', 'Support'])
         return dataFrame
 
-    def save(self, outFile: str, seperator = "\t" ) -> None:
+    def save(self, outFile: str, seperator = "\t", fileFormat = "csv") -> None:
         """
-
         Complete set of frequent patterns will be loaded in to an output file
 
         :param outFile: name of the output file
-        :type outFile: csvfile
-        :param seperator: variable to store separator value
-        :type seperator: string
+        :type outFile: str
+        :param seperator: separator of the items of a pattern in a csv, tsv or txt file. The default separator is tab space.
+        :type seperator: str
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default format is csv.
+        :type fileFormat: str
         :return: None
         """
-
-        # self._oFile = outFile
-        # writer = open(self._oFile, 'w+')
-        # for x, y in self._finalPatterns.items():
-        #     patternsAndSupport = x.strip() + ":" + str(y[0])
-        #     writer.write("%s \n" % patternsAndSupport)
-        with open(outFile, 'w') as f:
-            for x, y in self._finalPatterns.items():
-                x = seperator.join(x)
-                f.write(f"{x}:{y}\n")
+        _dbIO.savePatterns(self._finalPatterns, outFile, fileFormat, seperator)
 
     def getPatterns(self):
         """

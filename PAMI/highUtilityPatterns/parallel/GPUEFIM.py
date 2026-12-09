@@ -128,6 +128,7 @@ void searchGPU(uint32_t *items, uint32_t *utils, uint32_t *indexesStart, uint32_
 ''', 'searchGPU')
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
 
 
 class GPUEFIM(CandidatePatternsMixin):
@@ -177,7 +178,7 @@ class GPUEFIM(CandidatePatternsMixin):
             Search for high utility itemsets in the given collections.
         mine():
             Start the EFIM algorithm.
-        savePatterns(outputFile):
+        save(outputFile):
             Save the patterns discovered by the algorithm to an output file.
         getPatterns():
             Get the patterns discovered by the algorithm.
@@ -224,11 +225,9 @@ class GPUEFIM(CandidatePatternsMixin):
         file_data = []
         twu = {}
 
-        with open(self.inputFile, 'r') as f:
-            fd = mmap.mmap(f.fileno(), 0, prot=mmap.PROT_READ)
-
-            for line in iter(fd.readline, b""):
-                line = line.decode('utf-8').strip().split(":")
+        with _dbIO.openDatabase(self.inputFile, self.sep) as f:
+            for line in f:
+                line = line.strip().split(":")
                 
                 # Parse and process the line
                 line = [x.split(self.sep) for x in line]
@@ -414,19 +413,35 @@ class GPUEFIM(CandidatePatternsMixin):
             collection = newCollections
 
 
-    def save(self, outputFile):
+    def save(self, outputFile, fileFormat="csv"):
         """
         Complete set of frequent patterns will be loaded in to an output file
 
         :param outputFile: name of the output file
         :type outputFile: csv file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outputFile, fileFormat)
+            return
         with open(outputFile, 'w') as f:
             for key, value in self.Patterns.items():
                 joined = " ".join(key) + " #UTIL: " + str(value) + "\n"
                 f.write(joined)
 
     @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
+    def getPatternsAsDataFrame(self):
+        """
+        Storing final patterns in a dataframe
+
+        :return: returning patterns in a dataframe
+        :rtype: pd.DataFrame
+        """
+        import pandas as pd
+        data = [[" ".join(key), value] for key, value in self.Patterns.items()]
+        return pd.DataFrame(data, columns=['Patterns', 'Utility'])
+
     def startMine(self):
         """
         Start the EFIM algorithm.

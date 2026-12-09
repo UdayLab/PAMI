@@ -58,6 +58,7 @@ __copyright__ = """
 from PAMI.highUtilityPattern.basic import abstract as _ab
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
 
 
 class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
@@ -113,7 +114,7 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
             Search for high utility itemsets in the given collections.
         mine():
             Start the EFIM algorithm.
-        savePatterns(outputFile):
+        save(outputFile):
             Save the patterns discovered by the algorithm to an output file.
         getPatterns():
             Get the patterns discovered by the algorithm.
@@ -205,11 +206,9 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
         file_data = []
         twu = {}
 
-        with open(self.inputFile, 'r') as f:
-            fd = mmap.mmap(f.fileno(), 0, prot=mmap.PROT_READ)
-
-            for line in iter(fd.readline, b""):
-                line = line.decode('utf-8').strip().split(":")
+        with _dbIO.openDatabase(self.inputFile, self.sep) as f:
+            for line in f:
+                line = line.strip().split(":")
                 
                 # Parse and process the line
                 line = [x.split(self.sep) for x in line]
@@ -464,17 +463,22 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
         end = time.time()
         self.runtime = end - self.start
 
-    def save(self, outFile):
+    def save(self, outFile, fileFormat="csv"):
         """
         Complete set of frequent patterns will be loaded in to an output file
         :param outFile: name of the output file
         :type outFile: csv file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self.oFile = outFile
-        writer = open(self.oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            patternsAndSupport = x.strip() + ":" + str(y)
-            writer.write("%s \n" % patternsAndSupport)
+        with open(self.oFile, 'w+') as writer:
+            for x, y in self.Patterns.items():
+                patternsAndSupport = x.strip() + ":" + str(y)
+                writer.write("%s \n" % patternsAndSupport)
     
     def getPatternsAsDataFrame(self):
         """
@@ -482,11 +486,10 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
         :return: returning patterns in a dataframe
         :rtype: pd.DataFrame
         """
-        dataFrame = {}
         data = []
-        for a, b in self._finalPatterns.items():
+        for a, b in self.Patterns.items():
             data.append([a.replace('\t', ' '), b])
-            dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Utility'])
+        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Utility'])
 
         return dataFrame
 
@@ -560,7 +563,7 @@ if __name__ == "__main__":
     # f.mine()
     # print("# of patterns: " + str(len(f.getPatterns())))
     # print("Time taken: " + str(f.getRuntime()))
-    # f.savePatterns("mine.txt")
+    # f.save("mine.txt")
 
 
     _ap = str()

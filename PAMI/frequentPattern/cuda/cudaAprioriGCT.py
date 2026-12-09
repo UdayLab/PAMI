@@ -16,7 +16,7 @@
 #
 #             obj.save(oFile)
 #
-#             Df = obj.getPatternInDataFrame()
+#             Df = obj.getPatternsAsDataFrame()
 #
 #             memUSS = obj.getMemoryUSS()
 #
@@ -63,6 +63,7 @@ import psutil
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
 
 
 class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
@@ -136,7 +137,7 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
 
             obj.save(oFile)
 
-            Df = obj.getPatternInDataFrame()
+            Df = obj.getPatternsAsDataFrame()
 
             memUSS = obj.getMemoryUSS()
 
@@ -189,7 +190,7 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
             # print(self.Database)
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
-                data = _ab._urlopen(self._iFile)
+                data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line.strip()
                     line = line.decode("utf-8")
@@ -198,7 +199,7 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
                     self.__Database.append(temp)
             else:
                 try:
-                    with open(self._iFile, 'r', encoding='utf-8') as f:
+                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             line = line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
@@ -312,12 +313,17 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
             dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataFrame
 
-    def save(self, outFile):
+    def save(self, outFile, fileFormat="csv"):
         """
         Complete set of frequent patterns will be loaded in to an output file
         :param outFile: name of the output file
         :type outFile: csvfile
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self._oFile = outFile
         writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():

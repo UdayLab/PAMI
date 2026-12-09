@@ -18,6 +18,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 import math
 from deprecated import deprecated
 from PAMI.fuzzyFrequentPattern.basic import abstract as _ab
+from PAMI import _databaseIO as _dbIO
 
 
 class _FuzzyList:
@@ -85,8 +86,8 @@ class MFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
                     values = values.split(self._sep) if values.strip() else []
                 self._addTransaction(items, values, row)
         else:
-            source = (_ab._urlopen(self._iFile) if _ab._validators.url(self._iFile)
-                      else open(self._iFile, encoding='utf-8'))
+            source = (_dbIO.openUrl(self._iFile, self._sep) if _ab._validators.url(self._iFile)
+                      else _dbIO.openDatabase(self._iFile, self._sep))
             with source:
                 for row, line in enumerate(source, 1):
                     if isinstance(line, bytes):
@@ -214,7 +215,10 @@ class MFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
                                  for pattern, support in self._finalPatterns.items()],
                                 columns=['Patterns', 'Support'])
 
-    def save(self, outFile):
+    def save(self, outFile, fileFormat="csv"):
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self._oFile = outFile
         with open(outFile, 'w', encoding='utf-8') as writer:
             for pattern, support in self._finalPatterns.items():

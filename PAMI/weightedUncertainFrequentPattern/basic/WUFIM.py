@@ -54,6 +54,7 @@ __copyright__ = """
 from PAMI.weightedUncertainFrequentPattern.basic import abstract as _ab
 import pandas as pd
 from deprecated import deprecated
+from PAMI import _databaseIO as _dbIO
 
 _expSup = str()
 _expWSup = str()
@@ -523,7 +524,7 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
             # print(self.Database)
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
-                data = _ab._urlopen(self._iFile)
+                data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line = line.decode("utf-8")
                     line = line.strip()
@@ -541,7 +542,7 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
                     self._Database.append(tr)
             else:
                 try:
-                    with open(self._iFile, 'r') as f:
+                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             line = line.strip()
                             line = [i for i in line.split(':')]
@@ -581,7 +582,7 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
             # print(self.Database)
         if isinstance(self._wFile, str):
             if _ab._validators.url(self._wFile):
-                data = _ab._urlopen(self._wFile)
+                data = _dbIO.openUrl(self._wFile, self._sep)
                 for line in data:
                     line.strip()
                     line = line.decode("utf-8")
@@ -590,7 +591,7 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
                     self._weights[temp[0]] = int(float(temp[1]))
             else:
                 try:
-                    with open(self._wFile, 'r') as f:
+                    with _dbIO.openDatabase(self._wFile, self._sep) as f:
                         for line in f:
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
@@ -825,14 +826,19 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
             dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataframe
 
-    def save(self, outFile: str) -> None:
+    def save(self, outFile: str, fileFormat: str = "csv") -> None:
         """
         Complete set of frequent patterns will be loaded in to an output file
 
         :param outFile: Specify name of the output file
         :type outFile: csv file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         :return: None
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self.oFile = outFile
         writer = open(self.oFile, 'w+')
         for x, y in self._finalPatterns.items():

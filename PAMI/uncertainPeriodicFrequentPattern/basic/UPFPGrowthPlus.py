@@ -59,6 +59,7 @@ import pandas as pd
 from deprecated import deprecated
 
 from PAMI.uncertainPeriodicFrequentPattern.basic import abstract as _ab
+from PAMI import _databaseIO as _dbIO
 
 _minSup = float()
 _maxPer = float()
@@ -493,7 +494,7 @@ class UPFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             Mining process will start from here
         getPatterns()
             Complete set of patterns will be retrieved with this function
-        savePatterns(oFile)
+        save(oFile)
             Complete set of periodic-frequent patterns will be loaded in to a output file
         getPatternsAsDataFrame()
             Complete set of periodic-frequent patterns will be loaded in to a dataframe
@@ -619,7 +620,7 @@ class UPFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             # print(self.Database)
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
-                data = _ab._urlopen(self._iFile)
+                data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line = line.decode("utf-8")
                     line = line.strip()
@@ -639,7 +640,7 @@ class UPFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             else:
                 try:
                     count = 0
-                    with open(self._iFile, 'r') as f:
+                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             line = line.strip()
                             line = [i for i in line.split(':')]
@@ -873,14 +874,19 @@ class UPFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
         return dataframe
 
-    def save(self, outFile):
+    def save(self, outFile, fileFormat="csv"):
         """
 
         Complete set of frequent patterns will be loaded in to an output file
 
         :param outFile: name of the output file
         :type outFile: csv file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self._oFile = outFile
         writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():
@@ -918,7 +924,7 @@ if __name__ == "__main__":
         _ap.mine()
         _Patterns = _ap.getPatterns()
         print("Total number of Patterns:", len(_Patterns))
-        _ap.savePatterns(_ab._sys.argv[2])
+        _ap.save(_ab._sys.argv[2])
         # print(ap.getPatternsAsDataFrame())
         _memUSS = _ap.getMemoryUSS()
         print("Total Memory in USS:", _memUSS)

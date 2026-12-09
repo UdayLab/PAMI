@@ -51,6 +51,7 @@ __copyright__ = """
 
 from PAMI.uncertainFrequentPattern.basic import abstract as _ab
 from deprecated import deprecated
+from PAMI import _databaseIO as _dbIO
 
 _minSup = str()
 _ab._sys.setrecursionlimit(20000)
@@ -388,7 +389,7 @@ class UFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
 
             Df = obj.getPatternsAsDataFrame()
 
-            memUSS = obj.getmemoryUSS()
+            memUSS = obj.getMemoryUSS()
 
             print("Total Memory in USS:", memUSS)
 
@@ -456,7 +457,7 @@ class UFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             # print(self.Database)
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
-                data = _ab._urlopen(self._iFile)
+                data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line = line.strip()
                     line = line.decode("utf-8")
@@ -472,7 +473,7 @@ class UFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
                     self._Database.append(temp)
             else:
                 try:
-                    with open(self._iFile, 'r') as f:
+                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             temp1 = line.strip()
                             temp1 = temp1.split(':')
@@ -696,14 +697,19 @@ class UFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataframe
 
-    def save(self, outFile):
+    def save(self, outFile, fileFormat="csv"):
         """
 
         Complete set of frequent patterns will be loaded in to an output file
 
         :param outFile: name of the output file
         :type outFile: csv file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self.oFile = outFile
         writer = open(self.oFile, 'w+')
         for x, y in self._finalPatterns.items():

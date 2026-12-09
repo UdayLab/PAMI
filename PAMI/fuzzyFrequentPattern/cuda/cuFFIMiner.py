@@ -16,7 +16,7 @@
 #
 #             obj.save(oFile)
 #
-#             Df = obj.getPatternInDataFrame()
+#             Df = obj.getPatternsAsDataFrame()
 #
 #             memUSS = obj.getMemoryUSS()
 #
@@ -56,6 +56,7 @@ from PAMI.fuzzyFrequentPattern.cuda import abstract as _ab
 # import abstract as _ab
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
 
 
 class cuFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
@@ -131,7 +132,7 @@ class cuFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
 
              obj.save(oFile)
 
-             Df = obj.getPatternInDataFrame()
+             Df = obj.getPatternsAsDataFrame()
 
              memUSS = obj.getMemoryUSS()
 
@@ -214,7 +215,7 @@ class cuFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
                 self._fuzzyValues = self._iFile['fuzzyValues'].tolist()
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
-                data = _ab._urlopen(self._iFile)
+                data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line = line.decode("utf-8")
                     line = line.split("\n")[0]
@@ -227,7 +228,7 @@ class cuFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
                     self._fuzzyValues.append([float(x) for x in quantities if x])
             else:
                 try:
-                    with open(self._iFile, 'r', encoding='utf-8') as f:
+                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             line = line.split("\n")[0]
                             parts = line.split(":")
@@ -402,12 +403,17 @@ class cuFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
         # dataFrame = dataFrame.replace(r'\r+|\n+|\t+',' ', regex=True)
         return dataFrame
 
-    def save(self, outFile):
+    def save(self, outFile, fileFormat="csv"):
         """
         Complete set of fuzzy frequent patterns will be loaded in to an output file
         :param outFile: name of the output file
         :type outFile: csvfile
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self._oFile = outFile
         writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():

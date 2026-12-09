@@ -16,7 +16,7 @@
 #
 #             print("Total number of Closed Frequent Patterns:", len(frequentPatterns))
 #
-#             obj.savePatterns(oFile)
+#             obj.save(oFile)
 #
 #             Df = obj.getPatternsAsDataFrame()
 #
@@ -57,6 +57,8 @@ from deprecated import deprecated
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
+from PAMI.frequentPattern import _tidsets
 
 
 class CHARM(CandidatePatternsMixin, _ab._frequentPatterns):
@@ -82,7 +84,7 @@ class CHARM(CandidatePatternsMixin, _ab._frequentPatterns):
                         - **mapSupport** (*Dictionary*) -- *To maintain the information of item and their frequency.*
                         - **tree** (*class*) -- *It represents the Tree class.*
                         - **itemSetCount** (*int*) -- *It represents the total no of patterns.*
-                        - **tidList** (*dict*) -- *Stores the timestamps of an item.*
+                        - **tidList** (*dict*) -- *Stores the transactions of every frequent item, as sets or as bitsets.*
                         - **hashing** (*dict*) -- *Stores the patterns with their support to check for the closed property.*
 
 
@@ -121,7 +123,7 @@ class CHARM(CandidatePatternsMixin, _ab._frequentPatterns):
 
             print("Total number of Closed Frequent Patterns:", len(frequentPatterns))
 
-            obj.savePatterns(oFile)
+            obj.save(oFile)
 
             Df = obj.getPatternsAsDataFrame()
 
@@ -162,6 +164,8 @@ class CHARM(CandidatePatternsMixin, _ab._frequentPatterns):
     _maxItemId = 0
     _tableSize = 10000
     _writer = None
+    _bitsets = False
+    _size = len
 
     def _convert(self, value):
         """
@@ -186,200 +190,133 @@ class CHARM(CandidatePatternsMixin, _ab._frequentPatterns):
 
     def _creatingItemsets(self):
         """
-        Storing the complete frequent patterns of the database/input file in a database variable
+        Storing the transactions of every frequent item of the database/input file.
+
+        The input can be a dataframe, a URL or a file. The format of a file (csv, tsv, txt, parquet, feather, json,
+        jsonl or xlsx) is detected from its extension. A file with any other extension is read as a text file.
+
+        :return: the frequent items as (item, tidset, support), in increasing order of support
+        :rtype: list
         """
-        self._tidList = {}
-        self._lno = 0
-        if isinstance(self._iFile, _ab._pd.DataFrame):
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                self._Database = self._iFile['Transactions'].tolist()
-                self._Database = [i.split(self._sep) for i in self._Database]
-            else:
-                print("The column name should be Transactions and each line should be separated by tab space or a seperator specified by the user")
-            for i in self._Database:
-                self._lno += 1
-                for j in i:
-                    if j not in self._tidList:
-                        self._tidList[j] = [self._lno]
-                    else:
-                        self._tidList[j].append(self._lno)
-
-        if isinstance(self._iFile, str):
-            if _ab._validators.url(self._iFile):
-                data = _ab._urlopen(self._iFile)
-                for line in data:
-                    line.strip()
-                    self._lno += 1
-                    line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self._sep)]
-                    temp = [x for x in temp if x]
-                    for j in temp:
-                        if j not in self._tidList:
-                            self._tidList[j] = [self._lno]
-                        else:
-                            self._tidList[j].append(self._lno)
-            else:
-                try:
-                    with open(self._iFile, 'r') as f:
-                        for line in f:
-                            i = [i.rstrip() for i in line.split(self._sep)]
-                            i = [x for x in i if x]
-                            self._lno += 1
-                            for j in i:
-                                if j not in self._tidList:
-                                    self._tidList[j] = [self._lno]
-                                else:
-                                    self._tidList[j].append(self._lno)
-                except IOError:
-                    print("File Not Found")
+        self._Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
+        self._lno = len(self._Database)
         self._minSup = self._convert(self._minSupInput)
-        self._recordCandidates((item,) for item in self._tidList)
-        self._tidList = {k: set(v) for k, v in self._tidList.items() if len(v) >= self._minSup}
-
-        # return keys based off the sum of their location appearances in the database
-        _flist = [key for key, value in sorted(self._tidList.items(), key=lambda x: sum(x[1]), reverse=False)]
-        return _flist
+        tidLists = _tidsets.tidLists(self._Database)
+        self._Database = []
+        self._recordCandidates((item,) for item in tidLists)
+        frequent = {item: tids for item, tids in tidLists.items() if len(tids) >= self._minSup}
+        del tidLists
+        # the tidsets are stored as sets or as bitsets (see PAMI.frequentPattern._tidsets), whichever is
+        # expected to be faster for this database
+        self._bitsets = _tidsets.preferBitsets([len(tids) for tids in frequent.values()], self._lno)
+        self._tidList, self._size = _tidsets.vertical(frequent, self._lno, self._bitsets)
+        size = self._size
+        nodes = [(item, tids, size(tids)) for item, tids in self._tidList.items()]
+        nodes.sort(key=lambda node: node[2])
+        return nodes
 
     def _calculate(self, tidSet):
         """
 
         To calculate the hashcode of pattern
 
-        :param tidSet: the timestamps of a pattern
-        :type tidSet: list
+        :param tidSet: the transactions of a pattern
+        :type tidSet: set or int
         :rtype: int
         """
 
-        return abs(sum(tidSet)) % self._tableSize
+        return hash(tidSet) if self._bitsets else sum(tidSet)
 
     def _contains(self, itemSet, value, hashcode):
         """
 
-        Check for the closed property(patterns with same support) by checking the hashcode(sum of timestamps),
-        if hashcode key in hashing dict is none then returns a false, else returns with true.
+        Check for the closed property: a pattern is not closed if a pattern found earlier holds all of its items
+        and has the same support. Such a pattern occurs in the same transactions, therefore it has the same
+        hashcode.
 
         :param itemSet: frequent pattern
         :type itemSet: list
         :param value: support of the pattern
         :type value: int
-        :param hashcode: calculated from the timestamps of pattern
+        :param hashcode: calculated from the transactions of the pattern
         :type hashcode: int
+        :return: True if a superset with the same support was found earlier
+        :rtype: bool
         """
-        if self._hashing.get(hashcode) is None:
-            return False
-        for i in self._hashing[hashcode]:
-            itemSetx = i
-            if value == self._hashing[hashcode][itemSetx] and set(itemSetx).issuperset(itemSet):
+        for other, support in self._hashing.get(hashcode, ()):
+            if support == value and other.issuperset(itemSet):
                 return True
         return False
 
-    def _save(self, prefix, suffix, tidSetx):
+    def _save(self, itemSet, tidSet, support):
         """
 
-        Check for the closed property (patterns with same support), if found deletes the subsets and stores
-        supersets and also saves the patterns that satisfy the closed property
+        Saves the pattern if it is closed, that is, if no superset with the same support was found earlier.
 
-        :param prefix: the prefix of a pattern
-        :type prefix: frequent item or pattern
-        :param suffix: the suffix of a patterns
-        :type suffix: list
-        :param tidSetx: the timestamp of a patterns
-        :type tidSetx: list
+        :param itemSet: the items of the pattern
+        :type itemSet: list
+        :param tidSet: the transactions of the pattern
+        :type tidSet: set or int
+        :param support: the number of transactions of the pattern
+        :type support: int
         """
-        self._recordCandidate(tuple(prefix or []) + tuple(suffix))
-        if prefix is None:
-            prefix = suffix
-        else:
-            prefix = prefix + suffix
-        prefix = list(set(prefix))
-        prefix.sort()
-        val = len(tidSetx)
-        if val >= self._minSup:
-            hashcode = self._calculate(tidSetx)
-            if self._contains(prefix, val, hashcode) is False:
-                sample = str()
-                for i in prefix:
-                    sample = sample + i + "\t"
-                self._itemSetCount += 1
-                self._finalPatterns[sample] = val
-            if hashcode not in self._hashing:
-                self._hashing[hashcode] = {tuple(prefix): val}
-            else:
-                self._hashing[hashcode][tuple(prefix)] = val
-
-    def _processEquivalenceClass(self, prefix, itemSets, tidSets):
-        """
-
-        Equivalence class is followed  and check for the patterns which satisfies frequent properties.
-
-        :param prefix:  main equivalence prefix
-        :type prefix: frequent item or pattern
-        :param itemSets: patterns which are items combined with prefix and satisfying the minSup
-        :type itemSets: list
-        :param tidSets: timestamps of the items in the argument itemSets
-        :type tidSets: list
-        """
-        if len(itemSets) == 1:
-            i = itemSets[0]
-            tidI = tidSets[0]
-            self._save(prefix, [i], tidI)
+        hashcode = self._calculate(tidSet)
+        if self._contains(itemSet, support, hashcode):
             return
-        if len(itemSets) == 2:
-            itemX = itemSets[0]
-            tidSetX = tidSets[0]
-            itemY = itemSets[1]
-            tidSetY = tidSets[1]
-            # y1 = list(set(tidSetX).intersection(tidSetY))
-            self._recordCandidate(tuple(prefix or []) + (itemX, itemY))
-            y1 = tidSetX.intersection(tidSetY)
-            if len(y1) >= self._minSup:
-                suffix = []
-                suffix += [itemX, itemY]
-                suffix = list(set(suffix))
-                self._save(prefix, suffix, y1)
-            if len(y1) != len(tidSetX):
-                self._save(prefix, [itemX], tidSetX)
-            if len(y1) != len(tidSetY):
-                self._save(prefix, [itemX], tidSetY)
-            return
-        for i in range(len(itemSets)):
-            itemX = itemSets[i]
-            if itemX is None:
+        self._hashing.setdefault(hashcode, []).append((frozenset(itemSet), support))
+        self._itemSetCount += 1
+        self._finalPatterns["".join([item + "\t" for item in sorted(itemSet)])] = support
+
+    def _processEquivalenceClass(self, prefix, nodes):
+        """
+
+        The CHARM-EXTEND step. Every node of an equivalence class stands for the pattern made of the prefix and
+        the item of the node. A node is combined with each of the nodes after it, and the transactions of the two
+        decide what happens (the four properties of CHARM; the nodes are in increasing order of support, which
+        leaves three of them):
+
+        1. the same transactions: the other item joins the pattern, and its node is removed from the class,
+           because each closed pattern that holds the other item holds this pattern as well.
+        2. the transactions of the pattern are a part of the transactions of the other node: the other item joins
+           the pattern, because it occurs wherever the pattern occurs.
+        3. otherwise: the two make a new node in the equivalence class of the pattern, if it is frequent.
+
+        The equivalence class of the pattern is mined first, and the pattern is then saved if it is closed.
+
+        :param prefix: the items shared by the patterns of this equivalence class
+        :type prefix: list
+        :param nodes: the nodes of the class as (item, tidset, support), in increasing order of support
+        :type nodes: list
+        """
+        size = self._size
+        minSup = self._minSup
+        record = self._recordCandidate
+        removed = set()
+        for i in range(len(nodes)):
+            if i in removed:
                 continue
-            tidSetX = tidSets[i]
-            classItemSets = []
-            classTidSets = []
-            itemSetx = [itemX]
-            for j in range(i + 1, len(itemSets)):
-                itemY = itemSets[j]
-                if itemY is None:
+            itemX, tidSetX, supportX = nodes[i]
+            itemSetX = prefix + [itemX]
+            classNodes = []
+            for j in range(i + 1, len(nodes)):
+                if j in removed:
                     continue
-                tidSetY = tidSets[j]
-                self._recordCandidate(tuple(prefix or []) + (itemX, itemY))
-                y = tidSetX.intersection(tidSetY)
-                if len(y) < self._minSup:
+                itemY, tidSetY, supportY = nodes[j]
+                record(tuple(itemSetX) + (itemY,))
+                y = tidSetX & tidSetY
+                supportXY = size(y)
+                if supportXY < minSup:
                     continue
-                if len(tidSetX) == len(tidSetY) and len(y) == len(tidSetX):
-                    itemSets.insert(j, None)
-                    tidSets.insert(j, None)
-                    itemSetx.append(itemY)
-                elif len(tidSetY) > len(tidSetX) == len(y):
-                    itemSetx.append(itemY)
-                elif len(tidSetX) > len(tidSetY) and len(y) == len(tidSetY):
-                    itemSets.insert(j, None)
-                    tidSets.insert(j, None)
-                    classItemSets.append(itemY)
-                    classTidSets.append(y)
+                if supportXY == supportX:
+                    itemSetX.append(itemY)
+                    if supportXY == supportY:
+                        removed.add(j)
                 else:
-                    classItemSets.append(itemY)
-                    classTidSets.append(y)
-            if len(classItemSets):
-                newPrefix = list(set(itemSetx)) + prefix
-                self._processEquivalenceClass(newPrefix, classItemSets, classTidSets)
-                self._save(prefix, list(set(itemSetx)), tidSetX)
+                    classNodes.append((itemY, y, supportXY))
+            if classNodes:
+                classNodes.sort(key=lambda node: node[2])
+                self._processEquivalenceClass(itemSetX, classNodes)
+            self._save(itemSetX, tidSetX, supportX)
 
     @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
     def startMine(self):
@@ -397,41 +334,13 @@ class CHARM(CandidatePatternsMixin, _ab._frequentPatterns):
         """
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
-        _plist = self._creatingItemsets()
+        nodes = self._creatingItemsets()
         self._finalPatterns = {}
         self._hashing = {}
-        for i in range(len(_plist)):
-            itemX = _plist[i]
-            if itemX is None:
-                continue
-            tidSetx = self._tidList[itemX]
-            itemSetx = [itemX]
-            itemSets = []
-            tidSets = []
-            for j in range(i + 1, len(_plist)):
-                itemY = _plist[j]
-                if itemY is None:
-                    continue
-                tidSetY = self._tidList[itemY]
-                self._recordCandidate((itemX, itemY))
-                y1 = tidSetx.intersection(tidSetY)
-                if len(y1) < self._minSup:
-                    continue
-                if len(tidSetx) == len(tidSetY) and len(y1) == len(tidSetx):
-                    _plist.insert(j, None)
-                    itemSetx.append(itemY)
-                elif len(tidSetY) > len(tidSetx) == len(y1):
-                    itemSetx.append(itemY)
-                elif len(tidSetx) > len(tidSetY) and len(y1) == len(tidSetY):
-                    _plist.insert(j, None)
-                    itemSets.append(itemY)
-                    tidSets.append(y1)
-                else:
-                    itemSets.append(itemY)
-                    tidSets.append(y1)
-            if len(itemSets) > 0:
-                self._processEquivalenceClass(itemSetx, itemSets, tidSets)
-            self._save(None, itemSetx, tidSetx)
+        self._itemSetCount = 0
+        self._processEquivalenceClass([], nodes)
+        self._tidList = {}
+        self._hashing = {}
         print("Closed Frequent patterns were generated successfully using CHARM algorithm")
         self._endTime = _ab._time.time()
         _process = _ab._psutil.Process(_ab._os.getpid())
@@ -492,14 +401,19 @@ class CHARM(CandidatePatternsMixin, _ab._frequentPatterns):
 
         return dataframe
 
-    def save(self, outFile):
+    def save(self, outFile, fileFormat="csv"):
         """
 
         Complete set of frequent patterns will be loaded in to an output file
 
         :param outFile: name of the output file
         :type outFile: csvfile
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self._oFile = outFile
         writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():
@@ -534,7 +448,6 @@ if __name__ == "__main__":
             _ap = CHARM(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4])
         if len(_ab._sys.argv) == 4:
             _ap = CHARM(_ab._sys.argv[1], _ab._sys.argv[3])
-        _ap.mine()
         _ap.mine()
         print("Total number of Closed Frequent Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])

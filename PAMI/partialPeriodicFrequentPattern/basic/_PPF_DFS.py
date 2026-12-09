@@ -16,7 +16,7 @@
 #
 #     obj.save(oFile)
 #
-#     Df = obj.getPatternInDataFrame()
+#     Df = obj.getPatternsAsDataFrame()
 #
 #     memUSS = obj.getMemoryUSS()
 #
@@ -159,7 +159,7 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
 
             obj.save(oFile)
 
-            Df = obj.getPatternInDataFrame()
+            Df = obj.getPatternsAsDataFrame()
 
             memUSS = obj.getMemoryUSS()
 

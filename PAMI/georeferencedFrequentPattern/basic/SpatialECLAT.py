@@ -55,6 +55,7 @@ from deprecated import deprecated
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
 
 
 class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
@@ -215,7 +216,7 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
 
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
-                data = _ab._urlopen(self._iFile)
+                data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._sep)]
@@ -224,7 +225,7 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
                         self._Database.append(temp)
             else:
                 try:
-                    with open(self._iFile, 'r', encoding='utf-8') as f:
+                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
@@ -277,7 +278,7 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
 
         if isinstance(self._nFile, str):
             if _ab._validators.url(self._nFile):
-                data = _ab._urlopen(self._nFile)
+                data = _dbIO.openUrl(self._nFile, self._sep)
                 for line in data:
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._sep)]
@@ -289,7 +290,7 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
                     self._NeighboursMap[temp[0]] = neighbours
             else:
                 try:
-                    with open(self._nFile, 'r', encoding='utf-8') as f:
+                    with _dbIO.openDatabase(self._nFile, self._sep) as f:
                         for line in f:
                             parts = [i.rstrip() for i in line.strip().split(self._sep)]
                             parts = [x for x in parts if x]
@@ -442,13 +443,18 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
             data.append([pat.strip(), b])
         return _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
 
-    def save(self, outFile):
+    def save(self, outFile, fileFormat="csv"):
         """
         Complete set of frequent patterns will be loaded in to a output file
 
         :param outFile: name of the output file
         :type outFile: str
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self._oFile = outFile
         with open(self._oFile, 'w+', encoding='utf-8') as writer:
             for x, y in self._finalPatterns.items():

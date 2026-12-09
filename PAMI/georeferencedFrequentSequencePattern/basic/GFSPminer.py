@@ -62,6 +62,7 @@ sys.setrecursionlimit(10000)
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
 
 
 class GFSPminer(CandidatePatternsMixin, _ab._GeorefarencedFequentialPatterns):
@@ -264,7 +265,7 @@ class GFSPminer(CandidatePatternsMixin, _ab._GeorefarencedFequentialPatterns):
             self._Database.append(addList)
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
-                data = _ab._urlopen(self._iFile)
+                data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line.strip()
                     line = line.decode("utf-8")
@@ -274,7 +275,7 @@ class GFSPminer(CandidatePatternsMixin, _ab._GeorefarencedFequentialPatterns):
                     self._Database.append(temp)
             else:
                 try:
-                    with open(self._iFile, 'r', encoding='utf-8') as f:
+                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             line.strip()
                             temp = [i.rstrip() for i in line.split('-1')]
@@ -338,7 +339,7 @@ class GFSPminer(CandidatePatternsMixin, _ab._GeorefarencedFequentialPatterns):
             # print(self.Database)
         if isinstance(self._nFile, str):
             if _ab._validators.url(self._nFile):
-                data = _ab._urlopen(self._nFile)
+                data = _dbIO.openUrl(self._nFile, self._sep)
                 for line in data:
                     line.strip()
                     line = line.decode("utf-8")
@@ -347,7 +348,7 @@ class GFSPminer(CandidatePatternsMixin, _ab._GeorefarencedFequentialPatterns):
                     self._NeighboursMap[temp[0]] = temp[1:]
             else:
                 try:
-                    with open(self._nFile, 'r', encoding='utf-8') as f:
+                    with _dbIO.openDatabase(self._nFile, self._sep) as f:
                         for line in f:
                             line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
@@ -1120,13 +1121,18 @@ class GFSPminer(CandidatePatternsMixin, _ab._GeorefarencedFequentialPatterns):
             dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataFrame
 
-    def save(self, outFile):
+    def save(self, outFile, fileFormat="csv"):
         """
         Complete set of frequent patterns will be loaded in to an output file
 
         :param outFile: name of the output file
         :type outFile: csv file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self._oFile = outFile
         writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():

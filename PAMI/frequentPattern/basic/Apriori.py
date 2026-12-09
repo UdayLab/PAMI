@@ -18,7 +18,7 @@
 #
 #             obj.save(oFile)
 #
-#             Df = obj.getPatternInDataFrame()
+#             Df = obj.getPatternsAsDataFrame()
 #
 #             memUSS = obj.getMemoryUSS()
 #
@@ -57,6 +57,7 @@ from deprecated import deprecated
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
 
 
 class Apriori(CandidatePatternsMixin, _ab._frequentPatterns):
@@ -68,8 +69,8 @@ class Apriori(CandidatePatternsMixin, _ab._frequentPatterns):
     :**Reference**:  Agrawal, R., Imieli ́nski, T., Swami, A.: Mining association rules between sets of items in large databases.
                      In: SIGMOD. pp. 207–216 (1993), https://doi.org/10.1145/170035.170072
 
-    :**Parameters**:    - **iFile** (*str or URL or dataFrame*) -- *Name of the Input file to mine complete set of frequent patterns.*
-                        - **oFile** (*str*) -- *Name of the output file to store complete set of frequent patterns.*
+    :**Parameters**:    - **iFile** (*str or URL or dataFrame*) -- *Name of the Input file to mine complete set of frequent patterns. The format of the file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from its extension.*
+                        - **oFile** (*str*) -- *Name of the output file to store complete set of frequent patterns. The format of the file is chosen with the fileFormat parameter of save(); the default format is csv.*
                         - **minSup** (*int or float or str*) -- *The user can specify minSup either in count or proportion of database size. If the program detects the data type of minSup is integer, then it treats minSup is expressed in count. Otherwise, it will be treated as float.*
                         - **sep** (*str*) -- *This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.*
 
@@ -118,7 +119,7 @@ class Apriori(CandidatePatternsMixin, _ab._frequentPatterns):
 
             obj.save(oFile)
 
-            Df = obj.getPatternInDataFrame()
+            Df = obj.getPatternsAsDataFrame()
 
             memUSS = obj.getMemoryUSS()
 
@@ -152,39 +153,12 @@ class Apriori(CandidatePatternsMixin, _ab._frequentPatterns):
 
     def _creatingItemSets(self) -> None:
         """
-        Storing the complete transactions of the database/input file in a database variable
+        Storing the complete transactions of the database/input file in a database variable.
+
+        The input can be a dataframe, a URL or a file. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx)
+        is detected from its extension. A file with any other extension is read as a text file.
         """
-        self._Database = []
-        if isinstance(self._iFile, _ab._pd.DataFrame):
-            #temp = []
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                self._Database = self._iFile['Transactions'].tolist()
-                self._Database = [x.split(self._sep) for x in self._Database]
-            else:
-                print("The column name should be Transactions and each line should be separated by tab space or a seperator specified by the user")
-        if isinstance(self._iFile, str):
-            if _ab._validators.url(self._iFile):
-                data = _ab._urlopen(self._iFile)
-                for line in data:
-                    line.strip()
-                    line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self._sep)]
-                    temp = [x for x in temp if x]
-                    self._Database.append(set(temp))
-            else:
-                try:
-                    with open(self._iFile, 'r', encoding='utf-8') as f:
-                        for line in f:
-                            line.strip()
-                            temp = [i.rstrip() for i in line.split(self._sep)]
-                            temp = [x for x in temp if x]
-                            self._Database.append(set(temp))
-                except IOError:
-                    print("File Not Found")
-                    quit()
+        self._Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
 
     def _convert(self, value: Union[int, float, str]) -> Union[int, float]:
         """
@@ -234,15 +208,16 @@ class Apriori(CandidatePatternsMixin, _ab._frequentPatterns):
 
         self._minSup = self._convert(self._minSupInput)
 
-        items = {}
-        index = 0
-        for line in self._Database:
+        tids = {}
+        for index, line in enumerate(self._Database):
             for item in line:
-                if tuple([item]) in items:
-                    items[tuple([item])].append(index)
+                if item in tids:
+                    tids[item].append(index)
                 else:
-                    items[tuple([item])] = [index]
-            index += 1
+                    tids[item] = [index]
+        index = len(self._Database)
+        items = {(item,): tidList for item, tidList in tids.items()}
+        del tids
 
         # sort by length in descending order
         items = dict(sorted(items.items(), key=lambda x: len(x[1]), reverse=True))
@@ -376,27 +351,19 @@ class Apriori(CandidatePatternsMixin, _ab._frequentPatterns):
 
         return dataFrame
 
-    def save(self, oFile: str, seperator = "\t" ) -> None:
+    def save(self, oFile: str, seperator = "\t", fileFormat = "csv") -> None:
         """
-
         Complete set of frequent patterns will be loaded in to an output file
 
         :param oFile: name of the output file
-        :type oFile: csvfile
-        :param seperator: variable to store separator value
-        :type seperator: string
+        :type oFile: str
+        :param seperator: separator of the items of a pattern in a csv, tsv or txt file. The default separator is tab space.
+        :type seperator: str
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default format is csv.
+        :type fileFormat: str
         :return: None
         """
-
-        # self._oFile = oFile
-        # writer = open(self._oFile, 'w+')
-        # for x, y in self._finalPatterns.items():
-        #     patternsAndSupport = x.strip() + ":" + str(y[0])
-        #     writer.write("%s \n" % patternsAndSupport)
-        with open(oFile, 'w') as f:
-            for x, y in self._finalPatterns.items():
-                x = seperator.join(x)
-                f.write(f"{x}:{y}\n")
+        _dbIO.savePatterns(self._finalPatterns, oFile, fileFormat, seperator)
 
     def getPatterns(self) -> Dict[str, int]:
         """

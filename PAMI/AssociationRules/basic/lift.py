@@ -14,7 +14,7 @@
 #
 #             obj.save(oFile)
 #
-#             Df = obj.getPatternsAsDataFrame()
+#             Df = obj.getAssociationRulesAsDataFrame()
 #
 #             memUSS = obj.getMemoryUSS()
 #
@@ -62,6 +62,7 @@ import os, time, psutil, pandas as pd, validators, urllib.request as urlopen
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
 
 
 class lift(CandidatePatternsMixin):
@@ -119,7 +120,7 @@ class lift(CandidatePatternsMixin):
 
             obj.save(oFile)
 
-            Df = obj.getPatternsAsDataFrame()
+            Df = obj.getAssociationRulesAsDataFrame()
 
             memUSS = obj.getMemoryUSS()
 
@@ -183,9 +184,9 @@ class lift(CandidatePatternsMixin):
     def _count_db_lines(self) -> int:
         if not self._dbFile:  # caller didn't supply
             return 0
-        fh = (urlopen.urlopen(self._dbFile)
+        fh = (_dbIO.openUrl(self._dbFile, self._sep)
               if validators.url(self._dbFile)
-              else open(self._dbFile, encoding='utf-8'))
+              else _dbIO.openDatabase(self._dbFile, self._sep))
         with fh:
             return sum(1 for ln in fh if ln.strip())
 
@@ -201,9 +202,9 @@ class lift(CandidatePatternsMixin):
 
         # ▲ File / URL ---------------------------------------------------
         else:
-            fh = (urlopen.urlopen(self._iFile)
+            fh = (_dbIO.openUrl(self._iFile, self._sep)
                   if validators.url(self._iFile)
-                  else open(self._iFile, encoding='utf-8'))
+                  else _dbIO.openDatabase(self._iFile, self._sep))
             with fh:
                 for line in fh:
                     line = line.decode() if not isinstance(line, str) else line
@@ -285,7 +286,10 @@ class lift(CandidatePatternsMixin):
                 for a, c, s, l in self._associationRules]
         return pd.DataFrame(rows)
 
-    def save(self, outFile: str):
+    def save(self, outFile: str, fileFormat: str = "csv"):
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveTable(self.getAssociationRulesAsDataFrame(), outFile, fileFormat)
+            return
         with open(outFile, 'w', encoding='utf-8') as f:
             f.write(f"Antecedent{self._sep}Consequent{self._sep}Support{self._sep}Lift\n")
             for a, c, s, l in self._associationRules:

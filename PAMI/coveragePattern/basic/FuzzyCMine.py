@@ -8,6 +8,7 @@ import psutil
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI.coveragePattern.basic.abstract import _coveragePatterns
+from PAMI import _databaseIO as _dbIO
 
 
 def _degree(value):
@@ -35,7 +36,7 @@ class FuzzyCMine(CandidatePatternsMixin, _coveragePatterns):
                 index=False, name=None
             )
             return
-        with open(self._iFile, encoding='utf-8') as source:
+        with _dbIO.openDatabase(self._iFile, self._sep) as source:
             for line in source:
                 row = line.rstrip('\r\n')
                 if row in ('', ':'):
@@ -99,7 +100,10 @@ class FuzzyCMine(CandidatePatternsMixin, _coveragePatterns):
     def getPatternsAsDataFrame(self):
         return pd.DataFrame(self._finalPatterns.items(), columns=['Patterns', 'Coverage'])
 
-    def save(self, oFile):
+    def save(self, oFile, fileFormat="csv"):
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), oFile, fileFormat)
+            return
         with open(oFile, 'w', encoding='utf-8') as output:
             for pattern, coverage in self._finalPatterns.items():
                 output.write(f"{self._sep.join(pattern)}:{coverage}\n")

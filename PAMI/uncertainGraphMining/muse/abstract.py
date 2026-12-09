@@ -29,7 +29,7 @@ class _MUSE(ABC):
             pass
 
         @abstractmethod
-        def save(self, oFile):
+        def save(self, oFile, fileFormat="csv"):
             """
             Write the result of the muse algorithm to a file.
             :param oFile: Path to the output file.

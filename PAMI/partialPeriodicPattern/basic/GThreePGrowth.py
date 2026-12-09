@@ -15,7 +15,7 @@
 #
 #     obj.save(oFile)
 #
-#     Df = obj.getPatternInDf()
+#     Df = obj.getPatternsAsDataFrame()
 #
 #     memUSS = obj.getMemoryUSS()
 #
@@ -55,6 +55,7 @@ from typing import List, Dict, Tuple, Set, Union, Any, Generator
 import validators as _validators
 from urllib.request import urlopen as _urlopen
 import sys as _sys
+from PAMI import _databaseIO as _dbIO
 
 _minPS = float()
 _period = float()
@@ -395,7 +396,7 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
 
             obj.save(oFile)
 
-            Df = obj.getPatternInDf()
+            Df = obj.getPatternsAsDataFrame()
 
             memUSS = obj.getMemoryUSS()
 
@@ -452,7 +453,7 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
             # print(self.Database)
         if isinstance(self._iFile, str):
             if _validators.url(self._iFile):
-                data = _urlopen(self._iFile)
+                data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line.strip()
                     line = line.decode("utf-8")
@@ -462,7 +463,7 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
                 self._lno = len(self._Database)
             else:
                 try:
-                    with open(self._iFile, 'r', encoding='utf-8') as f:
+                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
@@ -655,12 +656,17 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
             dataFrame = _abstract._pd.DataFrame(data, columns=['Patterns', 'periodicSupport'])
         return dataFrame
 
-    def save(self, outFile: str):
+    def save(self, outFile: str, fileFormat: str = "csv"):
         """Complete set of frequent patterns will be loaded in to an output file
 
         :param outFile: name of the output file
         :type outFile: csv file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self._oFile = outFile
         writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():

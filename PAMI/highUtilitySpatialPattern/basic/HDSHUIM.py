@@ -57,6 +57,7 @@ Copyright (C)  2021 Rage Uday Kiran
 from PAMI.highUtilitySpatialPattern.basic import abstract as _ab
 from typing import List, Dict, Tuple, Set, Union, Any, Generator
 from deprecated import deprecated
+from PAMI import _databaseIO as _dbIO
 
 class _Element:
     """
@@ -306,6 +307,20 @@ class HDSHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
         self._neighbors = {}
         self._finalPatterns = {}
 
+    @staticmethod
+    def _itemKey(item):
+        """
+        A key that orders the names of the items: numbers first, by their value, then the other names as text
+
+        :param item: name of an item
+        :return: the key of the item
+        :rtype: tuple
+        """
+        try:
+            return 0, int(item), ''
+        except (TypeError, ValueError):
+            return 1, 0, str(item)
+
     def _compareItems(self, o1: Any, o2: Any) -> int:
         """
         A Function that sort all FFI-list in ascending order of Support
@@ -324,7 +339,8 @@ class HDSHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
         """
         compare = self._mapOfPMU[o1.item] - self._mapOfPMU[o2.item]
         if compare == 0:
-            return int(o1.item) - int(o2.item)
+            key1, key2 = self._itemKey(o1.item), self._itemKey(o2.item)
+            return (key1 > key2) - (key1 < key2)
         else:
             return compare
 
@@ -345,7 +361,7 @@ class HDSHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
         self._resetCandidatePatterns()
         minUtil = self._minUtil
         self._startTime = _ab._time.time()
-        with open(self._nFile, 'r') as file1:
+        with _dbIO.openDatabase(self._nFile, self._sep) as file1:
             for line in file1:
                 line = line.split("\n")[0]
                 parts = line.split(self._sep)
@@ -355,7 +371,7 @@ class HDSHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
                 for i in range(1, len(parts)):
                     neigh1.append(parts[i])
                 self._neighbors[item] = set(neigh1)
-        with open(self._iFile, 'r') as file:
+        with _dbIO.openDatabase(self._iFile, self._sep) as file:
             for line in file:
                 parts = line.split(":")
                 itemString = (parts[0].split("\n")[0]).split(self._sep)
@@ -391,7 +407,7 @@ class HDSHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
                 listOfCUList.append(uList)
         listOfCUList.sort(key=_ab._functools.cmp_to_key(self._compareItems))
         ts = 1
-        with open(self._iFile, 'r') as file:
+        with _dbIO.openDatabase(self._iFile, self._sep) as file:
             for line in file:
                 parts = line.split(":")
                 items = (parts[0].split("\n")[0]).split(self._sep)
@@ -696,14 +712,19 @@ class HDSHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
         """
         return self._finalPatterns
 
-    def save(self, outFile: str) -> None:
+    def save(self, outFile: str, fileFormat: str = "csv") -> None:
         """
         Complete set of frequent patterns will be loaded in to an output file
 
         :param outFile: name of the output file
         :type outFile: csv file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         :return: None
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self.oFile = outFile
         writer = open(self.oFile, 'w+')
         for x, y in self._finalPatterns.items():

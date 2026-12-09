@@ -57,6 +57,7 @@ from typing import List, Dict, Tuple, Set, Union, Any, Generator, Optional, Type
 from functools import cmp_to_key as _cmpToKey
 import pandas as pd
 from deprecated import deprecated
+from PAMI import _databaseIO as _dbIO
 
 
 class _Transaction:
@@ -221,7 +222,7 @@ class _Dataset:
         self.cnt = 1
         self.sep = sep
         self.transactions = []
-        with open(datasetpath, 'r') as f:
+        with _dbIO.openDatabase(datasetpath, sep) as f:
             lines = f.readlines()
             for line in lines:
                 self.transactions.append(self.createTransaction(line))
@@ -484,7 +485,7 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
         self._patternCount = 0
         self._finalPatterns = {}
         self._dataset = _Dataset(self._iFile, self._sep)
-        with open(self._nFile, 'r') as o:
+        with _dbIO.openDatabase(self._nFile, self._sep) as o:
             lines = o.readlines()
             for line in lines:
                 line = line.split("\n")[0]
@@ -640,7 +641,7 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
         :return: None
         """
         for i in range(j + 1, len(itemsToKeep)):
-            item = itemsToKeepi
+            item = itemsToKeep[i]
             self._utilityBinArrayLU[item] = 0
             self._utilityBinArraySU[item] = 0
         for transaction in transactionsPe:
@@ -863,16 +864,21 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
         """
         return self._finalPatterns
 
-    def save(self, outFile: str) -> None:
+    def save(self, outFile: str, fileFormat: str = "csv") -> None:
         """
         Complete set of patterns will be loaded in to an output file
 
         :param outFile: name of the output file
 
         :type outFile: csv file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
 
         :return: None
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self._oFile = outFile
         writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():

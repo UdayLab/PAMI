@@ -55,6 +55,7 @@ Copyright (C)  2021 Rage Uday Kiran
 from PAMI.highUtilityGeoreferencedFrequentPattern.basic import abstract as _ab
 from functools import cmp_to_key as _comToKey
 from deprecated import deprecated
+from PAMI import _databaseIO as _dbIO
 
 class _Transaction:
     """
@@ -246,7 +247,7 @@ class _Dataset:
                 self.transactions.append(self.createTransaction(data[k], utilities[k], utilitySum[k], pmuString[k]))
         if isinstance(datasetPath, str):
             if _ab._validators.url(datasetPath):
-                data = _ab._urlopen(datasetPath)
+                data = _dbIO.openUrl(datasetPath, self.sep)
                 for line in data:
                     line = line.decode("utf-8")
                     trans_list = line.strip().split(':')
@@ -261,7 +262,7 @@ class _Dataset:
                     self.transactions.append(self.createTransaction(itemsString, utilityString, transactionUtility, pmuString))
             else:
                 try:
-                    with open(datasetPath, 'r', encoding='utf-8') as f:
+                    with _dbIO.openDatabase(datasetPath, self.sep) as f:
                         for line in f:
                             trans_list = line.strip().split(':')
                             transactionUtility = int(trans_list[1])
@@ -552,7 +553,7 @@ class SHUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
         self._singleItemSetsUtility = _ab._defaultdict(int)
         self._minUtil = int(self._minUtil)
         self._minSup = self._convert(self._minSup)
-        with open(self._nFile, 'r') as o:
+        with _dbIO.openDatabase(self._nFile, self._sep) as o:
             lines = o.readlines()
             for line in lines:
                 line = line.split("\n")[0]
@@ -947,13 +948,18 @@ class SHUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
         """
         return self._finalPatterns
 
-    def save(self, outFile):
+    def save(self, outFile, fileFormat="csv"):
         """
         Complete set of patterns will be loaded in to an output file
 
         :param outFile: name of the output file
         :type outFile: csv file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self.oFile = outFile
         writer = open(self.oFile, 'w+')
         for x, y in self._finalPatterns.items():

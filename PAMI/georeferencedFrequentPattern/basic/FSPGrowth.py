@@ -52,6 +52,7 @@ Copyright (C)  2021 Rage Uday Kiran
 from PAMI.georeferencedFrequentPattern.basic import abstract as _ab
 from typing import List, Dict, Union
 from deprecated import deprecated
+from PAMI import _databaseIO as _dbIO
 
 
 class _FPNode:
@@ -291,7 +292,7 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
 
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
-                data = _ab._urlopen(self._iFile)
+                data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line = line.decode("utf-8")
                     transaction = self._split_line(line)
@@ -299,7 +300,7 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
                         self._Database.append(self._dedupe_transaction(transaction))
             else:
                 try:
-                    with open(self._iFile, "r", encoding="utf-8") as f:
+                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             transaction = self._split_line(line)
                             if transaction:
@@ -343,7 +344,7 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
 
         if isinstance(self._nFile, str):
             if _ab._validators.url(self._nFile):
-                data = _ab._urlopen(self._nFile)
+                data = _dbIO.openUrl(self._nFile, self._sep)
                 for line in data:
                     line = line.decode("utf-8")
                     parts = self._split_line(line)
@@ -356,7 +357,7 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
                     self._NeighboursMap[item] = neigh_set
             else:
                 try:
-                    with open(self._nFile, "r", encoding="utf-8") as f:
+                    with _dbIO.openDatabase(self._nFile, self._sep) as f:
                         for line in f:
                             parts = self._split_line(line)
                             if not parts:
@@ -646,13 +647,18 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
             data.append([pattern.replace("\t", " "), support])
         return _ab._pd.DataFrame(data, columns=["Patterns", "Support"])
 
-    def save(self, oFile):
+    def save(self, oFile, fileFormat="csv"):
         """
         Write the complete set of frequent patterns to an output file.
 
         :param oFile: Name of the output file.
         :type oFile: str
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), oFile, fileFormat)
+            return
         self._oFile = oFile
         with open(self._oFile, "w+", encoding="utf-8") as writer:
             for pattern, support in self._finalPatterns.items():

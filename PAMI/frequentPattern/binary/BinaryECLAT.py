@@ -62,6 +62,8 @@ _ab._sys.setrecursionlimit(20000)
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
+from PAMI.frequentPattern.binary import _bitsets
 
 
 class BinaryECLAT(CandidatePatternsMixin, _ab._frequentPatterns):
@@ -163,16 +165,15 @@ class BinaryECLAT(CandidatePatternsMixin, _ab._frequentPatterns):
     def __init__(self, iFile, minSup, sep="\t") -> None:
         super().__init__(iFile, minSup, sep)
         self._items: List[str] = []
-        self._packed = None          # uint8 bitsets, shape (nWords, nItems); column j is item j
+        self._packed = None          # uint64 bitsets, shape (nItems, nWords); row j is item j
         self._nTransactions = 0
-        self._popcount = None
 
     def _peekHeader(self, path: str) -> bool:
         """
         Returns True if the first line of ``path`` contains non-numeric tokens, in which case it is
         treated as a header row carrying the item names.
         """
-        with open(path, 'r', encoding='utf-8') as f:
+        with _dbIO.openDatabase(path, self._sep) as f:
             first = f.readline().strip()
         if not first:
             return False
@@ -200,10 +201,14 @@ class BinaryECLAT(CandidatePatternsMixin, _ab._frequentPatterns):
     def _creatingItemSets(self) -> None:
         """
         Loads the binary dataset from the supported input forms, stores the item names in ``self._items`` and the
-        bit-packed item columns in ``self._packed`` (column j is the bitset of item j).
+        bit-packed item columns in ``self._packed`` (row j is the bitset of item j).
         """
         matrix = None
         names = None
+
+        if isinstance(self._iFile, str) and not _dbIO.isTextFile(self._iFile):
+            # a parquet, feather, json, jsonl or xlsx file holds the matrix with one column per item
+            self._iFile = _dbIO.readDataFrame(self._iFile)
 
         if isinstance(self._iFile, _np.ndarray):
             matrix = self._iFile
@@ -226,7 +231,7 @@ class BinaryECLAT(CandidatePatternsMixin, _ab._frequentPatterns):
         elif isinstance(self._iFile, str):
             delimiter = None if self._sep in ('\t', ' ', '') else self._sep
             if self._peekHeader(self._iFile):
-                with open(self._iFile, 'r', encoding='utf-8') as f:
+                with _dbIO.openDatabase(self._iFile, self._sep) as f:
                     header = f.readline().strip()
                 names = header.split() if delimiter is None else header.split(delimiter)
                 matrix = _np.loadtxt(self._iFile, delimiter=delimiter, skiprows=1, ndmin=2)
@@ -242,10 +247,10 @@ class BinaryECLAT(CandidatePatternsMixin, _ab._frequentPatterns):
             self._packed = _np.empty((0, 0), dtype=_np.uint8)
             return
 
-        boolMatrix = matrix.astype(bool)
+        boolMatrix = matrix.astype(bool, copy=False)
         self._items = [str(n) for n in names]
         self._nTransactions = boolMatrix.shape[0]
-        self._packed = _np.packbits(boolMatrix, axis=0)
+        self._packed = _bitsets.packItems(boolMatrix)
 
     def _convert(self, value: Union[int, float, str]) -> Union[int, float]:
         """
@@ -283,30 +288,33 @@ class BinaryECLAT(CandidatePatternsMixin, _ab._frequentPatterns):
         AND of the two bitsets. The whole row ``j > i`` is intersected against member ``i`` in a single batched op.
 
         :param indexTuples: sorted integer-id tuples of the class members.
-        :param bitsets: row-major uint8 bitsets, bitsets[i] is the AND of member i's columns.
+        :param bitsets: row-major uint64 bitsets, bitsets[i] is the AND of member i's rows.
         """
+        names = self._items
+        record = self._recordCandidate
         m = len(indexTuples)
         for i in range(m):
             if i + 1 >= m:
                 break
             # Intersect member i with every later member in one vectorised AND + pop-count.
-            self._recordCandidates(tuple(self._items[c] for c in indexTuples[i] + (other[-1],))
-                                   for other in indexTuples[i + 1:])
+            indexI = indexTuples[i]
+            nameI = tuple([names[c] for c in indexI])
+            for other in indexTuples[i + 1:]:
+                record(nameI + (names[other[-1]],))
             candBitsets = bitsets[i + 1:] & bitsets[i]
-            supports = self._popcount[candBitsets].sum(axis=1)
+            supports = _bitsets.supports(candBitsets)
             keep = _np.where(supports >= self._minSup)[0]
             if keep.size == 0:
                 continue
 
             childTuples: List[Tuple[int, ...]] = []
             for pos in keep:
-                j = i + 1 + int(pos)
-                candidate = indexTuples[i] + (indexTuples[j][-1],)
-                childTuples.append(candidate)
-                self._finalPatterns[tuple(self._items[c] for c in candidate)] = int(supports[pos])
+                last = indexTuples[i + 1 + int(pos)][-1]
+                childTuples.append(indexI + (last,))
+                self._finalPatterns[nameI + (names[last],)] = int(supports[pos])
 
             if len(childTuples) > 1:
-                self._recursive(childTuples, candBitsets[keep].copy())
+                self._recursive(childTuples, candBitsets[keep])
 
     def mine(self) -> None:
         """
@@ -318,13 +326,11 @@ class BinaryECLAT(CandidatePatternsMixin, _ab._frequentPatterns):
         self._creatingItemSets()
         self._minSup = self._convert(self._minSup)
 
-        if self._nTransactions == 0 or self._packed.shape[1] == 0:
+        if self._nTransactions == 0 or self._packed.shape[0] == 0:
             self._wrapUp()
             return
 
-        self._popcount = _np.unpackbits(_np.arange(256, dtype=_np.uint8)[:, None], axis=1).sum(axis=1).astype(_np.int64)
-
-        itemSupports = self._popcount[self._packed].sum(axis=0)
+        itemSupports = _bitsets.supports(self._packed)
         self._recordCandidates((item,) for item in self._items)
         frequentCols = _np.where(itemSupports >= self._minSup)[0]
         if frequentCols.size:
@@ -337,7 +343,7 @@ class BinaryECLAT(CandidatePatternsMixin, _ab._frequentPatterns):
             self._finalPatterns[(self._items[c],)] = int(itemSupports[c])
 
         if frequentCols.size > 1:
-            bitsets = self._packed[:, frequentCols].T.copy()
+            bitsets = self._packed[frequentCols]
             self._recursive(indexTuples, bitsets)
 
         self._wrapUp()
@@ -388,7 +394,7 @@ class BinaryECLAT(CandidatePatternsMixin, _ab._frequentPatterns):
                                       columns=['Patterns', 'Support'])
         return dataFrame
 
-    def save(self, oFile: str, seperator="\t") -> None:
+    def save(self, oFile: str, seperator="\t", fileFormat: str = "csv") -> None:
         """
         Complete set of frequent patterns will be loaded in to an output file
 
@@ -396,8 +402,13 @@ class BinaryECLAT(CandidatePatternsMixin, _ab._frequentPatterns):
         :type oFile: csvfile
         :param seperator: variable to store separator value
         :type seperator: string
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         :return: None
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), oFile, fileFormat)
+            return
         with open(oFile, 'w') as f:
             for x, y in self._finalPatterns.items():
                 x = seperator.join(x)

@@ -60,6 +60,7 @@ from deprecated import deprecated
 # import abstract as _ab
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
 
 
 class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
@@ -327,7 +328,7 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                 Database.append(tr)
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
-                data = _ab._urlopen(self._iFile)
+                data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line.strip()
                     line = line.decode("utf-8")
@@ -336,7 +337,7 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                     Database.append(temp)
             else:
                 try:
-                    with open(self._iFile, 'r', encoding='utf-8') as f:
+                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
@@ -397,91 +398,14 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
 
         return newArraysAndItems
 
-    @deprecated("It is recommended to use mine() instead of mine() for mining process")
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self):
         """
         Mining process will start from here
         """
+        self.mine()
 
-        self._resetCandidatePatterns()
-        self._startTime = _ab._time.time()
-        self._finalPatterns = {}
-        ArraysAndItems = self._creatingOneItemSets()
-        candidates = list(ArraysAndItems.keys())
-        candidates = [list(i) for i in candidates]
-        values = list(ArraysAndItems.values())
-
-        values = _ab._cp.array(values)
-        # print(values)
-
-        # print(type(candidates[0]))
-
-        while len(candidates) > 0:
-            newKeys = []
-            for i in range(len(candidates)):
-                for j in range(i+1, len(candidates)):
-                        if candidates[i][:-1] == candidates[j][:-1] and candidates[i][-1] != candidates[j][-1]:
-                            newKeys.append(candidates[i] + candidates[j][-1:])
-                        else:
-                            break
-
-            if len(newKeys) == 0:
-                break
-
-            # print(newKeys)
-
-            self._recordCandidates(tuple(self._rename[x] for x in candidate) for candidate in newKeys)
-            numberOfKeys = len(newKeys)
-            keySize = len(newKeys[0])
-
-            newKeys = _ab._cp.array(newKeys, dtype=_ab._cp.uint32)
-
-            # newKeys = _ab._cp.flatten(newKeys)
-            newKeys = _ab._cp.reshape(newKeys, (numberOfKeys * keySize,))
-
-            support = _ab._cp.zeros(numberOfKeys, dtype=_ab._cp.uint32)
-            period = _ab._cp.zeros(numberOfKeys, dtype=_ab._cp.uint32)
-
-            self.supportAndPeriod((numberOfKeys//32 + 1,), (32,),
-                                    (
-                                        values, self.arraySize,
-                                        newKeys, numberOfKeys, keySize,
-                                        support, period,
-                                        self._maxPer, self._maxTS
-                                    )
-            )
-
-            newKeys = _ab._cp.reshape(newKeys, (numberOfKeys, keySize))
-            newKeys = _ab._cp.asnumpy(newKeys)
-            support = support.get()
-            period = period.get()
-
-            newCandidates = []
-            for i in range(len(newKeys)):
-                # print(newKeys[i], support[i], period[i])
-                if support[i] >= self._minSup and period[i] <= self._maxPer:
-                    newCandidates.append(list(newKeys[i]))
-                    rename = [self._rename[j] for j in newKeys[i]]
-                    rename = "\t".join(rename)
-                    self._finalPatterns[rename] = [support[i], period[i]]
-
-            # print()
-
-            # print(newCandidates)
-
-            candidates = newCandidates
-            
-
-
-        self._endTime = _ab._time.time()
-        process = _ab._psutil.Process(_ab._os.getpid())
-        self._memoryRSS = float()
-        self._memoryUSS = float()
-        self._memoryUSS = process.memory_full_info().uss
-        self._memoryRSS = process.memory_info().rss
-        print("Periodic-Frequent patterns were generated successfully using cuGPFMiner algorithm ")
-
-    def Mine(self):
+    def mine(self):
             """
             Mining process will start from here
             """
@@ -562,6 +486,9 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             self._memoryRSS = process.memory_info().rss
             print("Periodic-Frequent patterns were generated successfully using cuGPFMiner algorithm ")
 
+    # 'Mine' was the original name of this method; kept so that existing code keeps working.
+    Mine = mine
+
     def getMemoryUSS(self):
         """Total amount of USS memory consumed by the mining process will be retrieved from this function
 
@@ -603,12 +530,17 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
         return dataframe
 
-    def save(self, outFile):
+    def save(self, outFile, fileFormat="csv"):
         """Complete set of periodic-frequent patterns will be loaded in to an output file
 
         :param outFile: name of the output file
         :type outFile: csv file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self._oFile = outFile
         writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():

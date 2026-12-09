@@ -31,7 +31,7 @@ from urllib.request import urlopen as _urlopen
 import pycuda.gpuarray as _gpuarray
 import pycuda.autoinit
 import pycuda.driver as _cuda
-from pycuda.compiler import _SourceModule
+from pycuda.compiler import SourceModule as _SourceModule
 
 
 class _frequentPatterns(_ABC):
@@ -122,7 +122,7 @@ class _frequentPatterns(_ABC):
         pass
 
     @_abstractmethod
-    def save(self, oFile):
+    def save(self, oFile, fileFormat="csv"):
         """
         Complete set of periodic-frequent patterns will be saved in to an output file from this function
         :param oFile: Name of the output file
