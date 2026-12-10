@@ -16,7 +16,7 @@
 #
 #             obj.save(oFile)
 #
-#             Df = obj.getPatternInDataFrame()
+#             Df = obj.getPatternsAsDataFrame()
 #
 #             memUSS = obj.getMemoryUSS()
 #
@@ -57,6 +57,8 @@ from deprecated import deprecated
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
+from PAMI import _sparkStorage as _storage
 
 
 class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
@@ -136,7 +138,7 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
     
                 obj.save(oFile)
     
-                Df = obj.getPatternInDataFrame()
+                Df = obj.getPatternsAsDataFrame()
     
                 memUSS = obj.getMemoryUSS()
     
@@ -186,7 +188,7 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
                 self._Database = self._iFile['Transactions'].tolist()
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
-                data = _ab._urlopen(self._iFile)
+                data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line.strip()
                     line = line.decode("utf-8")
@@ -195,7 +197,7 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
                     self._Database.append(temp)
             else:
                 try:
-                    with open(self._iFile, 'r', encoding='utf-8') as f:
+                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
@@ -246,12 +248,22 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
             dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataFrame
 
-    def save(self, outFile):
+    def save(self, outFile, fileFormat="csv"):
         """
         Complete set of frequent patterns will be loaded in to an output file
         :param outFile: name of the output file
         :type outFile: csvfile
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         """
+        if _storage.isRemote(outFile):
+            # a file of HDFS or of an object store (s3a://, abfss://, gs://, ...): written here, then moved there
+            _storage.saveRemote(lambda name: self.save(name, fileFormat), outFile, "parallelApriori")
+            self._oFile = _storage.normalize(outFile)
+            return
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self._oFile = outFile
         writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():
@@ -287,8 +299,11 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
         """
 
         candidates = set()
+        if not isinstance(transaction, (set, frozenset)):
+            transaction = set(transaction)
+        contains = transaction.issuperset  # stops at the first missing item, and builds no set per candidate
         for itemset in candidateItemsets:
-            if set(itemset).issubset(transaction):
+            if contains(itemset):
                 candidates.add((itemset, 1))
         return candidates
 
@@ -381,8 +396,10 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
         self._startTime = _ab._time.time()
 
         # setting SparkConf and SparkContext to process in parallel
-        conf = _ab._SparkConf().setAppName("parallelApriori").setMaster("local[*]")
-        sc = _ab._SparkContext(conf=conf)
+        # The database may be a local file or a file of HDFS or of an object store (s3a://, abfss://, gs://, ...);
+        # see PAMI/_sparkStorage.py. The master is local[*] unless one is configured (spark-submit).
+        self._iFile = _storage.normalize(self._iFile)
+        sc, createdContext = _storage.sparkContext("parallelApriori", None, [self._iFile])
         # sc.addFile("file:///home/hadoopuser/Spark_code/abstract.py")
 
         # read database from iFile
@@ -401,7 +418,8 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
         print("Frequent patterns were generated successfully using Parallel Apriori algorithm")
-        sc.stop()
+        if createdContext:
+            sc.stop()
 
 
 if __name__ == "__main__":
@@ -415,7 +433,7 @@ if __name__ == "__main__":
         _ap.mine()
         _finalPatterns = _ap.getPatterns()
         print("Total number of Frequent Patterns:", len(_finalPatterns))
-        _ap.savePatterns(_ab._sys.argv[2])
+        _ap.save(_ab._sys.argv[2])
         _memUSS = _ap.getMemoryUSS()
         print("Total Memory in USS:", _memUSS)
         _memRSS = _ap.getMemoryRSS()

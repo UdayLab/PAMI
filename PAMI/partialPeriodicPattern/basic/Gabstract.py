@@ -90,7 +90,7 @@ class _partialPeriodicPatterns(_ABC):
         pass
 
     @_abstractmethod
-    def save(self, oFile) -> None:
+    def save(self, oFile, fileFormat="csv") -> None:
         """Complete set of frequent patterns will be saved in to an output file from this function
 
         :param oFile: Name of the output csvFile

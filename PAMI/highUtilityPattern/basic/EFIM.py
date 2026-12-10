@@ -55,6 +55,7 @@ Copyright (C)  2021 Rage Uday Kiran
 from PAMI.highUtilityPattern.basic import abstract as _ab
 from typing import List, Dict, Tuple, Set, Union, Any, Generator
 from deprecated import deprecated
+from PAMI import _databaseIO as _dbIO
 
 
 class _Transaction:
@@ -230,7 +231,7 @@ class _Dataset:
             self.transactions.append(self.createTransaction(data, utilities, transactionUtility))
         if isinstance(datasetPath, str):
             if _ab._validators.url(datasetPath):
-                data = _ab._urlopen(datasetPath)
+                data = _dbIO.openUrl(datasetPath, self.sep)
                 for line in data:
                     line = line.decode("utf-8")
                     trans_list = line.strip().split(':')
@@ -242,7 +243,7 @@ class _Dataset:
                     self.transactions.append(self.createTransaction(itemsString, utilityString, transactionUtility))
             else:
                 try:
-                    with open(datasetPath, 'r', encoding='utf-8') as f:
+                    with _dbIO.openDatabase(datasetPath, self.sep) as f:
                         for line in f:
                             trans_list = line.strip().split(':')
                             transactionUtility = int(trans_list[1])
@@ -799,13 +800,18 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
         """
         return self._finalPatterns
 
-    def save(self, outFile: str) -> None:
+    def save(self, outFile: str, fileFormat: str = "csv") -> None:
         """
         Complete set of frequent patterns will be loaded in to an output file
         :param outFile: name of the output file
         :type outFile: csv file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         :return: None
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self.oFile = outFile
         writer = open(self.oFile, 'w+')
         for x, y in self._finalPatterns.items():

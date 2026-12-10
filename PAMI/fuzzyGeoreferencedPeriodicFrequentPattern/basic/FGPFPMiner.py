@@ -56,6 +56,7 @@ Copyright (C)  2021 Rage Uday Kiran
 
 import PAMI.fuzzyGeoreferencedPeriodicFrequentPattern.basic.abstract as _ab
 from deprecated import deprecated
+from PAMI import _databaseIO as _dbIO
 
 
 class _FFList:
@@ -288,6 +289,20 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         self._tidList = {}
         self._dbLen = 0
 
+    @staticmethod
+    def _itemKey(item):
+        """
+        A key that orders the names of the items: numbers first, by their value, then the other names as text
+
+        :param item: name of an item
+        :return: the key of the item
+        :rtype: tuple
+        """
+        try:
+            return 0, int(item), ''
+        except (TypeError, ValueError):
+            return 1, 0, str(item)
+
     def _compareItems(self, o1, o2) -> int:
         """
         A Function that sort all FFI-list in ascending order of Support
@@ -301,7 +316,8 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         """
         compare = self._mapItemSum[o1.item] - self._mapItemSum[o2.item]
         if compare == 0:
-            return int(o1.item) - int(o2.item)
+            key1, key2 = self._itemKey(o1.item), self._itemKey(o2.item)
+            return (key1 > key2) - (key1 < key2)
         else:
             return compare
 
@@ -341,7 +357,7 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
 
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
-                data = _ab._urlopen(self._iFile)
+                data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line = line.decode("utf-8")
                     line = line.split("\n")[0]
@@ -353,7 +369,7 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                     self._fuzzyValuesDB.append([float(x) for x in quantities])
             else:
                 try:
-                    with open(self._iFile, 'r', encoding='utf-8') as f:
+                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             line = line.split("\n")[0]
                             parts = line.split(":")
@@ -387,7 +403,7 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
 
         if isinstance(self._nFile, str):
             if _ab._validators.url(self._nFile):
-                data = _ab._urlopen(self._nFile)
+                data = _dbIO.openUrl(self._nFile, self._sep)
                 for line in data:
                     line = line.decode("utf-8")
                     line = line.split("\n")[0]
@@ -400,7 +416,7 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                     self._mapItemNeighbours[item] = neigh1
             else:
                 try:
-                    with open(self._nFile, 'r', encoding='utf-8') as f:
+                    with _dbIO.openDatabase(self._nFile, self._sep) as f:
                         for line in f:
                             line = line.split("\n")[0]
                             parts = [i.rstrip() for i in line.split(self._sep)]
@@ -720,13 +736,18 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         """
         return self._finalPeriodicPatterns
 
-    def save(self, outFile):
+    def save(self, outFile, fileFormat="csv"):
         """
         Complete set of frequent patterns will be loaded in to an output file
 
         :param outFile: name of the output file
         :type outFile: csv file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self.oFile = outFile
         keylist = (self._finalPatterns.keys())
         writer = open(self.oFile, 'w+')

@@ -58,6 +58,7 @@ from typing import Dict, List, Tuple, Union, Any
 from deprecated import deprecated
 from itertools import combinations
 import numpy as _np
+from PAMI import _databaseIO as _dbIO
 
 _fp._sys.setrecursionlimit(20000)
 
@@ -72,6 +73,8 @@ class _Node:
                         - **children** (*dict*) -- *child nodes keyed by item.*
     """
 
+    __slots__ = ('item', 'count', 'parent', 'children')
+
     def __init__(self, item, count, parent) -> None:
         self.item = item
         self.count = count
@@ -82,11 +85,12 @@ class _Node:
         """
         Adds (or increments) a child node for ``item`` and returns it.
         """
-        if item not in self.children:
-            self.children[item] = _Node(item, count, self)
+        child = self.children.get(item)
+        if child is None:
+            child = self.children[item] = _Node(item, count, self)
         else:
-            self.children[item].count += count
-        return self.children[item]
+            child.count += count
+        return child
 
     def traverse(self) -> Tuple[List, int]:
         """
@@ -211,7 +215,7 @@ class BinaryFPGrowth(CandidatePatternsMixin, _fp._frequentPatterns):
         """
         Returns True if the first line of ``path`` contains non-numeric tokens (treated as a header of item names).
         """
-        with open(path, 'r', encoding='utf-8') as f:
+        with _dbIO.openDatabase(path, self._sep) as f:
             first = f.readline().strip()
         if not first:
             return False
@@ -244,6 +248,10 @@ class BinaryFPGrowth(CandidatePatternsMixin, _fp._frequentPatterns):
         matrix = None
         names = None
 
+        if isinstance(self._iFile, str) and not _dbIO.isTextFile(self._iFile):
+            # a parquet, feather, json, jsonl or xlsx file holds the matrix with one column per item
+            self._iFile = _dbIO.readDataFrame(self._iFile)
+
         if isinstance(self._iFile, _np.ndarray):
             matrix = self._iFile
             names = ["item" + str(j + 1) for j in range(matrix.shape[1])] if matrix.ndim == 2 else []
@@ -264,7 +272,7 @@ class BinaryFPGrowth(CandidatePatternsMixin, _fp._frequentPatterns):
         elif isinstance(self._iFile, str):
             delimiter = None if self._sep in ('\t', ' ', '') else self._sep
             if self._peekHeader(self._iFile):
-                with open(self._iFile, 'r', encoding='utf-8') as f:
+                with _dbIO.openDatabase(self._iFile, self._sep) as f:
                     header = f.readline().strip()
                 names = header.split() if delimiter is None else header.split(delimiter)
                 matrix = _np.loadtxt(self._iFile, delimiter=delimiter, skiprows=1, ndmin=2)
@@ -279,7 +287,7 @@ class BinaryFPGrowth(CandidatePatternsMixin, _fp._frequentPatterns):
             self._items, self._Database, self._itemSupport, self._nTransactions = [], [], {}, 0
             return
 
-        boolMatrix = matrix.astype(bool)
+        boolMatrix = matrix.astype(bool, copy=False)
         self._items = [str(n) for n in names]
         self._nTransactions = boolMatrix.shape[0]
 
@@ -289,10 +297,10 @@ class BinaryFPGrowth(CandidatePatternsMixin, _fp._frequentPatterns):
         self._itemSupport = {self._items[j]: int(columnSums[j]) for j in range(len(self._items))}
         # Single vectorised pass to split present-item ids per transaction.
         rows, cols = _np.nonzero(boolMatrix)
-        tokens = nameArray[cols]
+        tokens = nameArray[cols].tolist()
         counts = _np.bincount(rows, minlength=self._nTransactions)
-        boundaries = _np.cumsum(counts)[:-1]
-        self._Database = [list(group) for group in _np.split(tokens, boundaries)]
+        boundaries = _np.cumsum(counts).tolist()
+        self._Database = [tokens[start:stop] for start, stop in zip([0] + boundaries[:-1], boundaries)]
 
     def _convert(self, value: Union[int, float, str]) -> Union[int, float]:
         """
@@ -328,9 +336,12 @@ class BinaryFPGrowth(CandidatePatternsMixin, _fp._frequentPatterns):
 
         root = _Node([], 0, None)
         itemNodes = {}
+        key = items.__getitem__
         for line in data:
             currNode = root
-            line = sorted([item for item in line if item in items], key=lambda x: items[x], reverse=True)
+            line = [item for item in line if item in items]
+            if len(line) > 1:
+                line.sort(key=key, reverse=True)
             for item in line:
                 currNode = currNode.addChild(item)
                 if item in itemNodes:
@@ -345,10 +356,8 @@ class BinaryFPGrowth(CandidatePatternsMixin, _fp._frequentPatterns):
         """
         Generates all non-empty combinations of the items of a (single) conditional prefix path.
         """
-        all_combinations_list = []
         for r in range(1, len(arr) + 1):
-            all_combinations_list.extend(combinations(arr, r))
-        return all_combinations_list
+            yield from combinations(arr, r)
 
     def _recursive(self, root, itemNode, minSup, patterns):
         """
@@ -368,8 +377,9 @@ class BinaryFPGrowth(CandidatePatternsMixin, _fp._frequentPatterns):
                 transaction, count = itemNode[item][0].pop().traverse()
                 if len(transaction) == 0:
                     continue
+                suffix = tuple(newRoot.item)
                 for comb in self._all_combinations(transaction):
-                    self._finalPatterns[tuple(list(comb) + newRoot.item)] = count
+                    self._finalPatterns[comb + suffix] = count
 
             itemCount = {}
             transactions = {}
@@ -377,10 +387,11 @@ class BinaryFPGrowth(CandidatePatternsMixin, _fp._frequentPatterns):
                 transaction, count = node.traverse()
                 if len(transaction) == 0:
                     continue
-                if tuple(transaction) in transactions:
-                    transactions[tuple(transaction)] += count
+                key = tuple(transaction)
+                if key in transactions:
+                    transactions[key] += count
                 else:
-                    transactions[tuple(transaction)] = count
+                    transactions[key] = count
                 for transaction_item in transaction:
                     if transaction_item in itemCount:
                         itemCount[transaction_item] += count
@@ -473,7 +484,7 @@ class BinaryFPGrowth(CandidatePatternsMixin, _fp._frequentPatterns):
                                       columns=['Patterns', 'Support'])
         return dataFrame
 
-    def save(self, oFile: str, seperator="\t") -> None:
+    def save(self, oFile: str, seperator="\t", fileFormat: str = "csv") -> None:
         """
         Complete set of frequent patterns will be loaded in to an output file
 
@@ -481,8 +492,13 @@ class BinaryFPGrowth(CandidatePatternsMixin, _fp._frequentPatterns):
         :type oFile: csvfile
         :param seperator: variable to store the separator
         :type seperator: string
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         :return: None
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), oFile, fileFormat)
+            return
         with open(oFile, 'w') as f:
             for x, y in self._finalPatterns.items():
                 x = seperator.join(x)

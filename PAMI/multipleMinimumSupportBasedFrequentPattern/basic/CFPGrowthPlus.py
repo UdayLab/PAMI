@@ -16,9 +16,9 @@
 #
 #             print("Total number of Frequent Patterns:", len(frequentPatterns))
 #
-#             obj.savePatterns(oFile)
+#             obj.save(oFile)
 #
-#             Df = obj.getPatternInDataFrame()
+#             Df = obj.getPatternsAsDataFrame()
 #
 #             memUSS = obj.getMemoryUSS()
 #
@@ -55,6 +55,7 @@ Copyright (C)  2021 Rage Uday Kiran
 
 from PAMI.multipleMinimumSupportBasedFrequentPattern.basic import abstract as _fp
 from deprecated import deprecated
+from PAMI import _databaseIO as _dbIO
 
 _fp._sys.setrecursionlimit(20000)
 # MIS = {}
@@ -270,7 +271,7 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
 
     :**Methods**:       - **mine()** -- *Mining process will start from here.*
                         - **getPatterns()** -- *Complete set of patterns will be retrieved with this function.*
-                        - **savePatterns(oFile)** -- *Complete set of frequent patterns will be loaded in to a output file.*
+                        - **save(oFile)** -- *Complete set of frequent patterns will be loaded in to a output file.*
                         - **getPatternsAsDataFrame()** -- *Complete set of frequent patterns will be loaded in to a dataframe.*
                         - **getMemoryUSS()** -- *Total amount of USS memory consumed by the mining process will be retrieved from this function.*
                         - **getMemoryRSS()** -- *Total amount of RSS memory consumed by the mining process will be retrieved from this function.*
@@ -313,9 +314,9 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
 
             print("Total number of Frequent Patterns:", len(frequentPatterns))
 
-            obj.savePatterns(oFile)
+            obj.save(oFile)
 
-            Df = obj.getPatternInDataFrame()
+            Df = obj.getPatternsAsDataFrame()
 
             memUSS = obj.getMemoryUSS()
 
@@ -370,7 +371,7 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
             # print(self.Database)
         if isinstance(self._iFile, str):
             if _fp._validators.url(self._iFile):
-                data = _fp._urlopen(self._iFile)
+                data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line = line.strip()
                     line = line.decode("utf-8")
@@ -379,7 +380,7 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
                     self.__Database.append(temp)
             else:
                 try:
-                    with open(self._iFile, 'r', encoding='utf-8') as f:
+                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             line = line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
@@ -409,7 +410,7 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
 
         if isinstance(self._MIS, str):
             if _fp._validators.url(self._MIS):
-                data = _fp._urlopen(self._MIS)
+                data = _dbIO.openUrl(self._MIS, self._sep)
                 for line in data:
                     line = line.strip()
                     line = line.decode("utf-8")
@@ -418,7 +419,7 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
                     self._MISValues[temp[0]] = int(temp[1])
             else:
                 try:
-                    with open(self._MIS, 'r', encoding='utf-8') as f:
+                    with _dbIO.openDatabase(self._MIS, self._sep) as f:
                         for line in f:
                             line = line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
@@ -600,12 +601,17 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
             dataframe = _fp._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataframe
 
-    def save(self, outFile):
+    def save(self, outFile, fileFormat="csv"):
         """Complete set of frequent patterns will be loaded in to a output file
 
         :param outFile: name of the output file
         :type outFile: file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self._oFile = outFile
         writer = open(self._oFile, 'w+')
         for x, y in self.__finalPatterns.items():
@@ -641,7 +647,7 @@ if __name__ == "__main__":
         _ap.mine()
         _Patterns = _ap.getPatterns()
         print("Total number of Frequent Patterns:", len(_Patterns))
-        _ap.savePatterns(_fp._sys.argv[2])
+        _ap.save(_fp._sys.argv[2])
         _memUSS = _ap.getMemoryUSS()
         print("Total Memory in USS:", _memUSS)
         _memRSS = _ap.getMemoryRSS()

@@ -67,6 +67,7 @@ Copyright (C)  2021 Rage Uday Kiran
 from PAMI.fuzzyPeriodicFrequentPattern.basic import abstract as _ab
 from typing import List, Dict, Tuple, Set, Union, Any, Generator
 from deprecated import deprecated
+from PAMI import _databaseIO as _dbIO
 
 
 class _FFList:
@@ -330,6 +331,20 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
         self._memoryRSS = float()
         self._dbLen = 0
 
+    @staticmethod
+    def _itemKey(item):
+        """
+        A key that orders the names of the items: numbers first, by their value, then the other names as text
+
+        :param item: name of an item
+        :return: the key of the item
+        :rtype: tuple
+        """
+        try:
+            return 0, int(item), ''
+        except (TypeError, ValueError):
+            return 1, 0, str(item)
+
     def _compareItems(self, o1, o2) -> int:
         """
         A Function that sort all FFI-list in ascending order of Support
@@ -348,7 +363,8 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
         """
         compare = self._mapItemSum[o1.item] - self._mapItemSum[o2.item]
         if compare == 0:
-            return int(o1.item) - int(o2.item)
+            key1, key2 = self._itemKey(o1.item), self._itemKey(o2.item)
+            return (key1 > key2) - (key1 < key2)
         else:
             return compare
 
@@ -394,7 +410,7 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
                 self._fuzzyValues = self._iFile['fuzzyValues'].tolist()
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
-                data = _ab._urlopen(self._iFile)
+                data = _dbIO.openUrl(self._iFile, self._sep)
                 count = 0
                 for line in data:
                     line = line.decode("utf-8")
@@ -410,7 +426,7 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
                     count += 1
             else:
                 try:
-                    with open(self._iFile, 'r', encoding='utf-8') as f:
+                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         count = 0
                         for line in f:
                             line = line.split("\n")[0]
@@ -677,14 +693,19 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
         """
         return self._finalPatterns
 
-    def save(self, outFile: str) -> None:
+    def save(self, outFile: str, fileFormat: str = "csv") -> None:
         """
         Complete set of frequent patterns will be loaded in to an output file
 
         :param outFile: name of the output file
         :type outFile: csv file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         :return: None
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self._oFile = outFile
         writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():

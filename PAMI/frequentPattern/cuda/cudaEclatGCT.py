@@ -15,7 +15,7 @@
 #
 #             obj.save(oFile)
 #
-#             Df = obj.getPatternInDataFrame()
+#             Df = obj.getPatternsAsDataFrame()
 #
 #             memUSS = obj.getMemoryUSS()
 #
@@ -67,6 +67,7 @@ import psutil
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
 
 
 class cudaEclatGCT(CandidatePatternsMixin):
@@ -139,7 +140,7 @@ class cudaEclatGCT(CandidatePatternsMixin):
 
             obj.save(oFile)
 
-            Df = obj.getPatternInDataFrame()
+            Df = obj.getPatternsAsDataFrame()
 
             memUSS = obj.getMemoryUSS()
 
@@ -203,7 +204,7 @@ class cudaEclatGCT(CandidatePatternsMixin):
             # print(self.Database)
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
-                data = _ab._urlopen(self._iFile)
+                data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line.strip()
                     line = line.decode("utf-8")
@@ -212,7 +213,7 @@ class cudaEclatGCT(CandidatePatternsMixin):
                     self.__Database.append(temp)
             else:
                 try:
-                    with open(self._iFile, 'r', encoding='utf-8') as f:
+                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             line = line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
@@ -312,6 +313,33 @@ class cudaEclatGCT(CandidatePatternsMixin):
 
         return len(self._finalPatterns)
 
+    def getPatternsAsDataFrame(self):
+        """
+        Storing final frequent patterns in a dataframe
+
+        :return: returning frequent patterns in a dataframe
+        :rtype: pd.DataFrame
+        """
+        data = [[pattern, int(support)] for pattern, support in self._finalPatterns.items()]
+        return _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
+
+    def save(self, outFile, fileFormat="csv"):
+        """
+        Complete set of frequent patterns will be loaded in to an output file.
+        Each line holds the tab-separated items of a pattern, followed by ':support'.
+
+        :param outFile: name of the output file
+        :type outFile: csvfile
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
+        """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
+        with open(outFile, 'w') as writer:
+            for pattern, support in self._finalPatterns.items():
+                writer.write("%s:%s\n" % ("\t".join(pattern.split()), int(support)))
+
     def eclat(self, basePattern, final, vb_data, idx2item, item2idx):
         """
         param basePattern: base pattern used for the mining process after completion of the mining process
@@ -398,7 +426,7 @@ if __name__ == "__main__":
         _ap.mine()
         _ap.mine()
         print("Total number of Frequent Patterns:", len(_ap.getPatterns()))
-        _ap.save(_ap._sys.argv[2])
+        _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("GPU MEM: ", _ap.getGPUMemory())

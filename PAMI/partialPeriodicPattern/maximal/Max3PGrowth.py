@@ -13,13 +13,13 @@
 #
 #     obj.mine()
 #
-#     partialPeriodicPatterns = obj.partialPeriodicPatterns()
+#     partialPeriodicPatterns = obj.getPatterns()
 #
 #     print("Total number of partial periodic Patterns:", len(partialPeriodicPatterns))
 #
 #     obj.save(oFile)
 #
-#     Df = obj.getPatternInDf()
+#     Df = obj.getPatternsAsDataFrame()
 #
 #     memUSS = obj.getMemoryUSS()
 #
@@ -57,6 +57,7 @@ import validators as _validators
 from urllib.request import urlopen as _urlopen
 from PAMI.partialPeriodicPattern.maximal import abstract as _abstract
 import deprecated
+from PAMI import _databaseIO as _dbIO
 
 global maximalTree
 _periodicSupport = float()
@@ -503,13 +504,13 @@ class Max3PGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
 
             obj.mine()
 
-            partialPeriodicPatterns = obj.partialPeriodicPatterns()
+            partialPeriodicPatterns = obj.getPatterns()
 
             print("Total number of partial periodic Patterns:", len(partialPeriodicPatterns))
 
             obj.save(oFile)
 
-            Df = obj.getPatternInDf()
+            Df = obj.getPatternsAsDataFrame()
 
             memUSS = obj.getMemoryUSS()
 
@@ -572,7 +573,7 @@ class Max3PGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
             # print(self.Database)
         if isinstance(self._iFile, str):
             if _validators.url(self._iFile):
-                data = _urlopen(self._iFile)
+                data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     self._lno += 1
                     line = line.decode("utf-8")
@@ -581,7 +582,7 @@ class Max3PGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
                     self._Database.append(temp)
             else:
                 try:
-                    with open(self._iFile, 'r', encoding='utf-8') as f:
+                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             self._lno += 1
                             temp = [i.rstrip() for i in line.split(self._sep)]
@@ -778,13 +779,18 @@ class Max3PGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
             dataFrame = _abstract._pd.DataFrame(data, columns=['Patterns', 'periodicSupport'])
         return dataFrame
 
-    def save(self, outFile):
+    def save(self, outFile, fileFormat="csv"):
         """
         Complete set of periodic-frequent patterns will be loaded in to a output file
 
         :param outFile: name of the output file
         :type outFile: csv file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self._oFile = outFile
         writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():

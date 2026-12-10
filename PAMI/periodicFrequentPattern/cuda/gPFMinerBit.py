@@ -7,7 +7,7 @@
 #
 #             obj = gPFMinerBit.gPFMinerBit("data.txt", 2, 3)
 #
-#             obj.run()
+#             obj.mine()
 #
 #             print(obj.getPatterns())
 #
@@ -133,6 +133,7 @@ __global__ void supportAndPeriod(unsigned long long int *bitArray, // containing
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
 
 
 class gPFMinerBit(CandidatePatternsMixin):
@@ -203,7 +204,7 @@ class gPFMinerBit(CandidatePatternsMixin):
 
          obj = gPFMinerBit.gPFMinerBit("data.txt", 2, 3)
 
-         obj.run()
+         obj.mine()
 
          print(obj.getPatterns())
 
@@ -272,7 +273,7 @@ class gPFMinerBit(CandidatePatternsMixin):
         :return: dict: dictionary of the data
         """
         basePattern = {}
-        with open(self.filePath, "r") as f:
+        with _dbIO.openDatabase(self.filePath, self.sep) as f:
             reader = csv.reader(f, delimiter=self.sep)
             for row in reader:
                 line = [str(item) for item in row if item != ""]
@@ -359,30 +360,14 @@ class gPFMinerBit(CandidatePatternsMixin):
         cuda.memcpy_htod(gpuBitArray, bitValues)
         return gpuBitArray, index2id
 
-    @deprecated("It is recommended to use mine() instead of mine() for mining process")
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self):
         """
         Start the mining process
         """
-        self._resetCandidatePatterns()
-        startTime = time.time()
-        data = self.__readFile()
-        self._recordCandidates((key,) for key in data)
-        bitValues, index2id = self.__generateBitArray(data)
+        self.mine()
 
-        keys = [[i] for i in range(len(index2id))]
-
-        if len(keys) > 1:
-            self.__eclat(bitValues, keys, index2id)
-
-        print(
-            "Periodic-Frequent patterns were generated successfully using gPFMinerBit"
-        )
-        self.__time = time.time() - startTime
-        self.__memRSS = psutil.Process(os.getpid()).memory_info().rss
-        self.__memUSS = psutil.Process(os.getpid()).memory_full_info().uss
-
-    def Mine(self):
+    def mine(self):
         """
         Start the mining process
         """
@@ -403,6 +388,9 @@ class gPFMinerBit(CandidatePatternsMixin):
         self.__time = time.time() - startTime
         self.__memRSS = psutil.Process(os.getpid()).memory_info().rss
         self.__memUSS = psutil.Process(os.getpid()).memory_full_info().uss
+
+    # 'Mine' was the original name of this method; kept so that existing code keeps working.
+    Mine = mine
 
     def __eclat(self, bitValues, keys, index2id):
         """
@@ -512,6 +500,35 @@ class gPFMinerBit(CandidatePatternsMixin):
     def getPatterns(self):
         return self.Patterns
     
+    def getPatternsAsDataFrame(self):
+        """
+        Storing final periodic-frequent patterns in a dataframe
+
+        :return: returning periodic-frequent patterns in a dataframe
+        :rtype: pd.DataFrame
+        """
+        data = [[" ".join(str(item) for item in pattern), values[0], values[1]]
+                for pattern, values in self.Patterns.items()]
+        return pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
+
+    def save(self, outFile, fileFormat="csv"):
+        """
+        Complete set of periodic-frequent patterns will be loaded in to an output file.
+        Each line holds the tab-separated items of a pattern, followed by ':support:periodicity'.
+
+        :param outFile: name of the output file
+        :type outFile: csv file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
+        """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
+        with open(outFile, 'w') as writer:
+            for pattern, values in self.Patterns.items():
+                items = "\t".join(str(item) for item in pattern)
+                writer.write("%s:%s:%s\n" % (items, values[0], values[1]))
+
     def savePatterns(self, fileName):
         with open(fileName, "w") as f:
             for key in self.Patterns:

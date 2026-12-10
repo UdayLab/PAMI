@@ -66,6 +66,7 @@ import time, psutil, os, validators, pandas as pd, urllib.request as urlopen   #
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
 
 
 class confidence(CandidatePatternsMixin):
@@ -191,8 +192,8 @@ class confidence(CandidatePatternsMixin):
 
         # ▸ URL / local file input ---------------------------------------------
         else:
-            fh = urlopen.urlopen(self._iFile) if validators.url(self._iFile) \
-                else open(self._iFile, encoding='utf-8')
+            fh = _dbIO.openUrl(self._iFile, self._sep) if validators.url(self._iFile) \
+                else _dbIO.openDatabase(self._iFile, self._sep)
             with fh:
                 for line in fh:
                     line = line.decode() if not isinstance(line, str) else line
@@ -287,12 +288,15 @@ class confidence(CandidatePatternsMixin):
         ]
         return pd.DataFrame(rows)
 
-    def save(self, outFile:str):
+    def save(self, outFile:str, fileFormat: str = "csv"):
         """
         Write rules in the new text format:
 
             itemA<sep>itemB -> itemC<sep>itemD : support : confidence
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveTable(self.getAssociationRulesAsDataFrame(), outFile, fileFormat)
+            return
         with open(outFile, 'w', encoding='utf-8') as f:
             f.write("Antecedent -> Consequent : Support : Confidence\n")
             for ante, cons, sup, conf in self._associationRules:

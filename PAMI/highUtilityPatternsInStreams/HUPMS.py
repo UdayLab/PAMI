@@ -54,11 +54,12 @@ Copyright (C)  2021 Rage Uday Kiran
 
 """
 
-import abstract as _hus
+from PAMI.highUtilityPatternsInStreams import abstract as _hus
 import pandas as pd
 from functools import reduce
 from operator import and_ 
 from deprecated import deprecated
+from PAMI import _databaseIO as _dbIO
 
 _minSup = str()
 _hus._sys.setrecursionlimit(20000)
@@ -308,7 +309,7 @@ class _HUSTree:
 
         :type utility: int
         """
-        transaction.sort(key = lambda x: x[0])
+        transaction.sort()
         currentNode = self.root
         self.windowUtility += utility
         for item in transaction:
@@ -562,7 +563,7 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
                 self._utilitySum = self._iFile['UtilitySum'].tolist()
         if isinstance(self._iFile, str):
             if _hus._validators.url(self._iFile):
-                data = _hus._urlopen(self._iFile)
+                data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line = line.decode("utf-8")
                     line = line.split("\n")[0]
@@ -575,7 +576,7 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
                     self.__utilitySum.append(int(parts[1]))
             else:
                 try:
-                    with open(self._iFile, 'r', encoding='utf-8') as f:
+                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             line = line.split("\n")[0]
                             parts = line.split(":")
@@ -738,7 +739,7 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
 
                 conditionalTree = self.createConditionalTree(prefixTree, completeTransactions, netUtil)
 
-                newItemset = curItem.copy()
+                newItemset = [] if curItem is None else curItem.copy()
                 newItemset.append(item)
                 self._recordCandidate(newItemset)
 
@@ -765,6 +766,8 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
         """
         #global _minUtil
         self._resetCandidatePatterns()
+        # the patterns of an earlier run, of this object or of another one, are not kept
+        self.__finalPatterns = {}
         self.__startTime = _hus._time.time()
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
@@ -819,7 +822,7 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
 
             self.__finalPatterns[(startIndex, endIndex)] = results
 
-            if endIndex >= len(self._transactions):
+            if endIndex + self.__paneSize > len(self._transactions):
                 break
 
             self.__tree.removeBatch()
@@ -919,18 +922,29 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
         print("Total ExecutionTime in ms:", self.getRuntime())
 
 
-    def save(self,):
+    def save(self, outFile=None, fileFormat="csv"):
         """
         Complete set of frequent patterns will be loaded in to an output file
+
+        :param outFile: name of the output file. By default, it is the output file given to the constructor.
+        :type outFile: str
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         """
+        if outFile is not None:
+            self._oFile = outFile
         print("Output file name", self._oFile)
-        writer = open(self._oFile, 'w+')
-        for x, y in self.__finalPatterns.items():
-            writer.write("Window Start Index : %s , End Index : %s \n" % (x[0], x[1]))
-            for pattern in y:
-                patternString = '\t'.join(pattern[0])
-                patternString += '\t' + ":" + '\t' + str(pattern[1])
-                writer.write("%s \n" % patternString)
+        if not _dbIO.isTextFormat(fileFormat):
+            # one row for every pattern of every window
+            _dbIO.saveTable(self.getPatternsAsDataFrame(), self._oFile, fileFormat)
+            return
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self.__finalPatterns.items():
+                writer.write("Window Start Index : %s , End Index : %s \n" % (x[0], x[1]))
+                for pattern in y:
+                    patternString = '\t'.join(pattern[0])
+                    patternString += '\t' + ":" + '\t' + str(pattern[1])
+                    writer.write("%s \n" % patternString)
 
 
 if __name__ == "__main__":

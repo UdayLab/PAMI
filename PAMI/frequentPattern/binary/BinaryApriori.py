@@ -61,6 +61,8 @@ import numpy as _np
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
+from PAMI.frequentPattern.binary import _bitsets
 
 
 class BinaryApriori(CandidatePatternsMixin, _ab._frequentPatterns):
@@ -163,7 +165,7 @@ class BinaryApriori(CandidatePatternsMixin, _ab._frequentPatterns):
     def __init__(self, iFile, minSup, sep="\t") -> None:
         super().__init__(iFile, minSup, sep)
         self._items: List[str] = []
-        self._packed = None          # uint8 bitsets, shape (nWords, nItems); column j is item j
+        self._packed = None          # uint64 bitsets, shape (nItems, nWords); row j is item j
         self._nTransactions = 0
 
     def _peekHeader(self, path: str) -> bool:
@@ -171,7 +173,7 @@ class BinaryApriori(CandidatePatternsMixin, _ab._frequentPatterns):
         Returns True if the first line of ``path`` contains non-numeric tokens, in which case it is
         treated as a header row carrying the item names.
         """
-        with open(path, 'r', encoding='utf-8') as f:
+        with _dbIO.openDatabase(path, self._sep) as f:
             first = f.readline().strip()
         if not first:
             return False
@@ -199,10 +201,14 @@ class BinaryApriori(CandidatePatternsMixin, _ab._frequentPatterns):
     def _creatingItemSets(self) -> None:
         """
         Loads the binary dataset from the supported input forms, stores the item names in ``self._items`` and the
-        bit-packed item columns in ``self._packed``. Each column of ``self._packed`` is the bitset of one item.
+        bit-packed item columns in ``self._packed``. Each row of ``self._packed`` is the bitset of one item.
         """
         matrix = None
         names = None
+
+        if isinstance(self._iFile, str) and not _dbIO.isTextFile(self._iFile):
+            # a parquet, feather, json, jsonl or xlsx file holds the matrix with one column per item
+            self._iFile = _dbIO.readDataFrame(self._iFile)
 
         if isinstance(self._iFile, _np.ndarray):
             matrix = self._iFile
@@ -225,7 +231,7 @@ class BinaryApriori(CandidatePatternsMixin, _ab._frequentPatterns):
         elif isinstance(self._iFile, str):
             delimiter = None if self._sep in ('\t', ' ', '') else self._sep
             if self._peekHeader(self._iFile):
-                with open(self._iFile, 'r', encoding='utf-8') as f:
+                with _dbIO.openDatabase(self._iFile, self._sep) as f:
                     header = f.readline().strip()
                 names = header.split() if delimiter is None else header.split(delimiter)
                 matrix = _np.loadtxt(self._iFile, delimiter=delimiter, skiprows=1, ndmin=2)
@@ -241,11 +247,11 @@ class BinaryApriori(CandidatePatternsMixin, _ab._frequentPatterns):
             self._packed = _np.empty((0, 0), dtype=_np.uint8)
             return
 
-        boolMatrix = matrix.astype(bool)
+        boolMatrix = matrix.astype(bool, copy=False)
         self._items = [str(n) for n in names]
         self._nTransactions = boolMatrix.shape[0]
-        # Pack each item column along the transaction axis -> bitset per item (column j).
-        self._packed = _np.packbits(boolMatrix, axis=0)
+        # Pack each item column along the transaction axis -> bitset per item (row j).
+        self._packed = _bitsets.packItems(boolMatrix)
 
     def _convert(self, value: Union[int, float, str]) -> Union[int, float]:
         """
@@ -286,7 +292,7 @@ class BinaryApriori(CandidatePatternsMixin, _ab._frequentPatterns):
         self._creatingItemSets()
         self._minSup = self._convert(self._minSup)
 
-        if self._nTransactions == 0 or self._packed.shape[1] == 0:
+        if self._nTransactions == 0 or self._packed.shape[0] == 0:
             self._endTime = _ab._time.time()
             process = _ab._psutil.Process(_ab._os.getpid())
             self._memoryUSS = process.memory_full_info().uss
@@ -294,21 +300,23 @@ class BinaryApriori(CandidatePatternsMixin, _ab._frequentPatterns):
             print("Frequent patterns were generated successfully using BinaryApriori algorithm ")
             return
 
-        # 256-entry pop-count lookup table: number of set bits for every possible byte value.
-        popcount = _np.unpackbits(_np.arange(256, dtype=_np.uint8)[:, None], axis=1).sum(axis=1).astype(_np.int64)
+        names = self._items
+        record = self._recordCandidate
 
         # ---- Level 1: frequent single items ----
-        itemSupports = popcount[self._packed].sum(axis=0)            # support of every item, vectorised
-        self._recordCandidates((item,) for item in self._items)
+        itemSupports = _bitsets.supports(self._packed)               # support of every item, vectorised
+        self._recordCandidates((item,) for item in names)
         frequentCols = _np.where(itemSupports >= self._minSup)[0]    # ascending column indices
 
         # Per-itemset state for the current level:
         #   indexTuples : sorted tuples of integer column ids (used for join / prune)
-        #   bitsets     : row-major uint8 bitsets, bitsets[i] is the AND of itemset i's columns
+        #   nameTuples  : the same itemsets as tuples of item names
+        #   bitsets     : row-major uint64 bitsets, bitsets[i] is the AND of itemset i's rows
         indexTuples: List[Tuple[int, ...]] = [(int(c),) for c in frequentCols]
-        bitsets = self._packed[:, frequentCols].T.copy() if frequentCols.size else _np.empty((0, self._packed.shape[0]), dtype=_np.uint8)
-        for i, c in enumerate(frequentCols):
-            self._finalPatterns[(self._items[c],)] = int(itemSupports[c])
+        nameTuples: List[Tuple[str, ...]] = [(names[c],) for c in frequentCols]
+        bitsets = self._packed[frequentCols]
+        for c in frequentCols:
+            self._finalPatterns[(names[c],)] = int(itemSupports[c])
 
         # ---- Levels k >= 2: apriori join + prune, batched AND + pop-count ----
         k = 2
@@ -327,9 +335,12 @@ class BinaryApriori(CandidatePatternsMixin, _ab._frequentPatterns):
                 while j < m and indexTuples[j][:-1] == prefix:
                     j += 1
                 for a in range(i, j):
+                    indexA = indexTuples[a]
+                    nameA = nameTuples[a]
                     for b in range(a + 1, j):
-                        candidate = indexTuples[a] + (indexTuples[b][-1],)
-                        self._recordCandidate(tuple(self._items[c] for c in candidate))
+                        last = indexTuples[b][-1]
+                        candidate = indexA + (last,)
+                        record(nameA + (names[last],))
                         if k > 2:
                             # Prune: every (k-1)-subset of the candidate must be frequent.
                             if any(sub not in prevFreq for sub in _combinations(candidate, k - 1)):
@@ -342,25 +353,23 @@ class BinaryApriori(CandidatePatternsMixin, _ab._frequentPatterns):
             if not candTuples:
                 break
 
-            # Support of every surviving candidate in one batched bitwise-AND + pop-count.
-            left = bitsets[leftIdx]
-            right = bitsets[rightIdx]
-            candBitsets = left & right
-            supports = popcount[candBitsets].sum(axis=1)
-            keep = supports >= self._minSup
+            # Support of every surviving candidate with batched bitwise-AND + pop-count. The candidates are
+            # evaluated in chunks, and only the bitsets of the frequent ones are kept for the next level.
+            supports, bitsets = _bitsets.intersect(bitsets, leftIdx, rightIdx, self._minSup)
 
             nextTuples: List[Tuple[int, ...]] = []
-            nextRows: List[int] = []
-            for pos in _np.where(keep)[0]:
+            nextNames: List[Tuple[str, ...]] = []
+            for pos in _np.where(supports >= self._minSup)[0]:
                 candidate = candTuples[pos]
                 nextTuples.append(candidate)
-                nextRows.append(pos)
-                self._finalPatterns[tuple(self._items[c] for c in candidate)] = int(supports[pos])
+                nameTuple = nameTuples[leftIdx[pos]] + (names[candidate[-1]],)
+                nextNames.append(nameTuple)
+                self._finalPatterns[nameTuple] = int(supports[pos])
 
             if not nextTuples:
                 break
             indexTuples = nextTuples
-            bitsets = candBitsets[nextRows].copy()   # keep only frequent rows for the next level
+            nameTuples = nextNames
             k += 1
 
         self._endTime = _ab._time.time()
@@ -407,7 +416,7 @@ class BinaryApriori(CandidatePatternsMixin, _ab._frequentPatterns):
                                       columns=['Patterns', 'Support'])
         return dataFrame
 
-    def save(self, oFile: str, seperator="\t") -> None:
+    def save(self, oFile: str, seperator="\t", fileFormat: str = "csv") -> None:
         """
         Complete set of frequent patterns will be loaded in to an output file
 
@@ -415,8 +424,13 @@ class BinaryApriori(CandidatePatternsMixin, _ab._frequentPatterns):
         :type oFile: csvfile
         :param seperator: variable to store separator value
         :type seperator: string
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         :return: None
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), oFile, fileFormat)
+            return
         with open(oFile, 'w') as f:
             for x, y in self._finalPatterns.items():
                 x = seperator.join(x)

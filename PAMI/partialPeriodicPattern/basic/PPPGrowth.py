@@ -16,7 +16,7 @@
 #
 #         obj.save(oFile)
 #
-#         Df = obj.getPatternInDf()
+#         Df = obj.getPatternsAsDataFrame()
 #
 #         memUSS = obj.getMemoryUSS()
 #
@@ -61,6 +61,7 @@ import sys as _sys
 import pandas as pd
 import numpy as np
 from deprecated import deprecated
+from PAMI import _databaseIO as _dbIO
 
 _minPS = float()
 _period = float()
@@ -238,7 +239,7 @@ class PPPGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
 
             obj.save(oFile)
 
-            Df = obj.getPatternInDf()
+            Df = obj.getPatternsAsDataFrame()
 
             memUSS = obj.getMemoryUSS()
 
@@ -298,7 +299,7 @@ class PPPGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
 
         if isinstance(self._iFile, str):
             if _validators.url(self._iFile):
-                data = _urlopen(self._iFile)
+                data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line.strip()
                     line = line.decode("utf-8")
@@ -307,7 +308,7 @@ class PPPGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
                     self._Database.append(temp)
             else:
                 try:
-                    with open(self._iFile, 'r', encoding='utf-8') as f:
+                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
@@ -397,7 +398,8 @@ class PPPGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
             currNode = root
             index = int(line[0])
             line = line[1:]
-            line = sorted([item for item in line if item in items], key = lambda x: len(items[x]), reverse = True)
+            # items of equal support are ordered by name: every transaction must use the same order of items
+            line = sorted([item for item in line if item in items], key = lambda x: (len(items[x]), x), reverse = True)
             for item in line:
                 currNode = currNode.addChild(item, [index])   # heavy
                 if item in itemNodes:
@@ -575,13 +577,18 @@ class PPPGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         dataFrame = pd.DataFrame(data, columns=['Patterns', 'Periodicity'])
         return dataFrame
 
-    def save(self, outFile: str) -> None:
+    def save(self, outFile: str, fileFormat: str = "csv") -> None:
         """Complete set of frequent patterns will be loaded in to a output file
 
         :param outFile: name of the output file
         :type outFile: csv file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         :return: None
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self._oFile = outFile
         writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():

@@ -29,6 +29,7 @@ import pandas as pd
 from deprecated import deprecated
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
 
 
 class cpucuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
@@ -124,7 +125,7 @@ class cpucuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
 
                 print("Total number of Periodic Frequent Patterns:", len(periodicFrequentPatterns))
 
-                obj.savePatterns("patterns")
+                obj.save("patterns")
 
                 Df = obj.getPatternsAsDataFrame()
 
@@ -430,13 +431,18 @@ class cpucuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
             dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
         return dataframe
 
-    def save(self, outFile):
+    def save(self, outFile, fileFormat="csv"):
         """
         Complete set of periodic-frequent patterns will be loaded in to a output file
 
         :param outFile: name of the output file
         :type outFile: csv file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self._oFile = outFile
         writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():

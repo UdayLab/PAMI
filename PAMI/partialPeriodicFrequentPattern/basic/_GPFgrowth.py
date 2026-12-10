@@ -16,7 +16,7 @@
 #
 #     obj.save(oFile)
 #
-#     Df = obj.getPatternInDf()
+#     Df = obj.getPatternsAsDataFrame()
 #
 #     memUSS = obj.getMemoryUSS()
 #
@@ -586,7 +586,7 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
 
             obj.save(oFile)
 
-            Df = obj.getPatternInDf()
+            Df = obj.getPatternsAsDataFrame()
 
             memUSS = obj.getMemoryUSS()
 

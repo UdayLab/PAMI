@@ -64,6 +64,7 @@ _ab._sys.setrecursionlimit(20000)
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
 
 
 class CorrelatedECLAT(CandidatePatternsMixin, _ab._correlatedPatterns):
@@ -182,7 +183,7 @@ class CorrelatedECLAT(CandidatePatternsMixin, _ab._correlatedPatterns):
                 print("The column name should be Transactions and each line should be separated by tab space or a seperator specified by the user")
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
-                data = _ab._urlopen(self._iFile)
+                data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line.strip()
                     line = line.decode("utf-8")
@@ -191,7 +192,7 @@ class CorrelatedECLAT(CandidatePatternsMixin, _ab._correlatedPatterns):
                     self._Database.append(temp)
             else:
                 try:
-                    with open(self._iFile, 'r', encoding='utf-8') as f:
+                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
@@ -338,14 +339,19 @@ class CorrelatedECLAT(CandidatePatternsMixin, _ab._correlatedPatterns):
             dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Confidence'])
         return dataframe
 
-    def save(self, outFile) -> None:
+    def save(self, outFile, fileFormat="csv") -> None:
         """
         Complete set of correlated patterns will be saved into an output file
 
         :param outFile: name of the outputfile
         :type outFile: file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         :return: None
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self._oFile = outFile
         writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():

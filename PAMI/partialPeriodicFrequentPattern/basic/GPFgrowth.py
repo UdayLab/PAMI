@@ -23,7 +23,7 @@
 #
 #           obj.save(oFile)
 #
-#           Df = obj.getPatternInDf()
+#           Df = obj.getPatternsAsDataFrame()
 #
 #           memUSS = obj.getMemoryUSS()
 #
@@ -61,6 +61,7 @@ from abc import ABC
 
 import deprecated
 from PAMI.partialPeriodicFrequentPattern.basic.abstract import *
+from PAMI import _databaseIO as _dbIO
 
 orderOfItem = {}
 
@@ -196,7 +197,7 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
 
             obj.save(oFile)
 
-            Df = obj.getPatternInDf()
+            Df = obj.getPatternsAsDataFrame()
 
             memUSS = obj.getMemoryUSS()
 
@@ -276,7 +277,7 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
 
         if isinstance(self._partialPeriodicPatterns__iFile, str):
             if validators.url(self._partialPeriodicPatterns__iFile):
-                data = urlopen(self._partialPeriodicPatterns__iFile)
+                data = _dbIO.openUrl(self._partialPeriodicPatterns__iFile, self._partialPeriodicPatterns__sep)
                 for line in data:
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._partialPeriodicPatterns__sep)]
@@ -284,7 +285,7 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
                     self.__Database.append(temp)
             else:
                 try:
-                    with open(self._partialPeriodicPatterns__iFile, 'r', encoding='utf-8') as f:
+                    with _dbIO.openDatabase(self._partialPeriodicPatterns__iFile, self._partialPeriodicPatterns__sep) as f:
                         for line in f:
                             temp = [i.rstrip() for i in line.split(self._partialPeriodicPatterns__sep)]
                             temp = [x for x in temp if x]
@@ -364,7 +365,8 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
             currNode = root
             index = int(line[0])
             line = line[1:]
-            line = sorted([item for item in line if item in items], key = lambda x: len(items[x]), reverse = True)
+            # items of equal support are ordered by name: every transaction must use the same order of items
+            line = sorted([item for item in line if item in items], key = lambda x: (len(items[x]), x), reverse = True)
             for item in line:
                 currNode = currNode.addChild(item, [index])   # heavy
                 if item in itemNodes:
@@ -517,13 +519,18 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
 
         return self.__runTime
 
-    def save(self, outFile):
+    def save(self, outFile, fileFormat="csv"):
         """
         Complete set of frequent patterns will be loaded in to an output file
 
         :param outFile: name of the output file
         :type outFile: csv file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self.oFile = outFile
         # writer = open(self.oFile, 'w+')
         # for x, y in self._partialPeriodicPatterns__finalPatterns.items():
