@@ -1,4 +1,7 @@
-# Parallel FPGrowth is one of the fundamental algorithm to discover frequent patterns in a transactional database. It stores the database in compressed fp-tree decreasing the memory usage and extracts the patterns from tree.It employs downward closure property to  reduce the search space effectively.
+# Parallel FPGrowth discovers the frequent patterns of a transactional database with Apache Spark. Every work unit
+# stores its part of the database in a compressed FP-tree and extracts the patterns from the tree. The database is
+# divided with the load-balanced and memory-aware techniques of DPF-growth: a cost model, LPT item distribution,
+# heavy-item splitting, memory-aware planning, streaming output and re-planning of the units that ran out of memory.
 #
 #  **Importing this algorithm into a python program**
 # ----------------------------------------------------
@@ -15,7 +18,7 @@
 #
 #             obj.save(oFile)
 #
-#             Df = obj.getPatternInDataFrame()
+#             Df = obj.getPatternsAsDataFrame()
 #
 #             memUSS = obj.getMemoryUSS()
 #
@@ -29,11 +32,6 @@
 #
 #             print("Total ExecutionTime in seconds:", run)
 #
-
-
-
-
-
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -52,125 +50,136 @@ Copyright (C)  2021 Rage Uday Kiran
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
+import sys as _sys
 
-
-# from pyspark import SparkConf, SparkContext
-from collections import defaultdict
 from PAMI.frequentPattern.pyspark import abstract as _ab
-from operator import add
-from pyspark import SparkConf as _SparkConf, SparkContext as _SparkContext
-from deprecated import deprecated
+from PAMI.frequentPattern.pyspark import _distributed as _engine
 
 
-class Node:
+class parallelFPGrowth(_engine._DistributedFrequentPatternMiner, _ab._frequentPatterns):
     """
-    :Attribute:
-        item : int
-            Storing item of a node
-        count : int
-            To maintain the support count of node
-        children : dict
-            To maintain the children of node
-        prefix : list
-            To maintain the prefix of node
-    """
-    def __init__(self, item, prefix):
-        self.item = item
-        self.count = 0
-        self.children = {}
-        self.prefix = prefix
+    :Description: Parallel FPGrowth is one of the fundamental algorithm to discover frequent patterns in a
+                  transactional database with Apache Spark. A work unit stores its part of the database in a
+                  compressed fp-tree, decreasing the memory usage, and extracts the patterns from the tree. It employs
+                  downward closure property to reduce the search space effectively.
 
+                  The database is divided among the work units with the load-balanced and memory-aware techniques of
+                  DPF-growth (see the second reference). Support is the only measure of a frequent pattern, so the
+                  timestamp lists of DPF-growth are counts here, and the item scan needs no order-aware summaries.
 
-class Tree:
-    """
-    :Attribute:
-        root : Node
-            The first node of the tree set to Null
-        nodeLink : dict
-            Store nodes that have the same item
-    :Methods:
+                  ===========================  ==============================================================
+                  Technique                    How it is used
+                  ===========================  ==============================================================
+                  cost model                   the work of an item is estimated by the size of its
+                                               conditional pattern base (``costSampleFraction`` < 1: from a
+                                               sample of the transactions)
+                  LPT item distribution        ``distribution='lpt'`` packs the items into ``numGroups``
+                                               groups of equal estimated cost; ``'contiguous'`` (rank ranges,
+                                               fewer records), ``'graph'`` (co-occurrence aware, fewer
+                                               records) and ``'modulo'`` (the rule of PFP) are also available
+                  heavy-item splitting         the search space of an item that costs more than
+                                               ``heavyFactor`` average groups is split into at most
+                                               ``maxSubSplits`` sub-units by its second least frequent item
+                  LPT scheduling               the work units are placed on the ``numPartitions`` Spark
+                                               partitions by a custom partitioner (``scheduling='hash'``:
+                                               Spark's default placement)
+                  over-decomposition           ``numGroups`` > ``numPartitions`` gives smaller units
+                  memory-aware planning        ``unitVolumeBudget`` refines, before mining, every unit whose
+                                               input is larger than the budget
+                  streaming output             ``outputDir``: the executors write the patterns of every
+                                               top-level item as soon as they are complete; the driver holds
+                                               no patterns
+                  re-planning after a failure  a unit that needs more than ``maxUnitNodes`` nodes (or that
+                                               raises MemoryError) keeps the patterns it completed; its
+                                               remaining work is mined in the next round by finer units
+                                               (at most ``maxRetries`` rounds)
+                  feedback re-planning         ``costFeedback``: the item times measured by an earlier run
+                                               (``getItemTimes``, ``saveItemTimes``) correct the cost model
+                  pilot mining                 ``pilotFraction``: a sample is mined first, every unit for at
+                                               most ``pilotBudget`` seconds, to measure the items
+                  map-side prefix aggregation  ``aggregatePrefixes``: equal prefixes of a partition are
+                                               merged into one record before the shuffle
+                  ===========================  ==============================================================
 
-        addTransaction(transaction, count)
-            Create tree from transaction and count
-        addNodeToNodeLink(node)
-            Add nodes that have the same item to self.nodeLink
-        generateConditionalTree(item)
-            Create conditional pattern base of item
-    """
-    def __init__(self):
-        self.root = Node(None, [])
-        self.nodeLink = {}
-        self.itemCount = defaultdict(int)
+                  **Storage systems.** iFile, outputDir and the file of save() may be local files or files of HDFS
+                  (hdfs://), Amazon S3 and S3-compatible stores (s3a://, s3://), Azure Data Lake Storage and Blob
+                  Storage (abfss://, abfs://, wasbs://), Google Cloud Storage (gs://), Alibaba Cloud OSS (oss://),
+                  Tencent Cloud COS (cosn://), Huawei Cloud OBS (obs://) and Volcano Engine TOS (tos://). When
+                  mine() starts Spark itself and the Hadoop connector of a path is not installed, it is requested
+                  from Maven Central (see PAMI/_sparkStorage.py).
 
+    :Reference: Li, Haoyuan et al. “Pfp: parallel fp-growth for query recommendation.” ACM Conference on Recommender
+                Systems (2008).
 
-    def addTransaction(self, transaction, count):
-        """
-        Add transaction to tree
-        :param transaction: Transaction to add
-        :type transaction: list
-        :param count: Number of nodes
-        :type count: int
-        """
-        current = self.root
-        for item in transaction:
-            if item not in current.children:
-                current.children[item] = Node(item, transaction[0:transaction.index(item)])
-                current.children[item].count += count
-                self.addNodeToNodeLink(current.children[item])
-            else:
-                current.children[item].count += count
-            self.itemCount[item] += count
-            current = current.children[item]
+                R. Veena and R. Uday Kiran. "DPF-growth: Load-Balanced and Memory-Aware Distributed Mining of
+                Periodic-Frequent Patterns."
 
-
-    def addNodeToNodeLink(self, node):
-        """
-        Add node to self.nodeLink
-        :param node: Node to add
-        :type node: Node
-        """
-        if node.item not in self.nodeLink:
-            self.nodeLink[node.item] = [node]
-        else:
-            self.nodeLink[node.item].append(node)
-
-
-    def generateConditionalTree(self, item):
-        """
-        Generate conditional tree based on item
-        :param item: Item to be considered as a condition
-        :type item: str or int
-        :return: Tree
-        """
-        tree = Tree()
-        for node in self.nodeLink[item]:
-            tree.addTransaction(node.prefix, node.count)
-        return tree
-
-
-
-
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
-class parallelFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
-    """
-
-    :Description: Parallel FPGrowth is one of the fundamental algorithm to discover frequent patterns in a transactional database. It stores the database in compressed fp-tree decreasing the memory usage and extracts the patterns from tree.It employs downward closure property to  reduce the search space effectively.
-
-    :Reference: Li, Haoyuan et al. “Pfp: parallel fp-growth for query recommendation.” ACM Conference on Recommender Systems (2008).
-
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of frequent patterns
-    :param  oFile: str :
-                   Name of the output file to store complete set of frequent patterns
-    :param  minSup: int :
-                   The user can specify minSup either in count or proportion of database size. If the program detects the data type of minSup is integer, then it treats minSup is expressed in count. Otherwise, it will be treated as float.
+    :param  iFile: str or pandas.DataFrame or pyspark.sql.DataFrame or pyspark.RDD :
+                   Name of the Input file to mine complete set of frequent patterns. The format is detected from the
+                   extension of the name: text (.csv .tsv .txt .dat, also compressed, or a directory),
+                   .parquet, .orc, .json, .jsonl, .avro, .arrow / .feather, .xlsx, .rdd / .pickle. A DataFrame or an
+                   RDD of transactions is accepted as it is.
+    :param  minSup: int or float or str :
+                   The user can specify minSup either in count or proportion of database size. If the program detects
+                   the data type of minSup is integer, then it treats minSup is expressed in count. Otherwise, it
+                   will be treated as float.
+    :param  numWorkers: int :
+                   The number of workers (cores). It is the default of numGroups and numPartitions, and the number of
+                   local cores when no Spark master is configured.
     :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+                   This variable is used to distinguish items from one another in a transaction. The default
+                   seperator is tab space. However, the users can override their default separator.
+    :param  distribution: str :
+                   Rule that assigns the items to groups: 'lpt' (default), 'contiguous', 'graph' or 'modulo'.
+    :param  numGroups: int :
+                   The number of item groups (default: numWorkers). A larger value gives smaller work units.
+    :param  heavyFactor: float :
+                   An item is split when its cost exceeds heavyFactor times the average cost of a group (default 1.0;
+                   None or 0 turns splitting off).
+    :param  maxSubSplits: int :
+                   The largest number of sub-units of a split item (default: 4 * numWorkers).
+    :param  costSampleFraction: float :
+                   Share of the transactions from which the costs are estimated (default 1.0: all of them).
+    :param  scheduling: str :
+                   Placement of the work units on the partitions: 'lpt' (default) or 'hash'.
     :param  numPartitions: int :
-                   The number of partitions. On each worker node, an executor process is started and this process performs processing.The processing unit of worker node is partition
-
+                   The number of Spark partitions of the mining stage (default: numWorkers).
+    :param  seed: int :
+                   Seed of the samples (cost model, pilot mining, graph distribution).
+    :param  aggregatePrefixes: bool :
+                   Merge the equal prefixes of a partition before the shuffle (default False).
+    :param  costFeedback: dict or str :
+                   Measured seconds of the items of an earlier run: the dict returned by getItemTimes(), or the name
+                   of the JSON file written by saveItemTimes().
+    :param  pilotFraction: float :
+                   Share of the transactions that is mined first to measure the items (default 0: no pilot run).
+    :param  pilotBudget: float :
+                   Seconds that a work unit of the pilot run may use (default 1.0).
+    :param  graphSample: int :
+                   Number of transactions sampled for distribution='graph' (default 20000).
+    :param  graphBalance: float :
+                   A group of distribution='graph' may exceed the average cost by this share (default 0.05).
+    :param  outputDir: str :
+                   Directory in which the executors write the patterns while they mine. The patterns are then not
+                   collected on the driver, unless getPatterns() is called.
+    :param  unitVolumeBudget: int :
+                   Largest input (prefix items + counts) of a work unit; larger units are refined before mining.
+    :param  maxUnitNodes: int :
+                   Largest number of tree nodes that a work unit may hold while it mines; a unit that needs more is
+                   stopped and its remaining work is planned again.
+    :param  maxRetries: int :
+                   The largest number of re-planning rounds (default 3).
+    :param  maxRefinements: int :
+                   The largest number of passes of memory-aware planning (default 8).
+    :param  sparkConf: dict :
+                   Spark settings for the SparkContext that mine() starts, e.g. the endpoint of an S3-compatible
+                   store: {'fs.s3a.endpoint': 'https://minio.example.org:9000', 'fs.s3a.path.style.access': True}.
+                   A key that starts with "fs." is a Hadoop setting; Hadoop settings are also applied to a
+                   SparkContext that is already running. Prefer the credentials of the platform (roles, managed
+                   identities, environment variables) to keys written in a program.
+    :param  stopContext: bool :
+                   Whether mine() stops the SparkContext at its end. Default (None): a context that mine() started
+                   itself is stopped, a context of the user is kept.
 
     :Attributes:
 
@@ -181,7 +190,7 @@ class parallelFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
           To record the completion time of the mining process
 
         finalPatterns : dict
-          Storing the complete set of patterns in a dictionary variable
+          Storing the complete set of patterns in a dictionary variable. A pattern is a tuple of items.
 
         memoryUSS : float
           To store the total amount of USS memory consumed by the program
@@ -191,7 +200,31 @@ class parallelFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
 
         lno : int
                 the number of transactions
-    
+
+    :Methods:
+
+        mine()
+            Mining process will start from here
+        getPatterns()
+            Complete set of patterns will be retrieved with this function
+        save(oFile, fileFormat='csv')
+            Complete set of frequent patterns will be saved in the chosen format (csv, tsv, txt, json, jsonl, parquet,
+            feather, orc, arrow, avro, xlsx, pickle, rdd)
+        getPatternsAsDataFrame()
+            Complete set of frequent patterns will be loaded in to a dataframe
+        getPatternsAsSparkDataFrame()
+            Complete set of frequent patterns as a Spark DataFrame (the patterns of outputDir stay on the executors)
+        getLoadStatistics()
+            Replication factor, partition imbalance, split items, stage times, and one row per work unit
+        getItemTimes(), saveItemTimes(path)
+            Measured mining time of every item: the costFeedback of a later run
+        getMemoryUSS()
+            Total amount of USS memory consumed by the mining process will be retrieved from this function
+        getMemoryRSS()
+            Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        getRuntime()
+            Total amount of runtime taken by the mining process will be retrieved from this function
+
     **Methods to execute code on terminal**
     ----------------------------------------------------
 
@@ -199,11 +232,13 @@ class parallelFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
 
       Format:
 
-      (.venv) $ python3 parallelFPGrowth.py <inputFile> <outputFile> <minSup> <numWorkers>
+      (.venv) $ python3 parallelFPGrowth.py <inputFile> <outputFile> <minSup> <numWorkers> [sep] [outputFormat]
 
       Example Usage:
 
       (.venv) $ python3 parallelFPGrowth.py sampleDB.txt patterns.txt 10.0 3
+
+      (.venv) $ spark-submit --master yarn parallelFPGrowth.py hdfs:///data/sampleDB.parquet patterns.parquet 0.01 64 '\\t' parquet
 
     .. note:: minSup will be considered in percentage of database transactions
 
@@ -211,309 +246,60 @@ class parallelFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
     **Importing this algorithm into a python program**
     ----------------------------------------------------
     .. code-block:: python
-    
+
                     import PAMI.frequentPattern.pyspark.parallelFPGrowth as alg
-    
+
                     obj = alg.parallelFPGrowth(iFile, minSup, numWorkers)
-    
+
                     obj.mine()
-    
+
                     frequentPatterns = obj.getPatterns()
-    
+
                     print("Total number of Frequent Patterns:", len(frequentPatterns))
-    
+
                     obj.save(oFile)
-    
-                    Df = obj.getPatternInDataFrame()
-    
+
+                    Df = obj.getPatternsAsDataFrame()
+
                     memUSS = obj.getMemoryUSS()
-    
+
                     print("Total Memory in USS:", memUSS)
-    
+
                     memRSS = obj.getMemoryRSS()
-    
+
                     print("Total Memory in RSS", memRSS)
-    
+
                     run = obj.getRuntime()
-    
+
                     print("Total ExecutionTime in seconds:", run)
-    
-    
+
+                    summary, units = obj.getLoadStatistics()
+
+
     **Credits:**
     ----------------------------------------------------
-    
+
              The complete program was written by Yudai Masu  under the supervision of Professor Rage Uday Kiran.
 
     """
 
-    _minSup = float()
-    _numPartitions = int()
-    _startTime = float()
-    _endTime = float()
-    _finalPatterns = dict()
-    _FPList = list()
-    _iFile = " "
-    _oFile = " "
-    _sep = " "
-    _memoryUSS = float()
-    _memoryRSS = float()
-    _lno = int()
+    _algorithm = "parallelFPGrowth"
+    _miner = 'fpgrowth'
 
-
-    def __init__(self, iFile, minSup, numWorkers, sep='\t'):
-        super().__init__(iFile, minSup, int(numWorkers), sep)
-
-    @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
-    def startMine(self):
-        """
-        Frequent pattern mining process will start from here
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
-    def mine(self):
-        """
-        Frequent pattern mining process will start from here
-        """
-
-        self._resetCandidatePatterns()
-        self._startTime = _ab._time.time()
-
-        conf = _SparkConf().setAppName("Parallel FPGrowth").setMaster("local[*]")
-        sc = _SparkContext(conf=conf)
-
-        rdd = sc.textFile(self._iFile, self._numPartitions)\
-            .map(lambda x: x.rstrip().split(self._sep))\
-            .persist()
-
-        self._lno = rdd.count()
-        self._minSup = self._convert(self._minSup)
-
-        freqItems = rdd.flatMap(lambda trans: [(item, 1) for item in trans])\
-            .reduceByKey(add)\
-            .filter(lambda x: x[1] >= self._minSup)\
-            .sortBy(lambda x: x[1], ascending=False)\
-            .collect()
-        self._finalPatterns = dict(freqItems)
-        self._FPList = [x[0] for x in freqItems]
-        rank = dict([(item, index) for (index, item) in enumerate(self._FPList)])
-
-        workByPartition = rdd.flatMap(lambda x: self.genCondTransaction(x, rank)).groupByKey()
-
-        trees = workByPartition.foldByKey(Tree(), lambda tree, data: self.buildTree(tree, data))
-        freqPatterns = trees.flatMap(lambda tree_tuple: self.genAllFrequentPatterns(tree_tuple))
-        result = freqPatterns.map(lambda ranks_count: (tuple([self._FPList[z] for z in ranks_count[0]]), ranks_count[1]))\
-            .collect()
-
-        self._finalPatterns.update(dict(result))
-
-        self._endTime = _ab._time.time()
-        process = _ab._psutil.Process(_ab._os.getpid())
-        self._memoryUSS = process.memory_full_info().uss
-        self._memoryRSS = process.memory_info().rss
-        sc.stop()
-
-        print("Frequent patterns were generated successfully using Parallel FPGrowth algorithm")
-
-
-    def getPartitionId(self, value):
-        """
-        Get partition id of item
-        :param value: value to get partition id
-        :type value: int
-        :return: integer
-        """
-        return value % self._numPartitions
-
-    def genCondTransaction(self, trans, rank):
-        """
-        Generate conditional transactions from transaction
-        :param trans : transactions to generate conditional transactions
-        :type trans: list
-        :param rank: rank of conditional transactions to generate conditional transactions
-        :type rank: dict
-        :return: list
-        """
-        newTrans = [rank[item] for item in trans if item in rank.keys()]
-        newTrans = sorted(newTrans)
-        condTrans = {}
-        for i in reversed(newTrans):
-            partition = self.getPartitionId(i)
-            if partition not in condTrans:
-                condTrans[partition] = newTrans[:newTrans.index(i)+1]
-        return [x for x in condTrans.items()]
-
-    @staticmethod
-    def buildTree(tree, data):
-        """
-        Build tree from data
-        :param tree: tree to build
-        :type tree: Tree
-        :param data: data to build
-        :type data: list
-        :return: tree
-        """
-        for trans in data:
-            tree.addTransaction(trans, 1)
-        return tree
-
-    def genAllFrequentPatterns(self, tree_tuple):
-        """
-        Generate all frequent patterns
-        :param tree_tuple: (partition id, tree)
-        :type tree_tuple: tuple
-        :return: dict
-        """
-        itemList = sorted(tree_tuple[1].itemCount.items(), key=lambda x: x[1])
-        itemList = [x[0] for x in itemList]
-        freqPatterns = {}
-        for item in itemList:
-            if self.getPartitionId(item) == tree_tuple[0]:
-                freqPatterns.update(self.genFreqPatterns(item, [item], tree_tuple[1]))
-        return freqPatterns.items()
-
-    def genFreqPatterns(self, item, prefix, tree):
-        """
-        Generate new frequent patterns based on item.
-        :param item: item
-        :type item: int
-        :param prefix: prefix frequent pattern
-        :type prefix: str
-        :param tree: tree to generate patterns
-        :type tree: Tree
-        :return:
-        """
-        condTree = tree.generateConditionalTree(item)
-        freqPatterns = {}
-        freqItems = {}
-        for i in condTree.nodeLink.keys():
-            freqItems[i] = 0
-            for node in condTree.nodeLink[i]:
-                freqItems[i] += node.count
-        freqItems = {key: value for key, value in freqItems.items() if value >= self._minSup}
-
-        for i in freqItems:
-            pattern = prefix + [i]
-            freqPatterns[tuple(pattern)] = freqItems[i]
-            freqPatterns.update(self.genFreqPatterns(i, pattern, condTree))
-        return freqPatterns
-
-    def getMemoryUSS(self):
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """
-        Calculating the total amount of runtime taken by the mining process
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """
-        Storing final frequent patterns in a dataframe
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a, b])
-            dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        return dataFrame
-
-    def save(self, outFile):
-        """
-        Complete set of frequent patterns will be loaded in to an output file
-        :param outFile: name of the output file
-        :type outFile: csvfile
-        """
-        self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            if type(x) == tuple:
-                pattern = ""
-                for item in x:
-                    pattern = pattern + str(item) + " "
-                s1 = pattern + ":" + str(y)
-            else:
-                s1 = str(x) + ":" + str(y)
-            writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """
-        Function to send the set of frequent patterns after completion of the mining process
-        :return: returning frequent patterns
-        :rtype: dict
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """
-        This function is used to print the results
-        """
-        print("Total number of Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:", self.getRuntime())
-
-
-    def _convert(self, value):
-        """
-        To convert the user specified minSup value
-        :param value: user specified minSup value
-        :type value: int or float or str
-        :return: converted type
-        """
-        if type(value) is int:
-            value = int(value)
-        elif type(value) is float:
-            value = (self._lno * value)
-        elif type(value) is str:
-            if '.' in value:
-                value = float(value)
-                value = (self._lno * value)
-            else:
-                value = int(value)
-        else:
-            print("minSup is not correct")
-        return value
+    def __init__(self, iFile, minSup, numWorkers=1, sep='\t', distribution='lpt', numGroups=None, heavyFactor=1.0,
+                 maxSubSplits=None, costSampleFraction=1.0, scheduling='lpt', numPartitions=None, seed=42,
+                 aggregatePrefixes=False, costFeedback=None, pilotFraction=0.0, pilotBudget=1.0, graphSample=20000,
+                 graphBalance=0.05, outputDir=None, unitVolumeBudget=None, maxUnitNodes=None, maxRetries=3,
+                 maxRefinements=8, stopContext=None, sparkConf=None):
+        _engine._DistributedFrequentPatternMiner.__init__(
+            self, iFile, minSup, numWorkers, sep, distribution=distribution, numGroups=numGroups,
+            heavyFactor=heavyFactor, maxSubSplits=maxSubSplits, costSampleFraction=costSampleFraction,
+            scheduling=scheduling, numPartitions=numPartitions, seed=seed, aggregatePrefixes=aggregatePrefixes,
+            costFeedback=costFeedback, pilotFraction=pilotFraction, pilotBudget=pilotBudget, graphSample=graphSample,
+            graphBalance=graphBalance, outputDir=outputDir, unitVolumeBudget=unitVolumeBudget,
+            maxUnitNodes=maxUnitNodes, maxRetries=maxRetries, maxRefinements=maxRefinements,
+            keepCandidates=False, stopContext=stopContext, sparkConf=sparkConf)
 
 
 if __name__ == "__main__":
-    _ap = str()
-    if len(_ab._sys.argv) == 5 or len(_ab._sys.argv) == 6:
-        if len(_ab._sys.argv) == 6:
-            _ap = parallelFPGrowth(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4], _ab._sys.argv[5])
-        if len(_ab._sys.argv) == 5:
-            _ap = parallelFPGrowth(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4])
-        _ap.mine()
-        _ap.mine()
-        _finalPatterns = _ap.getPatterns()
-        print("Total number of Frequent Patterns:", len(_finalPatterns))
-        # _ap.save(_ab._sys.argv[2])
-        _memUSS = _ap.getMemoryUSS()
-        print("Total Memory in USS:", _memUSS)
-        _memRSS = _ap.getMemoryRSS()
-        print("Total Memory in RSS", _memRSS)
-        _run = _ap.getRuntime()
-        print("Total ExecutionTime in ms:", _run)
-    else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+    _engine._main(parallelFPGrowth, _sys.argv)

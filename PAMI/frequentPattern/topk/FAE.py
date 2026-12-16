@@ -18,7 +18,7 @@
 #
 #             obj.save(oFile)
 #
-#             Df = obj.getPatternInDataFrame()
+#             Df = obj.getPatternsAsDataFrame()
 #
 #             memUSS = obj.getMemoryUSS()
 #
@@ -56,6 +56,8 @@ from deprecated import deprecated
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
+from PAMI.frequentPattern import _tidsets
 
 
 class FAE(CandidatePatternsMixin, _ab._frequentPatterns):
@@ -114,7 +116,7 @@ class FAE(CandidatePatternsMixin, _ab._frequentPatterns):
 
             obj.save(oFile)
 
-            Df = obj.getPatternInDataFrame()
+            Df = obj.getPatternsAsDataFrame()
 
             memUSS = obj.getMemoryUSS()
 
@@ -147,108 +149,71 @@ class FAE(CandidatePatternsMixin, _ab._frequentPatterns):
     _Database = []
     _tidList = {}
     _minimum = int()
+    _size = len
 
     def _creatingItemSets(self):
         """
-        Storing the complete transactions of the database/input file in a database variable
+        Storing the complete transactions of the database/input file in a database variable.
+
+        The input can be a dataframe, a URL or a file. The format of a file (csv, tsv, txt, parquet, feather, json,
+        jsonl or xlsx) is detected from its extension. A file with any other extension is read as a text file.
         """
-
-        self._Database = []
-        if isinstance(self._iFile, _ab._pd.DataFrame):
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                self._Database = self._iFile['Transactions'].tolist()
-                self._Database = [x.split(self._sep) for x in self._Database]
-            else:
-                print("The column name should be Transactions and each line should be separated by tab space or a seperator specified by the user")
-
-            # print(self.Database)
-        if isinstance(self._iFile, str):
-            if _ab._validators.url(self._iFile):
-                data = _ab._urlopen(self._iFile)
-                for line in data:
-                    line.strip()
-                    line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self._sep)]
-                    temp = [x for x in temp if x]
-                    self._Database.append(temp)
-            else:
-                try:
-                    with open(self._iFile, 'r', encoding='utf-8') as f:
-                        for line in f:
-                            line.strip()
-                            temp = [i.rstrip() for i in line.split(self._sep)]
-                            temp = [x for x in temp if x]
-                            self._Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+        self._Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
 
     def _frequentOneItem(self):
         """
         Generating one frequent patterns
         """
-        candidate = {}
-        self._tidList = {}
-        for i in range(len(self._Database)):
-            for j in self._Database[i]:
-                if j not in candidate:
-                    candidate[j] = 1
-                    self._tidList[j] = [i]
-                else:
-                    candidate[j] += 1
-                    self._tidList[j].append(i)
+        numberOfTransactions = len(self._Database)
+        tidLists = _tidsets.tidLists(self._Database)
         self._finalPatterns = {}
-        self._recordCandidates((key,) for key in candidate)
-        plist = [key for key, value in sorted(candidate.items(), key=lambda x: x[1], reverse=True)]
-        self._tidList = {k: frozenset(v) for k, v in self._tidList.items()}
-        for i in plist:
+        self._recordCandidates((key,) for key in tidLists)
+        # the k most frequent items, in decreasing order of support
+        for i in sorted(tidLists, key=lambda item: len(tidLists[item]), reverse=True):
             if len(self._finalPatterns) >= self._k:
                 break
-            else:
-                self._finalPatterns[i] = candidate[i]
-        self._minimum = min([self._finalPatterns[i] for i in self._finalPatterns.keys()])
-        plist = list(self._finalPatterns.keys())
+            self._finalPatterns[i] = len(tidLists[i])
+        plist = list(self._finalPatterns)
+        if len(self._finalPatterns) >= self._k and self._finalPatterns:
+            self._minimum = min(self._finalPatterns.values())
+        else:
+            # fewer than k items: every pattern that occurs in the database is accepted until k patterns are held
+            self._minimum = 1
+        # the tidsets of these items, stored as sets or as bitsets (see PAMI.frequentPattern._tidsets),
+        # whichever is expected to be faster for this database
+        bitsets = _tidsets.preferBitsets(self._finalPatterns.values(), numberOfTransactions)
+        self._tidList, self._size = _tidsets.vertical({i: tidLists[i] for i in plist}, numberOfTransactions, bitsets)
         return plist
 
     def _save(self, prefix, suffix, tidSetI):
         """
-        Saves the patterns that satisfy the periodic frequent property.
+        Saves the pattern if it belongs to the k most frequent patterns found so far.
 
         :param prefix: the prefix of a pattern
         :type prefix: list
         :param suffix: the suffix of a patterns
         :type suffix: list
-        :param tidSetI: the timestamp of a patterns
-        :type tidSetI: list
+        :param tidSetI: the tidset of the pattern
+        :type tidSetI: set or int
         """
 
+        val = self._size(tidSetI)
+        if len(self._finalPatterns) >= self._k:
+            if val <= self._minimum:
+                return
+            # the pattern replaces the first of the patterns that have the smallest support
+            for x, y in self._finalPatterns.items():
+                if y == self._minimum:
+                    del self._finalPatterns[x]
+                    break
         if prefix is None:
             prefix = suffix
         else:
             prefix = prefix + suffix
-        val = len(tidSetI)
-        #sample = str()
-        # for i in prefix:
-        #     sample = sample + i + "\t"
-        sample = "\t".join(prefix)
-        if len(self._finalPatterns) < self._k:
-            if val > self._minimum:
-                self._finalPatterns[sample] = val
-                self._finalPatterns = {k: v for k, v in sorted(self._finalPatterns.items(), key=lambda item: item[1], reverse=True)}
-                self._minimum = min([i for i in self._finalPatterns.values()])
-        else:
-            for x, y in sorted(self._finalPatterns.items(), key=lambda x_: x_[1]):
-                if val > y:
-                    del self._finalPatterns[x]
-                    self._finalPatterns[sample] = val
-                    self._finalPatterns = {k: v for k, v in
-                                              sorted(self._finalPatterns.items(), key=lambda item: item[1],
-                                                     reverse=True)}
-                    self._minimum = min([i for i in self._finalPatterns.values()])
-                    return
+        self._finalPatterns["\t".join(prefix)] = val
+        self._finalPatterns = {k: v for k, v in sorted(self._finalPatterns.items(), key=lambda item: item[1], reverse=True)}
+        if len(self._finalPatterns) >= self._k:
+            self._minimum = min(self._finalPatterns.values())
 
     def _Generation(self, prefix, itemSets, tidSets):
         """
@@ -266,6 +231,7 @@ class FAE(CandidatePatternsMixin, _ab._frequentPatterns):
             tidI = tidSets[0]
             self._save(prefix, [i], tidI)
             return
+        size = self._size
         for i in range(len(itemSets)):
             itemI = itemSets[i]
             if itemI is None:
@@ -278,8 +244,8 @@ class FAE(CandidatePatternsMixin, _ab._frequentPatterns):
                 itemJ = itemSets[j]
                 tidSetJ = tidSets[j]
                 self._recordCandidate(tuple(prefix + [itemI, itemJ]))
-                y = tidSetI.intersection(tidSetJ)
-                if len(y) >= self._minimum:
+                y = tidSetI & tidSetJ
+                if size(y) >= self._minimum:
                     classItemSets.append(itemJ)
                     classTidSets.append(y)
             newPrefix = list(set(itemSetX)) + prefix
@@ -327,6 +293,7 @@ class FAE(CandidatePatternsMixin, _ab._frequentPatterns):
         self._creatingItemSets()
         self._k = self._convert(self._k)
         plist = self._frequentOneItem()
+        size = self._size
         for i in range(len(plist)):
             itemI = plist[i]
             tidSetI = self._tidList[itemI]
@@ -337,8 +304,8 @@ class FAE(CandidatePatternsMixin, _ab._frequentPatterns):
                 itemJ = plist[j]
                 tidSetJ = self._tidList[itemJ]
                 self._recordCandidate((itemI, itemJ))
-                y1 = tidSetI.intersection(tidSetJ)
-                if len(y1) >= self._minimum:
+                y1 = tidSetI & tidSetJ
+                if size(y1) >= self._minimum:
                     itemSets.append(itemJ)
                     tidSets.append(y1)
             self._Generation(itemSetX, itemSets, tidSets)
@@ -399,7 +366,7 @@ class FAE(CandidatePatternsMixin, _ab._frequentPatterns):
 
         return dataframe
 
-    def save(self, outFile):
+    def save(self, outFile, fileFormat="csv"):
         """
 
         Complete set of frequent patterns will be loaded in to an output file
@@ -407,8 +374,13 @@ class FAE(CandidatePatternsMixin, _ab._frequentPatterns):
         :param outFile: name of the output file
 
         :type outFile: csvfile
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
 
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self._oFile = outFile
         writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():

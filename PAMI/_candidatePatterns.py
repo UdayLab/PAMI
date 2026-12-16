@@ -4,8 +4,19 @@
 from PAMI._miningTimeout import MiningTimeoutMixin
 
 
+_atoms = frozenset((str, int, float, bool, bytes, type(None)))
+
+
 def _freeze(pattern):
     """Detach a candidate from mutable search buffers without losing item order."""
+    kind = type(pattern)
+    if kind is tuple or kind is frozenset:
+        # the usual case: a tuple or a frozenset of plain items is immutable already, so it is kept as it is
+        for item in pattern:
+            if type(item) not in _atoms:
+                break
+        else:
+            return pattern
     if isinstance(pattern, dict):
         return frozenset((_freeze(key), _freeze(value)) for key, value in pattern.items())
     if isinstance(pattern, (list, tuple)):

@@ -59,6 +59,7 @@ _fp._sys.setrecursionlimit(20000)
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
 
 
 class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
@@ -180,7 +181,7 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
                 self._Database = [x.split(self._sep) if isinstance(x, str) else list(x) for x in self._Database]
         if isinstance(self._iFile, str):
             if _fp._validators.url(self._iFile):
-                data = _fp._urlopen(self._iFile)
+                data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line = line.strip()
                     line = line.decode("utf-8")
@@ -189,7 +190,7 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
                     self._Database.append(temp)
             else:
                 try:
-                    with open(self._iFile, 'r', encoding='utf-8') as f:
+                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             line = line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
@@ -217,7 +218,7 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
                 self._MISValues[items[i]] = int(mis[i])
         if isinstance(self._MIS, str):
             if _fp._validators.url(self._MIS):
-                data = _fp._urlopen(self._MIS)
+                data = _dbIO.openUrl(self._MIS, self._sep)
                 for line in data:
                     line = line.strip()
                     line = line.decode("utf-8")
@@ -226,7 +227,7 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
                     self._MISValues[temp[0]] = int(temp[1])
             else:
                 try:
-                    with open(self._MIS, 'r', encoding='utf-8') as f:
+                    with _dbIO.openDatabase(self._MIS, self._sep) as f:
                         for line in f:
                             line = line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
@@ -355,14 +356,19 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
             dataframe = _fp._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataframe
 
-    def save(self, outFile: str) -> None:
+    def save(self, outFile: str, fileFormat: str = "csv") -> None:
         """
         Complete set of frequent patterns will be loaded in to an output file
 
         :param outFile: name of the output file
         :type outFile: file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         :return: None
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self._oFile = outFile
         writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():

@@ -16,7 +16,7 @@
 #
 #             obj.save(oFile)
 #
-#             Df = obj.getPatternInDataFrame()
+#             Df = obj.getPatternsAsDataFrame()
 #
 #             memUSS = obj.getMemoryUSS()
 #
@@ -54,7 +54,7 @@ Copyright (C)  2021 Rage Uday Kiran
 
 
 from deprecated import deprecated
-import abstract as _ab
+from PAMI.frequentPattern.basic import abstract as _ab
 
 import os
 import csv
@@ -94,6 +94,7 @@ deviceIntersection = SourceModule("""
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
 
 
 class cudaAprioriTID(CandidatePatternsMixin):
@@ -155,9 +156,9 @@ class cudaAprioriTID(CandidatePatternsMixin):
 
     .. code-block:: python
 
-             import PAMI.frequentPattern.cuda.cuAprioriBit as alg
+             import PAMI.frequentPattern.cuda.cudaAprioriTID as alg
 
-             obj = alg.cuAprioriBit(iFile, minSup)
+             obj = alg.cudaAprioriTID(iFile, minSup)
 
              obj.mine()
 
@@ -167,7 +168,7 @@ class cudaAprioriTID(CandidatePatternsMixin):
 
              obj.save(oFile)
 
-             Df = obj.getPatternInDataFrame()
+             Df = obj.getPatternsAsDataFrame()
 
              memUSS = obj.getMemoryUSS()
 
@@ -193,63 +194,53 @@ class cudaAprioriTID(CandidatePatternsMixin):
     __memRSS = 0
     __memUSS = 0
     __GPU_MEM = 0
-    filePath = ""
     _iFile = " "
     _sep = ""
     _minSup = 0
     Patterns = {}
 
-    def __init__(self, filePath, minSup, sep='\t'):
-        self.filePath = filePath
-        self.sep = sep
-        self.minSup = minSup
+    def __init__(self, iFile, minSup, sep='\t'):
+        self._iFile = iFile
+        self._sep = sep
+        self._minSup = minSup
         self.__time = 0
         self.__memRSS = 0
         self.__memUSS = 0
 
     def _creatingItemSets(self):
         """
-        Storing the complete transactions of the database/input file in a database variable
+        Storing the input database as a dictionary that maps every item to the list of
+        transaction numbers (starting from 1) in which the item appears
         """
         self._Database = {}
-        lineNumber = 1
+        self._lno = 0
+        transactions = []
         if isinstance(self._iFile, _ab._pd.DataFrame):
-            temp = []
             if self._iFile.empty:
                 print("its empty..")
             i = self._iFile.columns.values.tolist()
             if 'Transactions' in i:
-                temp = self._iFile['Transactions'].tolist()
-
-            for k in temp:
-                self._Database.append(set(k))
+                transactions = self._iFile['Transactions'].tolist()
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
-                data = _ab._urlopen(self._iFile)
+                data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
-                    line.strip()
                     line = line.decode("utf-8")
-                    for i in range(len(line)):
-                        if line[i] in self._Database:
-                            self._Database[i].append(lineNumber)
-                        else:
-                            self._Database[i] = [lineNumber]
-                    lineNumber += 1
-
                     temp = [i.rstrip() for i in line.split(self._sep)]
-                    temp = [x for x in temp if x]
-                    self._Database.append(set(temp))
+                    transactions.append([x for x in temp if x])
             else:
                 try:
-                    with open(self._iFile, 'r', encoding='utf-8') as f:
+                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
-                            line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
-                            temp = [x for x in temp if x]
-                            self._Database.append(set(temp))
+                            transactions.append([x for x in temp if x])
                 except IOError:
                     print("File Not Found")
                     quit()
+        for transaction in transactions:
+            self._lno += 1
+            for item in set(transaction):
+                self._Database.setdefault(item, []).append(self._lno)
 
     def _convert(self, value):
         """
@@ -266,11 +257,11 @@ class cudaAprioriTID(CandidatePatternsMixin):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (len(self._Database) * value)
+            value = (self._lno * value)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (len(self._Database) * value)
+                value = (self._lno * value)
             else:
                 value = int(value)
         return value
@@ -349,6 +340,33 @@ class cudaAprioriTID(CandidatePatternsMixin):
     def get_numberOfPatterns(self):
         return len(self.Patterns)
 
+    def getPatternsAsDataFrame(self):
+        """
+        Storing final frequent patterns in a dataframe
+
+        :return: returning frequent patterns in a dataframe
+        :rtype: pd.DataFrame
+        """
+        data = [[pattern, int(support)] for pattern, support in self.Patterns.items()]
+        return _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
+
+    def save(self, outFile, fileFormat="csv"):
+        """
+        Complete set of frequent patterns will be loaded in to an output file.
+        Each line holds the tab-separated items of a pattern, followed by ':support'.
+
+        :param outFile: name of the output file
+        :type outFile: csvfile
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
+        """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
+        with open(outFile, 'w') as writer:
+            for pattern, support in self.Patterns.items():
+                writer.write("%s:%s\n" % ("\t".join(pattern.split()), int(support)))
+
     @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
     def startMine(self):
         """
@@ -371,8 +389,8 @@ class cudaAprioriTID(CandidatePatternsMixin):
        # minSup = self._minSup
 
 
-        self._recordCandidates((key,) for key, _ in self._Database)
-        data = dict(filter(lambda x: len(x[1]) >= self.minSup, self._Database))
+        self._recordCandidates((key,) for key in self._Database)
+        data = dict(filter(lambda x: len(x[1]) >= self._minSup, self._Database.items()))
         for key, value in data.items():
             final[key] = len(value)
 
@@ -460,7 +478,7 @@ class cudaAprioriTID(CandidatePatternsMixin):
                     self._recordCandidate(tuple(sorted(set(keys[i].split()) | set(keys[j].split()))))
                     newResult = list(sorted(set(result[index])))
                     newResult = list(filter(lambda x: x > 0, newResult))
-                    if len(newResult) >= self.minSup:
+                    if len(newResult) >= self._minSup:
                         keyI = keys[i].split()
                         keyJ = keys[j].split()
                         combinedKey = " ".join(list(str(x) for x in (
@@ -484,7 +502,6 @@ if __name__ == "__main__":
             _ap = cudaAprioriTID(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4])
         if len(_ab._sys.argv) == 4:
             _ap = cudaAprioriTID(_ab._sys.argv[1], _ab._sys.argv[3])
-        _ap.mine()
         _ap.mine()
         print("Total number of Frequent Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])

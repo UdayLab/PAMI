@@ -65,6 +65,7 @@ import pandas as pd
 from deprecated import deprecated
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
 
 
 class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
@@ -103,7 +104,7 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
         project(beta, file_data, secondary): Project the given beta itemset on the given database.
         search(collections): Search for high utility itemsets in the given collections.
         mine(): Start the EFIM algorithm.
-        savePatterns(outputFile): Save the patterns discovered by the algorithm to an output file.
+        save(outputFile): Save the patterns discovered by the algorithm to an output file.
         getPatterns(): Get the patterns discovered by the algorithm.
         getRuntime(): Get the runtime of the algorithm.
         getMemoryRSS(): Get the Resident Set Size (RSS) memory usage of the algorithm.
@@ -143,11 +144,9 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
         file_data = []
         twu = {}
 
-        with open(self.inputFile, 'r') as f:
-            fd = mmap.mmap(f.fileno(), 0, prot=mmap.PROT_READ)
-
-            for line in iter(fd.readline, b""):
-                line = line.decode('utf-8').strip().split(":")
+        with _dbIO.openDatabase(self.inputFile, self.sep) as f:
+            for line in f:
+                line = line.strip().split(":")
                 
                 # Parse and process the line
                 line = [x.split(self.sep) for x in line]
@@ -437,13 +436,18 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
         end = time.time()
         self.runtime = end - self.start
 
-    def save(self, outFile):
+    def save(self, outFile, fileFormat="csv"):
         """
         Complete set of frequent patterns will be loaded in to an output file
 
         :param outFile: name of the output file
         :type outFile: csv file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self.oFile = outFile
         writer = open(self.oFile, 'w+')
         for x, y in self.Patterns.items():
@@ -531,7 +535,7 @@ if __name__ == "__main__":
     # f.mine()
     # print("# of patterns: " + str(len(f.getPatterns())))
     # print("Time taken: " + str(f.getRuntime()))
-    # f.savePatterns("mine.txt")
+    # f.save("mine.txt")
 
 
     _ap = str()

@@ -54,6 +54,7 @@ Copyright (C)  2021 Rage Uday Kiran
 
 from PAMI.highUtilityPattern.basic import abstract as _ab
 from deprecated import deprecated
+from PAMI import _databaseIO as _dbIO
 
 
 class _Element:
@@ -288,6 +289,20 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
         self._mapFMAP = {}
         self._finalPatterns = {}
 
+    @staticmethod
+    def _itemKey(item):
+        """
+        A key that orders the names of the items: numbers first, by their value, then the other names as text
+
+        :param item: name of an item
+        :return: the key of the item
+        :rtype: tuple
+        """
+        try:
+            return 0, int(item), ''
+        except (TypeError, ValueError):
+            return 1, 0, str(item)
+
     def _HMiner(self, o1, o2) -> int:
         """
         A Function that sort all FFI-list in ascending order of Support
@@ -306,7 +321,8 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
         """
         compare = self._mapOfTWU[o1.item] - self._mapOfTWU[o2.item]
         if compare == 0:
-            return int(o1.item) - int(o2.item)
+            key1, key2 = self._itemKey(o1.item), self._itemKey(o2.item)
+            return (key1 > key2) - (key1 < key2)
         else:
             return compare
 
@@ -328,7 +344,7 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
                 #print("hey")
-                data = _ab._urlopen(self._iFile)
+                data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line = line.decode("utf-8")
                     line = line.split("\n")[0]
@@ -340,7 +356,7 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
                     self._utilitySum.append(int(parts[1]))
             else:
                 try:
-                    with open(self._iFile, 'r', encoding='utf-8') as f:
+                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             line = line.split("\n")[0]
                             parts = line.split(":")
@@ -679,12 +695,17 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
         """
         return self._finalPatterns
 
-    def save(self, outFile):
+    def save(self, outFile, fileFormat="csv"):
         """
         Complete set of frequent patterns will be loaded in to an output file
         :param outFile: name of the output file
         :type outFile: csv file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self.oFile = outFile
         writer = open(self.oFile, 'w+')
         for x, y in self._finalPatterns.items():

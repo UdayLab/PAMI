@@ -55,6 +55,7 @@ from PAMI.uncertainFrequentPattern.basic import abstract as _ab
 from typing import List, Dict, Union
 import pandas as pd
 from deprecated import deprecated
+from PAMI import _databaseIO as _dbIO
 
 _minSup = float()
 _finalPatterns = {}
@@ -146,7 +147,7 @@ class TUFP(CandidatePatternsMixin, _ab._frequentPatterns):
             Complete set of patterns will be retrieved with this function
         storePatternsInFile(oFile)
             Complete set of frequent patterns will be loaded in to a output file
-        getPatternsInDataFrame()
+        getPatternsAsDataFrame()
             Complete set of frequent patterns will be loaded in to a dataframe
         getMemoryUSS()
             Total amount of USS memory consumed by the mining process will be retrieved from this function
@@ -268,7 +269,7 @@ class TUFP(CandidatePatternsMixin, _ab._frequentPatterns):
             # print(self.Database)
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
-                data = _ab._urlopen(self._iFile)
+                data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line.strip()
                     line = line.decode("utf-8")
@@ -285,7 +286,7 @@ class TUFP(CandidatePatternsMixin, _ab._frequentPatterns):
                     self._Database.append(temp)
             else:
                 try:
-                    with open(self._iFile, 'r') as f:
+                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
@@ -515,14 +516,19 @@ class TUFP(CandidatePatternsMixin, _ab._frequentPatterns):
             dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataframe
 
-    def save(self, outFile: str) -> None:
+    def save(self, outFile: str, fileFormat: str = "csv") -> None:
         """
 
         Complete set of frequent patterns will be loaded in to an output file
 
         :param outFile: name of the output file
         :type outFile: file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self.oFile = outFile
         writer = open(self.oFile, 'w+')
         for x, y in self._finalPatterns.items():

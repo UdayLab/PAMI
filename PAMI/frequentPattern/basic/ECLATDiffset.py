@@ -16,9 +16,9 @@
 #
 #             print("Total number of Frequent Patterns:", len(frequentPatterns))
 #
-#             obj.savePatterns(oFile)
+#             obj.save(oFile)
 #
-#             Df = obj.getPatternInDataFrame()
+#             Df = obj.getPatternsAsDataFrame()
 #
 #             memUSS = obj.getMemoryUSS()
 #
@@ -57,6 +57,7 @@ from deprecated import deprecated
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
 
 
 class ECLATDiffset(CandidatePatternsMixin, _ab._frequentPatterns):
@@ -68,8 +69,8 @@ class ECLATDiffset(CandidatePatternsMixin, _ab._frequentPatterns):
     :**Reference**:  KDD '03: Proceedings of the ninth ACM SIGKDD international conference on Knowledge discovery and data mining
                      August 2003 Pages 326–335 https://doi.org/10.1145/956750.956788
 
-    :**Parameters**:    - **iFile** (*str or URL or dataFrame*) -- *Name of the Input file to mine complete set of frequent patterns.*
-                        - **oFile** (*str*) -- *Name of the output file to store complete set of frequent patterns*
+    :**Parameters**:    - **iFile** (*str or URL or dataFrame*) -- *Name of the Input file to mine complete set of frequent patterns. The format of the file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from its extension.*
+                        - **oFile** (*str*) -- *Name of the output file to store complete set of frequent patterns. The format of the file is chosen with the fileFormat parameter of save(); the default format is csv.*
                         - **minSup** (*int or float or str*) -- *The user can specify minSup either in count or proportion of database size. If the program detects the data type of minSup is integer, then it treats minSup is expressed in count.*
                         - **sep** (*str*) -- *This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.*
 
@@ -116,9 +117,9 @@ class ECLATDiffset(CandidatePatternsMixin, _ab._frequentPatterns):
 
             print("Total number of Frequent Patterns:", len(frequentPatterns))
 
-            obj.savePatterns(oFile)
+            obj.save(oFile)
 
-            Df = obj.getPatternInDataFrame()
+            Df = obj.getPatternsAsDataFrame()
 
             memUSS = obj.getMemoryUSS()
 
@@ -156,40 +157,14 @@ class ECLATDiffset(CandidatePatternsMixin, _ab._frequentPatterns):
         super().__init__(iFile, minSup, sep)
         self._db = None
 
-    def _creatingItemSets(self):
+    def _creatingItemSets(self) -> None:
         """
-        Storing the complete transactions of the database/input file in a database variable
+        Storing the complete transactions of the database/input file in a database variable.
+
+        The input can be a dataframe, a URL or a file. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx)
+        is detected from its extension. A file with any other extension is read as a text file.
         """
-        self._Database = []
-        if isinstance(self._iFile, _ab._pd.DataFrame):
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                self._Database = self._iFile['Transactions'].tolist()
-                self._Database = [x.split(self._sep) for x in self._Database]
-            else:
-                print("The column name should be Transactions and each line should be separated by tab space or a seperator specified by the user")
-        if isinstance(self._iFile, str):
-            if _ab._validators.url(self._iFile):
-                data = _ab._urlopen(self._iFile)
-                for line in data:
-                    line.strip()
-                    line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self._sep)]
-                    temp = [x for x in temp if x]
-                    self._Database.append(temp)
-            else:
-                try:
-                    with open(self._iFile, 'r', encoding='utf-8') as f:
-                        for line in f:
-                            line.strip()
-                            temp = [i.rstrip() for i in line.split(self._sep)]
-                            temp = [x for x in temp if x]
-                            self._Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+        self._Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
 
     def _convert(self, value):
         """
@@ -219,80 +194,95 @@ class ECLATDiffset(CandidatePatternsMixin, _ab._frequentPatterns):
         self._resetCandidatePatterns()
         self.mine()
 
-    def __recursive(self, items, cands):
+    def __recursive(self, cands, diffSets, supports, tidSets=False):
         """
-
         This function generates new candidates by taking input as original candidates.
 
-        :param items: A dictionary containing items and their corresponding support values.
-        :type items: dict
-        :param cands: A list of candidate itemsets.
+        The candidates given to this function share a prefix P. The diffset of a candidate PX is the set of
+        the transactions that hold P but not X. A candidate PX is joined with every candidate PY that
+        follows it:
+
+            diffset(PXY) = diffset(PY) - diffset(PX)        support(PXY) = support(PX) - len(diffset(PXY))
+
+        The diffsets shrink at every level, and they are released when the candidates they belong to
+        have been extended.
+
+        :param cands: candidates sharing a prefix
         :type cands: list
+        :param diffSets: the diffset of every candidate. For the single items, whose prefix is empty,
+                         the tidsets are given instead, and diffset(XY) = tidset(X) - tidset(Y).
+        :type diffSets: list
+        :param supports: the support of every candidate
+        :type supports: list
+        :param tidSets: True when diffSets holds the tidsets of the single items
+        :type tidSets: bool
         :return: None
         """
-
-        db_size = len(self._db)
+        minSup = self._minSup
+        finalPatterns = self._finalPatterns
+        recordCandidate = self._recordCandidate
         for i in range(len(cands)):
-            newCands = []
+            cand, diffSet, support = cands[i], diffSets[i], supports[i]
+            newCands, newDiffSets, newSupports = [], [], []
             for j in range(i + 1, len(cands)):
-                intersection = items[cands[i]] | items[cands[j]]
-                self._recordCandidate(cands[i] + (cands[j][-1],))
-                supp = db_size - len(intersection)
-                if supp >= self._minSup:
-                    newCand = cands[i] + (cands[j][-1],)
+                newCand = cand + (cands[j][-1],)
+                recordCandidate(newCand)
+                if tidSets:
+                    # two single items: the support is counted on the tidsets, and the diffset is built
+                    # only when the pair is frequent
+                    supp = len(diffSet & diffSets[j])
+                    if supp < minSup:
+                        continue
+                    newDiffSet = diffSet - diffSets[j]
+                else:
+                    newDiffSet = diffSets[j] - diffSet
+                    supp = support - len(newDiffSet)
+                if supp >= minSup:
                     newCands.append(newCand)
-                    items[newCand] = intersection
-                    self._finalPatterns[newCand] = supp
+                    newDiffSets.append(newDiffSet)
+                    newSupports.append(supp)
+                    finalPatterns[newCand] = supp
             if len(newCands) > 1:
-                self.__recursive(items, newCands)
+                self.__recursive(newCands, newDiffSets, newSupports)
 
     def mine(self):
         """
         Frequent pattern mining process will start from here
         """
-
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
         self._Database = []
         self._finalPatterns = {}
         self._diffSets = {}
         self._trans_set = set()
-
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
         if self._minSup is None:
             raise Exception("Please enter the Minimum Support")
         self._creatingItemSets()
-        #print(len(self._Database))
         self._minSup = self._convert(self._minSupInput)
-
-        items = {}
-        db = set(range(len(self._Database)))
-        for i in range(len(self._Database)):
-            for item in self._Database[i]:
-                if tuple([item]) in items:
-                    items[tuple([item])].append(i)
+        tids = {}
+        for index, line in enumerate(self._Database):
+            for item in line:
+                if item in tids:
+                    tids[item].append(index)
                 else:
-                    items[tuple([item])] = [i]
-
+                    tids[item] = [index]
+        items = {(item,): tidList for item, tidList in tids.items()}
+        del tids
         items = dict(sorted(items.items(), key=lambda x: len(x[1]), reverse=True))
-
         self._recordCandidates(items)
-        keys = []
-        for item in list(items.keys()):
-            if len(items[item]) < self._minSup:
-                del items[item]
+        keys, tidSets, supports = [], [], []
+        for item, tidList in items.items():
+            if len(tidList) < self._minSup:
                 continue
-            self._finalPatterns[item] = len(items[item])
-            # print(item, len(items[item]))
-            items[item] = db - set(items[item])
-            # print(item, len(items[item]))
+            self._finalPatterns[item] = len(tidList)
             keys.append(item)
-
-        self._db = db
-
-        self.__recursive(items, keys)
-
+            tidSets.append(set(tidList))
+            supports.append(len(tidList))
+        del items
+        self._db = None
+        self.__recursive(keys, tidSets, supports, True)
         self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
         self._memoryUSS = float()
@@ -353,27 +343,19 @@ class ECLATDiffset(CandidatePatternsMixin, _ab._frequentPatterns):
 
         return dataFrame
 
-    def save(self, outFile: str, seperator = "\t" ) -> None:
+    def save(self, outFile: str, seperator = "\t", fileFormat = "csv") -> None:
         """
-
-        Complete set of frequent patterns will be loaded in to an output csv file.
+        Complete set of frequent patterns will be loaded in to an output file
 
         :param outFile: name of the output file
-        :type outFile: csvfile
-        :param seperator: variable to store separator value
-        :type seperator: string
+        :type outFile: str
+        :param seperator: separator of the items of a pattern in a csv, tsv or txt file. The default separator is tab space.
+        :type seperator: str
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default format is csv.
+        :type fileFormat: str
         :return: None
         """
-
-        # self._oFile = outFile
-        # writer = open(self._oFile, 'w+')
-        # for x, y in self._finalPatterns.items():
-        #     patternsAndSupport = x.strip() + ":" + str(y[0])
-        #     writer.write("%s \n" % patternsAndSupport)
-        with open(outFile, 'w') as f:
-            for x, y in self._finalPatterns.items():
-                x = seperator.join(x)
-                f.write(f"{x}:{y}\n")
+        _dbIO.savePatterns(self._finalPatterns, outFile, fileFormat, seperator)
 
     def getPatterns(self):
         """

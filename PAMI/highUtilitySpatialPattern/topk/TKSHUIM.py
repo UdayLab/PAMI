@@ -59,6 +59,7 @@ from PAMI.highUtilitySpatialPattern.topk.abstract import *
 from functools import cmp_to_key
 import heapq
 from deprecated import deprecated
+from PAMI import _databaseIO as _dbIO
 
 class Transaction:
     """
@@ -212,7 +213,7 @@ class Dataset:
         self.intTostr = {}
         self.cnt = 1
         self.sep = sep
-        with open(datasetpath, 'r') as f:
+        with _dbIO.openDatabase(datasetpath, sep) as f:
             lines = f.readlines()
             for line in lines:
                 self.transactions.append(self.createTransaction(line))
@@ -455,7 +456,7 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
         self.startTime = time.time()
         self.finalPatterns = {}
         self.dataset = Dataset(self.iFile, self.sep)
-        with open(self.nFile, 'r') as o:
+        with _dbIO.openDatabase(self.nFile, self.sep) as o:
             lines = o.readlines()
             for line in lines:
                 line = line.split("\n")[0]
@@ -872,13 +873,18 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
         """
         return self.finalPatterns
 
-    def save(self, outFile):
+    def save(self, outFile, fileFormat="csv"):
         """
         Complete set of patterns will be loaded in to an output file
 
         :param outFile: name of the output file
         :type outFile: csv file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self.oFile = outFile
         writer = open(self.oFile, 'w+')
         for x, y in self.finalPatterns.items():

@@ -56,6 +56,7 @@ from typing import List, Dict, Tuple, Set, Union, Any, Generator
 from deprecated import deprecated
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
 
 
 class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
@@ -197,7 +198,7 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
             # print(self.Database)
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
-                data = _ab._urlopen(self._iFile)
+                data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line = line.decode("utf-8")
                     line = line.split("\n")[0]
@@ -210,7 +211,7 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
                     self._fuzzyValues.append([float(x) for x in quantities])
             else:
                 try:
-                    with open(self._iFile, 'r', encoding='utf-8') as f:
+                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             line = line.split("\n")[0]
                             parts = line.split(":")
@@ -397,14 +398,19 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
         """
         return self._endTime - self._startTime
 
-    def save(self, outFile) -> None:
+    def save(self, outFile, fileFormat="csv") -> None:
         """
         Complete set of frequent patterns will be loaded in to an output file
 
         :param outFile: name of the output file
         :type outFile: csv file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         :return: None
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         # self._oFile = outFile
         # writer = open(self._oFile, 'w+')
         # for x, y in self._finalPatterns.items():

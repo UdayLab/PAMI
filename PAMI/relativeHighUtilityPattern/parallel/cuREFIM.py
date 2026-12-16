@@ -133,6 +133,7 @@ void searchGPU(uint32_t *items, uint32_t *utils, uint32_t *indexesStart, uint32_
 ''', 'searchGPU')
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
 
 
 class GPUEFIM(CandidatePatternsMixin):
@@ -218,11 +219,9 @@ class GPUEFIM(CandidatePatternsMixin):
         file_data = []
         twu = {}
 
-        with open(self.inputFile, 'r') as f_:
-            fd = mmap.mmap(f_.fileno(), 0, prot=mmap.PROT_READ)
-
-            for line in iter(fd.readline, b""):
-                line = line.decode('utf-8').strip().split(":")
+        with _dbIO.openDatabase(self.inputFile, self.sep) as f_:
+            for line in f_:
+                line = line.strip().split(":")
                 
                 # Parse and process the line
                 line = [x.split(self.sep) for x in line]

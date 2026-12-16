@@ -16,7 +16,7 @@
 #
 #             obj.save(oFile)
 #
-#             Df = obj.getPatternInDataFrame()
+#             Df = obj.getPatternsAsDataFrame()
 #
 #             memUSS = obj.getMemoryUSS()
 #
@@ -65,6 +65,7 @@ Copyright (C)  2021 Rage Uday Kiran
 
 from PAMI.fuzzyPartialPeriodicPatterns.basic import abstract as _ab
 from deprecated import deprecated
+from PAMI import _databaseIO as _dbIO
 
 
 class _FFList:
@@ -362,7 +363,7 @@ class F3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
             # print(self.Database)
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
-                data = _ab._urlopen(self._iFile)
+                data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line = line.decode("utf-8")
                     line = line.split("\n")[0]
@@ -375,7 +376,7 @@ class F3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
                     self._fuzzyValues.append([x for x in quantities])
             else:
                 try:
-                    with open(self._iFile, 'r', encoding='utf-8') as f:
+                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             line = line.strip()
                             parts = line.split(":")
@@ -626,13 +627,18 @@ class F3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
         """
         return self._finalPatterns
 
-    def save(self, outFile):
+    def save(self, outFile, fileFormat="csv"):
         """
         Complete set of frequent patterns will be loaded in to a output file
 
         :param outFile: name of the output file
         :type outFile: csv file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self._oFile = outFile
         writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():

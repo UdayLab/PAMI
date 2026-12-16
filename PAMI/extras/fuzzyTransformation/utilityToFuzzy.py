@@ -30,7 +30,7 @@ Copyright (C)  2021 Rage Uday Kiran
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
-import abstract as _ab
+from PAMI.extras.fuzzyTransformation import abstract as _ab
 
 class utilityToFuzzy(_ab._convert):
     """

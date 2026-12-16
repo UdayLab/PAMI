@@ -34,7 +34,7 @@ class _TKG(ABC):
         pass
 
     @abstractmethod
-    def save(self, outputPath):
+    def save(self, outputPath, fileFormat="csv"):
         """
         Write the result of the gSpan algorithm to a file.
         :param outputPath: Path to the output file.

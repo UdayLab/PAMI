@@ -45,7 +45,7 @@ class _partialPeriodicPatterns(_ABC):
             Complete set of patterns will be retrieved with this function
         storePatternsInFile(oFile)
             Complete set of frequent patterns will be loaded in to a output file
-        getPatternsInDataFrame()
+        getPatternsAsDataFrame()
             Complete set of frequent patterns will be loaded in to data frame
         getMemoryUSS()
             Total amount of USS memory consumed by the program will be retrieved from this function
@@ -148,7 +148,7 @@ class _partialPeriodicPatterns(_ABC):
         pass
 
     @_abstractmethod
-    def save(self, oFile):
+    def save(self, oFile, fileFormat="csv"):
         """Complete set of frequent patterns will be saved in to an output file from this function
         :param oFile: Name of the output file
         :type oFile: file

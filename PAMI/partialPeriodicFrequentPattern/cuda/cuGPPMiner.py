@@ -28,6 +28,7 @@ import pandas as pd
 from deprecated import deprecated
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
 
 
 class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
@@ -201,13 +202,18 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
           dataframe = pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
       return dataframe
 
-  def save(self, outFile):
+  def save(self, outFile, fileFormat="csv"):
       """
       Complete set of frequent patterns will be loaded in to a output file
 
       :param outFile: name of the output file
       :type outFile: csv file
+      :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+      :type fileFormat: str
       """
+      if not _dbIO.isTextFormat(fileFormat):
+          _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+          return
       self._partialPeriodicPatterns__oFile = outFile
       writer = open(self._partialPeriodicPatterns__oFile, 'w+')
       for x, y in self._partialPeriodicPatterns__finalPatterns.items():
@@ -260,7 +266,7 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
 
         if isinstance(self._partialPeriodicPatterns__iFile, str):
             if validators.url(self._partialPeriodicPatterns__iFile):
-                data = urlopen(self._partialPeriodicPatterns__iFile)
+                data = _dbIO.openUrl(self._partialPeriodicPatterns__iFile, self._partialPeriodicPatterns__sep)
                 for line in data:
                     self.__lno += 1
                     line = line.decode("utf-8")
@@ -269,7 +275,7 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
                     self.__Database.append(temp)
             else:
                 try:
-                    with open(self._partialPeriodicPatterns__iFile, 'r', encoding='utf-8') as f:
+                    with _dbIO.openDatabase(self._partialPeriodicPatterns__iFile, self._partialPeriodicPatterns__sep) as f:
                         for line in f:
                             self.__lno += 1
                             temp = [i.rstrip() for i in line.split(self._partialPeriodicPatterns__sep)]

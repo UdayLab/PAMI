@@ -18,7 +18,7 @@
 #
 #             obj.save(oFile)
 #
-#             Df = obj.getPatternInDataFrame()
+#             Df = obj.getPatternsAsDataFrame()
 #
 #             memUSS = obj.getMemoryUSS()
 #
@@ -73,6 +73,8 @@ class _Node:
     :**Methods**:   - **addChild(node)** -- *Updates the nodes children list and parent for the given node.*
     """
 
+    __slots__ = ('item', 'count', 'parent', 'children')
+
     def __init__(self, item, count, parent) -> None:
         self.item = item
         self.count = count
@@ -91,11 +93,12 @@ class _Node:
         :return: The child node added.
         :rtype: List
         """
-        if item not in self.children:
-            self.children[item] = _Node(item, count, self)
+        child = self.children.get(item)
+        if child is None:
+            child = self.children[item] = _Node(item, count, self)
         else:
-            self.children[item].count += count
-        return self.children[item]
+            child.count += count
+        return child
 
     def traverse(self) -> Tuple[List[int], int]:
         """
@@ -114,6 +117,7 @@ class _Node:
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
 
 
 class FPGrowth(CandidatePatternsMixin, _fp._frequentPatterns):
@@ -125,8 +129,8 @@ class FPGrowth(CandidatePatternsMixin, _fp._frequentPatterns):
     :**Reference**:  Han, J., Pei, J., Yin, Y. et al. Mining Frequent Patterns without Candidate Generation: A Frequent-Pattern
                      Tree Approach. Data  Mining and Knowledge Discovery 8, 53–87 (2004). https://doi.org/10.1023
 
-    :**Parameters**:    - **iFile** (*str or URL or dataFrame*) -- *Name of the Input file to mine complete set of frequent patterns.*
-                        - **oFile** (*str*) -- *Name of the output file to store complete set of frequent patterns.*
+    :**Parameters**:    - **iFile** (*str or URL or dataFrame*) -- *Name of the Input file to mine complete set of frequent patterns. The format of the file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from its extension.*
+                        - **oFile** (*str*) -- *Name of the output file to store complete set of frequent patterns. The format of the file is chosen with the fileFormat parameter of save(); the default format is csv.*
                         - **minSup** (*int or float or str*) -- *The user can specify minSup either in count or proportion of database size. If the program detects the data type of minSup is integer, then it treats minSup is expressed in count. Otherwise, it will be treated as float.*
                         - **sep** (*str*) -- *This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.*
 
@@ -175,9 +179,9 @@ class FPGrowth(CandidatePatternsMixin, _fp._frequentPatterns):
 
             print("Total number of Frequent Patterns:", len(frequentPatterns))
 
-            obj.savePatterns(oFile)
+            obj.save(oFile)
 
-            Df = obj.getPatternInDataFrame()
+            Df = obj.getPatternsAsDataFrame()
 
             memUSS = obj.getMemoryUSS()
 
@@ -218,41 +222,12 @@ class FPGrowth(CandidatePatternsMixin, _fp._frequentPatterns):
 
     def __creatingItemSets(self) -> None:
         """
-        Storing the complete transactions of the database/input file in a database variable
+        Storing the complete transactions of the database/input file in a database variable.
+
+        The input can be a dataframe, a URL or a file. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx)
+        is detected from its extension. A file with any other extension is read as a text file.
         """
-        self.__Database = []
-        if isinstance(self._iFile, _fp._pd.DataFrame):
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                self.__Database = self._iFile['Transactions'].tolist()
-                self.__Database = [x.split(self._sep) for x in self.__Database]
-            else:
-                print("The column name should be Transactions and each line should be separated by tab space or a seperator specified by the user")
-
-
-            #print(self.Database)
-        if isinstance(self._iFile, str):
-            if _fp._validators.url(self._iFile):
-                data = _fp._urlopen(self._iFile)
-                for line in data:
-                    line.strip()
-                    line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self._sep)]
-                    temp = [x for x in temp if x]
-                    self.__Database.append(temp)
-            else:
-                try:
-                    with open(self._iFile, 'r', encoding='utf-8') as f:
-                        for line in f:
-                            line.strip()
-                            temp = [i.rstrip() for i in line.split(self._sep)]
-                            temp = [x for x in temp if x]
-                            self.__Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+        self.__Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
 
     def __convert(self, value) -> float:
         """
@@ -295,20 +270,19 @@ class FPGrowth(CandidatePatternsMixin, _fp._frequentPatterns):
         itemNodes = {}
         # Insert each identical filtered path once while retaining its full
         # transaction multiplicity in both tree nodes and header supports.
-        transactions = Counter(
-            tuple(sorted([item for item in line if item in items],
-                         key=lambda x: (-items[x], x)))
-            for line in data
-        )
-        for line, count in transactions.items():
+        # the frequent items of every transaction are inserted in the order of their support, with the name
+        # of the item breaking the ties; the transactions are inserted one by one, without copying the database
+        rank = {item: position for position, item in enumerate(sorted(items, key=lambda x: (-items[x], x)))}
+        position = rank.__getitem__
+        for line in data:
             currNode = root
-            for item in line:
-                currNode = currNode.addChild(item, count)
+            for item in sorted([item for item in line if item in rank], key=position):
+                currNode = currNode.addChild(item, 1)
                 if item in itemNodes:
                     itemNodes[item][0].add(currNode)
-                    itemNodes[item][1] += count
+                    itemNodes[item][1] += 1
                 else:
-                    itemNodes[item] = [set([currNode]), count]
+                    itemNodes[item] = [set([currNode]), 1]
 
         return root, itemNodes
 
@@ -496,21 +470,19 @@ class FPGrowth(CandidatePatternsMixin, _fp._frequentPatterns):
 
         return dataFrame
 
-    def save(self, outFile: str, seperator = "\t" ) -> None:
+    def save(self, outFile: str, seperator = "\t", fileFormat = "csv") -> None:
         """
-
         Complete set of frequent patterns will be loaded in to an output file
 
         :param outFile: name of the output file
-        :type outFile: csvfile
-        :param seperator: variable to store the separator
-        :type seperator: string
+        :type outFile: str
+        :param seperator: separator of the items of a pattern in a csv, tsv or txt file. The default separator is tab space.
+        :type seperator: str
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default format is csv.
+        :type fileFormat: str
         :return: None
         """
-        with open(outFile, 'w') as f:
-            for x, y in self._finalPatterns.items():
-                x = seperator.join(x)
-                f.write(f"{x}:{y}\n")
+        _dbIO.savePatterns(self._finalPatterns, outFile, fileFormat, seperator)
 
     def getPatterns(self) -> Dict[str, int]:
         """

@@ -14,7 +14,7 @@
 #
 #             obj.save(oFile)
 #
-#             Df = obj.getPatternInDf()
+#             Df = obj.getPatternsAsDataFrame()
 #
 #             memUSS = obj.getMemoryUSS()
 #
@@ -57,6 +57,8 @@ import sys as _sys
 from pyspark import SparkContext, SparkConf
 import pandas as pd
 from deprecated import deprecated
+from PAMI import _databaseIO as _dbIO
+from PAMI import _sparkStorage as _storage
 
 _periodicSupport = float()
 _period = float()
@@ -163,6 +165,9 @@ class Tree(object):
         self.root = Node(None, {})
         self.summaries = {}
         self.info={}
+        # the thresholds travel with the tree to the executors (a variable of the driver does not reach them)
+        self.period = None
+        self.minPS = None
 
 
     def add_transaction(self,transaction,tid):
@@ -241,7 +246,7 @@ class Tree(object):
                 final_patterns.append(set2)
                 final_sets.append(set1)
         # print(final_patterns,final_sets)
-        x,y,z=cond_trans(final_patterns,final_sets)#find this
+        x,y,z=cond_trans(final_patterns,final_sets,self.period,self.minPS)
         return x,y,z
     
     def remove_node(self,node_val):
@@ -317,6 +322,8 @@ class Tree(object):
                 patterns,tids,info=self.get_condition_pattern(j)
                 conditional_tree=Tree()
                 conditional_tree.info=info
+                conditional_tree.period=self.period
+                conditional_tree.minPS=self.minPS
                 for pat in range(len(patterns)):
                     conditional_tree.add_transaction_summ(patterns[pat],tids[pat])
                 if len(patterns)>=1:
@@ -441,7 +448,7 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
 
             obj.save(oFile)
 
-            Df = obj.getPatternInDf()
+            Df = obj.getPatternsAsDataFrame()
 
             memUSS = obj.getMemoryUSS()
 
@@ -476,10 +483,17 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     _rank = {}
     _rankdup = {}
     _lno = 0
+    _maxTS = 0
 
     numPartitions = 5
 
-    @deprecated("It is recommended to use mine() instead of mine() for mining process")
+    def __init__(self, iFile, minPS, period, numWorkers=1, sep='\t'):
+        super().__init__(iFile, minPS, period, numWorkers, sep)
+        # the thresholds as the user gave them: mine() converts them anew in every run
+        self._minPSInput = minPS
+        self._periodInput = period
+
+    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
     def startMine(self):
         """
         Main method where the patterns are mined by constructing tree.
@@ -499,18 +513,23 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         if self._minPS is None:
             raise Exception("Please enter the Minimum Period-Support")
 
-        self._period = self._convert(self._period)
-        self._minPS = self._convert(self._minPS)
-        #minPS = self._minPS
-        #period = self._period
-
+        self._finalPatterns = {}
         APP_NAME = "4PGrowth"
-        conf = SparkConf().setAppName(APP_NAME)
-        sc = SparkContext(conf=conf).getOrCreate()
+        # The database may be a local file or a file of HDFS or of an object store (s3a://, abfss://, gs://, ...);
+        # see PAMI/_sparkStorage.py. The master is local[*] unless one is configured (spark-submit).
+        self._iFile = _storage.normalize(self._iFile)
+        sc, createdContext = _storage.sparkContext(APP_NAME, None, [self._iFile])
 
         self._startTime = _ab._time.time()
 
-        data = sc.textFile(self._iFile, self.numPartitions).map(lambda x: [y for y in x.strip().split(self._sep)])
+        sep = self._sep
+        data = sc.textFile(self._iFile, self.numPartitions).map(lambda x: [y for y in x.strip().split(sep) if y]) \
+            .filter(lambda x: len(x) > 0)
+        # a threshold given as a proportion (0.01 or "0.01") is a proportion of the largest timestamp, as in PPPGrowth
+        if self._isProportion(self._periodInput) or self._isProportion(self._minPSInput):
+            self._maxTS = data.map(lambda x: int(x[0])).max()
+        self._period = self._convert(self._periodInput)
+        self._minPS = self._convert(self._minPSInput)
         # self.numPartitions = data.getNumPartitions()
         # numPartitions = 50
         freqItems, RecItems = self.getFrequentItems(data)
@@ -529,7 +548,8 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         #     print(k,":",v)
         # trans.saveAsTextFile('temp')
         self._endTime = _ab._time.time()
-        sc.stop()
+        if createdContext:
+            sc.stop()
 
         # self._creatingItemSets()
         # generatedItems, pfList = self._partialPeriodicOneItem()
@@ -551,6 +571,11 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         self._memoryRSS = process.memory_info().rss
         print("Partial Periodic Patterns were generated successfully using 4PGrowth algorithm ")
 
+    @staticmethod
+    def _isProportion(value):
+        """True when the value is a proportion of the largest timestamp (a float, or a string with a decimal point)."""
+        return type(value) is float or (type(value) is str and '.' in value)
+
     def _convert(self, value):
         """
         To convert the given user specified value
@@ -561,11 +586,11 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (self._dbSize * value)
+            value = (self._maxTS * value)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (self._dbSize * value)
+                value = (self._maxTS * value)
             else:
                 value = int(value)
         return value
@@ -595,8 +620,8 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
 
         up_dict={}
         for m in data1:
-            up_dict[m]=getps(data1[m])
-        up_dict={k: v for k,v in up_dict.items() if v>=minPS}
+            up_dict[m]=self.getps(data1[m])
+        up_dict={k: v for k,v in up_dict.items() if v>=self._minPS}
         count=0
         for p in cond_pat:
             p1=[v for v in p if v in up_dict]
@@ -704,6 +729,8 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         emptyTree = Tree()
 
         emptyTree.info=inf    
+        emptyTree.period=per
+        emptyTree.minPS=minPS
         forest = workByPartition.aggregateByKey(emptyTree,lambda tree,transaction: tree.add_transaction(transaction[1:], transaction[0]),lambda tree1,tree2: tree1.merge(tree2))
         itemsets = forest.flatMap(lambda partId_bonsai: partId_bonsai[1].generate_patterns([],perFreqItems, lambda x: self.getPartitionId(x,numPartitions) == partId_bonsai[0]))
         # t2 = time.time()
@@ -789,12 +816,22 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
             dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'minPS'])
         return dataFrame
 
-    def save(self, outFile):
+    def save(self, outFile, fileFormat="csv"):
         """Complete set of frequent patterns will be loaded in to a output file
 
         :param outFile: name of the output file
         :type outFile: csv file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         """
+        if _storage.isRemote(outFile):
+            # a file of HDFS or of an object store (s3a://, abfss://, gs://, ...): written here, then moved there
+            _storage.saveRemote(lambda name: self.save(name, fileFormat), outFile, "parallel3PGrowth")
+            self._oFile = _storage.normalize(outFile)
+            return
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self._oFile = outFile
         writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():
@@ -818,7 +855,7 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     def setPartitions(self,nums):
         self.numPartitions = nums
 
-def cond_trans(cond_pat,cond_tids):
+def cond_trans(cond_pat,cond_tids,period,minPS):
     """
     returns the condition pattern
 
@@ -826,6 +863,10 @@ def cond_trans(cond_pat,cond_tids):
             condition pattern
     :param cond_tids : list
             condition tids
+    :param period : int or float
+            maximum time between two occurrences that counts as periodic
+    :param minPS : int or float
+            minimum periodic support
 
     """
     
@@ -842,7 +883,7 @@ def cond_trans(cond_pat,cond_tids):
 
     up_dict={}
     for m in data1:
-        up_dict[m]=getps(data1[m])
+        up_dict[m]=getps(data1[m],period)
     up_dict={k: v for k,v in up_dict.items() if v>=minPS}
     count=0
     for p in cond_pat:
@@ -854,13 +895,15 @@ def cond_trans(cond_pat,cond_tids):
         count+=1
     return pat,tids,up_dict
 
-def getps(tid_list):
+def getps(tid_list,period):
     """
     
     returns the periodic support
 
     :param tid_list : list.
             list of tids
+    :param period : int or float
+            maximum time between two occurrences that counts as periodic
 
     """
     tid_list.sort()
@@ -874,22 +917,12 @@ def getps(tid_list):
     return pf
 
 
-def getPF(tid_list):
-    tid_list.sort()
-    tids=tid_list
-    cur=tids[0]
-    pf=0
-    for i in range(1,len(tids)):
-        if tids[i]-cur<=period:
-            pf+=1
-        cur=tids[i]
-    return pf
-    
+def getPF(tid_list,period):
+    return getps(tid_list,period)
+
 if __name__ == "__main__":
     _ap = str()
     if len(_sys.argv) == 5 or len(_sys.argv) == 6:
-        period = 0
-        minPS = 0
         if len(_sys.argv) == 6:
             _ap = parallel3PGrowth(_sys.argv[1], _sys.argv[3], _sys.argv[4], _sys.argv[5])
         if len(_sys.argv) == 5:
@@ -902,11 +935,3 @@ if __name__ == "__main__":
         print("Total ExecutionTime in ms:",  _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
-        minPS = 500
-        period = 50000
-
-
-        _ap = parallel3PGrowth('Temporal_T10I4D100K.csv', minPS, period, '\t')
-        _ap.setPartitions(20)
-        _ap.mine()
-        

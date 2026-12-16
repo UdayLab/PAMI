@@ -2,7 +2,7 @@
 # **Importing this algorithm into a python program**
 # --------------------------------------------------------
 
-#       from PAMI.GraphTransactionalCoveragePattern.basic.GTCP import GTCP
+#       from PAMI.graphTransactionalCoveragePattern.basic.GTCP import GTCP
 #
 #       fname="Toydata.txt"
 #
@@ -34,6 +34,7 @@ from PAMI.extras.stats import graphDatabase as gdb
 from PAMI.graphTransactionalCoveragePattern.basic import abstract as _ab
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
 
 
 class GTCP(CandidatePatternsMixin):
@@ -179,6 +180,33 @@ class GTCP(CandidatePatternsMixin):
                     break
         # return (Nol,temp_l)    
     
+
+    def getPatternsAsDataFrame(self):
+        """
+        Storing final coverage patterns in a dataframe
+
+        :return: returning coverage patterns in a dataframe
+        :rtype: pd.DataFrame
+        """
+        data = [[" ".join(str(graph) for graph in pattern), coverage] for pattern, coverage in self.L]
+        return _ab._pd.DataFrame(data, columns=['Patterns', 'Coverage'])
+
+    def save(self, outFile, fileFormat="csv"):
+        """
+        Complete set of coverage patterns will be loaded in to an output file.
+        Each line holds the tab-separated graph ids of a pattern, followed by ':coverage'.
+
+        :param outFile: name of the output file
+        :type outFile: csv file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
+        """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
+        with open(outFile, 'w') as writer:
+            for pattern, coverage in self.L:
+                writer.write("%s:%s\n" % ("\t".join(str(graph) for graph in pattern), coverage))
 
     def writePatterns(self):
         outf=self.iFile.split(".")[0]+"_results.txt"

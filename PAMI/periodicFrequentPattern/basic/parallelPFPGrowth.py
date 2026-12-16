@@ -52,9 +52,11 @@ __copyright__ = """
 
 """
 
-from PAMI.periodicFrequentPattern.basic import abstract as _ab
+from PAMI.periodicFrequentPattern.pyspark import abstract as _ab
 import pandas as pd
 from deprecated import deprecated
+from PAMI import _databaseIO as _dbIO
+from PAMI import _sparkStorage as _storage
 
 # from PAMI.periodicFrequentPattern.basic
 #import abstract as _ab
@@ -276,6 +278,20 @@ class PFPTree(object):
                 return 0
         return 1
 
+    def getPeriodicity(self, tids, numTrans):
+        """
+        To calculate the periodicity of a pattern, i.e., the largest gap between its consecutive timestamps
+
+        :param tids: timestamps of a database
+        :param numTrans: number of transactions
+        :return: periodicity of the pattern
+        """
+        tids = sorted(tids)
+        periodicity = tids[0]
+        for i in range(1, len(tids)):
+            periodicity = max(periodicity, tids[i] - tids[i - 1])
+        return max(periodicity, numTrans - tids[-1])
+
     def extract(self, minCount, maxPer, numTrans, isResponsible=lambda x: True):
         """
         To extract the periodic frequent patterns
@@ -284,15 +300,16 @@ class PFPTree(object):
         :param maxPer: maximum periodicity
         :param numTrans: number of transactions
         :param isResponsible: responsible node of a tree
+        :return: generator of (items, support, periodicity) for every periodic-frequent pattern
 
         """
         for item in sorted(self.summaries, reverse=True):
             summary = self.summaries[item]
             if isResponsible(item):
                 if summary.count >= minCount and self.satisfyPer(summary.tids, maxPer, numTrans):
-                    yield [item], summary.count
+                    yield [item], summary.count, self.getPeriodicity(summary.tids, numTrans)
                     for element in self.project(item).extract(minCount, maxPer, numTrans):
-                        yield [item] + element[0], element[1]
+                        yield [item] + element[0], element[1], element[2]
             for element in summary.nodes:
                 parent = element.parent
                 parent.tids |= element.tids
@@ -335,6 +352,8 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                    Controls the minimum number of transactions in which every item must appear in a database.
     :param  maxPer: str:
                    Controls the maximum number of transactions in which any two items within a pattern can reappear.
+    :param  numWorkers: int :
+                   Number of workers (partitions) used by Spark to mine the patterns in parallel.
     :param  sep: str :
                    This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
 
@@ -460,7 +479,6 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     _minSup = str()
     _maxPer = str()
     _numWorkers = str()
-    __finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
@@ -475,8 +493,8 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     _numTrans = str()
     _perFreqItems = None
 
-    def __init__(self, iFile, minSup, maxPer, numWorker):
-        super().__init__(iFile, minSup, maxPer, numWorker)
+    def __init__(self, iFile, minSup, maxPer, numWorkers=1, sep='\t'):
+        super().__init__(iFile, minSup, maxPer, int(numWorkers), sep)
 
     def func1(self, ps1, tid):
         """
@@ -569,7 +587,7 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                                                            lambda x: self.getPartitionId(x, numPartitions) ==
                                                                      partId_bonsai[0]))
         frequentItemsets = itemsets.map(
-            lambda ranks_count: ([self._perFreqItems[z] for z in ranks_count[0]], ranks_count[1]))
+            lambda ranks_count: ([self._perFreqItems[z] for z in ranks_count[0]], ranks_count[1], ranks_count[2]))
         return frequentItemsets
 
     def genCondTransactions(self, tid, basket, rank, nPartitions):
@@ -612,49 +630,23 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (len(self.__Database) * value)
+            value = (self._numTrans.value * value)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (len(self.__Database) * value)
+                value = (self._numTrans.value * value)
             else:
                 value = int(value)
         return value
 
-    @deprecated("It is recommended to use mine() instead of mine() for mining process")
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self):
         """
         Start the mining process
-
         """
-        self._resetCandidatePatterns()
-        self.__startTime = _ab._time.time()
-        APP_NAME = "parallelPFPGrowth"
-        conf = _ab.SparkConf().setAppName(APP_NAME)
-        # conf = conf.setMaster("local[*]")
-        sc = _ab.SparkContext(conf=conf).getOrCreate()
-        # sc = SparkContext.getOrCreate();
-        data = sc.textFile(self._iFile, minPartitions=self._numWorkers).map(
-            lambda x: [int(y) for y in x.strip().split(self._sep)])
-        # data = sc.textFile(finput).map(lambda x: [int(y) for y in x.strip().split(' ')])
-        data.cache()
-        # minSupport = data.count() * threshold/100
-        # maxPer = data.count() * periodicity_threshold/100
-        self._minSup = self.__convert(self._minSup)
-        self._maxPer = self.__convert(self._maxPer)
-        self._numTrans = sc.broadcast(data.count())
-        self._perFreqItems = self.getFrequentItems(data)
-        freqItemsets = self.getFrequentItemsets(data, self._perFreqItems)
-        self.__finalPatterns = freqItemsets.count()
-        sc.stop()
-        self.__endTime = _ab._time.time()
-        self.__memoryUSS = float()
-        self.__memoryRSS = float()
-        process = _ab._psutil.Process(_ab._os.getpid())
-        self.__memoryUSS = process.memory_full_info().uss
-        self.__memoryRSS = process.memory_info().rss
+        self.mine()
 
-    def Mine(self):
+    def mine(self):
         """
         Start the mining process
 
@@ -662,29 +654,33 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._resetCandidatePatterns()
         self.__startTime = _ab._time.time()
         APP_NAME = "parallelPFPGrowth"
-        conf = _ab.SparkConf().setAppName(APP_NAME)
-        # conf = conf.setMaster("local[*]")
-        sc = _ab.SparkContext(conf=conf).getOrCreate()
-        # sc = SparkContext.getOrCreate();
+        # The database may be a local file or a file of HDFS or of an object store (s3a://, abfss://, gs://, ...);
+        # see PAMI/_sparkStorage.py. The master is local[*] unless one is configured (spark-submit).
+        self._iFile = _storage.normalize(self._iFile)
+        sc, createdContext = _storage.sparkContext(APP_NAME, None, [self._iFile])
         data = sc.textFile(self._iFile, minPartitions=self._numWorkers).map(
             lambda x: [int(y) for y in x.strip().split(self._sep)])
         # data = sc.textFile(finput).map(lambda x: [int(y) for y in x.strip().split(' ')])
         data.cache()
-        # minSupport = data.count() * threshold/100
-        # maxPer = data.count() * periodicity_threshold/100
+        self._numTrans = sc.broadcast(data.count())
         self._minSup = self.__convert(self._minSup)
         self._maxPer = self.__convert(self._maxPer)
-        self._numTrans = sc.broadcast(data.count())
         self._perFreqItems = self.getFrequentItems(data)
         freqItemsets = self.getFrequentItemsets(data, self._perFreqItems)
-        self.__finalPatterns = freqItemsets.count()
-        sc.stop()
+        self._finalPatterns = {}
+        for items, support, periodicity in freqItemsets.collect():
+            self._finalPatterns["\t".join(str(item) for item in items)] = [support, periodicity]
+        if createdContext:
+            sc.stop()
         self.__endTime = _ab._time.time()
         self.__memoryUSS = float()
         self.__memoryRSS = float()
         process = _ab._psutil.Process(_ab._os.getpid())
         self.__memoryUSS = process.memory_full_info().uss
         self.__memoryRSS = process.memory_info().rss
+
+    # 'Mine' was the original name of this method; kept so that existing code keeps working.
+    Mine = mine
 
     def getMemoryUSS(self):
         """Total amount of USS memory consumed by the mining process will be retrieved from this function
@@ -715,45 +711,51 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         return self.__endTime - self.__startTime
 
     def getPatternsAsDataFrame(self):
-        """Storing final frequent patterns in a dataframe
+        """Storing final periodic-frequent patterns in a dataframe
 
-        :return: returning frequent patterns in a dataframe
+        :return: returning periodic-frequent patterns in a dataframe
         :rtype: pd.DataFrame
         """
 
-        dataframe = {}
-        data = []
-        for a, b in self.__finalPatterns.items():
-            data.append([a.replace('\t', ' '), b])
-            dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        return dataframe
+        data = [[pattern, values[0], values[1]] for pattern, values in self._finalPatterns.items()]
+        return _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
 
-    def save(self, outFile):
-        """Complete set of frequent patterns will be loaded in to a output file
+    def save(self, outFile, fileFormat="csv"):
+        """Complete set of periodic-frequent patterns will be loaded in to an output file
 
         :param outFile: name of the output file
-        :type outFile: file
+        :type outFile: csv file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         """
+        if _storage.isRemote(outFile):
+            # a file of HDFS or of an object store (s3a://, abfss://, gs://, ...): written here, then moved there
+            _storage.saveRemote(lambda name: self.save(name, fileFormat), outFile, "parallelPFPGrowth")
+            self._oFile = _storage.normalize(outFile)
+            return
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self.__finalPatterns.items():
-            s1 = x.strip() + ":" + str(y)
-            writer.write("%s \n" % s1)
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self._finalPatterns.items():
+                s1 = x + ":" + str(y[0]) + ":" + str(y[1])
+                writer.write("%s \n" % s1)
 
     def getPatterns(self):
-        """ Function to send the set of frequent patterns after completion of the mining process
+        """ Function to send the set of periodic-frequent patterns after completion of the mining process
 
-        :return: returning frequent patterns
+        :return: returning periodic-frequent patterns
 
         :rtype: dict
         """
-        return self.__finalPatterns
+        return self._finalPatterns
 
     def printResults(self):
         """
         This function is used to print the results
         """
-        print("Total number of Frequent Patterns:", self.getPatterns())
+        print("Total number of Periodic Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
         print("Total ExecutionTime in ms:", self.getRuntime())
@@ -765,21 +767,13 @@ if __name__ == "__main__":
         if len(_ab._sys.argv) == 7:
             _ap = parallelPFPGrowth(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4], _ab._sys.argv[5],
                                     _ab._sys.argv[6])
-        if len(_ab._sys.argv) == 4:
+        if len(_ab._sys.argv) == 6:
             _ap = parallelPFPGrowth(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4], _ab._sys.argv[5])
         _ap.mine()
-        print("Total number of Frequent Patterns:", _ab.getPatterns())
+        print("Total number of Periodic-Frequent Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in ms:", _ap.getRuntime())
     else:
-        _ap = parallelPFPGrowth('Temporal_T10I4D100K.csv', 100, 5000, 5, '\t')
-        _ap.mine()
-        # print("Total number of Frequent Patterns:", len( _ab.getPatterns()))
-        # _ap.save(_ab._sys.argv[2])
-        _ap.printResults()
-        # print("Total Memory in USS:", _ap.getMemoryUSS())
-        # print("Total Memory in RSS", _ap.getMemoryRSS())
-        # print("Total ExecutionTime in ms:", _ap.getRuntime())
         print("Error! The number of input parameters do not match the total number of parameters provided")

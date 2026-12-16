@@ -63,6 +63,7 @@ import os, time, psutil, pandas as pd, validators, urllib.request as urlopen
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
 
 
 class leverage(CandidatePatternsMixin):
@@ -184,8 +185,8 @@ class leverage(CandidatePatternsMixin):
         """Return #lines in the transaction DB (minus blank lines)."""
         if not self._dbFile:
             return 0
-        fh = urlopen.urlopen(self._dbFile) if validators.url(self._dbFile) \
-            else open(self._dbFile, encoding='utf-8')
+        fh = _dbIO.openUrl(self._dbFile, self._sep) if validators.url(self._dbFile) \
+            else _dbIO.openDatabase(self._dbFile, self._sep)
         with fh:
             return sum(1 for ln in fh if ln.strip())
 
@@ -203,8 +204,8 @@ class leverage(CandidatePatternsMixin):
 
         # ▲ URL or local file ---------------------------------------------------
         else:
-            fh = urlopen.urlopen(self._iFile) if validators.url(self._iFile) \
-                 else open(self._iFile, encoding='utf-8')
+            fh = _dbIO.openUrl(self._iFile, self._sep) if validators.url(self._iFile) \
+                 else _dbIO.openDatabase(self._iFile, self._sep)
             with fh:
                 for line in fh:
                     line = line.decode() if not isinstance(line, str) else line
@@ -292,7 +293,10 @@ class leverage(CandidatePatternsMixin):
         ]
         return pd.DataFrame(rows)
 
-    def save(self, outFile: str):
+    def save(self, outFile: str, fileFormat: str = "csv"):
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveTable(self.getAssociationRulesAsDataFrame(), outFile, fileFormat)
+            return
         with open(outFile, 'w', encoding='utf-8') as f:
             f.write(f"Antecedent{self._sep}Consequent{self._sep}Support{self._sep}Leverage\n")
             for a, c, s, l in self._associationRules:

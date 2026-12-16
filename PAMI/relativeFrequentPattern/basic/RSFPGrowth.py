@@ -59,6 +59,7 @@ from typing import List, Dict, Tuple, Set, Union, Any, Generator
 from PAMI.relativeFrequentPattern.basic import abstract as _ab
 import pandas as pd
 from deprecated import deprecated
+from PAMI import _databaseIO as _dbIO
 
 
 class _Node:
@@ -319,7 +320,7 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             Complete set of frequent patterns will be loaded in to a output file
         getPatternsAsDataFrame()
             Complete set of frequent patterns will be loaded in to a dataframe
-        getmemoryUSS()
+        getMemoryUSS()
             Total amount of USS memory consumed by the mining process will be retrieved from this function
         getMemoryRSS()
             Total amount of RSS memory consumed by the mining process will be retrieved from this function
@@ -375,7 +376,7 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
 
             Df = obj.getPatternsAsDataFrame()
 
-            memUSS = obj.getmemoryUSS()
+            memUSS = obj.getMemoryUSS()
 
             print("Total Memory in USS:", memUSS)
 
@@ -431,7 +432,7 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
                 self.__Database = self._iFile['Transactions'].tolist()
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
-                data = _ab._urlopen(self._iFile)
+                data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line.strip()
                     line = line.decode("utf-8")
@@ -440,7 +441,7 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
                     self.__Database.append(temp)
             else:
                 try:
-                    with open(self._iFile, 'r', encoding='utf-8') as f:
+                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
@@ -742,14 +743,19 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataframe
 
-    def save(self, outFile: str) -> None:
+    def save(self, outFile: str, fileFormat: str = "csv") -> None:
         """
         Complete set of frequent patterns will be loaded in to an output file
 
         :param outFile: name of the output file.
         :type outFile: file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         :return: None
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self.__oFile = outFile
         writer = open(self.__oFile, 'w+')
         for x, y in self.__finalPatterns.items():

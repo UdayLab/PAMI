@@ -22,7 +22,7 @@
 #
 #           obj.save(oFile)
 #
-#           Df = obj.getPatternInDataFrame()
+#           Df = obj.getPatternsAsDataFrame()
 #
 #           memUSS = obj.getMemoryUSS()
 #
@@ -66,6 +66,7 @@ import pandas as pd
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
 
 
 class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
@@ -142,7 +143,7 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
 
             obj.save(oFile)
 
-            Df = obj.getPatternInDf()
+            Df = obj.getPatternsAsDataFrame()
 
             memUSS = obj.getMemoryUSS()
 
@@ -210,7 +211,7 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
 
         if isinstance(self._partialPeriodicPatterns__iFile, str):
             if validators.url(self._partialPeriodicPatterns__iFile):
-                data = urlopen(self._partialPeriodicPatterns__iFile)
+                data = _dbIO.openUrl(self._partialPeriodicPatterns__iFile, self._partialPeriodicPatterns__sep)
                 for line in data:
                     line.strip()
                     line = line.decode("utf-8")
@@ -219,7 +220,7 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
                     self._Database.append(temp)
             else:
                 try:
-                    with open(self._partialPeriodicPatterns__iFile, 'r', encoding='utf-8') as f:
+                    with _dbIO.openDatabase(self._partialPeriodicPatterns__iFile, self._partialPeriodicPatterns__sep) as f:
                         for line in f:
                             line.strip()
                             temp = [i.rstrip() for i in line.split(self._partialPeriodicPatterns__sep)]
@@ -439,13 +440,18 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
             dataFrame = pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodic Ratio'])
         return dataFrame
 
-    def save(self, outFile):
+    def save(self, outFile, fileFormat="csv"):
         """
         Complete set of frequent patterns will be loaded in to an output file
 
         :param outFile: name of the output file
         :type outFile: csv file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self.oFile = outFile
         with open(self.oFile, 'w') as f:
             for x, y in self._partialPeriodicPatterns__finalPatterns.items():

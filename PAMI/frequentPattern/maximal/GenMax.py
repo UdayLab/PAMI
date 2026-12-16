@@ -46,6 +46,8 @@ from deprecated import deprecated
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
+from PAMI.frequentPattern import _tidsets
 
 
 class GenMax(CandidatePatternsMixin, _ab._frequentPatterns):
@@ -110,43 +112,19 @@ class GenMax(CandidatePatternsMixin, _ab._frequentPatterns):
     _memoryUSS = float()
     _memoryRSS = float()
     _Database = []
+    _size = len
 
     def __init__(self, iFile, minSup, sep="\t"):
         super().__init__(iFile, minSup, sep)
 
     def _creatingItemSets(self):
         """
-        Storing the complete transactions of the database/input file in a database variable
-        """
-        self._Database = []
-        if isinstance(self._iFile, _ab._pd.DataFrame):
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                self._Database = self._iFile['Transactions'].tolist()
-                self._Database = [x.split(self._sep) for x in self._Database]
-            else:
-                print("The column name should be Transactions and each line should be separated by tab space or a seperator specified by the user")
+        Storing the complete transactions of the database/input file in a database variable.
 
-        if isinstance(self._iFile, str):
-            if _ab._validators.url(self._iFile):
-                data = _ab._urlopen(self._iFile)
-                for line in data:
-                    line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self._sep)]
-                    temp = [x for x in temp if x]
-                    self._Database.append(temp)
-            else:
-                try:
-                    with open(self._iFile, 'r', encoding='utf-8') as f:
-                        for line in f:
-                            temp = [i.rstrip() for i in line.split(self._sep)]
-                            temp = [x for x in temp if x]
-                            self._Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+        The input can be a dataframe, a URL or a file. The format of a file (csv, tsv, txt, parquet, feather, json,
+        jsonl or xlsx) is detected from its extension. A file with any other extension is read as a text file.
+        """
+        self._Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
 
     def _convert(self, value):
         """
@@ -221,10 +199,15 @@ class GenMax(CandidatePatternsMixin, _ab._frequentPatterns):
     def _backtrackTidset(self, prefix, combineSet, mfi):
         """
         Backtracking DFS over the **tid-set** lattice (ECLAT) -- used on sparse data,
-        where tid-sets are smaller than diffsets.
+        where tid-sets are smaller than diffsets, and whenever the tid-sets are bitsets.
 
-        :param combineSet: candidate extensions as (item, tidSet) pairs
+        :param combineSet: candidate extensions as (item, tidSet) pairs. A tidSet is either a set
+                           of transaction indices or a bitset (see PAMI.frequentPattern._tidsets);
+                           ``self._size`` gives the number of transactions in it.
         """
+        size = self._size
+        minSup = self._minSup
+        record = self._recordCandidate
         for i in range(len(combineSet)):
             itemI, tidI = combineSet[i]
             mI = prefix + [itemI]
@@ -232,13 +215,13 @@ class GenMax(CandidatePatternsMixin, _ab._frequentPatterns):
             newCombine = []
             for j in range(i + 1, len(combineSet)):
                 itemJ, tidJ = combineSet[j]
-                self._recordCandidate(frozenset(mI + [itemJ]))
+                record(frozenset(mI + [itemJ]))
                 inter = tidI & tidJ
-                if len(inter) >= self._minSup:
+                if size(inter) >= minSup:
                     newCombine.append((itemJ, inter))
 
             if not newCombine:
-                self._addToMFI(frozenset(mI), len(tidI), mfi)
+                self._addToMFI(frozenset(mI), size(tidI), mfi)
             else:
                 hut = frozenset(mI).union(c[0] for c in newCombine)
                 if any(hut <= m for m in mfi):
@@ -267,28 +250,29 @@ class GenMax(CandidatePatternsMixin, _ab._frequentPatterns):
         self._minSup = self._convert(self._minSupInput)
         self._finalPatterns = {}
 
-        # Build vertical tid-sets for every item.
-        tidSets = {}
-        for tid, transaction in enumerate(self._Database):
-            for item in transaction:
-                if item not in tidSets:
-                    tidSets[item] = set()
-                tidSets[item].add(tid)
-
+        # Build the vertical representation: the transactions of every item.
         n = len(self._Database)
-        self._recordCandidates((item,) for item in tidSets)
-        frequent = [(item, tids) for item, tids in tidSets.items() if len(tids) >= self._minSup]
+        tidLists = _tidsets.tidLists(self._Database)
+        self._recordCandidates((item,) for item in tidLists)
+        frequent = {item: tids for item, tids in tidLists.items() if len(tids) >= self._minSup}
+        del tidLists
 
         mfi = {}
-        dense = frequent and (sum(len(t) for _, t in frequent) / len(frequent)) >= n / 2
-        if dense:
+        supports = [len(tids) for tids in frequent.values()]
+        dense = bool(frequent) and (sum(supports) / len(frequent)) >= n / 2
+        # The sets that the search would intersect are the diffsets on dense data and the tid-sets otherwise.
+        # When they are large, bitsets are faster; the tid-set search then serves the dense data as well,
+        # because the cost of a bitset intersection does not depend on the supports.
+        bitsets = _tidsets.preferBitsets([n - support for support in supports] if dense else supports, n)
+        if dense and not bitsets:
             allTids = set(range(n))
-            combineSet = [(item, len(tids), allTids - tids) for item, tids in frequent]
+            combineSet = [(item, len(tids), allTids.difference(tids)) for item, tids in frequent.items()]
             combineSet.sort(key=lambda x: x[1])          # increasing support (GenMax ordering)
             self._backtrackDiffset([], combineSet, mfi)
         else:
-            combineSet = [(item, tids) for item, tids in frequent]
-            combineSet.sort(key=lambda x: len(x[1]))
+            frequent, self._size = _tidsets.vertical(frequent, n, bitsets)
+            combineSet = sorted(frequent.items(), key=lambda x: self._size(x[1]))
+            del frequent
             self._backtrackTidset([], combineSet, mfi)
 
         for itemset, support in mfi.items():
@@ -338,12 +322,17 @@ class GenMax(CandidatePatternsMixin, _ab._frequentPatterns):
             columns=['Patterns', 'Support'])
         return dataframe
 
-    def save(self, outFile):
+    def save(self, outFile, fileFormat="csv"):
         """
         Complete set of maximal frequent patterns will be loaded in to an output file
         :param outFile: name of the output file
         :type outFile: csvfile
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self._oFile = outFile
         writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():

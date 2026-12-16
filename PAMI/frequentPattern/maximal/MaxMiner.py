@@ -38,6 +38,8 @@ from deprecated import deprecated
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
+from PAMI.frequentPattern import _tidsets
 
 
 class MaxMiner(CandidatePatternsMixin, _ab._frequentPatterns):
@@ -101,43 +103,19 @@ class MaxMiner(CandidatePatternsMixin, _ab._frequentPatterns):
     _memoryUSS = float()
     _memoryRSS = float()
     _Database = []
+    _size = len
 
     def __init__(self, iFile, minSup, sep="\t"):
         super().__init__(iFile, minSup, sep)
 
     def _creatingItemSets(self):
         """
-        Storing the complete transactions of the database/input file in a database variable
-        """
-        self._Database = []
-        if isinstance(self._iFile, _ab._pd.DataFrame):
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                self._Database = self._iFile['Transactions'].tolist()
-                self._Database = [x.split(self._sep) for x in self._Database]
-            else:
-                print("The column name should be Transactions and each line should be separated by tab space or a seperator specified by the user")
+        Storing the complete transactions of the database/input file in a database variable.
 
-        if isinstance(self._iFile, str):
-            if _ab._validators.url(self._iFile):
-                data = _ab._urlopen(self._iFile)
-                for line in data:
-                    line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self._sep)]
-                    temp = [x for x in temp if x]
-                    self._Database.append(temp)
-            else:
-                try:
-                    with open(self._iFile, 'r', encoding='utf-8') as f:
-                        for line in f:
-                            temp = [i.rstrip() for i in line.split(self._sep)]
-                            temp = [x for x in temp if x]
-                            self._Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+        The input can be a dataframe, a URL or a file. The format of a file (csv, tsv, txt, parquet, feather, json,
+        jsonl or xlsx) is detected from its extension. A file with any other extension is read as a text file.
+        """
+        self._Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
 
     def _convert(self, value):
         """
@@ -185,12 +163,13 @@ class MaxMiner(CandidatePatternsMixin, _ab._frequentPatterns):
         :param tail: candidate extensions as (item, tidSet) pairs
         :return: the head-union-tail tid-set if frequent, else None
         """
+        size = self._size
         hut = tail[0][1]
         for _, tid in tail[1:]:
             hut = hut & tid
-            if len(hut) < self._minSup:
+            if size(hut) < self._minSup:
                 return None
-        return hut if len(hut) >= self._minSup else None
+        return hut if size(hut) >= self._minSup else None
 
     def _expand(self, head, tail, mfi):
         """
@@ -199,16 +178,20 @@ class MaxMiner(CandidatePatternsMixin, _ab._frequentPatterns):
         :param head: the itemset built so far
         :type head: list
         :param tail: candidate extensions as (item, tidSet) pairs, where tidSet is the tid-set
-                     of head + item, ordered by increasing support
+                     of head + item (a set of transaction indices or a bitset; ``self._size`` gives
+                     the number of transactions in it), ordered by increasing support
         :type tail: list
         :param mfi: maximal frequent itemsets discovered so far (frozenset -> support)
         :type mfi: dict
         """
-        self._recordCandidate(frozenset(head).union(it for it, _ in tail))
-        hutTidSet = self._headUnionTailTidSet(tail)
+        size = self._size
+        minSup = self._minSup
+        record = self._recordCandidate
         hutItems = frozenset(head).union(it for it, _ in tail)
+        record(hutItems)
+        hutTidSet = self._headUnionTailTidSet(tail)
         if hutTidSet is not None:
-            self._addToMFI(hutItems, len(hutTidSet), mfi)
+            self._addToMFI(hutItems, size(hutTidSet), mfi)
             return
         if any(hutItems <= m for m in mfi):
             return
@@ -219,14 +202,14 @@ class MaxMiner(CandidatePatternsMixin, _ab._frequentPatterns):
             newTail = []
             for m in range(k + 1, len(tail)):
                 itemM, tidM = tail[m]
-                self._recordCandidate(frozenset(newHead + [itemM]))
+                record(frozenset(newHead + [itemM]))
                 inter = tidK & tidM
-                if len(inter) >= self._minSup:
+                if size(inter) >= minSup:
                     newTail.append((itemM, inter))
             if not newTail:
-                self._addToMFI(frozenset(newHead), len(tidK), mfi)
+                self._addToMFI(frozenset(newHead), size(tidK), mfi)
             else:
-                newTail.sort(key=lambda x: len(x[1]))
+                newTail.sort(key=lambda x: size(x[1]))
                 self._expand(newHead, newTail, mfi)
 
     @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
@@ -251,16 +234,17 @@ class MaxMiner(CandidatePatternsMixin, _ab._frequentPatterns):
         self._minSup = self._convert(self._minSupInput)
         self._finalPatterns = {}
 
-        tidSets = {}
-        for tid, transaction in enumerate(self._Database):
-            for item in transaction:
-                if item not in tidSets:
-                    tidSets[item] = set()
-                tidSets[item].add(tid)
-
-        self._recordCandidates((item,) for item in tidSets)
-        tail = [(item, tids) for item, tids in tidSets.items() if len(tids) >= self._minSup]
-        tail.sort(key=lambda x: len(x[1]))
+        # Build the vertical representation: the transactions of every item, stored as sets or as bitsets
+        # (see PAMI.frequentPattern._tidsets), whichever is expected to be faster for this database.
+        n = len(self._Database)
+        tidLists = _tidsets.tidLists(self._Database)
+        self._recordCandidates((item,) for item in tidLists)
+        frequent = {item: tids for item, tids in tidLists.items() if len(tids) >= self._minSup}
+        del tidLists
+        bitsets = _tidsets.preferBitsets([len(tids) for tids in frequent.values()], n)
+        frequent, self._size = _tidsets.vertical(frequent, n, bitsets)
+        tail = sorted(frequent.items(), key=lambda x: self._size(x[1]))
+        del frequent
 
         mfi = {}
         if tail:
@@ -313,12 +297,17 @@ class MaxMiner(CandidatePatternsMixin, _ab._frequentPatterns):
             columns=['Patterns', 'Support'])
         return dataframe
 
-    def save(self, outFile):
+    def save(self, outFile, fileFormat="csv"):
         """
         Complete set of maximal frequent patterns will be loaded in to an output file
         :param outFile: name of the output file
         :type outFile: csvfile
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self._oFile = outFile
         writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():

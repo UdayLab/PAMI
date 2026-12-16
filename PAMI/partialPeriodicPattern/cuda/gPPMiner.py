@@ -74,6 +74,7 @@ __global__ void supportAndPeriod(uint64_t *bitArray, // containing transactions
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
 
 
 class gPPMiner(CandidatePatternsMixin):
@@ -99,7 +100,7 @@ class gPPMiner(CandidatePatternsMixin):
         :return: dict: dictionary of the data
         """
         basePattern = {}
-        with open(self.filePath, "r") as f:
+        with _dbIO.openDatabase(self.filePath, self.sep) as f:
             reader = csv.reader(f, delimiter=self.sep)
             for row in reader:
                 line = [str(item) for item in row if item != ""]

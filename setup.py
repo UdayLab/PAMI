@@ -34,7 +34,8 @@ setuptools.setup(
         'spark': ['pyspark'],
         'dev': ['twine', 'setuptools', 'build'],
         'docs': ['sphinx', 'sphinx-rtd-theme'],  # <--- Put your doc packages here!
-        'all': ['cupy', 'pycuda', 'pyspark', 'twine', 'setuptools', 'build', 'sphinx', 'sphinx-rtd-theme']
+        'formats': ['pyarrow', 'openpyxl'],  # parquet, feather and Excel input/output files
+        'all': ['cupy', 'pycuda', 'pyspark', 'twine', 'setuptools', 'build', 'sphinx', 'sphinx-rtd-theme', 'pyarrow', 'openpyxl']
     },
     classifiers=[
         'Development Status :: 5 - Production/Stable',

@@ -300,7 +300,7 @@ class CoMine(CandidatePatternsMixin, _ab._correlatedPatterns):
 
             print("Total number of  Patterns:", len(patterns))
 
-            obj.savePatterns(oFile)
+            obj.save(oFile)
 
             df = obj.getPatternsAsDataFrame()
 

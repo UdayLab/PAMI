@@ -55,6 +55,7 @@ from PAMI.weightedFrequentNeighbourhoodPattern.basic import abstract as _fp
 import pandas as pd
 from deprecated import deprecated
 from typing import List, Dict, Tuple, Union, Iterable
+from PAMI import _databaseIO as _dbIO
 
 _minWS = str()
 _weights = {}
@@ -209,11 +210,9 @@ class _Tree:
         global _neighbourList, _rank
         currentNode = self.root
         for i in range(len(transaction)):
-            wei = 0
-            l1 = i
-            while l1 >= 0:
-                wei += transaction[l1].weight
-                l1 -= 1
+            # count is the weight of the branch this pattern was taken from. It is an upper bound on the
+            # weighted sum of every itemset found in the branch, and every node of the pattern receives it.
+            wei = count
             if transaction[i].itemId not in currentNode.children:
                 newNode = _Node(transaction[i].itemId, {})
                 newNode.freq = count
@@ -254,11 +253,14 @@ class _Tree:
         finalPatterns = []
         finalFreq = []
         global _neighbourList
-        for i in self.summaries[alpha]:
-            set1 = i.weight
+        for node in self.summaries[alpha]:
+            set1 = node.weight
             set2 = []
+            # every item above the node is compared with the neighbours of the item of this node
+            neighbours = _neighbourList.get(node.itemId, ())
+            i = node
             while i.parent.itemId is not None:
-                if i.parent.itemId in _neighbourList[i.itemId]:
+                if i.parent.itemId in neighbours:
                     set2.append(i.parent)
                 i = i.parent
             if len(set2) > 0:
@@ -291,7 +293,9 @@ class _Tree:
         count = 0
         for p in ConditionalPatterns:
             p1 = [v for v in p if v.itemId in up_dict]
-            trans = sorted(p1, key=lambda x: (up_dict.get(x)), reverse=True)
+            # the patterns hold the nodes of the tree, so the weight is looked up by the item of the node;
+            # the rank of the item breaks the ties, which keeps one order of the items in every pattern
+            trans = sorted(p1, key=lambda x: (up_dict.get(x.itemId), -_rank[x.itemId]), reverse=True)
             if len(trans) > 0:
                 pat.append(trans)
                 freq.append(conditionalFreq[count])
@@ -462,7 +466,7 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
 
             Df = obj.getPatternsAsDataFrame()
 
-            memUSS = obj.getmemoryUSS()
+            memUSS = obj.getMemoryUSS()
 
             print("Total Memory in USS:", memUSS)
 
@@ -519,16 +523,16 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
             # print(self.Database)
         if isinstance(self._iFile, str):
             if _fp._validators.url(self._iFile):
-                data = _fp._urlopen(self._iFile)
+                data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
-                    line.strip()
-                    line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self._sep)]
-                    temp = [x for x in temp if x]
-                    self._Database.append(temp)
+                    line = line.decode("utf-8").strip()
+                    line = line.split(':')
+                    temp1 = [i.rstrip() for i in line[0].split(self._sep)]
+                    temp2 = [int(i.strip()) for i in line[1].split(self._sep)]
+                    self._Database.append([_WeightedItem(temp1[i], temp2[i]) for i in range(len(temp1))])
             else:
                 try:
-                    with open(self._iFile, 'r', encoding='utf-8') as f:
+                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             line = line.strip()
                             line = line.split(':')
@@ -564,7 +568,7 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
             # print(self.Database)
         if isinstance(self._nFile, str):
             if _fp._validators.url(self._nFile):
-                data = _fp._urlopen(self._nFile)
+                data = _dbIO.openUrl(self._nFile, self._sep)
                 for line in data:
                     line.strip()
                     line = line.decode("utf-8")
@@ -573,7 +577,7 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
                     self._neighbourList[temp[0]] = temp[1:]
             else:
                 try:
-                    with open(self._nFile, 'r', encoding='utf-8') as f:
+                    with _dbIO.openDatabase(self._nFile, self._sep) as f:
                         for line in f:
                             line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
@@ -613,7 +617,7 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
         self._mapSupport = {}
         for tr in self._Database:
             for i in tr:
-                nn = [j for j in tr if j.item in self._neighbourList[i.item]]
+                nn = [j for j in tr if j.item in self._neighbourList.get(i.item, ())]
                 if i.item not in self._mapSupport:
                     self._mapSupport[i.item] = i.weight
                 else:
@@ -704,6 +708,7 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
         _rank = self.__rank
         for x, y in self.__rank.items():
             self.__rankDup[y] = x
+        self._neighbourList = {item: set(neighbours) for item, neighbours in self._neighbourList.items()}
         _neighbourList = self._neighbourList
         #self._neighbourList = {k:v for k, v in self._neighbourList.items() if k in self._mapSupport.keys()}
         # for x, y in self._neighbourList.items():
@@ -713,9 +718,28 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
         __Tree = self.__buildTree(updatedTransactions, info)
         patterns = __Tree.generatePatterns([])
         self.__finalPatterns = {}
+        # The tree yields candidate itemsets with an upper bound on their weighted sum. The weighted sum
+        # of a candidate is the sum of the weights of its items over the transactions that hold all of
+        # them; it is counted here, and the candidates that reach minWS are the patterns.
+        itemWeights = {}
+        for tid, tr in enumerate(self._Database):
+            for weightedItem in tr:
+                itemWeights.setdefault(weightedItem.item, {})[tid] = weightedItem.weight
         for k in patterns:
-            s = self.__savePeriodic(k[0])
-            self.__finalPatterns[str(s)] = k[1]
+            items = [self.__rankDup[rank] for rank in k[0]]
+            self._recordCandidate(tuple(items))
+            weights = sorted((itemWeights[item] for item in items), key=len)
+            weightedSum = 0
+            for tid, weight in weights[0].items():
+                for other in weights[1:]:
+                    if tid not in other:
+                        break
+                    weight += other[tid]
+                else:
+                    weightedSum += weight
+            if weightedSum >= self._minWS:
+                s = self.__savePeriodic(k[0])
+                self.__finalPatterns[str(s)] = weightedSum
         print("Weighted Frequent patterns were generated successfully using SWFPGrowth algorithm")
         self.__endTime = _fp._time.time()
         self.__memoryUSS = float()
@@ -773,15 +797,20 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
             dataframe = _fp._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataframe
 
-    def save(self, outFile: str) -> None:
+    def save(self, outFile: str, fileFormat: str = "csv") -> None:
         """
 
         Complete set of frequent patterns will be loaded in to an output file
 
         :param outFile: name of the output file
         :type outFile: csv file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         :return: None
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self._oFile = outFile
         writer = open(self._oFile, 'w+')
         for x, y in self.__finalPatterns.items():

@@ -54,6 +54,7 @@ Copyright (C)  2021 Rage Uday Kiran
 
 from PAMI.frequentPattern.maximal import abstract as _ab
 from deprecated import deprecated
+from PAMI import _databaseIO as _dbIO
 
 
 _minSup = str()
@@ -79,6 +80,8 @@ class _Node(object):
             storing the children to their respective parent nodes
     """
 
+    __slots__ = ('item', 'children', 'counter', 'parent')
+
     def __init__(self, item, children):
         """
         Initializing the Node class
@@ -89,7 +92,7 @@ class _Node(object):
         """
         self.item = item
         self.children = children
-        self.counter = int()
+        self.counter = 0
         self.parent = None
 
     def addChild(self, node):
@@ -150,20 +153,7 @@ class _Tree(object):
         :return: tree
 
         """
-        currentNode = self.root
-        for i in range(len(transaction)):
-            if transaction[i] not in currentNode.children:
-                newNode = _Node(transaction[i], {})
-                newNode.counter = 1
-                currentNode.addChild(newNode)
-                if transaction[i] in self.summaries:
-                    self.summaries[transaction[i]].append(newNode)
-                else:
-                    self.summaries[transaction[i]] = [newNode]
-                currentNode = newNode
-            else:
-                currentNode = currentNode.children[transaction[i]]
-                currentNode.counter += 1
+        self.addConditionalTransaction(transaction, 1)
 
     def addConditionalTransaction(self, transaction, count):
         """
@@ -182,19 +172,22 @@ class _Tree(object):
 
         """
         currentNode = self.root
-        for i in range(len(transaction)):
-            if transaction[i] not in currentNode.children:
-                newNode = _Node(transaction[i], {})
-                newNode.counter = count
-                currentNode.addChild(newNode)
-                if transaction[i] in self.summaries:
-                    self.summaries[transaction[i]].append(newNode)
+        summaries = self.summaries
+        for item in transaction:
+            children = currentNode.children
+            node = children.get(item)
+            if node is None:
+                node = _Node(item, {})
+                node.counter = count
+                node.parent = currentNode
+                children[item] = node
+                if item in summaries:
+                    summaries[item].append(node)
                 else:
-                    self.summaries[transaction[i]] = [newNode]
-                currentNode = newNode
+                    summaries[item] = [node]
             else:
-                currentNode = currentNode.children[transaction[i]]
-                currentNode.counter += count
+                node.counter += count
+            currentNode = node
 
     def getConditionalPatterns(self, alpha):
         """
@@ -208,10 +201,13 @@ class _Tree(object):
         for i in self.summaries[alpha]:
             set1 = i.counter
             set2 = []
-            while i.parent.item is not None:
-                set2.append(i.parent.item)
+            i = i.parent
+            item = i.item
+            while item is not None:
+                set2.append(item)
                 i = i.parent
-            if len(set2) > 0:
+                item = i.item
+            if set2:
                 set2.reverse()
                 finalPatterns.append(set2)
                 finalSets.append(set1)
@@ -231,23 +227,23 @@ class _Tree(object):
         pat = []
         tids = []
         data1 = {}
-        for i in range(len(condPatterns)):
-            for j in condPatterns[i]:
-                if j not in data1:
-                    data1[j] = condFreq[i]
+        for p, freq in zip(condPatterns, condFreq):
+            for j in p:
+                if j in data1:
+                    data1[j] += freq
                 else:
-                    data1[j] += condFreq[i]
-        updatedDict = {}
+                    data1[j] = freq
         updatedDict = {k: v for k, v in data1.items() if v >= _minSup}
+        if not updatedDict:
+            return pat, tids, updatedDict
         order = {k: (v, -k) for k, v in updatedDict.items()}
-        count = 0
-        for p in condPatterns:
-            p1 = [v for v in p if v in updatedDict]
-            trans = sorted(p1, key=order.__getitem__, reverse=True)
-            if len(trans) > 0:
+        for p, freq in zip(condPatterns, condFreq):
+            trans = [v for v in p if v in updatedDict]
+            if trans:
+                if len(trans) > 1:
+                    trans.sort(key=order.__getitem__, reverse=True)
                 pat.append(trans)
-                tids.append(condFreq[count])
-            count += 1
+                tids.append(freq)
         return pat, tids, updatedDict
 
     def removeNode(self, nodeValue):
@@ -490,7 +486,7 @@ class MaxFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
 
             print("Total number of Frequent Patterns:", len(frequentPatterns))
 
-            obj.savePatterns("patterns")
+            obj.save("patterns")
 
             Df = obj.getPatternsAsDataFrame()
 
@@ -530,81 +526,48 @@ class MaxFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
 
     def _creatingItemSets(self):
         """
-            Storing the complete transactions of the database/input file in a database variable
-        """
-        self._Database = []
-        if isinstance(self._iFile, _ab._pd.DataFrame):
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                self._Database = self._iFile['Transactions'].tolist()
-                self._Database = [x.split(self._sep) for x in self._Database]
-            else:
-                print("The column name should be Transactions and each line should be separated by tab space or a seperator specified by the user")
+        Storing the complete transactions of the database/input file in a database variable.
 
-        if isinstance(self._iFile, str):
-            if _ab._validators.url(self._iFile):
-                data = _ab._urlopen(self._iFile)
-                for line in data:
-                    line.strip()
-                    line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self._sep)]
-                    temp = [x for x in temp if x]
-                    self._Database.append(temp)
-            else:
-                try:
-                    with open(self._iFile, 'r', encoding='utf-8') as f:
-                        for line in f:
-                            line.strip()
-                            temp = [i.rstrip() for i in line.split(self._sep)]
-                            temp = [x for x in temp if x]
-                            #print(line)
-                            self._Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+        The input can be a dataframe, a URL or a file. The format of a file (csv, tsv, txt, parquet, feather, json,
+        jsonl or xlsx) is detected from its extension. A file with any other extension is read as a text file.
+        """
+        self._Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
 
     def _frequentOneItem(self):
         """
         To extract the one-length frequent itemSets
+
         :return: 1-length frequent items
         """
         _mapSupport = {}
-        k = 0
         for tr in self._Database:
-            k += 1
-            for i in range(0, len(tr)):
-                if tr[i] not in _mapSupport:
-                    _mapSupport[tr[i]] = 1
+            for item in tr:
+                if item in _mapSupport:
+                    _mapSupport[item] += 1
                 else:
-                    _mapSupport[tr[i]] += 1
+                    _mapSupport[item] = 1
         _mapSupport = {k: v for k, v in _mapSupport.items() if v >= self._minSup}
-        #print(len(mapSupport), self.minSup)
-        genList = [k for k, v in sorted(_mapSupport.items(), key=lambda x: x[1], reverse=True)]
-        self._rank = dict([(index, item) for (item, index) in enumerate(genList)])
+        genList = sorted(_mapSupport, key=_mapSupport.__getitem__, reverse=True)
+        self._rank = {item: index for index, item in enumerate(genList)}
         return _mapSupport, genList
 
     def _updateTransactions(self, oneLength):
         """
         To sort the transactions in their support descending order and allocating ranks respectively
+
         :param oneLength: 1-length frequent items in dictionary
         :type oneLength: dict
-        :return: returning the sorted list
-        :Example: oneLength = {'a':7, 'b': 5, 'c':'4', 'd':3}
-                    rank = {'a':0, 'b':1, 'c':2, 'd':3}
+        :return: the transactions, holding the ranks of their frequent items in increasing order
+        :rtype: list
         """
+        rank = self._rank
         list1 = []
         for tr in self._Database:
-            list2 = []
-            for i in range(0, len(tr)):
-                if tr[i] in oneLength:
-                    list2.append(self._rank[tr[i]])
+            list2 = [rank[item] for item in tr if item in rank]
             if list2:
                 list2.sort()
                 list1.append(list2)
         return list1
-
 
     def _buildTree(self, data, info):
         """
@@ -679,8 +642,7 @@ class MaxFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         _minSup = self._minSup
         generatedItems, pfList = self._frequentOneItem()
         updatedTransactions = self._updateTransactions(generatedItems)
-        for x, y in self._rank.items():
-            self._rankdup[y] = x
+        self._rankdup = {y: x for x, y in self._rank.items()}
         info = {self._rank[k]: v for k, v in generatedItems.items()}
         patterns = {}
         self._finalPatterns = {}
@@ -747,14 +709,19 @@ class MaxFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
 
         return dataframe
 
-    def save(self, outFile):
+    def save(self, outFile, fileFormat="csv"):
         """
 
         Complete set of frequent patterns will be loaded in to an output file
 
         :param outFile: name of the output file
         :type outFile: csvfile
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self._oFile = outFile
         writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():

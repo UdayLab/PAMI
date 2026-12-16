@@ -36,6 +36,7 @@ import pandas as pd
 #import math
 from PAMI.contiguousFrequentPattern.basic import abstract as _ab
 from deprecated import deprecated
+from PAMI import _databaseIO as _dbIO
 
 
 class Node:
@@ -100,7 +101,7 @@ class PositionMining(CandidatePatternsMixin):
     
 
     def readData(self):
-        df=pd.read_csv(self.datapath)
+        df=_dbIO.readDataFrame(self.datapath)
         vals=df.values
         self.seq_prefixes = {}
         # prev=0
@@ -170,13 +171,18 @@ class PositionMining(CandidatePatternsMixin):
         return dataFrame
 
 
-    def save(self, outFile):
+    def save(self, outFile, fileFormat="csv"):
         """
         Complete set of frequent patterns will be loaded in to an output file
 
         :param outFile: name of the output file
         :type outFile: csv file
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         df=self.getPatternsAsDataFrame()
         df.to_csv(outFile)
 
