@@ -430,12 +430,12 @@ class TemporalDatabase:
         print(f'Variance : {self.getVarianceTransactionLength()}')
         print(f'Sparsity : {self.getSparsity()}')
 
-    def plotGraphs(self) -> None:
+    def plotGraphs(self, *, interactive=False) -> None:
         itemFrequencies = self.getFrequenciesInRange()
         transactionLength = self.getTransanctionalLengthDistribution()
-        plt.plotLineGraphFromDictionary(itemFrequencies, 100, 0, 'Frequency', 'no of items', 'frequency')
+        plt.plotLineGraphFromDictionary(itemFrequencies, 100, 0, 'Frequency', 'no of items', 'frequency', interactive=interactive)
         plt.plotLineGraphFromDictionary(transactionLength, 100, 0, 'transaction length', 'transaction length',
-                                        'frequency')
+                                        'frequency', interactive=interactive)
 
 
 if __name__ == '__main__':

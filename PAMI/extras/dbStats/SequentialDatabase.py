@@ -347,11 +347,11 @@ class SequentialDatabase:
         print(f'Sparsity : {self.getSparsity()}')
 
 
-    def plotGraphs(self):
+    def plotGraphs(self, *, interactive=False):
         itemFrequencies = self.getFrequenciesInRange()
         transactionLength = self.getSequentialLengthDistribution()
-        plt.plotLineGraphFromDictionary(itemFrequencies, 100, title='Frequency', xlabel='No of items', ylabel='frequency')
-        plt.plotLineGraphFromDictionary(transactionLength, 100, title='transaction length', xlabel='transaction length', ylabel='frequency')
+        plt.plotLineGraphFromDictionary(itemFrequencies, 100, title='Frequency', xlabel='No of items', ylabel='frequency', interactive=interactive)
+        plt.plotLineGraphFromDictionary(transactionLength, 100, title='transaction length', xlabel='transaction length', ylabel='frequency', interactive=interactive)
 
 
 if __name__ == '__main__':
