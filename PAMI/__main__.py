@@ -1,22 +1,26 @@
-"""Run an existing PAMI miner CLI under a process-level time limit."""
+"""Run an existing PAMI miner CLI under a process-level time and memory limits."""
 
 import argparse
 import os
 import signal
 import subprocess
 import sys
+from time import monotonic
 
-from PAMI._miningTimeout import DEFAULT_TIMEOUT, _seconds
+from PAMI._miningTimeout import DEFAULT_TIMEOUT, _MEMORY_INTERVAL, _memory_limit, _seconds
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--timeout', default=str(DEFAULT_TIMEOUT), metavar='SECONDS|none')
+    parser.add_argument('--memory-limit-mb', type=float, metavar='MiB',
+                        help='Maximum resident memory of the miner process')
     parser.add_argument('module', help='Fully qualified PAMI miner module')
     parser.add_argument('arguments', nargs=argparse.REMAINDER, help='Existing miner CLI arguments')
     args = parser.parse_args()
     try:
         seconds = None if args.timeout.lower() == 'none' else _seconds(float(args.timeout))
+        memory = _memory_limit(args.memory_limit_mb)
     except ValueError as error:
         parser.error(str(error))
     if not args.module.startswith('PAMI.') or args.module == 'PAMI.__main__':
@@ -29,7 +33,29 @@ def main():
         start_new_session=os.name == 'posix',
     )
     try:
-        return process.wait(timeout=seconds)
+        if memory is None:
+            return process.wait(timeout=seconds)
+        import psutil
+        deadline = None if seconds is None else monotonic() + seconds
+        try:
+            child = psutil.Process(process.pid)
+            while process.poll() is None:
+                if child.memory_info().rss > memory * 1024**2:
+                    print(f'{args.module} exceeded its {memory:g} MiB RSS limit', file=sys.stderr)
+                    return 125
+                interval = _MEMORY_INTERVAL
+                if deadline is not None:
+                    remaining = deadline - monotonic()
+                    if remaining <= 0:
+                        raise subprocess.TimeoutExpired(process.args, seconds)
+                    interval = min(interval, remaining)
+                try:
+                    return process.wait(timeout=interval)
+                except subprocess.TimeoutExpired:
+                    continue
+        except psutil.NoSuchProcess:
+            pass
+        return process.wait()
     except subprocess.TimeoutExpired:
         print(f'{args.module} exceeded its {seconds:g}-second timeout', file=sys.stderr)
         return 124
