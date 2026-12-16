@@ -215,6 +215,29 @@ print('Memory (RSS): ' + str(obj.getMemoryRSS()))
 print('Memory (USS): ' + str(obj.getMemoryUSS()))
 ```
 
+Every mining run has a **45-minute wall-clock timeout**, regardless of minimum support.
+Supply `timeout` in seconds when creating a miner, or override it for one call.
+Use `None` to disable the limit.
+
+```python
+obj = alg.FPGrowth(fileURL, minSup, timeout=600)  # 10 minutes per run
+obj.mine()
+obj.mine(timeout=120)  # 2 minutes for this call
+obj.mine(timeout=None)  # unlimited for this call
+```
+
+An expired Python call raises `TimeoutError`. Discard partial results from that
+run. In-process interruption of native calls can be delayed until Python regains
+control. Background threads and remote jobs can have their own lifetimes.
+
+For a hard cutoff on the local miner process, use the command below with the
+miner's usual positional arguments. It exits with code 124 on timeout.
+Omit `--timeout` for 45 minutes, or use `--timeout none` to disable it.
+
+```shell
+python -m PAMI --timeout 600 PAMI.frequentPattern.basic.Apriori input.txt output.txt 5
+```
+
 Use `obj.getCandidatePatterns()` to retrieve distinct explicit candidates, and
 `len(obj.getCandidatePatterns())` to count them. This includes rejected candidates
 from the latest run and requires additional memory. Algorithms without explicit

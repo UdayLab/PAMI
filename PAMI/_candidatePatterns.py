@@ -1,6 +1,9 @@
 """Shared storage for explicitly generated candidate patterns."""
 
 
+from PAMI._miningTimeout import MiningTimeoutMixin
+
+
 def _freeze(pattern):
     """Detach a candidate from mutable search buffers without losing item order."""
     if isinstance(pattern, dict):
@@ -12,7 +15,7 @@ def _freeze(pattern):
     return pattern
 
 
-class CandidatePatternsMixin:
+class CandidatePatternsMixin(MiningTimeoutMixin):
     """Keep the distinct explicit candidates from the most recent mining run."""
 
     def _resetCandidatePatterns(self):
