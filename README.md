@@ -72,7 +72,7 @@ PAttern MIning (PAMI) is a Python library containing several algorithms to disco
 
 5. Code documentation https://pami-1.readthedocs.io
 
-6. Datasets   https://u-aizu.ac.jp/~udayrage/datasets.html
+6. [Dataset catalog and loading examples](docs/datasets.md)
 
 7. Discussions on PAMI usage https://github.com/UdayLab/PAMI/discussions
 

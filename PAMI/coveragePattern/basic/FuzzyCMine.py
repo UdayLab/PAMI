@@ -43,7 +43,7 @@ class FuzzyCMine(CandidatePatternsMixin, _coveragePatterns):
                     yield [], []
                     continue
                 labels, values = row.split(':')
-                yield labels.split(self._sep), values.split(self._sep)
+                yield labels.split(self._sep), values.rstrip().split(self._sep)
 
     def mine(self):
         start = perf_counter()
