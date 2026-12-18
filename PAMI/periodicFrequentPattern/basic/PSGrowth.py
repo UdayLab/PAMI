@@ -754,7 +754,8 @@ class PSGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._sep)]
                     temp = [x for x in temp if x]
-                    self._Database.append(temp)
+                    if temp:
+                        self._Database.append(temp)
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
@@ -762,7 +763,8 @@ class PSGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                             line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
-                            self._Database.append(temp)
+                            if temp:
+                                self._Database.append(temp)
                 except IOError:
                     print("File Not Found")
                     quit()
@@ -773,9 +775,9 @@ class PSGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         """
         data = {}
         global _minSup, _maxPer, _lno
-        self._lno = 0
+        # the periodicity of a pattern ends at the last timestamp of the database, not at the number of rows
+        self._lno = max((int(tr[0]) for tr in self._Database), default=0)
         for tr in self._Database:
-            self._lno += 1
             for i in range(1, len(tr)):
                 if tr[i] not in data:
                     data[tr[i]] = [int(tr[0]), int(tr[0]), 1]

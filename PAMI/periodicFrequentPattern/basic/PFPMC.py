@@ -261,13 +261,13 @@ class PFPMC(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
 
     def _getPeriodic(self, tids: set):
         """
-        Periodicity of a pattern from the timestamps in which it occurs: the largest of the first timestamp,
-        the gaps between consecutive timestamps and the gap from the last timestamp to the end of the database.
-        Returns maxPer + 1 as soon as a gap exceeds maxPer.
+        Periodicity of a pattern from the rows (transactions) in which it occurs: the largest of its first timestamp,
+        the gaps between its consecutive timestamps (0 for rows sharing a timestamp) and the gap from its last
+        timestamp to the last timestamp of the database. Returns maxPer + 1 as soon as a gap exceeds maxPer.
         """
         if not tids:
             return self._lastTid
-        tids = sorted(tids)
+        tids = sorted(self._stamps[r] for r in tids)
         temp = self._maxPer + 1
         period = tids[0]
         if period > self._maxPer:
@@ -318,7 +318,8 @@ class PFPMC(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._sep)]
                     temp = [x for x in temp if x]
-                    Database.append(temp)
+                    if temp:
+                        Database.append(temp)
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
@@ -326,7 +327,8 @@ class PFPMC(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                             line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
-                            Database.append(temp)
+                            if temp:
+                                Database.append(temp)
                 except IOError:
                     print("File Not Found")
                     quit()
@@ -335,20 +337,22 @@ class PFPMC(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._tids = {}  # {key: pattern, value: set of tids}; the diffset of a pattern is its complement in _tidSet
         itemsets = {}  # {key: item, value: list of tids}
         #periodicHelper = {}  # {key: item, value: [period, last_tid]}
-        for line in Database:
-            tid = int(line[0])
-            self._tidSet.add(tid)
+        # every row is one transaction: tid-sets hold row indexes, so rows sharing a timestamp stay distinct
+        # transactions, support counts rows and the timestamps of a pattern keep their repetitions
+        self._stamps = []
+        for row, line in enumerate(Database):
+            self._stamps.append(int(line[0]))
+            self._tidSet.add(row)
             for item in line[1:]:
                 if item in itemsets:
-                    itemsets[item].add(tid)
+                    itemsets[item].add(row)
                 else:
-                    itemsets[item] = {tid}
+                    itemsets[item] = {row}
 
-        maxNos = [int(x[0]) for x in Database]
-        self._lno = max(maxNos)
+        self._lno = max(self._stamps, default=0)
 
         self._dbSize = len(Database)
-        self._lastTid = max(self._tidSet)
+        self._lastTid = self._lno
         self._minSup = self._convert(self._minSupInput)
         self._maxPer = self._convert(self._maxPerInput)
         del Database
@@ -360,7 +364,7 @@ class PFPMC(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                 continue
             per = self._getPeriodic(tids)
             if per <= self._maxPer:
-                diff = self._tidSet.difference(tids)
+                diff = {self._stamps[r] for r in self._tidSet.difference(tids)}
                 candidates.append(item)
                 self._finalPatterns[item] = [sup, per, diff]
                 self._tids[item] = tids
@@ -384,7 +388,7 @@ class PFPMC(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                         continue
                     period = self._getPeriodic(tids)
                     if period <= self._maxPer:
-                        union_DiffSet = self._tidSet.difference(tids)
+                        union_DiffSet = {self._stamps[r] for r in self._tidSet.difference(tids)}
                         newKey = item1 + "\t" + i2_list[-1]
                         self._finalPatterns[newKey] = [union_supp, period, union_DiffSet]
                         self._tids[newKey] = tids

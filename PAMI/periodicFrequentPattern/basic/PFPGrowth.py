@@ -252,7 +252,8 @@ class PFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._sep)]
                     temp = [x for x in temp if x]
-                    self._Database.append(temp)
+                    if temp:
+                        self._Database.append(temp)
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
@@ -260,7 +261,8 @@ class PFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                             line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
-                            self._Database.append(temp)
+                            if temp:
+                                self._Database.append(temp)
                 except IOError:
                     print("File Not Found")
                     quit()
@@ -432,7 +434,7 @@ class PFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                     else:
                         newItemNodes[item] = set([currNode])
 
-            self._recursive(newRoot, newItemNodes, minSup, maxPer, patterns, _lno)
+            self._recursive(newRoot, newItemNodes, minSup, maxPer, patterns, maxTS)
 
     def mine(self) -> None:
         """
@@ -458,11 +460,9 @@ class PFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._creatingItemSets()
         self._minSup = self._convert(self._minSupInput)
         self._maxPer = self._convert(self._maxPerInput)
-        #tested ok
-        _minSup, _maxPer, _lno = self._minSup, self._maxPer, len(self._Database)
-        if self._minSup > len(self._Database):
-            raise Exception("Please enter the minSup in range between 0 to 1")
-        
+        # the periodicity of a pattern ends at the last timestamp of the database, not at the number of rows
+        _minSup, _maxPer = self._minSup, self._maxPer
+        _lno = max((int(line[0]) for line in self._Database if line), default=0)
 
         items = {}
 

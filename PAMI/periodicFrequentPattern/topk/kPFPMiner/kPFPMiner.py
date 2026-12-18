@@ -207,7 +207,8 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._sep)]
                     temp = [x for x in temp if x]
-                    self._Database.append(temp)
+                    if temp:
+                        self._Database.append(temp)
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
@@ -215,94 +216,111 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                             line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
-                            self._Database.append(temp)
+                            if temp:
+                                self._Database.append(temp)
                 except IOError:
                     print("File Not Found")
                     quit()
                     
-    def getPer_Sup(self, tids):
-        tids.sort()
-        cur=0
-        per=list()
-        #sup=0
-        #print(tids)
-        for i in range(len(tids)-1):
-            j = i + 1
-            #if tids[j] - cur <= periodicity:
-                #return [0,0]
-            per.append(tids[j] - cur)
-            cur = tids[j]
-        per.append(self.lno - cur)
-        return max(per)
+    def getPer_Sup(self, tids, bound=None):
+        """
+        Periodicity of a pattern from the row indexes of the transactions containing it: the largest of its first
+        timestamp, the gaps between its consecutive timestamps (0 for rows sharing a timestamp) and the gap from
+        its last timestamp to the last timestamp of the database.
+
+        :param tids: row indexes of the transactions containing the pattern
+        :param bound: if given, stop and return a value above bound as soon as a period exceeds it
+        :return: periodicity
+        """
+        stamps = self._stamps
+        timeStamps = sorted(stamps[r] for r in tids)
+        cur = 0
+        per = 0
+        for ts in timeStamps:
+            if ts - cur > per:
+                per = ts - cur
+                if bound is not None and per > bound:
+                    return per
+            cur = ts
+        return max(per, self.lno - cur)
+
+    def _bound(self):
+        """
+        The periodicity a new pattern must stay below: once k patterns are held, a pattern can enter the top-k
+        only with a periodicity smaller than the largest one held, and since the periodicity of a superset is at
+        least that of its subsets, a candidate at or above it prunes its whole branch. Until then any pattern is
+        accepted.
+        """
+        if len(self._finalPatterns) >= self._k:
+            return self._maximum - 1
+        return None
+
+    def _accept(self, per):
+        """True if a pattern of periodicity per enters the top-k"""
+        return len(self._finalPatterns) < self._k or per < self._maximum
 
     def _frequentOneItem(self):
         """
-        Generating one frequent patterns
+        Generating one frequent patterns.
+
+        Every row is one transaction: the tid-list of an item holds the indexes of the rows containing it, so rows
+        sharing a timestamp stay distinct transactions. The periodicity ends at the last timestamp of the database.
         """
         self._mapSupport = {}
         self._tidList = {}
-        n = 0
-        for line in self._Database:
-            self.lno += 1
-            n = int(line[0])
-            for i in range(1, len(line)):
-                si = line[i]
-                if self._mapSupport.get(si) is None:
-                    self._mapSupport[si] = [1, abs(0 - n), n]
-                    self._tidList[si] = [n]
-                else:
-                    self._mapSupport[si][0] += 1
-                    self._mapSupport[si][1] = max(self._mapSupport[si][1], abs(n - self._mapSupport[si][2]))
-                    self._mapSupport[si][2] = n
-                    self._tidList[si].append(n)
-        for x, y in self._mapSupport.items():
-            self._mapSupport[x][1] = max(self._mapSupport[x][1], abs(n - self._mapSupport[x][2]))
-        plist = [key for key, value in sorted(self._mapSupport.items(), key=lambda x_: x_[1], reverse=True)]
-        for i in plist:
-            if len(self._finalPatterns) >= self._k:
-                break
-            else:
-                self._finalPatterns[i] = self._mapSupport[i][1]
-        self._maximum = max([self._finalPatterns[i] for i in self._finalPatterns.keys()])
-        plist = list(self._finalPatterns.keys())
+        self._finalPatterns = {}
+        self._stamps = [int(line[0]) for line in self._Database]
+        self.lno = max(self._stamps, default=0)
+        for row, line in enumerate(self._Database):
+            for si in line[1:]:
+                self._tidList.setdefault(si, []).append(row)
+        for si, rows in self._tidList.items():
+            self._mapSupport[si] = self.getPer_Sup(rows)
         self._recordCandidates((item,) for item in self._tidList)
-        return plist
+        # items in increasing order of periodicity: the k first ones give the initial top-k
+        plist = sorted(self._mapSupport, key=lambda x: (self._mapSupport[x], x))
+        for i in plist[:self._k]:
+            self._finalPatterns[i] = self._mapSupport[i]
+        self._setMaximum()
+        # an itemset is at least as periodic as each of its items: only items that can still enter the top-k
+        # can be part of a pattern that enters it
+        return [i for i in plist if i in self._finalPatterns or self._accept(self._mapSupport[i])]
 
+    def _setMaximum(self):
+        self._maximum = max(self._finalPatterns.values()) if self._finalPatterns else 0
 
-    def _save(self, prefix, suffix, tidSetI):
-        """Saves the patterns that satisfy the periodic frequent property.
+    def _save(self, prefix, suffix, tidSetI, val=None):
+        """Saves the patterns that satisfy the periodic frequent property, keeping the k least periodic ones.
 
         :param prefix: the prefix of a pattern
         :type prefix: list
         :param suffix: the suffix of a patterns
         :type suffix: list
-        :param tidSetI: the timestamp of a patterns
+        :param tidSetI: the row indexes of a pattern
         :type tidSetI: list
+        :param val: its periodicity, if already known
         """
-
+        if not tidSetI:
+            return
         if prefix is None:
             prefix = suffix
         else:
             prefix = prefix + suffix
-        val = self.getPer_Sup(tidSetI)
+        if val is None:
+            val = self.getPer_Sup(tidSetI)
+        if not self._accept(val):
+            return
         sample = str()
         for i in prefix:
             sample = sample + i + " "
-        if len(self._finalPatterns) < self._k:
-            if val < self._maximum:
-                self._finalPatterns[sample] = val
-                self._finalPatterns = {k: v for k, v in sorted(self._finalPatterns.items(), key=lambda item: item[1], reverse=True)}
-                self._maximum = max([i for i in self._finalPatterns.values()])
-        else:
-            for x, y in sorted(self._finalPatterns.items(), key=lambda _x: _x[1], reverse=True):
-                if val < y:
-                    del self._finalPatterns[x]
-                    self._finalPatterns[sample] = val
-                    self._finalPatterns = {k: v for k, v in
-                                              sorted(self._finalPatterns.items(), key=lambda item: item[1],
-                                                     reverse=True)}
-                    self._maximum = max([i for i in self._finalPatterns.values()])
-                    return
+        if sample in self._finalPatterns:
+            return
+        if len(self._finalPatterns) >= self._k:
+            # replace a pattern of the largest periodicity
+            weakest = max(self._finalPatterns, key=lambda x: self._finalPatterns[x])
+            del self._finalPatterns[weakest]
+        self._finalPatterns[sample] = val
+        self._setMaximum()
 
     def _Generation(self, prefix, itemSets, tidSets):
         """Equivalence class is followed  and checks for the patterns generated for periodic-frequent patterns.
@@ -311,34 +329,29 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         :type prefix: periodic-frequent item or pattern
         :param itemSets: patterns which are items combined with prefix and satisfying the periodicity and frequent with their timestamps
         :type itemSets: list
-        :param tidSets: timestamps of the items in the argument itemSets
+        :param tidSets: row indexes of the items in the argument itemSets
         :type tidSets: list
-
         """
-        if len(itemSets) == 1:
-            i = itemSets[0]
-            tidI = tidSets[0]
-            self._save(prefix, [i], tidI)
-            return
         for i in range(len(itemSets)):
             itemI = itemSets[i]
-            if itemI is None:
-                continue
             tidSetI = tidSets[i]
+            # the bound only falls while mining: test the class member again before extending it
+            per = self.getPer_Sup(tidSetI, self._bound())
+            if not self._accept(per):
+                continue
             classItemSets = []
             classTidSets = []
-            itemSetX = [itemI]
+            setI = set(tidSetI)
             for j in range(i + 1, len(itemSets)):
                 itemJ = itemSets[j]
-                tidSetJ = tidSets[j]
                 self._recordCandidate(tuple(prefix) + (itemI, itemJ))
-                y = list(set(tidSetI).intersection(tidSetJ))
-                if self.getPer_Sup(y) <= self._maximum:
+                y = setI.intersection(tidSets[j])
+                if y and self._accept(self.getPer_Sup(y, self._bound())):
                     classItemSets.append(itemJ)
                     classTidSets.append(y)
-            newPrefix = list(set(itemSetX)) + prefix
-            self._Generation(newPrefix, classItemSets, classTidSets)
-            self._save(prefix, list(set(itemSetX)), tidSetI)
+            if classItemSets:
+                self._Generation(prefix + [itemI], classItemSets, classTidSets)
+            self._save(prefix, [itemI], tidSetI, per)
 
     def _convert(self, value):
         """
@@ -359,72 +372,41 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                 value = int(value)
         return value
 
+    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
     def startMine(self):
         """
         Main function of the program
-
         """
-        self._resetCandidatePatterns()
-        self._startTime = _ab._time.time()
-        if self._iFile is None:
-            raise Exception("Please enter the file path or file name:")
-        if self._k is None:
-            raise Exception("Please enter the Minimum Support")
-        self._creatingItemSets()
-        self._k = self._convert(self._kInput)
-        plist = self._frequentOneItem()
-        for i in range(len(plist)):
-            itemI = plist[i]
-            tidSetI = self._tidList[itemI]
-            itemSetX = [itemI]
-            itemSets = []
-            tidSets = []
-            for j in range(i + 1, len(plist)):
-                itemJ = plist[j]
-                tidSetJ = self._tidList[itemJ]
-                self._recordCandidate((itemI, itemJ))
-                y1 = list(set(tidSetI).intersection(tidSetJ))
-                if self.getPer_Sup(y1) <= self._maximum:
-                    itemSets.append(itemJ)
-                    tidSets.append(y1)
-            self._Generation(itemSetX, itemSets, tidSets)
-        print("kPFPMiner has successfully generated top-k frequent patterns")
-        self._endTime = _ab._time.time()
-        self._memoryUSS = float()
-        self._memoryRSS = float()
-        process = _ab._psutil.Process(_ab._os.getpid())
-        self._memoryUSS = process.memory_full_info().uss
-        self._memoryRSS = process.memory_info().rss
+        self.mine()
 
     def mine(self):
         """
         Main function of the program
-
         """
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
-        if self._k is None:
+        if self._kInput is None:
             raise Exception("Please enter the Minimum Support")
         self._creatingItemSets()
         self._k = self._convert(self._kInput)
         plist = self._frequentOneItem()
         for i in range(len(plist)):
             itemI = plist[i]
-            tidSetI = self._tidList[itemI]
-            itemSetX = [itemI]
+            setI = set(self._tidList[itemI])
             itemSets = []
             tidSets = []
             for j in range(i + 1, len(plist)):
                 itemJ = plist[j]
-                tidSetJ = self._tidList[itemJ]
                 self._recordCandidate((itemI, itemJ))
-                y1 = list(set(tidSetI).intersection(tidSetJ))
-                if self.getPer_Sup(y1) <= self._maximum:
+                y1 = setI.intersection(self._tidList[itemJ])
+                if y1 and self._accept(self.getPer_Sup(y1, self._bound())):
                     itemSets.append(itemJ)
                     tidSets.append(y1)
-            self._Generation(itemSetX, itemSets, tidSets)
+            if itemSets:
+                self._Generation([itemI], itemSets, tidSets)
+        self._finalPatterns = dict(sorted(self._finalPatterns.items(), key=lambda x: x[1]))
         print("kPFPMiner has successfully generated top-k frequent patterns")
         self._endTime = _ab._time.time()
         self._memoryUSS = float()
@@ -432,6 +414,7 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         process = _ab._psutil.Process(_ab._os.getpid())
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
+
     def getMemoryUSS(self):
         """Total amount of USS memory consumed by the mining process will be retrieved from this function
 

@@ -207,7 +207,8 @@ class TopkPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._sep)]
                     temp = [x for x in temp if x]
-                    self._Database.append(temp)
+                    if temp:
+                        self._Database.append(temp)
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
@@ -215,7 +216,8 @@ class TopkPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                             line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
-                            self._Database.append(temp)
+                            if temp:
+                                self._Database.append(temp)
                 except IOError:
                     print("File Not Found")
                     quit()
@@ -241,99 +243,95 @@ class TopkPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
 
     def _frequentOneItem(self):
         """
-        Generating one frequent patterns
-        """
+        Generating one frequent patterns.
 
+        Every row is one transaction: the tid-list of an item holds the indexes of the rows containing it, so rows
+        sharing a timestamp stay distinct transactions and a repeated timestamp gives a period of 0. The
+        periodicity ends at the last timestamp of the database.
+        """
         self._mapSupport = {}
         self._tidList = {}
-        self._lno = 0
-        n = 0
-        for line in self._Database:
-            self._lno += 1
-            n = int(line[0])
-            for i in range(1, len(line)):
-                si = line[i]
-                if self._mapSupport.get(si) is None:
-                    self._mapSupport[si] = [1, abs(0 - n), n]
-                    self._tidList[si] = [n]
-                else:
-                    self._mapSupport[si][0] += 1
-                    self._mapSupport[si][1] = max(self._mapSupport[si][1], abs(n - self._mapSupport[si][2]))
-                    self._mapSupport[si][2] = n
-                    self._tidList[si].append(n)
-        for x, y in self._mapSupport.items():
-            self._mapSupport[x][1] = max(self._mapSupport[x][1], abs(n - self._mapSupport[x][2]))
+        self._stamps = [int(line[0]) for line in self._Database]
+        self._lno = max(self._stamps, default=0)
+        for row, line in enumerate(self._Database):
+            for si in line[1:]:
+                self._tidList.setdefault(si, []).append(row)
         self._maxPer = self._convert(self._maxPerInput)
         self._k = self._convert(self._kInput)
-        self._mapSupport = {k: [v[0], v[1]] for k, v in self._mapSupport.items() if v[1] <= self._maxPer}
+        for si, rows in self._tidList.items():
+            val = self._getSupportAndPeriod(rows)
+            if val[1] <= self._maxPer:
+                self._mapSupport[si] = val
         plist = [key for key, value in sorted(self._mapSupport.items(), key=lambda x: (x[1][0], x[0]), reverse=True)]
         self._finalPatterns = {}
-        #print(len(plist))
         for i in plist:
             if len(self._finalPatterns) >= self._k:
                 break
-            else:
-                self._finalPatterns[i] = [self._mapSupport[i][0], self._mapSupport[i][1]]
-        self._minimum = min([self._finalPatterns[i][0] for i in self._finalPatterns.keys()])
+            self._finalPatterns[i] = [self._mapSupport[i][0], self._mapSupport[i][1]]
+        self._setMinimum()
+        # an itemset is at most as frequent as each of its items, so an item outside the k most frequent ones can
+        # only form itemsets that tie with the k-th support: they cannot change the top-k supports
         plist = list(self._finalPatterns.keys())
         self._recordCandidates((item,) for item in self._tidList)
         return plist
 
-    def _getSupportAndPeriod(self, timeStamps):
+    def _setMinimum(self):
+        """
+        The support a new pattern must reach: the smallest support of the k patterns held once there are k of them,
+        otherwise 1 (any pattern that occurs).
+        """
+        if self._finalPatterns and len(self._finalPatterns) >= self._k:
+            self._minimum = min(v[0] for v in self._finalPatterns.values())
+        else:
+            self._minimum = 1
+
+    def _getSupportAndPeriod(self, tidSet):
         """To calculate the periodicity and support
 
-        :param timeStamps: Timestamps of an item set
+        :param tidSet: row indexes of the transactions containing an item set
         :return: support, periodicity
         """
-
-        global lno
-        timeStamps.sort()
+        timeStamps = sorted(self._stamps[r] for r in tidSet)
         cur = 0
-        per = list()
-        sup = 0
-        for j in range(len(timeStamps)):
-            per.append(timeStamps[j] - cur)
-            cur = timeStamps[j]
-            sup += 1
-        per.append(self._lno - cur)
-        if len(per) == 0:
-            return [0, 0]
-        return [sup, max(per)]
+        per = 0
+        for ts in timeStamps:
+            per = max(per, ts - cur)
+            cur = ts
+        per = max(per, self._lno - cur)
+        return [len(timeStamps), per]
 
     def _save(self, prefix, suffix, tidSetI):
-        """Saves the patterns that satisfy the periodic frequent property.
+        """Saves the patterns that satisfy the periodic frequent property, keeping the k most frequent ones.
 
         :param prefix: the prefix of a pattern
         :type prefix: list
         :param suffix: the suffix of a patterns
         :type suffix: list
-        :param tidSetI: the timestamp of a patterns
+        :param tidSetI: the row indexes of a pattern
         :type tidSetI: list
         """
-
         if prefix is None:
             prefix = suffix
         else:
             prefix = prefix + suffix
         val = self._getSupportAndPeriod(tidSetI)
+        if val[0] < self._minimum or val[1] > self._maxPer:
+            return
         sample = str()
         for i in prefix:
             sample = sample + i + " "
+        if sample in self._finalPatterns:
+            return
         if len(self._finalPatterns) < self._k:
-            if val[0] >= self._minimum:
-                self._finalPatterns[sample] = val
-                self._finalPatterns = {k: v for k, v in
-                                  sorted(self._finalPatterns.items(), key=lambda item: item[1], reverse=True)}
-                self._minimum = min([self._finalPatterns[i][0] for i in self._finalPatterns.keys()])
+            self._finalPatterns[sample] = val
+        elif val[0] > self._minimum:
+            # replace a pattern of the smallest support
+            weakest = min(self._finalPatterns, key=lambda x: self._finalPatterns[x][0])
+            del self._finalPatterns[weakest]
+            self._finalPatterns[sample] = val
         else:
-            for x, y in sorted(self._finalPatterns.items(), key=lambda x: x[1][0]):
-                if val[0] > y[0]:
-                    del self._finalPatterns[x]
-                    self._finalPatterns[x] = y
-                    self._finalPatterns = {k: v for k, v in
-                                          sorted(self._finalPatterns.items(), key=lambda item: item[1], reverse=True)}
-                    self._minimum = min([self._finalPatterns[i][0] for i in self._finalPatterns.keys()])
-                    return
+            return
+        self._setMinimum()
 
     def _Generation(self, prefix, itemSets, tidSets):
         """
@@ -344,7 +342,7 @@ class TopkPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         :param itemSets: patterns which are items combined with prefix and satisfying the periodicity
                             and frequent with their timestamps
         :type itemSets: list
-        :param tidSets: timestamps of the items in the argument itemSets
+        :param tidSets: row indexes of the items in the argument itemSets
         :type tidSets: list
         """
         if len(itemSets) == 1:
@@ -354,9 +352,11 @@ class TopkPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             return
         for i in range(len(itemSets)):
             itemI = itemSets[i]
-            if itemI is None:
-                continue
             tidSetI = tidSets[i]
+            # support and periodicity are anti-monotone and the minimum only rises: test the class member again
+            val = self._getSupportAndPeriod(tidSetI)
+            if val[0] < self._minimum or val[1] > self._maxPer:
+                continue
             classItemSets = []
             classTidSets = []
             itemSetX = [itemI]
@@ -365,50 +365,16 @@ class TopkPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                 tidSetJ = tidSets[j]
                 self._recordCandidate(tuple(prefix) + (itemI, itemJ))
                 y = list(set(tidSetI).intersection(tidSetJ))
+                if len(y) < self._minimum:
+                    continue
                 val = self._getSupportAndPeriod(y)
                 if val[0] >= self._minimum and val[1] <= self._maxPer:
                     classItemSets.append(itemJ)
                     classTidSets.append(y)
-            newPrefix = list(set(itemSetX)) + prefix
-            self._Generation(newPrefix, classItemSets, classTidSets)
-            self._save(prefix, list(set(itemSetX)), tidSetI)
-
-    @deprecated("It is recommended to use mine() instead of mine() for mining process")
-    def startMine(self):
-        """
-        Main function of the program
-        """
-        self._resetCandidatePatterns()
-        self._startTime = _ab._time.time()
-        if self._iFile is None:
-            raise Exception("Please enter the file path or file name:")
-        if self._k is None:
-            raise Exception("Please enter the Minimum Support")
-        self._creatingItemSets()
-        _plist = self._frequentOneItem()
-        for i in range(len(_plist)):
-            itemI = _plist[i]
-            tidSetI = self._tidList[itemI]
-            itemSetX = [itemI]
-            itemSets = []
-            tidSets = []
-            for j in range(i + 1, len(_plist)):
-                itemJ = _plist[j]
-                tidSetJ = self._tidList[itemJ]
-                self._recordCandidate((itemI, itemJ))
-                y1 = list(set(tidSetI).intersection(tidSetJ))
-                val = self._getSupportAndPeriod(y1)
-                if val[0] >= self._minimum and val[1] <= self._maxPer:
-                    itemSets.append(itemJ)
-                    tidSets.append(y1)
-            self._Generation(itemSetX, itemSets, tidSets)
-        print("TopK Periodic Frequent patterns were generated successfully")
-        self._endTime = _ab._time.time()
-        _process = _ab._psutil.Process(_ab._os.getpid())
-        self._memoryRSS = float()
-        self._memoryUSS = float()
-        self._memoryUSS = _process.memory_full_info().uss
-        self._memoryRSS = _process.memory_info().rss
+            newPrefix = prefix + itemSetX
+            if classItemSets:
+                self._Generation(newPrefix, classItemSets, classTidSets)
+            self._save(prefix, itemSetX, tidSetI)
 
     def mine(self):
         """
@@ -418,7 +384,7 @@ class TopkPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._startTime = _ab._time.time()
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
-        if self._k is None:
+        if self._kInput is None:
             raise Exception("Please enter the Minimum Support")
         self._creatingItemSets()
         _plist = self._frequentOneItem()
@@ -433,11 +399,15 @@ class TopkPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                 tidSetJ = self._tidList[itemJ]
                 self._recordCandidate((itemI, itemJ))
                 y1 = list(set(tidSetI).intersection(tidSetJ))
+                if len(y1) < self._minimum:
+                    continue
                 val = self._getSupportAndPeriod(y1)
                 if val[0] >= self._minimum and val[1] <= self._maxPer:
                     itemSets.append(itemJ)
                     tidSets.append(y1)
-            self._Generation(itemSetX, itemSets, tidSets)
+            if itemSets:
+                self._Generation(itemSetX, itemSets, tidSets)
+        self._finalPatterns = dict(sorted(self._finalPatterns.items(), key=lambda x: x[1][0], reverse=True))
         print("TopK Periodic Frequent patterns were generated successfully")
         self._endTime = _ab._time.time()
         _process = _ab._psutil.Process(_ab._os.getpid())
@@ -445,6 +415,13 @@ class TopkPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._memoryUSS = float()
         self._memoryUSS = _process.memory_full_info().uss
         self._memoryRSS = _process.memory_info().rss
+
+    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
+    def startMine(self):
+        """
+        Main function of the program
+        """
+        self.mine()
 
     def getMemoryUSS(self):
         """Total amount of USS memory consumed by the mining process will be retrieved from this function

@@ -570,7 +570,8 @@ class MaxPFGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                     line = line.decode("utf-8")
                     temp = [item.rstrip() for item in line.split(self._sep)]
                     temp = [x for x in temp if x]
-                    self._Database.append(temp)
+                    if temp:
+                        self._Database.append(temp)
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
@@ -578,7 +579,8 @@ class MaxPFGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                             line.strip()
                             temp = [item_.rstrip() for item_ in line.split(self._sep)]
                             temp = [x for x in temp if x]
-                            self._Database.append(temp)
+                            if temp:
+                                self._Database.append(temp)
                 except IOError:
                     print("File Not Found")
                     quit()
@@ -601,7 +603,7 @@ class MaxPFGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                     data[tr[tr1]][1] = int(tr[0])
                     data[tr[tr1]][2] += 1
         for key in data:
-            data[key][0] = max(data[key][0], abs(len(self._Database) - data[key][1]))
+            data[key][0] = max(data[key][0], abs(self._lno - data[key][1]))
         data = {k: [v[2], v[0]] for k, v in data.items() if v[0] <= self._maxPer and v[2] >= self._minSup}
         pfList = [k for k, v in sorted(data.items(), key=lambda x: (x[1][0], x[0]), reverse=True)]
         self._rank = dict([(index, item) for (item, index) in enumerate(pfList)])
@@ -696,9 +698,9 @@ class MaxPFGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._creatingItemSets()
         self._minSup = self._convert(self._minSupInput)
         self._maxPer = self._convert(self._maxPerInput)
-        _minSup, _maxPer, _lno = self._minSup, self._maxPer, len(self._Database)
-        if self._minSup > len(self._Database):
-            raise Exception("Please enter the minSup in range between 0 to 1")
+        # the periodicity of a pattern ends at the last timestamp of the database, not at the number of rows
+        self._lno = max((int(tr[0]) for tr in self._Database), default=0)
+        _minSup, _maxPer, _lno = self._minSup, self._maxPer, self._lno
         _generatedItems = self._periodicFrequentOneItem()
         _updatedDatabases = self._updateDatabases(_generatedItems)
         self._rankedUp = {}
@@ -740,9 +742,9 @@ class MaxPFGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._creatingItemSets()
         self._minSup = self._convert(self._minSupInput)
         self._maxPer = self._convert(self._maxPerInput)
-        _minSup, _maxPer, _lno = self._minSup, self._maxPer, len(self._Database)
-        if self._minSup > len(self._Database):
-            raise Exception("Please enter the minSup in range between 0 to 1")
+        # the periodicity of a pattern ends at the last timestamp of the database, not at the number of rows
+        self._lno = max((int(tr[0]) for tr in self._Database), default=0)
+        _minSup, _maxPer, _lno = self._minSup, self._maxPer, self._lno
         _generatedItems = self._periodicFrequentOneItem()
         _updatedDatabases = self._updateDatabases(_generatedItems)
         self._rankedUp = {}

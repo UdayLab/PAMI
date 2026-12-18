@@ -455,7 +455,8 @@ class PFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._sep)]
                     temp = [x for x in temp if x]
-                    self._Database.append(temp)
+                    if temp:
+                        self._Database.append(temp)
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
@@ -463,13 +464,14 @@ class PFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                             line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
-                            self._Database.append(temp)
+                            if temp:
+                                self._Database.append(temp)
                 except IOError:
                     print("File Not Found")
                     quit()
 
-        maxNos = [int(x[0]) for x in self._Database]
-        self._lno = max(maxNos)
+        # the last timestamp of the database ends the periodicity of every pattern
+        self._lno = max((int(x[0]) for x in self._Database), default=0)
 
     def _periodicFrequentOneItem(self) -> Tuple[Dict, List]:
         """
@@ -498,7 +500,7 @@ class PFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                             data[tr[i]][1] = int(tr[0])
                             data[tr[i]][2] += 1
         for key in data:
-            data[key][0] = max(data[key][0], _lno - data[key][1])
+            data[key][0] = max(data[key][0], self._lno - data[key][1])
         data = {k: [v[2], v[0]] for k, v in data.items() if v[0] <= self._maxPer and v[2] >= self._minSup}
         genList = [k for k, v in sorted(data.items(), key=lambda x: (x[1][0], x[0]), reverse=True)]
         self._rank = dict([(index, item) for (item, index) in enumerate(genList)])
@@ -586,11 +588,12 @@ class PFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         if self._minSup is None:
             raise Exception("Please enter the Minimum Support")
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
-        self._maxPer = self._convert(self._maxPer)
-        _minSup, _maxPer, _lno = self._minSup, self._maxPer, len(self._Database)
+        self._minSup = self._convert(self._minSupInput)
+        self._maxPer = self._convert(self._maxPerInput)
+        _minSup, _maxPer, _lno = self._minSup, self._maxPer, self._lno
         generatedItems, pfList = self._periodicFrequentOneItem()
         updatedTransactions = self._updateTransactions(generatedItems)
+        self._rankedUp = {}
         for x, y in self._rank.items():
             self._rankedUp[y] = x
         info = {self._rank[k]: v for k, v in generatedItems.items()}
