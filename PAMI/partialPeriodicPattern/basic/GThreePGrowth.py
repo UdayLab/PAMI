@@ -467,9 +467,13 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         """
         global _frequentList
         data = {}
-        self._period = self._convert(self._period)
-        self._minPS = self._convert(self._minPS)
+        # convert from the user's inputs, so that a second mine() gives the same result
+        if not hasattr(self, '_minPSInput'):
+            self._minPSInput, self._periodInput = self._minPS, self._period
+        self._period = self._convert(self._periodInput)
+        self._minPS = self._convert(self._minPSInput)
         self._relativePS = float(self._relativePS)
+        _frequentList.clear()
         for tr in self._Database:
             for i in range(1, len(tr)):
                 if tr[i] not in data:
@@ -481,7 +485,6 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
                     data[tr[i]][1] = int(tr[0])
                     data[tr[i]][2] += 1
         data = {k: [v[0], 1, v[2]] for k, v in data.items() if v[0] >= self._minPS}
-        print(len(data))
         pfList = [k for k, v in sorted(data.items(), key=lambda x: x[1], reverse=True)]
         self._rank = dict([(index, item) for (item, index) in enumerate(pfList)])
         for x, y in self._rank.items():
@@ -581,6 +584,7 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         _minPS, _period, _relativePS, _lno = self._minPS, self._period, self._relativePS, len(self._Database)
         # print(_minPS, _period, _relativePS)
         updatedTransactions = self._updateTransactions(generatedItems)
+        self._rankdup = {}
         for x, y in self._rank.items():
             self._rankdup[y] = x
         info = {self._rank[k]: v for k, v in generatedItems.items()}

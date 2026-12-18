@@ -213,9 +213,15 @@ class GPPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         n = len(rows)
         self._tsFinal = self._tsOf[-1] if n else 0
 
-        self._minSupport = self._convert(self._partialPeriodicPatterns__minSup, n)
-        self._maxPeriod = self._convert(self._partialPeriodicPatterns__maxPer, self._tsFinal)
-        self._partialPeriodicPatterns__minPR = float(self._partialPeriodicPatterns__minPR)
+        # convert from the user's inputs, so that a second mine() gives the same result; a float threshold is a
+        # fraction of the number of transactions (rows), for minSup and maxPer alike
+        if not hasattr(self, '_minSupInput'):
+            self._minSupInput = self._partialPeriodicPatterns__minSup
+            self._maxPerInput = self._partialPeriodicPatterns__maxPer
+            self._minPRInput = self._partialPeriodicPatterns__minPR
+        self._minSupport = self._convert(self._minSupInput, n)
+        self._maxPeriod = self._convert(self._maxPerInput, n)
+        self._partialPeriodicPatterns__minPR = float(self._minPRInput)
         minSup = self._minSupport
         minPR = self._partialPeriodicPatterns__minPR
 

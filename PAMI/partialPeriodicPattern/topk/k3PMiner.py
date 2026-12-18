@@ -56,6 +56,7 @@ from PAMI.partialPeriodicPattern.topk import abstract as _abstract
 import validators as _validators
 from urllib.request import urlopen as _urlopen
 import sys as _sys
+import heapq as _heapq
 import pandas as pd
 from deprecated import deprecated
 
@@ -245,141 +246,82 @@ class k3PMiner(CandidatePatternsMixin, _abstract.partialPeriodicPatterns):
                 value = int(value)
         return value
 
+    def _periodicSupport(self, rows):
+        """
+        The periodic support of a pattern: the number of gaps between its consecutive timestamps that are at most
+        period. Every line is one transaction, so two rows of the pattern sharing a timestamp give a gap of 0.
+
+        :param rows: row indexes of the transactions containing the pattern
+        :return: periodic support
+        """
+        timeStamps = sorted(self._rowTS[i] for i in rows)
+        return sum(1 for a, b in zip(timeStamps, timeStamps[1:]) if b - a <= self._period)
+
     def _frequentOneItem(self):
         """
-        Generating one frequent patterns
+        Scans the database, stores the row indexes (tid-sets) of every item and returns the items ordered by
+        decreasing periodic support
         """
-
-        self._mapSupport = {}
+        if not hasattr(self, '_kInput'):
+            self._kInput, self._periodInput = self._k, self._period
+        self._period = self._convert(self._periodInput)
+        self._k = int(self._convert(self._kInput))
         self._tidList = {}
-        self._period = self._convert(self._period)
-        self._k = int(self._convert(self._k))
+        self._rowTS = []
         for line in self._Database:
-            n = int(line[0])
-            for i in range(1, len(line)):
-                si = line[i]
-                if self._mapSupport.get(si) is None:
-                    self._mapSupport[si] = [1, 0, n]
-                    self._tidList[si] = [n]
-                else:
-                    self._mapSupport[si][0] += 1
-                    period = abs(n - self._mapSupport[si][2])
-                    if period <= self._period:
-                        self._mapSupport[si][1] += 1
-                    self._mapSupport[si][2] = n
-                    self._tidList[si].append(n)
-        self._mapSupport = {k: v[1] for k, v in self._mapSupport.items()}
-        #print(self._mapSupport)
-        plist = [key for key, value in sorted(self._mapSupport.items(), key=lambda x: x[1], reverse=True)]
-        #print(plist)
-        self._finalPatterns = {}
-        for i in plist:
-            if self._mapSupport[i] == 0:
+            if not line:
                 continue
-            if len(self._finalPatterns) >= self._k:
-                break
-            else:
-                self._finalPatterns[i] = self._mapSupport[i]
-        #print(len(self._finalPatterns),  self._k, self._periodicity)
-        #print(self._finalPatterns)
-        self._minimum = min([self._finalPatterns[i] for i in self._finalPatterns.keys()])
-        #print(self._minimum)
-        plist = list(self._finalPatterns.keys())
+            row = len(self._rowTS)
+            self._rowTS.append(int(line[0]))
+            for item in dict.fromkeys(line[1:]):
+                self._tidList.setdefault(item, set()).add(row)
         self._recordCandidates((item,) for item in self._tidList)
-        return plist
+        self._mapSupport = {item: self._periodicSupport(rows) for item, rows in self._tidList.items()}
+        return sorted(self._mapSupport, key=lambda item: (-self._mapSupport[item], item))
 
-    def _getSupportAndPeriod(self, timeStamps):
-        """To calculate the periodicity and support
+    def _qualifies(self, value):
+        """a pattern can enter the top-k list only with a positive periodic support larger than the k-th value"""
+        return value > 0 and (len(self._heap) < self._k or value > self._heap[0][0])
 
-        :param timeStamps: Timestamps of an item set
-        :return: support, periodicity
-        """
-
-        timeStamps.sort()
-        sup = 0
-        for j in range(len(timeStamps) - 1):
-            per = abs(timeStamps[j + 1] - timeStamps[j])
-            if per <= self._period:
-                sup += 1
-        return sup
-
-    def _save(self, prefix, suffix, tidSetI):
-        """Saves the patterns that satisfy the periodic frequent property.
-
-        :param prefix: the prefix of a pattern
-        :type prefix: list
-        :param suffix: the suffix of a patterns
-        :type suffix: list
-        :param tidSetI: the timestamp of a patterns
-        :type tidSetI: list
-        """
-
-        if prefix is None:
-            prefix = suffix
+    def _save(self, pattern, value):
+        """Inserts a pattern into the top-k list (a min-heap on the periodic support)"""
+        self._counter += 1
+        entry = (value, self._counter, pattern)
+        if len(self._heap) < self._k:
+            _heapq.heappush(self._heap, entry)
         else:
-            prefix = prefix + suffix
-        #print(prefix)
-        #print(self._minimum)
-        val = self._getSupportAndPeriod(tidSetI)
-        sample = str()
-        for i in prefix:
-            sample = sample + i + "\t"
-        if len(self._finalPatterns) < self._k:
-            if val > self._minimum:
-                self._finalPatterns[sample] = val
-                self._finalPatterns = {k: v for k, v in
-                                       sorted(self._finalPatterns.items(), key=lambda item: item[1], reverse=True)}
-                self._minimum = min([self._finalPatterns[i] for i in self._finalPatterns.keys()])
-                #print(self._finalPatterns)
-        else:
-            #print(prefix, val)
-            for x, y in sorted(self._finalPatterns.items(), key=lambda x: x[1]):
-                if val > y:
-                    #print("yes")
-                    del self._finalPatterns[x]
-                    self._finalPatterns[sample] = val
-                    self._finalPatterns = {k: v for k, v in
-                                           sorted(self._finalPatterns.items(), key=lambda item: item[1], reverse=True)}
-                    self._minimum = min([self._finalPatterns[i] for i in self._finalPatterns.keys()])
-                    #print(self._finalPatterns)
-                    return
+            _heapq.heappushpop(self._heap, entry)
 
-    def _Generation(self, prefix, itemSets, tidSets):
-        """Equivalence class is followed  and checks for the patterns generated for periodic-frequent patterns.
-
-        :param prefix:  main equivalence prefix
-        :type prefix: periodic-frequent item or pattern
-        :param itemSets: patterns which are items combined with prefix and satisfying the periodicity
-                        and frequent with their timestamps
-        :type itemSets: list
-        :param tidSets: timestamps of the items in the argument itemSets
-        :type tidSets: list
+    def _Generation(self, prefix, itemSets, tidSets, values):
         """
-        if len(itemSets) == 1:
-            i = itemSets[0]
-            tidI = tidSets[0]
-            self._save(prefix, [i], tidI)
-            return
+        Depth-first search over the equivalence class of prefix. Every pattern prefix + [itemSets[i]] has already
+        been evaluated (its periodic support is values[i]) and offered to the top-k list. The periodic support is
+        anti-monotone, so a pattern whose periodic support cannot exceed the current k-th value has no superset
+        that can, and its subtree is pruned; the k-th value only increases during the search.
+
+        :param prefix: the prefix pattern (list of items)
+        :param itemSets: the items that extend prefix
+        :param tidSets: the row indexes of prefix + [item] for every item in itemSets
+        :param values: the periodic support of prefix + [item] for every item in itemSets
+        """
         for i in range(len(itemSets)):
-            itemI = itemSets[i]
-            if itemI is None:
+            if not self._qualifies(values[i]):
                 continue
-            tidSetI = tidSets[i]
-            classItemSets = []
-            classTidSets = []
-            itemSetX = [itemI]
+            pattern = prefix + [itemSets[i]]
+            classItemSets, classTidSets, classValues = [], [], []
             for j in range(i + 1, len(itemSets)):
-                itemJ = itemSets[j]
-                tidSetJ = tidSets[j]
-                self._recordCandidate(tuple(prefix) + (itemI, itemJ))
-                y = list(set(tidSetI).intersection(tidSetJ))
-                val = self._getSupportAndPeriod(y)
-                if val > self._minimum:
-                    classItemSets.append(itemJ)
+                if not self._qualifies(values[j]):
+                    continue
+                self._recordCandidate(tuple(pattern) + (itemSets[j],))
+                y = tidSets[i] & tidSets[j]
+                value = self._periodicSupport(y)
+                if self._qualifies(value):
+                    self._save(pattern + [itemSets[j]], value)
+                    classItemSets.append(itemSets[j])
                     classTidSets.append(y)
-            newPrefix = list(set(itemSetX)) + prefix
-            self._Generation(newPrefix, classItemSets, classTidSets)
-            self._save(prefix, list(set(itemSetX)), tidSetI)
+                    classValues.append(value)
+            if classItemSets:
+                self._Generation(pattern, classItemSets, classTidSets, classValues)
 
     @deprecated("It is recommended to use mine() instead of mine() for mining process")
     def startMine(self):
@@ -391,41 +333,35 @@ class k3PMiner(CandidatePatternsMixin, _abstract.partialPeriodicPatterns):
         self.mine()
 
     def mine(self):
-            """
-            Main function of the program
+        """
+        Main function of the program
 
-            """
-            self._resetCandidatePatterns()
-            self._startTime = _abstract._time.time()
-            if self._iFile is None:
-                raise Exception("Please enter the file path or file name:")
-            if self._k is None:
-                raise Exception("Please enter the Minimum Support")
-            self._creatingItemSets()
-            plist = self._frequentOneItem()
-            for i in range(len(plist)):
-                itemI = plist[i]
-                tidSetI = self._tidList[itemI]
-                itemSetX = [itemI]
-                itemSets = []
-                tidSets = []
-                for j in range(i + 1, len(plist)):
-                    itemJ = plist[j]
-                    tidSetJ = self._tidList[itemJ]
-                    self._recordCandidate((itemI, itemJ))
-                    y1 = list(set(tidSetI).intersection(tidSetJ))
-                    val = self._getSupportAndPeriod(y1)
-                    if val > self._minimum:
-                        itemSets.append(itemJ)
-                        tidSets.append(y1)
-                self._Generation(itemSetX, itemSets, tidSets)
-            print("TopK partial periodic patterns were generated successfully")
-            self._endTime = _abstract._time.time()
-            process = _abstract._psutil.Process(_abstract._os.getpid())
-            self._memoryUSS = float()
-            self._memoryRSS = float()
-            self._memoryUSS = process.memory_full_info().uss
-            self._memoryRSS = process.memory_info().rss
+        """
+        self._resetCandidatePatterns()
+        self._startTime = _abstract._time.time()
+        if self._iFile is None:
+            raise Exception("Please enter the file path or file name:")
+        if self._k is None:
+            raise Exception("Please enter the Minimum Support")
+        self._creatingItemSets()
+        plist = self._frequentOneItem()
+        self._heap, self._counter = [], 0
+        # the items first: their values raise the k-th value before any longer pattern is evaluated
+        for item in plist:
+            if self._qualifies(self._mapSupport[item]):
+                self._save([item], self._mapSupport[item])
+        self._Generation([], plist, [self._tidList[item] for item in plist], [self._mapSupport[item] for item in plist])
+        self._finalPatterns = {}
+        for value, _, pattern in sorted(self._heap, key=lambda x: (-x[0], x[1])):
+            self._finalPatterns["\t".join(pattern)] = value
+        self._minimum = self._heap[0][0] if self._heap else 0
+        print("TopK partial periodic patterns were generated successfully")
+        self._endTime = _abstract._time.time()
+        process = _abstract._psutil.Process(_abstract._os.getpid())
+        self._memoryUSS = float()
+        self._memoryRSS = float()
+        self._memoryUSS = process.memory_full_info().uss
+        self._memoryRSS = process.memory_info().rss
 
     def getMemoryUSS(self):
         """Total amount of USS memory consumed by the mining process will be retrieved from this function

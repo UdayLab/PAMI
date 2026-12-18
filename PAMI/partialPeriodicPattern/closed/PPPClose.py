@@ -221,11 +221,11 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (self._lno * value)
+            value = (len(self._Database) * value)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (self._lno * value)
+                value = (len(self._Database) * value)
             else:
                 value = int(value)
         return value
@@ -256,188 +256,69 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
                     print("File Not Found")
                     quit()
 
+    def _getPeriodicSupport(self, rows):
+        """
+        The periodic support of a pattern: the number of gaps between its consecutive timestamps that are at most
+        period. Every line is one transaction, so two rows of the pattern sharing a timestamp give a gap of 0.
+
+        :param rows: row indexes of the transactions containing the pattern
+        :return: periodic support
+        """
+        timeStamps = sorted(self._rowTS[i] for i in rows)
+        return sum(1 for a, b in zip(timeStamps, timeStamps[1:]) if b - a <= self._period)
+
     def _OneLengthPartialItems(self):
         """
-        To scan the database and extracts the 1-length periodic-frequent items
+        Scans the database, stores the row indexes (tid-sets) of every item and returns the partial periodic items
 
-        :return: Returns the 1-length periodic-frequent items
+        :return: the partial periodic items with their tid-sets and periodic supports
         """
-        self._mapSupport = {}
+        if not hasattr(self, '_periodicSupportInput'):
+            self._periodicSupportInput, self._periodInput = self._periodicSupport, self._period
+        self._period = self._convert(self._periodInput)
+        self._periodicSupport = self._convert(self._periodicSupportInput)
         self._tidList = {}
-        self._period = self._convert(self._period)
+        self._rowTS = []
         for line in self._Database:
-            n = int(line[0])
-            for i in range(1, len(line)):
-                si = line[i]
-                if self._mapSupport.get(si) is None:
-                    self._mapSupport[si] = [1, 0, n]
-                    self._tidList[si] = [n]
-                else:
-                    self._mapSupport[si][0] += 1
-                    period = abs(n - self._mapSupport[si][2])
-                    if period <= self._period:
-                        self._mapSupport[si][1] += 1
-                    self._mapSupport[si][2] = n
-                    self._tidList[si].append(n)
-        for x, y in self._mapSupport.items():
-            period = abs(self._lno - self._mapSupport[x][2])
-            if period <= self._period:
-                self._mapSupport[x][1] += 1
-        self._periodicSupport = self._convert(self._periodicSupport)
-        self._mapSupport = {k: v[1] for k, v in self._mapSupport.items() if v[1] >= self._periodicSupport}
-        periodicFrequentItems = {}
-        self._recordCandidates((item,) for item in self._tidList)
-        self._tidList = {k: v for k, v in self._tidList.items() if k in self._mapSupport}
-        for x, y in self._tidList.items():
-            t1 = 0
-            for i in y:
-                t1 += i
-            periodicFrequentItems[x] = t1
-        periodicFrequentItems = [key for key, value in sorted(periodicFrequentItems.items(), key=lambda x: x[1])]
-        return periodicFrequentItems
-
-    def _calculate(self, tidSet):
-        """
-        To calculate the weight if pattern based on the respective timeStamps
-
-        :param tidSet: timeStamps of the pattern
-        :return: the calculated weight of the timeStamps
-        """
-        hashcode = 0
-        for i in tidSet:
-            hashcode += i
-        if hashcode < 0:
-            hashcode = abs(0 - hashcode)
-        return hashcode % self._tableSize
-
-    def _contains(self, itemSet, val, hashcode):
-        """
-        To check if the key(hashcode) is in dictionary(hashing) variable
-
-        :param itemSet: generated periodic-frequent itemSet
-        :param val: support and period of itemSet
-        :param hashcode: the key generated in calculate() method for every itemSet
-
-        :return: true if itemSet with same support present in dictionary(hashing) or else returns false
-        """
-        if self._hashing.get(hashcode) is None:
-            return False
-        for i in self._hashing[hashcode]:
-            itemSetX = i
-            if val == self._hashing[hashcode][itemSetX] and set(itemSetX).issuperset(itemSet):
-                return True
-        return False
-
-    def _getPeriodicSupport(self, timeStamps):
-        """
-        Calculates the period and support of timeStamps
-
-        :param: timeStamps: timeStamps of itemSet
-        :return: period and support
-        """
-        timeStamps.sort()
-        sup = 0
-        for j in range(len(timeStamps) - 1):
-            per = abs(timeStamps[j + 1] - timeStamps[j])
-            if per <= self._period:
-                sup += 1
-        return sup
-
-    def _save(self, prefix, suffix, tidSetX):
-        """
-        Saves the generated pattern which satisfies the closed property
-
-        :param prefix: the prefix part of itemSet
-        :param suffix: the suffix part of itemSet
-        :param tidSetX: the timeStamps of the generated itemSet
-        :return: saves the closed periodic-frequent pattern
-        """
-        self._recordCandidate(tuple(prefix or []) + tuple(suffix))
-        if prefix is None:
-            prefix = suffix
-        else:
-            prefix = prefix + suffix
-        prefix = list(set(prefix))
-        prefix.sort()
-        val = self._getPeriodicSupport(tidSetX)
-        if val >= self._periodicSupport:
-            hashcode = self._calculate(tidSetX)
-            if self._contains(prefix, val, hashcode) is False:
-                self._itemSetCount += 1
-                sample = str()
-                for i in prefix:
-                    sample = sample + i + "\t"
-                self._finalPatterns[sample] = val
-            if hashcode not in self._hashing:
-                self._hashing[hashcode] = {tuple(prefix): val}
-            else:
-                self._hashing[hashcode][tuple(prefix)] = val
-
-    def _processEquivalenceClass(self, prefix, itemSets, tidSets):
-        """
-
-        :param prefix: Prefix class of an itemSet
-        :param itemSets: suffix items in periodicFrequentItems that satisfies the periodicSupport condition
-        :param tidSets: timeStamps of items in itemSets respectively
-        :return: closed periodic patterns with length more than 2
-        """
-        if len(itemSets) == 1:
-            i = itemSets[0]
-            tidList = tidSets[0]
-            self._save(prefix, [i], tidList)
-            return
-        if len(itemSets) == 2:
-            itemI = itemSets[0]
-            tidSetI = tidSets[0]
-            itemJ = itemSets[1]
-            tidSetJ = tidSets[1]
-            self._recordCandidate(tuple(prefix or []) + (itemI, itemJ))
-            y1 = list(set(tidSetI).intersection(tidSetJ))
-            if len(y1) >= self._periodicSupport:
-                suffix = []
-                suffix += [itemI, itemJ]
-                suffix = list(set(suffix))
-                self._save(prefix, suffix, y1)
-            if len(y1) != len(tidSetI):
-                self._save(prefix, [itemI], tidSetI)
-            if len(y1) != len(tidSetJ):
-                self._save(prefix, [itemJ], tidSetJ)
-            return
-        for i in range(len(itemSets)):
-            itemX = itemSets[i]
-            if itemX is None:
+            if not line:
                 continue
-            tidSetX = tidSets[i]
-            classItemSets = []
-            classTidSets = []
-            itemSetX = [itemX]
+            row = len(self._rowTS)
+            self._rowTS.append(int(line[0]))
+            for item in dict.fromkeys(line[1:]):
+                self._tidList.setdefault(item, set()).add(row)
+        self._recordCandidates((item,) for item in self._tidList)
+        self._mapSupport = {item: self._getPeriodicSupport(rows) for item, rows in self._tidList.items()}
+        items = sorted((item for item, value in self._mapSupport.items() if value >= self._periodicSupport),
+                       key=lambda item: (self._mapSupport[item], item))
+        return items, [self._tidList[item] for item in items], [self._mapSupport[item] for item in items]
+
+    def _processEquivalenceClass(self, prefix, itemSets, tidSets, values):
+        """
+        Depth-first search that finds every partial periodic pattern with prefix. The periodic support is
+        anti-monotone (removing timestamps merges gaps, which never increases the number of gaps at most period),
+        so an extension below periodicSupport is pruned with its subtree.
+
+        :param prefix: the prefix pattern (tuple of items)
+        :param itemSets: the items that extend prefix
+        :param tidSets: the row indexes of prefix + (item,) for every item in itemSets
+        :param values: the periodic support of prefix + (item,) for every item in itemSets
+        """
+        for i in range(len(itemSets)):
+            pattern = prefix + (itemSets[i],)
+            self._patterns[frozenset(pattern)] = values[i]
+            classItemSets, classTidSets, classValues = [], [], []
             for j in range(i + 1, len(itemSets)):
-                itemJ = itemSets[j]
-                if itemJ is None:
-                    continue
-                tidSetJ = tidSets[j]
-                self._recordCandidate(tuple(prefix or []) + (itemX, itemJ))
-                y = list(set(tidSetX).intersection(tidSetJ))
-                if len(y) < self._periodicSupport:
-                    continue
-                if len(tidSetX) == len(tidSetJ) and len(y) == len(tidSetX):
-                    itemSets.insert(j, None)
-                    tidSets.insert(j, None)
-                    itemSetX.append(itemJ)
-                elif len(tidSetJ) > len(tidSetX) == len(y):
-                    itemSetX.append(itemJ)
-                elif len(tidSetX) > len(tidSetJ) and len(y) == len(tidSetJ):
-                    itemSets.insert(j, None)
-                    tidSets.insert(j, None)
-                    classItemSets.append(itemJ)
+                self._recordCandidate(pattern + (itemSets[j],))
+                y = tidSets[i] & tidSets[j]
+                if len(y) <= self._periodicSupport:
+                    continue  # a pattern with n transactions has at most n - 1 gaps
+                value = self._getPeriodicSupport(y)
+                if value >= self._periodicSupport:
+                    classItemSets.append(itemSets[j])
                     classTidSets.append(y)
-                else:
-                    classItemSets.append(itemJ)
-                    classTidSets.append(y)
-            if len(classItemSets) > 0:
-                newPrefix = list(set(itemSetX)) + prefix
-                self._processEquivalenceClass(newPrefix, classItemSets, classTidSets)
-            self._save(prefix, list(set(itemSetX)), tidSetX)
+                    classValues.append(value)
+            if classItemSets:
+                self._processEquivalenceClass(pattern, classItemSets, classTidSets, classValues)
 
     @deprecated("It is recommended to use mine() instead of mine() for mining process")
     def startMine(self):
@@ -449,46 +330,32 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
 
     def mine(self):
         """
-        Mining process will start from here
+        Mining process will start from here.
+
+        A partial periodic pattern X is closed if no proper superset of X has the same periodic support. Since the
+        periodic support is anti-monotone, a superset Y of X with ps(Y) = ps(X) implies ps(X + {i}) = ps(X) for
+        every item i of Y - X, and X + {i} is then itself partial periodic. Hence X is closed if and only if no
+        partial periodic pattern X + {i} has the periodic support of X, which is checked after the search.
         """
         self._resetCandidatePatterns()
         self._startTime = _abstract._time.time()
         self._creatingItemSets()
         self._hashing = {}
         self._finalPatterns = {}
-        periodicFrequentItems = self._OneLengthPartialItems()
-        for i in range(len(periodicFrequentItems)):
-            itemX = periodicFrequentItems[i]
-            if itemX is None:
-                continue
-            tidSetX = self._tidList[itemX]
-            itemSetX = [itemX]
-            itemSets = []
-            tidSets = []
-            for j in range(i + 1, len(periodicFrequentItems)):
-                itemJ = periodicFrequentItems[j]
-                if itemJ is None:
-                    continue
-                tidSetJ = self._tidList[itemJ]
-                self._recordCandidate((itemX, itemJ))
-                y1 = list(set(tidSetX).intersection(tidSetJ))
-                if len(y1) < self._periodicSupport:
-                    continue
-                if len(tidSetX) == len(tidSetJ) and len(y1) is len(tidSetX):
-                    periodicFrequentItems.insert(j, None)
-                    itemSetX.append(itemJ)
-                elif len(tidSetX) < len(tidSetJ) and len(y1) is len(tidSetX):
-                    itemSetX.append(itemJ)
-                elif len(tidSetX) > len(tidSetJ) and len(y1) is len(tidSetJ):
-                    periodicFrequentItems.insert(j, None)
-                    itemSets.append(itemJ)
-                    tidSets.append(y1)
-                else:
-                    itemSets.append(itemJ)
-                    tidSets.append(y1)
-            if len(itemSets) > 0:
-                self._processEquivalenceClass(itemSetX, itemSets, tidSets)
-            self._save([], itemSetX, tidSetX)
+        self._patterns = {}
+        items, tidSets, values = self._OneLengthPartialItems()
+        self._processEquivalenceClass((), items, tidSets, values)
+        notClosed = set()
+        for pattern, value in self._patterns.items():
+            if len(pattern) > 1:
+                for item in pattern:
+                    subset = pattern - {item}
+                    if self._patterns.get(subset) == value:
+                        notClosed.add(subset)
+        for pattern, value in self._patterns.items():
+            if pattern not in notClosed:
+                self._finalPatterns["".join(item + "\t" for item in sorted(pattern))] = value
+        self._patterns = {}
         self._endTime = _abstract._time.time()
         process = _abstract._psutil.Process(_abstract._os.getpid())
         self._memoryUSS = float()

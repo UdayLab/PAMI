@@ -690,13 +690,16 @@ class Max3PGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         if self._periodicSupport is None:
             raise Exception("Please enter the Minimum Support")
         self._creatingitemSets()
-        self._periodicSupport = self._convert(self._periodicSupport)
-        self._period = self._convert(self._period)
+        # convert from the user's inputs, so that a second mine() gives the same result; a threshold that no
+        # pattern can reach (or an empty database) gives no patterns instead of an exception
+        if not hasattr(self, '_periodicSupportInput'):
+            self._periodicSupportInput, self._periodInput = self._periodicSupport, self._period
+        self._periodicSupport = self._convert(self._periodicSupportInput)
+        self._period = self._convert(self._periodInput)
         _periodicSupport, _period, _lno = self._periodicSupport, self._period, len(self._Database)
-        if self._periodicSupport > len(self._Database):
-            raise Exception("Please enter the periodicSupport in range between 0 to 1")
         generatedItems = self._periodicFrequentOneItem()
         updatedDatabases = self._updateDatabases(generatedItems)
+        self._rankDup = {}
         for x, y in self._rank.items():
             self._rankDup[y] = x
         info = {self._rank[k]: v for k, v in generatedItems.items()}

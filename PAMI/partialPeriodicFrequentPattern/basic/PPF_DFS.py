@@ -277,7 +277,10 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         :type arr: array
         :return: locs
         """
-        arr = list(set(arr))
+        # arr holds row indexes: every row is one transaction, so timestamps are kept with repetition (a repeated
+        # timestamp is a period of 0); the periods run from 0 to the first timestamp and from the last one to the
+        # database's last timestamp
+        arr = [self._rowTS[i] for i in arr]
         arr.append(self._maxTS)
         arr.append(0)
         sorted_arr = sorted(arr)
@@ -328,25 +331,32 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         self._creatingItemSets()
         self._partialPeriodicPatterns__finalPatterns = {}
         
+        # tid-sets hold row indexes, so that rows sharing a timestamp stay separate transactions
         items = {}
-        tids = set()
         maxTS = 0
+        self._rowTS = []
         for line in self._Database:
+            if not line:
+                continue
             index = int(line[0])
-            tids.add(index)
             maxTS = max(maxTS, index)
+            row = len(self._rowTS)
+            self._rowTS.append(index)
             for item in line[1:]:
                 if tuple([item]) not in items:
                     items[tuple([item])] = set()
-                items[tuple([item])].add(index)
-
+                items[tuple([item])].add(row)
         self._maxTS = maxTS
-
-        self._dbSize = maxTS
-
-        self._partialPeriodicPatterns__minSup = self.__convert(self._partialPeriodicPatterns__minSup)
-        self._partialPeriodicPatterns__maxPer = self.__convert(self._partialPeriodicPatterns__maxPer)
-        self._partialPeriodicPatterns__minPR = float(self._partialPeriodicPatterns__minPR)
+        # a float threshold is a fraction of the number of transactions (rows), for minSup and maxPer alike
+        self._dbSize = len(self._rowTS)
+        # convert from the user's inputs, so that a second mine() gives the same result
+        if not hasattr(self, '_minSupInput'):
+            self._minSupInput = self._partialPeriodicPatterns__minSup
+            self._maxPerInput = self._partialPeriodicPatterns__maxPer
+            self._minPRInput = self._partialPeriodicPatterns__minPR
+        self._partialPeriodicPatterns__minSup = self.__convert(self._minSupInput)
+        self._partialPeriodicPatterns__maxPer = self.__convert(self._maxPerInput)
+        self._partialPeriodicPatterns__minPR = float(self._minPRInput)
 
         cands = []
         nitems = {}

@@ -312,12 +312,13 @@ class PPPGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         """
         if type(value) is int:
             value = int(value)
+        # a float is a fraction of the number of transactions (rows), not of the last timestamp
         if type(value) is float:
-            value = (self._maxTS * value)
+            value = (len(self._Database) * value)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (self._maxTS * value)
+                value = (len(self._Database) * value)
             else:
                 value = int(value)
         return value
@@ -492,8 +493,12 @@ class PPPGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
                     items[item] = []
                 items[item].append(index)
 
-        self._minPS = self._convert(self._minPS)
-        self._period = self._convert(self._period)
+        # convert from the user's inputs, so that a second mine() gives the same result
+        if not hasattr(self, '_minPSInput'):
+            self._minPSInput, self._periodInput = self._minPS, self._period
+        self._minPS = self._convert(self._minPSInput)
+        self._period = self._convert(self._periodInput)
+        self._finalPatterns = {}
 
         root, itemNodes = self._construct(items, self._Database)
         self._recursive(root, itemNodes)
