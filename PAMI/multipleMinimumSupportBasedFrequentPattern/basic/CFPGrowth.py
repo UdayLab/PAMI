@@ -568,20 +568,21 @@ class CFPGrowth(CandidatePatternsMixin, _fp._frequentPatterns):
             raise Exception("Please enter the file path or file name:")
         self.__creatingItemSets()
         self._getMISValues()
-        #MIS = self._MISValues
-        _minMIS = min(self._MISValues.values())
-        itemSet = self.__frequentOneItem()
-        updatedTransactions = self.__updateTransactions(itemSet)
-        for x, y in self.__rank.items():
-            _MIS[y] = self._MISValues[x]
-            self.__rankDup[y] = x
-        info = {self.__rank[k]: v for k, v in self.__mapSupport.items()}
-        __Tree = self.__buildTree(updatedTransactions, info)
-        patterns = __Tree.generatePatterns([])
         self.__finalPatterns = {}
-        for k in patterns:
-            s = self.__savePeriodic(k[0])
-            self.__finalPatterns[str(s)] = k[1]
+        # an empty database (or MIS file) has no patterns; min() below would fail on it
+        if self.__Database and self._MISValues:
+            _minMIS = min(self._MISValues.values())
+            itemSet = self.__frequentOneItem()
+            updatedTransactions = self.__updateTransactions(itemSet)
+            for x, y in self.__rank.items():
+                _MIS[y] = self._MISValues[x]
+                self.__rankDup[y] = x
+            info = {self.__rank[k]: v for k, v in self.__mapSupport.items()}
+            __Tree = self.__buildTree(updatedTransactions, info)
+            patterns = __Tree.generatePatterns([])
+            for k in patterns:
+                s = self.__savePeriodic(k[0])
+                self.__finalPatterns[str(s)] = k[1]
         print("Frequent patterns were generated successfully using basic algorithm")
         self.__endTime = _fp._time.time()
         self.__memoryUSS = float()

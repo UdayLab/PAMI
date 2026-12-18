@@ -370,6 +370,15 @@ class CPPG(CandidatePatternsMixin, _ab._coveragePatterns):
         self._minRF = self._convert(self._minRF)
         self._maxOR = self._convert(self._maxOR)
         self._minCS = self._convert(self._minCS)
+        if not self._Database:
+            # an empty database has no coverage patterns (and the ratios below would divide by zero)
+            self._finalPatterns = {}
+            self._endTime = _ab._time.time()
+            process = _ab._psutil.Process(_ab._os.getpid())
+            self._memoryUSS = process.memory_full_info().uss
+            self._memoryRSS = process.memory_info().rss
+            print("Coverage patterns were generated successfully using CPPG algorithm ")
+            return
         if self._minRF > len(self._Database) or self._minCS > len(self._Database) or self._maxOR > len(self._Database):
             raise Exception("Please enter the constraints in range between 0 to 1")
         generatedItems, pfList = self._coverageOneItem()

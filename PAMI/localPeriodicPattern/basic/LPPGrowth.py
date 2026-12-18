@@ -65,172 +65,148 @@ from typing import List, Dict, Tuple, Set, Union, Any, Generator
 from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 
+def _rowsOfBits(bits: int) -> List[int]:
+    """
+    Row indexes, in increasing order, of the set bits of a bit vector (bit r stands for row r of the database).
+    """
+    s = bin(bits)[:1:-1]
+    rows = []
+    i = s.find('1')
+    while i != -1:
+        rows.append(i)
+        i = s.find('1', i + 1)
+    return rows
+
+
+def _bitsOfRows(rows: List[int], size: int) -> int:
+    """
+    Bit vector of a list of row indexes.
+    """
+    vector = bytearray((size + 7) // 8)
+    for r in rows:
+        vector[r >> 3] |= 1 << (r & 7)
+    return int.from_bytes(bytes(vector), 'little')
+
+
+def _periodicTimeIntervals(stamps: List[int], tsMax: int, maxPer: float, maxSoPer: float, minDur: float) -> Set[Tuple[int, int]]:
+    """
+    Periodic time-intervals (PTL) of a pattern from its timestamps (Fournier-Viger et al., Information Sciences 2020).
+
+    stamps are the timestamps of the transactions that contain the pattern, in increasing order and with repetition
+    (two transactions with the same timestamp give a period of 0). An interval opens at ts_{k-1} when the period
+    ts_k - ts_{k-1} is at most maxPer; while it is open the spillover is soPer = max(0, soPer + per - maxPer). When
+    soPer exceeds maxSoPer, the interval closes at the last occurrence before that period. The period from the last
+    occurrence to the last timestamp of the database (tsMax) is processed the same way, and an interval that is
+    still open after it ends at tsMax. An interval is kept if its end minus its start is at least minDur; the
+    reported end is the end used for this duration test.
+
+    As in the earlier PAMI implementations, soPer is set to maxSoPer when an interval opens (before the opening
+    period is added), so the spillover a pattern can absorb is built up by periods shorter than maxPer.
+    """
+    PTL = set()
+    if not stamps:
+        return PTL
+    start = None
+    soPer = 0
+    tsPre = stamps[0]
+    for ts in stamps[1:]:
+        per = ts - tsPre
+        if start is None:
+            if per > maxPer:
+                tsPre = ts
+                continue
+            start = tsPre
+            soPer = maxSoPer
+        soPer = max(0, soPer + per - maxPer)
+        if soPer > maxSoPer:
+            if tsPre - start >= minDur:
+                PTL.add((start, tsPre))
+            start = None
+        tsPre = ts
+    if start is not None:
+        soPer = max(0, soPer + tsMax - tsPre - maxPer)
+        if soPer > maxSoPer:
+            if tsPre - start >= minDur:
+                PTL.add((start, tsPre))
+        elif tsMax - start >= minDur:
+            PTL.add((start, tsMax))
+    return PTL
+
+
+def _patternItems(pattern: Union[Tuple[str, ...], str]) -> List[str]:
+    """
+    Items of a pattern key (a single item is stored as a string, an itemset as a tuple).
+    """
+    return [pattern] if isinstance(pattern, str) else list(pattern)
+
+
 class Node:
     """
-    A class used to represent the node of localPeriodicPatternTree
+    A node of the local periodic pattern tree (LPP-tree).
 
     :Attributes:
-
-        item : int
-            storing item of a node
-        parent : node
-            To maintain the parent of every node
-        child : list
-            To maintain the children of node
-        nodeLink : node
-            To maintain the next node of node
-        tidList : set
-            To maintain timestamps of node
-
-    :Methods:
-
-        getChild(itemName)
-            storing the children to their respective parent nodes
+        item : str
+            item of the node (None for the root)
+        parent : Node
+            parent node
+        children : dict
+            child nodes by item
+        tidList : list
+            row indexes of the transactions whose (filtered and ordered) items end at this node
     """
-    
-    def __init__(self) -> None:
-        self.item = -1
-        self.parent = None
-        self.child = []
-        self.nodeLink = None
-        self.tidList = set()
+    __slots__ = ('item', 'parent', 'children', 'tidList')
 
-    def getChild(self, item: int) -> 'Node':
+    def __init__(self, item: Any = None, parent: 'Node' = None) -> None:
+        self.item = item
+        self.parent = parent
+        self.children = {}
+        self.tidList = []
+
+    def getChild(self, item: Any) -> Any:
         """
-        This function is used to get child node from the parent node
-
-        :param item: item of the parent node
-
-        :type item: int
-
-        :return: if node have node of item, then return it. if node don't have return []
-
-        :rtype: Node
+        :return: the child node of item, or None
         """
-        for child in self.child:
-            if child.item == item:
-                return child
-        return []
+        return self.children.get(item)
 
 
 class Tree:
     """
-        A class used to represent the frequentPatternGrowth tree structure
+    The LPP-tree: a prefix tree of the transactions, each restricted to its local periodic items in a fixed order;
+    the row indexes of a transaction are stored in the node where its path ends.
 
-        :Attributes:
-
-            root : node
-                Represents the root node of the tree
-            nodeLinks : dictionary
-                storing last node of each item
-            firstNodeLink : dictionary
-                storing first node of each item
-
-        :Methods:
-
-            addTransaction(transaction,timeStamp)
-                creating transaction as a branch in frequentPatternTree
-            fixNodeLinks(itemName, newNode)
-                add newNode link after last node of item
-            deleteNode(itemName)
-                delete all node of item
-            createPrefixTree(path,timeStampList)
-                create prefix tree by path
-
+    :Attributes:
+        root : Node
+            root node
+        nodeLinks : dict
+            the nodes of each item
     """
+
     def __init__(self) -> None:
         self.root = Node()
         self.nodeLinks = {}
-        self.firstNodeLink = {}
 
-    def addTransaction(self, transaction: List[int], tid: int) -> None:
+    def addTransaction(self, transaction: List[Any], tidList: List[int]) -> None:
         """
-        add transaction into tree
-
-        :param transaction: it represents the one transaction in database
-        :type transaction: list
-        :param tid: represents the timestamp of transaction
-        :type tid: list or int
-        :return: None
+        Adds a path for the ordered items of a transaction (or of a prefix path) with its row indexes.
         """
         current = self.root
         for item in transaction:
-            child = current.getChild(item)
-            if not child:
-                newNode = Node()
-                newNode.item = item
-                newNode.parent = current
-                current.child.append(newNode)
-                current = newNode
-                self.fixNodeLinks(item, newNode)
-            else:
-                current = child
-            current.tidList.add(tid)
+            child = current.children.get(item)
+            if child is None:
+                child = Node(item, current)
+                current.children[item] = child
+                self.nodeLinks.setdefault(item, []).append(child)
+            current = child
+        current.tidList.extend(tidList)
 
-    def fixNodeLinks(self, item: int, newNode: 'Node') -> None:
+    def removeItem(self, item: Any) -> None:
         """
-        fix node link
-
-        :param item: it represents item name of newNode
-        :type item: string
-        :param newNode: it represents node which is added
-        :type newNode: Node
-        :return: None
+        Removes the nodes of item, which are leaves once every later item has been processed, and passes their row
+        indexes to their parents.
         """
-        if item in self.nodeLinks:
-            lastNode = self.nodeLinks[item]
-            lastNode.nodeLink = newNode
-        self.nodeLinks[item] = newNode
-        if item not in self.firstNodeLink:
-            self.firstNodeLink[item] = newNode
-
-    def deleteNode(self, item: int) -> None:
-        """
-        delete the node from tree
-
-        :param item: it represents the item name of node
-        :type item: str
-        :return: None
-        """
-        deleteNode = self.firstNodeLink[item]
-        parentNode = deleteNode.parent
-        parentNode.child.remove(deleteNode)
-        parentNode.child += deleteNode.child
-        parentNode.tidList |= deleteNode.tidList
-        for child in deleteNode.child:
-            child.parent = parentNode
-        while deleteNode.nodeLink:
-            deleteNode = deleteNode.nodeLink
-            parentNode = deleteNode.parent
-            parentNode.child.remove(deleteNode)
-            parentNode.child += deleteNode.child
-            parentNode.tidList |= deleteNode.tidList
-            for child in deleteNode.child:
-                child.parent = parentNode
-
-    def createPrefixTree(self, path: List[int], tidList: List[int]) -> None:
-        """
-        create prefix tree by path
-
-        :param path: it represents path to root from prefix node
-        :type path: list
-        :param tidList: it represents tid of each item
-        :type tidList: list
-        :return: None
-        """
-        currentNode = self.root
-        for item in path:
-            child = currentNode.getChild(item)
-            if not child:
-                newNode = Node()
-                newNode.item = item
-                newNode.parent = currentNode
-                currentNode.child.append(newNode)
-                currentNode = newNode
-                self.fixNodeLinks(item, newNode)
-            else:
-                currentNode = child
-            currentNode.tidList |= tidList
+        for node in self.nodeLinks.pop(item, []):
+            node.parent.tidList.extend(node.tidList)
+            del node.parent.children[item]
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
@@ -386,17 +362,13 @@ class LPPGrowth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
     _localPeriodicPatterns__maxPer = str()
     _localPeriodicPatterns__maxSoPer = str()
     _localPeriodicPatterns__minDur = str()
-    __tsMin = 0
     __tsMax = 0
     _localPeriodicPatterns__startTime = float()
     _localPeriodicPatterns__endTime = float()
     _localPeriodicPatterns__memoryUSS = float()
     _localPeriodicPatterns__memoryRSS = float()
     _localPeriodicPatterns__finalPatterns = {}
-    __tsList = {}
-    __root = Tree()
-    __PTL = {}
-    __items = []
+    __times = []
     _localPeriodicPatterns__sep = ' '
     __Database = []
 
@@ -425,335 +397,136 @@ class LPPGrowth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
                 print("File Not Found")
                 quit()
 
-    def __createLPPlist(self) -> None:
-        """
-        Create Local Periodic Pattern list from temporal data.
-        """
-        LPPList = {}
-        PTL = {}
-        start = {}
-        tsPre = {}
-        for line in self.__Database:
-            soPer = ' '
-            self.__tsMin = int(line.pop(0))
-            ts = self.__tsMin
-            for item in line:
-                if item in LPPList:
-                    per = ts - tsPre[item]
-                    if per <= self._localPeriodicPatterns__maxPer and start == -1:
-                        start = tsPre[item]
-                        soPer = self._localPeriodicPatterns__maxSoPer
-                    if start != -1:
-                        soPer = max(0, soPer + per - self._localPeriodicPatterns__maxPer)
-                        if soPer > self._localPeriodicPatterns__maxSoPer:
-                            if tsPre[item] - start[item] <= self._localPeriodicPatterns__minDur:
-                                PTL[item].add((start[item], tsPre[item]))
-                                LPPList[item] = PTL[item]
-                            start[item] = -1
-                else:
-                    tsPre[item] = ts
-                    start[item] = -1
-                    LPPList[item] = set()
-            for line1 in self.__Database:
-                ts = int(line1.pop(0))
-                for item in line1:
-                    if item in LPPList:
-                        per = ts - tsPre[item]
-                        if per <= self._localPeriodicPatterns__maxPer and start[item] == -1:
-                            start[item] = tsPre[item]
-                            soPer = self._localPeriodicPatterns__maxSoPer
-                        if start[item] != -1:
-                            soPer = max(0, soPer + per - self._localPeriodicPatterns__maxPer)
-                            if soPer > self._localPeriodicPatterns__maxSoPer:
-                                PTL[item].add((start[item], tsPre[item]))
-                                LPPList[item] = PTL[item]
-                            start[item] = -1
-                        tsPre[item] = ts
-                    else:
-                        tsPre[item] = ts
-                        start[item] = -1
-                        LPPList[item] = set()
+    def __init__(self, iFile: Any, maxPer: Union[int, float, str], maxSoPer: Union[int, float, str],
+                 minDur: Union[int, float, str], sep: str = '\t') -> None:
+        super().__init__(iFile, maxPer, maxSoPer, minDur, sep)
+        # the user inputs are kept so that every run converts them afresh
+        self._maxPerInput = maxPer
+        self._maxSoPerInput = maxSoPer
+        self._minDurInput = minDur
 
-    def __createTSList(self) -> None:
+    def __convert(self, value: Union[int, float, str]) -> Union[int, float]:
         """
-        Create tsList as bit vector from temporal data.
-        """
-        self.__tsList = {}
-        # for line in self.__Database:
-        #     count = 1
-        #     bitVector = 0b1 << count
-        #     bitVector = bitVector | 0b1
-        #     self.__tsMin = int(line.pop(0))
-        #     self.__tsList = {item: bitVector for item in line}
-        #     count += 1
-        #     ts = ' '
-        count = 1
-        bitVector = None
-        for line in self.__Database:
-            bitVector = 0b1 << count
-            bitVector = bitVector | 0b1
-            # print(line)
-            ts = line[0]
-            for item in line[1:]:
-                if self.__tsList.get(item):
-                    different = abs(bitVector.bit_length() - self.__tsList[item].bit_length())
-                    self.__tsList[item] = self.__tsList[item] << different
-                    self.__tsList[item] = self.__tsList[item] | 0b1
-                else:
-                    self.__tsList[item] = bitVector
-            count += 1
-            self.__tsMax = int(ts)
+        Converts a user-specified threshold: an int is a count (of time units), a float a fraction of the number of
+        transactions in the database.
 
-        for item in self.__tsList:
-            different = abs(bitVector.bit_length() - self.__tsList[item].bit_length())
-            self.__tsList[item] = self.__tsList[item] << different
-        self._localPeriodicPatterns__maxPer = self.__convert(self._localPeriodicPatterns__maxPer)
-        self._localPeriodicPatterns__maxSoPer = self.__convert(self._localPeriodicPatterns__maxSoPer)
-        self._localPeriodicPatterns__minDur = self.__convert(self._localPeriodicPatterns__minDur)
-
-    def __generateLPP(self) -> None:
-        """
-        Generate local periodic items from bit vector tsList.
-        """
-        PTL = {}
-        for item in self.__tsList:
-            PTL[item] = set()
-            ts = list(bin(self.__tsList[item]))
-            ts = ts[2:]
-            start = -1
-            currentTs = 1
-            soPer = ' '
-            tsPre = ' '
-            for t in ts[currentTs:]:
-                if t == '0':
-                    currentTs += 1
-                    continue
-                else:
-                    tsPre = currentTs
-                    currentTs += 1
-                    break
-            for t in ts[currentTs:]:
-                if t == '0':
-                    currentTs += 1
-                    continue
-                else:
-                    per = currentTs - tsPre
-                    if per <= self._localPeriodicPatterns__maxPer and start == -1:
-                        start = tsPre
-                        soPer = self._localPeriodicPatterns__maxSoPer
-                    if start != -1:
-                        soPer = max(0, soPer + per - self._localPeriodicPatterns__maxPer)
-                        if soPer > self._localPeriodicPatterns__maxSoPer:
-                            if tsPre - start >= self._localPeriodicPatterns__minDur:
-                                PTL[item].add((start, tsPre))
-                            """else:
-                                bitVector = 0b1 << currentTs
-                                different = abs(self.tsList[item].bit_length() - bitVector.bit_length())
-                                bitVector = bitVector | 0b1
-                                bitVector = bitVector << different
-                                self.tsList[item] = self.tsList[item] | bitVector"""
-                            start = -1
-                    tsPre = currentTs
-                    currentTs += 1
-            if start != -1:
-                soPer = max(0, soPer + self.__tsMax - tsPre - self._localPeriodicPatterns__maxPer)
-                if soPer > self._localPeriodicPatterns__maxSoPer and tsPre - start >= self._localPeriodicPatterns__minDur:
-                    PTL[item].add((start, tsPre))
-                """else:
-                    bitVector = 0b1 << currentTs+1
-                    different = abs(self.tsList[item].bit_length() - bitVector.bit_length())
-                    bitVector = bitVector | 0b1
-                    bitVector = bitVector << different
-                    self.tsList[item] = self.tsList[item] | bitVector"""
-                if soPer <= self._localPeriodicPatterns__maxSoPer and self.__tsMax - start >= self._localPeriodicPatterns__minDur:
-                    PTL[item].add((start, self.__tsMax))
-                """else:
-                    bitVector = 0b1 << currentTs+1
-                    different = abs(self.tsList[item].bit_length() - bitVector.bit_length())
-                    bitVector = bitVector | 0b1
-                    bitVector = bitVector << different
-                    self.tsList[item] = self.tsList[item] | bitVector"""
-        self.__PTL = {k: v for k, v in PTL.items() if len(v) > 0}
-        self.__items = list(self.__PTL.keys())
-
-    def __createLPPTree(self) -> None:
-        """
-        Create transaction tree of local periodic item from input data.
-        """
-        for line in self.__Database:
-            ts = int(line[0])
-            tempTransaction = [item for item in line[1:] if item in self.__items]
-            transaction = sorted(tempTransaction, key=lambda x: len(self.__PTL[x]), reverse=True)
-            self.__root.addTransaction(transaction, ts)
-            # for line in self.__Database:
-            #     tid = int(transaction[0])
-            #     tempTransaction = [item for item in transaction[1:] if item in self.__items]
-            #     transaction = sorted(tempTransaction, key=lambda x: len(self.__PTL[x]), reverse=True)
-            #     self.__root.addTransaction(transaction, tid)
-
-    def __patternGrowth(self, tree: 'Tree', prefix: List[int], prefixPFList: Dict[Any, Any]) -> None:
-        """
-        Create prefix tree and prefixPFList. Store finalPatterns and its PTL.
-
-        :param tree: The root node of prefix tree.
-        :type tree: Node or Tree
-        :param prefix: Prefix item list.
-        :type prefix: list
-        :param prefixPFList: tsList of prefix patterns.
-        :type prefixPFList: dict or list
-        :return: None
-        """
-        items = list(prefixPFList)
-        if not prefix:
-            items = reversed(items)
-        for item in items:
-            prefixCopy = prefix.copy()
-            prefixCopy.append(item)
-            PFList = {}
-            prefixTree = Tree()
-            prefixNode = tree.firstNodeLink[item]
-            tidList = prefixNode.tidList
-            path = []
-            currentNode = prefixNode.parent
-            while currentNode.item != -1:
-                path.insert(0, currentNode.item)
-                currentNodeItem = currentNode.item
-                if currentNodeItem in PFList:
-                    PFList[currentNodeItem] |= tidList
-                else:
-                    PFList[currentNodeItem] = tidList
-                currentNode = currentNode.parent
-            prefixTree.createPrefixTree(path, tidList)
-            while prefixNode.nodeLink:
-                prefixNode = prefixNode.nodeLink
-                tidList = prefixNode.tidList
-                path = []
-                currentNode = prefixNode.parent
-                while currentNode.item != -1:
-                    path.insert(0, currentNode.item)
-                    currentNodeItem = currentNode.item
-                    if currentNodeItem in PFList:
-                        PFList[currentNodeItem] = PFList[currentNodeItem] | tidList
-                    else:
-                        PFList[currentNodeItem] = tidList
-                    currentNode = currentNode.parent
-                prefixTree.createPrefixTree(path, tidList)
-            if len(prefixCopy) == 1:
-                self._localPeriodicPatterns__finalPatterns[prefixCopy[0]] = self.__calculatePTLbit(self.__tsList[item])
-            else:
-                self._localPeriodicPatterns__finalPatterns[tuple(prefixCopy)] = self.__calculatePTL(prefixPFList[item])
-            candidateItems = list(PFList)
-            for i in candidateItems:
-                PTL = self.__calculatePTL(PFList[i])
-                if len(PTL) == 0:
-                    prefixTree.deleteNode(i)
-                    del PFList[i]
-            if PFList:
-                self.__patternGrowth(prefixTree, prefixCopy, PFList)
-
-    def __calculatePTL(self, tsList: List[int]) -> set:
-        """
-        Calculate PTL from input tsList as integer list
-
-        :param tsList: It is tsList which store time stamp as integer.
-        :type tsList: list
-        :return: PTL
-        :rtype: set
-        """
-        start = -1
-        PTL = set()
-        tsList = sorted(tsList)
-        tsPre = tsList[0]
-        soPer = ' '
-        for ts in tsList[1:]:
-            per = ts - tsPre
-            if per <= self._localPeriodicPatterns__maxPer and start == -1:
-                start = tsPre
-                soPer = self._localPeriodicPatterns__maxSoPer
-            if start != -1:
-                soPer = max(0, soPer + per - self._localPeriodicPatterns__maxPer)
-                if soPer > self._localPeriodicPatterns__maxSoPer:
-                    if tsPre - start >= self._localPeriodicPatterns__minDur:
-                        PTL.add((start, tsPre))
-                    start = -1
-            tsPre = ts
-        if start != -1:
-            soPer = max(0, soPer + self.__tsMax - tsPre - self._localPeriodicPatterns__maxPer)
-            if soPer > self._localPeriodicPatterns__maxSoPer and tsPre - start >= self._localPeriodicPatterns__minDur:
-                PTL.add((start, tsPre))
-            if soPer <= self._localPeriodicPatterns__maxSoPer and self.__tsMax - start >= self._localPeriodicPatterns__minDur:
-                PTL.add((start, self.__tsMax))
-        return PTL
-
-    def __calculatePTLbit(self, tsList: List[int]) -> set:
-        """
-        Calculate PTL from input tsList as bit vector.
-
-        :param tsList: It is tsList which store time stamp as bit vector.
-        :type tsList: list
-        :return: PTL
-        :rtype: set
-        """
-        tsList = list(bin(tsList))
-        tsList = tsList[2:]
-        start = -1
-        currentTs = 1
-        PTL = set()
-        tsPre = ' '
-        soPer = ' '
-        for ts in tsList[currentTs:]:
-            if ts == '0':
-                currentTs += 1
-                continue
-            else:
-                tsPre = currentTs
-                currentTs += 1
-                break
-        for ts in tsList[currentTs:]:
-            if ts == '0':
-                currentTs += 1
-                continue
-            else:
-                per = currentTs - tsPre
-                if per <= self._localPeriodicPatterns__maxPer and start == -1:
-                    start = tsPre
-                    soPer = self._localPeriodicPatterns__maxSoPer
-                if start != -1:
-                    soPer = max(0, soPer + per - self._localPeriodicPatterns__maxPer)
-                    if soPer > self._localPeriodicPatterns__maxSoPer:
-                        if tsPre - start >= self._localPeriodicPatterns__minDur:
-                            PTL.add((start, tsPre))
-                        start = -1
-                tsPre = currentTs
-                currentTs += 1
-        if start != -1:
-            soPer = max(0, soPer + self.__tsMax - tsPre - self._localPeriodicPatterns__maxPer)
-            if soPer > self._localPeriodicPatterns__maxSoPer and tsPre - start >= self._localPeriodicPatterns__minDur:
-                PTL.add((start, tsPre))
-            if soPer <= self._localPeriodicPatterns__maxSoPer and self.__tsMax - start >= self._localPeriodicPatterns__minDur:
-                PTL.add((start, tsPre))
-        return PTL
-
-    def __convert(self, value: Any) -> float:
-        """
-        to convert the type of user specified minSup value
-
-        :param value: user specified minSup value
+        :param value: user specified threshold
         :type value: int or float or str
-        :return: converted type
-        :rtype: float
+        :return: converted value
+        :rtype: int or float
         """
-        if type(value) is int:
-            value = int(value)
-        if type(value) is float:
-            value = (len(self.__Database) * value)
         if type(value) is str:
-            if '.' in value:
-                value = float(value)
-                value = (len(self.__Database) * value)
-            else:
-                value = int(value)
+            value = float(value) if '.' in value else int(value)
+        if type(value) is float:
+            value = len(self.__times) * value
         return value
+
+    def __createTimeline(self) -> Dict[str, List[int]]:
+        """
+        Reads the timestamp of every transaction (rows are ordered by timestamp, a timestamp may repeat), the last
+        timestamp of the database (tsMax), the converted thresholds, and the rows that contain each item.
+
+        :return: the row indexes of each item
+        :rtype: dict
+        """
+        rows = []
+        for line in self.__Database:
+            if line:
+                rows.append((int(line[0]), line[1:]))
+        rows.sort(key=lambda row: row[0])
+        self.__times = [ts for ts, _ in rows]
+        self.__tsMax = self.__times[-1] if self.__times else 0
+        self._localPeriodicPatterns__maxPer = self.__convert(getattr(self, '_maxPerInput', self._localPeriodicPatterns__maxPer))
+        self._localPeriodicPatterns__maxSoPer = self.__convert(getattr(self, '_maxSoPerInput', self._localPeriodicPatterns__maxSoPer))
+        self._localPeriodicPatterns__minDur = self.__convert(getattr(self, '_minDurInput', self._localPeriodicPatterns__minDur))
+        itemRows = {}
+        for r, (_, items) in enumerate(rows):
+            for item in items:
+                tids = itemRows.setdefault(item, [])
+                if not tids or tids[-1] != r:
+                    tids.append(r)
+        return itemRows
+
+    def __calculatePTL(self, rows: List[int]) -> Set[Tuple[int, int]]:
+        """
+        Periodic time-intervals of a pattern from the (increasing) row indexes of the transactions that contain it.
+
+        :param rows: row indexes
+        :type rows: list
+        :return: PTL
+        :rtype: set
+        """
+        times = self.__times
+        return _periodicTimeIntervals([times[r] for r in rows], self.__tsMax, self._localPeriodicPatterns__maxPer,
+                                      self._localPeriodicPatterns__maxSoPer, self._localPeriodicPatterns__minDur)
+
+    def __search(self, itemRows: Dict[str, List[int]]) -> None:
+        """
+        Finds the local periodic items, builds the LPP-tree of the transactions restricted to them (items ordered by
+        decreasing support, then by name) and mines it by pattern growth.
+
+        :param itemRows: row indexes of each item
+        :type itemRows: dict
+        """
+        self._recordCandidates((item,) for item in itemRows)
+        PTL = {}
+        for item, rows in itemRows.items():
+            itemPTL = self.__calculatePTL(rows)
+            if itemPTL:
+                PTL[item] = itemPTL
+        order = sorted(PTL, key=lambda item: (-len(itemRows[item]), item))
+        rank = {item: index for index, item in enumerate(order)}
+        tree = Tree()
+        transactions = {}
+        for item in order:
+            for r in itemRows[item]:
+                transactions.setdefault(r, []).append(item)
+        for r in sorted(transactions):
+            tree.addTransaction(sorted(transactions[r], key=rank.__getitem__), [r])
+        self.__patternGrowth(tree, (), order, PTL)
+
+    def __patternGrowth(self, tree: 'Tree', prefix: Tuple[str, ...], order: List[str], PTL: Dict[str, Set[Tuple[int, int]]]) -> None:
+        """
+        Mines the conditional LPP-tree of prefix: for each item, from the last in the order, prefix plus the item is
+        a local periodic pattern; its conditional pattern base (the paths above the item's nodes, with their row
+        indexes) gives the items that extend it, which form its conditional tree.
+
+        :param tree: conditional tree of prefix
+        :param prefix: local periodic pattern (empty for the whole tree)
+        :param order: items of tree in tree order
+        :param PTL: periodic time-intervals of prefix plus each item of order
+        """
+        for item in reversed(order):
+            pattern = prefix + (item,)
+            self._localPeriodicPatterns__finalPatterns[pattern[0] if len(pattern) == 1 else pattern] = PTL[item]
+            base = []
+            rowsOf = {}
+            for node in tree.nodeLinks.get(item, []):
+                path = []
+                parent = node.parent
+                while parent.item is not None:
+                    path.append(parent.item)
+                    parent = parent.parent
+                if path:
+                    path.reverse()
+                    base.append((path, node.tidList))
+                    for other in path:
+                        rowsOf.setdefault(other, []).extend(node.tidList)
+            subPTL = {}
+            for other, rows in rowsOf.items():
+                self._recordCandidate(pattern + (other,))
+                otherPTL = self.__calculatePTL(sorted(rows))
+                if otherPTL:
+                    subPTL[other] = otherPTL
+            if subPTL:
+                subOrder = [other for other in order if other in subPTL]
+                subTree = Tree()
+                for path, rows in base:
+                    kept = [other for other in path if other in subPTL]
+                    if kept:
+                        subTree.addTransaction(kept, rows)
+                self.__patternGrowth(subTree, pattern, subOrder, subPTL)
+            tree.removeItem(item)
 
     @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
     def startMine(self) -> None:
@@ -771,18 +544,10 @@ class LPPGrowth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
         self._localPeriodicPatterns__startTime = _ab._time.time()
         self._localPeriodicPatterns__finalPatterns = {}
         self.__creatingItemSets()
-        self._localPeriodicPatterns__maxPer = self.__convert(self._localPeriodicPatterns__maxPer)
-        self._localPeriodicPatterns__maxSoPer = self.__convert(self._localPeriodicPatterns__maxSoPer)
-        self._localPeriodicPatterns__minDur = self.__convert(self._localPeriodicPatterns__minDur)
-        self.__root = Tree()
-        self.__createTSList()
-        self.__generateLPP()
-        self.__createLPPTree()
-        self.__patternGrowth(self.__root, [], self.__items)
+        itemRows = self.__createTimeline()
+        self.__search(itemRows)
         self._localPeriodicPatterns__endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
-        self._localPeriodicPatterns__memoryUSS = float()
-        self._localPeriodicPatterns__memoryRSS = float()
         self._localPeriodicPatterns__memoryUSS = process.memory_full_info().uss
         self._localPeriodicPatterns__memoryRSS = process.memory_info().rss
 
@@ -827,10 +592,7 @@ class LPPGrowth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
         dataFrame = {}
         data = []
         for a, b in self._localPeriodicPatterns__finalPatterns.items():
-            pat = str()
-            for i in a:
-                pat = pat + i + ' '
-            data.append([pat, b])
+            data.append([' '.join(_patternItems(a)), b])
         dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'PTL'])
         return dataFrame
 
@@ -848,16 +610,13 @@ class LPPGrowth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self._localPeriodicPatterns__oFile = outFile
-        writer = open(self._localPeriodicPatterns__oFile, 'w+')
-        for x, y in self._localPeriodicPatterns__finalPatterns.items():
-            pat = str()
-            for i in x:
-                pat = pat + i + '\t'
-            pat = pat + ":"
-            for i in y:
-                pat = pat + str(i) + '\t'
-            patternsAndPTL = pat.strip()
-            writer.write("%s \n" % patternsAndPTL)
+        with open(self._localPeriodicPatterns__oFile, 'w+') as writer:
+            for x, y in self._localPeriodicPatterns__finalPatterns.items():
+                pat = '\t'.join(_patternItems(x)) + '\t:'
+                for i in sorted(y):
+                    pat = pat + str(i) + '\t'
+                patternsAndPTL = pat.strip()
+                writer.write("%s \n" % patternsAndPTL)
 
     def getPatterns(self) -> Dict:
         """
@@ -882,11 +641,11 @@ if __name__ == '__main__':
     _ap = str()
     if len(_ab._sys.argv) == 5 or len(_ab._sys.argv) == 6:
         if len(_ab._sys.argv) == 6:
-            _ap = LPPGrowth(_ab._sys.argv[1], _ab._sys.argv[3], float(_ab._sys.argv[4]), _ab._sys.argv[5])
+            _ap = LPPGrowth(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4], _ab._sys.argv[5])
             _ap.mine()
             _ap.save(_ab._sys.argv[2])
         if len(_ab._sys.argv) == 5:
-            _ap = LPPGrowth(_ab._sys.argv[1], _ab._sys.argv[2], float(_ab._sys.argv[3]),_ab._sys.argv[4])
+            _ap = LPPGrowth(_ab._sys.argv[1], _ab._sys.argv[2], _ab._sys.argv[3],_ab._sys.argv[4])
             _ap.mine()
 
         print("Total number of Local Periodic Patterns:", len(_ap.getPatterns()))

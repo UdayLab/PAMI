@@ -533,18 +533,20 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
             raise Exception("Please enter the file path or file name:")
         self.__creatingItemSets()
         self._getMISValues()
-        itemSet = self.__frequentOneItem()
-        updatedTransactions = self.__updateTransactions(itemSet)
-        for x, y in self.__rank.items():
-            MIS[y] = self._MISValues[x]
-            self.__rankDup[y] = x
-        info = {self.__rank[k]: v for k, v in self.__mapSupport.items()}
-        __Tree = self.__buildTree(updatedTransactions, info)
-        patterns = __Tree.generatePatterns([])
         self.__finalPatterns = {}
-        for k in patterns:
-            s = self.__savePeriodic(k[0])
-            self.__finalPatterns[str(s)] = k[1]
+        # an empty database (or MIS file) has no patterns; min() in __frequentOneItem would fail on it
+        if self.__Database and self._MISValues:
+            itemSet = self.__frequentOneItem()
+            updatedTransactions = self.__updateTransactions(itemSet)
+            for x, y in self.__rank.items():
+                MIS[y] = self._MISValues[x]
+                self.__rankDup[y] = x
+            info = {self.__rank[k]: v for k, v in self.__mapSupport.items()}
+            __Tree = self.__buildTree(updatedTransactions, info)
+            patterns = __Tree.generatePatterns([])
+            for k in patterns:
+                s = self.__savePeriodic(k[0])
+                self.__finalPatterns[str(s)] = k[1]
         print("Frequent patterns were generated successfully using Conditional Frequent Pattern Growth algorithm")
         self.__endTime = _fp._time.time()
         self.__memoryUSS = float()

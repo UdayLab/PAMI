@@ -284,7 +284,8 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
         self._creatingItemSets()
         self._getMISValues()
 
-        minMIS = min(self._MISValues.values())
+        # an empty database (or MIS file) has no patterns; min() fails on an empty sequence
+        minMIS = min(self._MISValues.values(), default=0)
 
         # Vertical representation: tidset of every item.
         tidsets: Dict[str, set] = {}
