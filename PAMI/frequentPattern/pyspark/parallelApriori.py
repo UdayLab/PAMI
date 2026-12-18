@@ -174,6 +174,7 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
 
     def __init__(self, iFile, minSup, numWorkers, sep='\t'):
         super().__init__(iFile, minSup, int(numWorkers), sep)
+        self._minSupInput = minSup
 
     def _creatingItemSets(self):
         """
@@ -319,7 +320,9 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
         :rtype: list
         """
         candidates = list(_ab._c(frequentPatterns, 2))
-        candidates = set([tuple(set(item[0]).union(set(item[1]))) for item in [x for x in candidates]])
+        # sorted, so that an itemset obtained from different pairs is one candidate (the order of the items of a set
+        # differs between the sets, and one itemset was counted and reported twice)
+        candidates = set([tuple(sorted(set(item[0]).union(set(item[1])))) for item in [x for x in candidates]])
         candidates = list({item for item in candidates if len(item) == length})
         return candidates
 
@@ -403,11 +406,16 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
         # sc.addFile("file:///home/hadoopuser/Spark_code/abstract.py")
 
         # read database from iFile
+        # the closures of this run pickle self: the patterns of an earlier run must not be part of it
+        self._finalPatterns = {}
+        sep = self._sep
+        # items are kept as strings (as by the other miners), so that items that are not integers can be mined
         database = sc.textFile(self._iFile, self._numPartitions).map(
-            lambda x: {int(y) for y in x.rstrip().split(self._sep)})
+            lambda x: {y for y in x.rstrip().split(sep) if y})
         self._lno = database.count()
-        # Calculating minSup as a percentage
-        self._minSup = self._convert(self._minSup)
+        # Calculating minSup as a percentage, from the value given by the user (a second run must not convert the
+        # converted value again)
+        self._minSup = self._convert(self._minSupInput)
 
         oneFrequentItems = self._genFrequentItems(database)
         self._finalPatterns = oneFrequentItems

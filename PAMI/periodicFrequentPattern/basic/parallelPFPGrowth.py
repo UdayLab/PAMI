@@ -491,35 +491,38 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     __rank = {}
     __rankDup = {}
     _numTrans = str()
+    _maxTS = None
     _perFreqItems = None
 
     def __init__(self, iFile, minSup, maxPer, numWorkers=1, sep='\t'):
         super().__init__(iFile, minSup, maxPer, int(numWorkers), sep)
+        self._minSupInput = minSup
+        self._maxPerInput = maxPer
 
     def func1(self, ps1, tid):
         """
-        Add the tid to the set
+        Add the tid to the list
 
-        :param ps1: set
+        :param ps1: list
         :param tid: timestamp of a database
-        return: set
+        return: list
 
         """
-        ps1.add(tid)
+        ps1.append(tid)
         return ps1
 
     def func2(self, ps1, ps2):
         """
 
-        Union of two sets
+        Concatenation of two lists
 
-        :param ps1: set.
-        :param ps2: set
-        return: set
+        :param ps1: list.
+        :param ps2: list
+        return: list
 
         """
 
-        ps1 |= ps2
+        ps1 += ps2
         return ps1
 
     def func3(self, tids, endts):
@@ -554,11 +557,13 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
 
         """
         singleItems = data.flatMap(lambda x: [(x[i], x[0]) for i in range(1, len(x))])
-        ps = set()
+        # a list, not a set: the support of an item counts its transactions, also those that share a timestamp, as
+        # the tree does for the itemsets
+        ps = []
         freqItems = singleItems.aggregateByKey(ps, lambda ps1, tid: self.func1(ps1, tid),
                                                lambda tuple1, tuple2: self.func2(tuple1, tuple2))
         # print(freqItems.take(10))
-        freqItems = freqItems.map(lambda x: (x[0], self.func3(x[1], self._numTrans.value)))
+        freqItems = freqItems.map(lambda x: (x[0], self.func3(x[1], self._maxTS.value)))
         # print(freqItems.take(10))
         perFreqItems = [x for (x, y) in
                         sorted(freqItems.filter(lambda c: c[1] >= self._minSup).collect(), key=lambda x: -x[1])]
@@ -583,7 +588,7 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                                                 lambda tree, transaction: tree.add(transaction[0], [transaction[1]], 1),
                                                 lambda tree1, tree2: tree1.merge(tree2))
         itemsets = forest.flatMap(
-            lambda partId_bonsai: partId_bonsai[1].extract(self._minSup, self._maxPer, self._numTrans.value,
+            lambda partId_bonsai: partId_bonsai[1].extract(self._minSup, self._maxPer, self._maxTS.value,
                                                            lambda x: self.getPartitionId(x, numPartitions) ==
                                                                      partId_bonsai[0]))
         frequentItemsets = itemsets.map(
@@ -658,13 +663,19 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         # see PAMI/_sparkStorage.py. The master is local[*] unless one is configured (spark-submit).
         self._iFile = _storage.normalize(self._iFile)
         sc, createdContext = _storage.sparkContext(APP_NAME, None, [self._iFile])
+        # The closures of this run pickle self: the broadcasts and patterns of an earlier run (whose context may
+        # have been stopped) must not be part of it.
+        self._numTrans, self._maxTS, self._perFreqItems, self._finalPatterns = None, None, None, {}
+        sep = self._sep
         data = sc.textFile(self._iFile, minPartitions=self._numWorkers).map(
-            lambda x: [int(y) for y in x.strip().split(self._sep)])
+            lambda x: [int(y) for y in x.strip().split(sep)])
         # data = sc.textFile(finput).map(lambda x: [int(y) for y in x.strip().split(' ')])
         data.cache()
         self._numTrans = sc.broadcast(data.count())
-        self._minSup = self.__convert(self._minSup)
-        self._maxPer = self.__convert(self._maxPer)
+        # the periodicity of a pattern ends at the last timestamp of the database, not at the number of transactions
+        self._maxTS = sc.broadcast(data.map(lambda x: x[0]).max())
+        self._minSup = self.__convert(self._minSupInput)
+        self._maxPer = self.__convert(self._maxPerInput)
         self._perFreqItems = self.getFrequentItems(data)
         freqItemsets = self.getFrequentItemsets(data, self._perFreqItems)
         self._finalPatterns = {}
