@@ -188,19 +188,8 @@ class CPPG(CandidatePatternsMixin, _ab._coveragePatterns):
         """
         self._Database = []
         if isinstance(self._iFile, _ab._pd.DataFrame):
-            data, ts = [], []
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'TS' in i:
-                ts = self._iFile['TS'].tolist()
-            if 'Transactions' in i:
-                data = self._iFile['Transactions'].tolist()
-            for i in range(len(data)):
-                tr = [ts[i][0]]
-                tr = tr + data[i]
-                self._Database.append(tr)
-
+            # the shared reader accepts a column of item lists or of strings of items joined by sep
+            self._Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
@@ -244,80 +233,75 @@ class CPPG(CandidatePatternsMixin, _ab._coveragePatterns):
         pfList = [i for i in sorted(data, key=lambda k: len(data[k]), reverse=True)]
         return data, pfList
 
-    def _updateDatabases(self, dict1: Dict[str, List[str]]) -> List[List[str]]:
-        """ Remove the items which are not frequent from database and updates the database with rank of items
+    def _updateDatabases(self, dict1: List[str]) -> List[List[str]]:
+        """ Remove the items which are not frequent from database and sort every transaction by the rank of its items
 
-            :param dict1: frequent items with support
-            :type dict1: dict
+            :param dict1: frequent items sorted by decreasing support
+            :type dict1: list
             :return: Sorted and updated transactions
             :rtype: list
             """
+        self._rank = {item: index for index, item in enumerate(dict1)}
         list2 = []
         for tr in self._Database:
-            list1 = []
-            for i in range(len(tr)):
-                if tr[i] in dict1:
-                    list1.append(tr[i])
-            list2.append([i for i in dict1 if i in list1])
+            list1 = [i for i in set(tr) if i in self._rank]
+            list1.sort(key=self._rank.get)
+            list2.append(list1)
         return list2
 
-    @staticmethod
-    def _buildProjectedDatabase(data: List[List[str]], info: List[str]) -> Dict[str, List[List[str]]]:
-        """ To construct the projected database for each prefix
-        :param data: list of transactions with support per prefix
-        :type data: list
-        :param info: informatoin on list of transactions with support per prefix
-        :type info: str
+    def _buildProjectedDatabase(self, data: Dict[Tuple[str, ...], int], item: str) -> Dict[Tuple[str, ...], int]:
+        """ To construct the projected database of a pattern extended with item: the transactions of data that
+        do not contain item (i.e., not yet covered by the pattern), restricted to the items ranked after item.
+        Identical projected transactions are stored once with their number of occurrences.
+
+        :param data: projected database of the pattern before the extension
+        :type data: dict
+        :param item: item that extends the pattern
+        :type item: str
         :return: projected data
         :rtype: dict
         """
+        rank = self._rank[item]
         proData = {}
-        for i in range(len(info)):
-            prefix = info[i+1:]
-            proData[info[i]] = []
-            for j in data:
-                te = []
-                if info[i] not in j:
-                    for k in j:
-                        if k in prefix:
-                            te.append(k)
+        for tr, count in data.items():
+            if item not in tr:
+                te = tuple(k for k in tr if self._rank[k] > rank)
                 if len(te) > 0:
-                    proData[info[i]].append(te)
-        for x, y in proData.items():
-            print(x, y)
+                    proData[te] = proData.get(te, 0) + count
         return proData
 
-    def _generateFrequentPatterns(self,  uniqueItems: List[str]) -> None:
-        """It will generate the combinations of frequent items
+    def _generateFrequentPatterns(self, prefix: List[str], coverage: int, proData: Dict[Tuple[str, ...], int],
+                                  uniqueItems: List[str]) -> None:
+        """It will grow the prefix with every later item whose overlap ratio does not exceed maxOR. The projected
+        database of the prefix holds the transactions that the prefix does not cover, so the number of
+        transactions of an item in it is the gain in coverage, and the remaining transactions of that item overlap
+        with the prefix. Coverage support only grows with more items, so it gates the output but never the growth.
 
-        :param uniqueItems :it represents the items with their respective transaction identifiers
-
+        :param prefix: the coverage pattern to grow, its items sorted by decreasing support
+        :type prefix: list
+        :param coverage: number of transactions covered by the prefix
+        :type coverage: int
+        :param proData: projected database of the prefix
+        :type proData: dict
+        :param uniqueItems: candidate items ranked after the last item of the prefix
         :type uniqueItems: list
-
-        :return: returning transaction dictionary
-
-        :rtype: dict
+        :return: None
         """
-        new_freqList = []
-        for i in range(0, len(uniqueItems)):
-            item1 = uniqueItems[i]
-            i1_list = item1.split()
-            for j in range(i + 1, len(uniqueItems)):
-                item2 = uniqueItems[j]
-                i2_list = item2.split()
-                if i1_list[:-1] == i2_list[:-1]:
-                    self._recordCandidate(tuple(i1_list + [i2_list[-1]]))
-                    interSet = set(self._finalPatterns[item1]).intersection(set(self._finalPatterns[item2]))
-                    union = set(self._finalPatterns[item1]).union(set(self._finalPatterns[item2]))
-                    if len(union)/len(self._Database) >= self._minCS and len(interSet)/len(self._finalPatterns[item1]) <= self._maxOR:
-                        newKey = item1 + " " + i2_list[-1]
-                        self._finalPatterns[newKey] = interSet
-                        new_freqList.append(newKey)
-                else:
-                    break
-
-        if len(new_freqList) > 0:
-            self._generateFrequentPatterns(new_freqList)
+        newCover = {}
+        for tr, count in proData.items():
+            for i in tr:
+                newCover[i] = newCover.get(i, 0) + count
+        for j in range(len(uniqueItems)):
+            item = uniqueItems[j]
+            self._recordCandidate(tuple(prefix + [item]))
+            support = self._mapSupport[item]
+            gain = newCover.get(item, 0)
+            if support - gain <= self._maxOR * support:
+                pattern = prefix + [item]
+                if (coverage + gain) / len(self._Database) >= self._minCS:
+                    self._finalPatterns[" ".join(pattern)] = coverage + gain
+                self._generateFrequentPatterns(pattern, coverage + gain,
+                                               self._buildProjectedDatabase(proData, item), uniqueItems[j + 1:])
 
     def _savePeriodic(self, itemSet: List[str]) -> str:
         """ To convert the ranks of items in to their original item names
@@ -389,16 +373,15 @@ class CPPG(CandidatePatternsMixin, _ab._coveragePatterns):
         if self._minRF > len(self._Database) or self._minCS > len(self._Database) or self._maxOR > len(self._Database):
             raise Exception("Please enter the constraints in range between 0 to 1")
         generatedItems, pfList = self._coverageOneItem()
-        self._finalPatterns = {k: v for k, v in generatedItems.items()}
-        updatedDatabases = self._updateDatabases(pfList)
-        proData = self._buildProjectedDatabase(updatedDatabases, pfList)
-        for x, y in proData.items():
-            uniqueItems = [x]
-            for i in y:
-                for j in i:
-                    if j not in uniqueItems:
-                        uniqueItems.append(j)
-            self._generateFrequentPatterns(uniqueItems)
+        self._mapSupport = {k: len(v) for k, v in generatedItems.items()}
+        self._finalPatterns = {k: v for k, v in self._mapSupport.items() if v / len(self._Database) >= self._minCS}
+        updatedDatabases = {}
+        for tr in self._updateDatabases(pfList):
+            updatedDatabases[tuple(tr)] = updatedDatabases.get(tuple(tr), 0) + 1
+        for i in range(len(pfList)):
+            x = pfList[i]
+            self._generateFrequentPatterns([x], self._mapSupport[x],
+                                           self._buildProjectedDatabase(updatedDatabases, x), pfList[i + 1:])
         self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
         self._memoryUSS = float()
@@ -444,7 +427,7 @@ class CPPG(CandidatePatternsMixin, _ab._coveragePatterns):
         dataFrame = {}
         data = []
         for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' '), len(b)])
+            data.append([a.replace('\t', ' '), b])
         dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataFrame
 
@@ -462,10 +445,10 @@ class CPPG(CandidatePatternsMixin, _ab._coveragePatterns):
         self._oFile = outFile
         writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():
-            s1 = x.strip() + ":" + str(len(y))
+            s1 = x.strip() + ":" + str(y)
             writer.write("%s \n" % s1)
 
-    def getPatterns(self) -> Dict[str, List[int]]:
+    def getPatterns(self) -> Dict[str, int]:
         """ Function to send the set of periodic-frequent patterns after completion of the mining process
 
         :return: returning periodic-frequent patterns

@@ -193,24 +193,8 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         :return: None
         """
         self._Database = []
-        if isinstance(self._partialPeriodicPatterns__iFile, pd.DataFrame):
-            data, ts = [], []
-            if self._partialPeriodicPatterns__iFile.empty:
-                print("its empty..")
-            i = self._partialPeriodicPatterns__iFile.columns.values.tolist()
-            if 'TS' in i:
-                ts = self._partialPeriodicPatterns__iFile['TS'].tolist()
-            if 'Transactions' in i:
-                data = self._partialPeriodicPatterns__iFile['Transactions'].tolist()
-            for i in range(len(data)):
-                if data[i]:
-                    tr = [str(ts[i])] + [x for x in data[i].split(self._partialPeriodicPatterns__sep)]
-                    self._Database.append(tr)
-                else:
-                    self._Database.append([str(ts[i])])
-
-        if isinstance(self._partialPeriodicPatterns__iFile, str):
-            if validators.url(self._partialPeriodicPatterns__iFile):
+        if isinstance(self._partialPeriodicPatterns__iFile, (str, pd.DataFrame)):
+            if isinstance(self._partialPeriodicPatterns__iFile, str) and validators.url(self._partialPeriodicPatterns__iFile):
                 data = _dbIO.openUrl(self._partialPeriodicPatterns__iFile, self._partialPeriodicPatterns__sep)
                 for line in data:
                     line.strip()

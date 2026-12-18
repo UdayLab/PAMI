@@ -189,22 +189,18 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     lno = int()
     _maximum = int()
 
+    def __init__(self, iFile, k, sep='\t'):
+        super().__init__(iFile, k, sep)
+        self._kInput = k
+
     def _creatingItemSets(self):
         """
         Storing the complete transactions of the database/input file in a database variable
         """
 
         self._Database = []
-        if isinstance(self._iFile, _ab._pd.DataFrame):
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                self._Database = self._iFile['Transactions'].tolist()
-
-            # print(self.Database)
-        if isinstance(self._iFile, str):
-            if _ab._validators.url(self._iFile):
+        if isinstance(self._iFile, (str, _ab._pd.DataFrame)):
+            if isinstance(self._iFile, str) and _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line.strip()
@@ -375,7 +371,7 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         if self._k is None:
             raise Exception("Please enter the Minimum Support")
         self._creatingItemSets()
-        self._k = self._convert(self._k)
+        self._k = self._convert(self._kInput)
         plist = self._frequentOneItem()
         for i in range(len(plist)):
             itemI = plist[i]
@@ -412,7 +408,7 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         if self._k is None:
             raise Exception("Please enter the Minimum Support")
         self._creatingItemSets()
-        self._k = self._convert(self._k)
+        self._k = self._convert(self._kInput)
         plist = self._frequentOneItem()
         for i in range(len(plist)):
             itemI = plist[i]

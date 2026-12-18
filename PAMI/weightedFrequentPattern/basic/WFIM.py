@@ -426,13 +426,8 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
         """
         self.__Database = []
         if isinstance(self._iFile, _fp._pd.DataFrame):
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                self.__Database = self._iFile['Transactions'].tolist()
-
-            # print(self.Database)
+            # a dataframe holds the transactions as lists of items or as strings joined by the separator
+            self.__Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
         if isinstance(self._iFile, str):
             if _fp._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
@@ -484,7 +479,8 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._sep)]
                     temp = [x for x in temp if x]
-                    _weights[temp[0]] = temp[1]
+                    # a weight is a number, read as in a file
+                    _weights[temp[0]] = int(float(temp[1]))
             else:
                 try:
                     with _dbIO.openDatabase(self._wFile, self._sep) as f:

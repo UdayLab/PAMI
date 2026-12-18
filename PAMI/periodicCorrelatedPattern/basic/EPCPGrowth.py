@@ -478,27 +478,17 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
     _rankedUp = {}
     _lno = 0
 
+    def __init__(self, iFile, minSup, minAllConf, maxPer, maxPerAllConf, sep='\t'):
+        super().__init__(iFile, minSup, minAllConf, maxPer, maxPerAllConf, sep)
+        self._minSupInput, self._maxPerInput = minSup, maxPer
+
     def _creatingItemSets(self) -> None:
         """
         Storing the complete transactions of the database/input file in a database variable
         """
         self._Database = []
-        if isinstance(self._iFile, _ab._pd.DataFrame):
-            data, ts = [], []
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'TS' in i:
-                ts = self._iFile['TS'].tolist()
-            if 'Transactions' in i:
-                data = self._iFile['Transactions'].tolist()
-            for i in range(len(data)):
-                tr = [ts[i][0]]
-                tr = tr + data[i]
-                self._Database.append(tr)
-
-        if isinstance(self._iFile, str):
-            if _ab._validators.url(self._iFile):
+        if isinstance(self._iFile, (str, _ab._pd.DataFrame)):
+            if isinstance(self._iFile, str) and _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line.strip()
@@ -628,9 +618,9 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
         if self._minSup is None:
             raise Exception("Please enter the Minimum Support")
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
+        self._minSup = self._convert(self._minSupInput)
         self._minAllConf = float(self._minAllConf)
-        self._maxPer = self._convert(self._maxPer)
+        self._maxPer = self._convert(self._maxPerInput)
         self._maxPerAllConf = float(self._maxPerAllConf)
         _minSup, _minAllConf, _maxPer, _maxPerAllConf, _lno = self._minSup, self._minAllConf,  self._maxPer, self._maxPerAllConf, len(self._Database)
         #print(_minSup, _minAllConf, _maxPer, _maxPerAllConf)
@@ -668,9 +658,9 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
         if self._minSup is None:
             raise Exception("Please enter the Minimum Support")
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
+        self._minSup = self._convert(self._minSupInput)
         self._minAllConf = float(self._minAllConf)
-        self._maxPer = self._convert(self._maxPer)
+        self._maxPer = self._convert(self._maxPerInput)
         self._maxPerAllConf = float(self._maxPerAllConf)
         _minSup, _minAllConf, _maxPer, _maxPerAllConf, _lno = self._minSup, self._minAllConf,  self._maxPer, self._maxPerAllConf, len(self._Database)
         #print(_minSup, _minAllConf, _maxPer, _maxPerAllConf)

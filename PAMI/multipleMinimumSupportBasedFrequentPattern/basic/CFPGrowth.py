@@ -61,6 +61,7 @@ from PAMI import _databaseIO as _dbIO
 
 _fp._sys.setrecursionlimit(20000)
 _MIS = {}
+_minMIS = 0
 
 class _Node:
     """
@@ -203,7 +204,8 @@ class _Tree:
                 else:
                     data1[j] = conditionalFreq[i]
         #up_dict = {k: v for k, v in data1.items() if v >= _minSup}
-        up_dict = data1.copy()
+        # prune items whose support is below the smallest MIS: no itemset containing them can be frequent
+        up_dict = {k: v for k, v in data1.items() if v >= _minMIS}
         count = 0
         for p in ConditionalPatterns:
             p1 = [v for v in p if v in up_dict]
@@ -391,13 +393,8 @@ class CFPGrowth(CandidatePatternsMixin, _fp._frequentPatterns):
         """
         self.__Database = []
         if isinstance(self._iFile, _fp._pd.DataFrame):
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                self.__Database = self._iFile['Transactions'].tolist()
-
-            # print(self.Database)
+            # the shared reader accepts a column of item lists or of strings of items joined by sep
+            self.__Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
         if isinstance(self._iFile, str):
             if _fp._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
@@ -564,7 +561,7 @@ class CFPGrowth(CandidatePatternsMixin, _fp._frequentPatterns):
 
         """
         self._resetCandidatePatterns()
-        global _MIS
+        global _MIS, _minMIS
         _MIS = {}  # reset shared state so repeated runs / multiple instances do not leak stale ranks
         self.__startTime = _fp._time.time()
         if self._iFile is None:
@@ -572,6 +569,7 @@ class CFPGrowth(CandidatePatternsMixin, _fp._frequentPatterns):
         self.__creatingItemSets()
         self._getMISValues()
         #MIS = self._MISValues
+        _minMIS = min(self._MISValues.values())
         itemSet = self.__frequentOneItem()
         updatedTransactions = self.__updateTransactions(itemSet)
         for x, y in self.__rank.items():

@@ -211,6 +211,7 @@ class CPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     def __init__(self, iFile, minSup, maxPer, sep='\t'):
         super().__init__(iFile, minSup, maxPer, sep)
         self._finalPatterns = {}
+        self._minSupInput, self._maxPerInput = minSup, maxPer
     
     def _convert(self, value):
         """
@@ -238,22 +239,8 @@ class CPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         :return:   Returns the 1-length periodic-frequent items
         """
         Database = []
-        if isinstance(self._iFile, _ab._pd.DataFrame):
-            ts, data = [], []
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'TS' in i:
-                ts = self._iFile['TS'].tolist()
-            if 'Transactions' in i:
-                data = self._iFile['Transactions'].tolist()
-            for i in range(len(data)):
-                tr = [ts[i][0]]
-                tr = tr + data[i]
-                Database.append(tr)
-
-        if isinstance(self._iFile, str):
-            if _ab._validators.url(self._iFile):
+        if isinstance(self._iFile, (str, _ab._pd.DataFrame)):
+            if isinstance(self._iFile, str) and _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line.strip()
@@ -274,6 +261,7 @@ class CPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                     quit()
         self._tidList = {}
         self._mapSupport = {}
+        self._lno = 0
         for line in Database:
             self._lno += 1
             s = line
@@ -290,8 +278,8 @@ class CPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                     self._tidList[si].append(n)
         for x, y in self._mapSupport.items():
             self._mapSupport[x][1] = max(self._mapSupport[x][1], abs(self._lno - self._mapSupport[x][2]))
-        self._minSup = self._convert(self._minSup)
-        self._maxPer = self._convert(self._maxPer)
+        self._minSup = self._convert(self._minSupInput)
+        self._maxPer = self._convert(self._maxPerInput)
         self._mapSupport = {k: [v[0], v[1]] for k, v in self._mapSupport.items() if
                            v[0] >= self._minSup and v[1] <= self._maxPer}
         periodicFrequentItems = {}

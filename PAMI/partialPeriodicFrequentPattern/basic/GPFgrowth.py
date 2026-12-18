@@ -259,24 +259,8 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         Storing the complete transactions of the database/input file in a database variable
         """
         self.__Database = []
-        if isinstance(self._partialPeriodicPatterns__iFile, pd.DataFrame):
-            timeStamp, data = [], []
-            if self._partialPeriodicPatterns__iFile.empty:
-                print("its empty..")
-            i = self._partialPeriodicPatterns__iFile.columns.values.tolist()
-            if 'ts' or 'TS' in i:
-                timeStamp = self._partialPeriodicPatterns__iFile['timeStamps'].tolist()
-            if 'Transactions' in i:
-                data = self._partialPeriodicPatterns__iFile['Transactions'].tolist()
-            if 'Patterns' in i:
-                data = self._partialPeriodicPatterns__iFile['Patterns'].tolist()
-            for i in range(len(data)):
-                tr = [timeStamp[i]]
-                tr.append(data[i])
-                self.__Database.append(tr)
-
-        if isinstance(self._partialPeriodicPatterns__iFile, str):
-            if validators.url(self._partialPeriodicPatterns__iFile):
+        if isinstance(self._partialPeriodicPatterns__iFile, (str, pd.DataFrame)):
+            if isinstance(self._partialPeriodicPatterns__iFile, str) and validators.url(self._partialPeriodicPatterns__iFile):
                 data = _dbIO.openUrl(self._partialPeriodicPatterns__iFile, self._partialPeriodicPatterns__sep)
                 for line in data:
                     line = line.decode("utf-8")

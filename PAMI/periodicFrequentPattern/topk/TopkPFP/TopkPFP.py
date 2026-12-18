@@ -189,29 +189,18 @@ class TopkPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     _minimum = int()
     _mapSupport = {}
 
+    def __init__(self, iFile, k, maxPer, sep='\t'):
+        super().__init__(iFile, k, maxPer, sep)
+        self._kInput, self._maxPerInput = k, maxPer
+
     def _creatingItemSets(self):
         """
         Storing the complete transactions of the database/input file in a database variable
 
         """
         self._Database = []
-        if isinstance(self._iFile, _ab._pd.DataFrame):
-            data, ts = [], []
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'TS' in i:
-                ts = self._iFile['TS'].tolist()
-            if 'Transactions' in i:
-                data = self._iFile['Transactions'].tolist()
-            if 'Patterns' in i:
-                data = self._iFile['Patterns'].tolist()
-            for i in range(len(data)):
-                tr = [ts[i][0]]
-                tr = tr + data[i]
-                self._Database.append(tr)
-        if isinstance(self._iFile, str):
-            if _ab._validators.url(self._iFile):
+        if isinstance(self._iFile, (str, _ab._pd.DataFrame)):
+            if isinstance(self._iFile, str) and _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line.strip()
@@ -257,6 +246,7 @@ class TopkPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
 
         self._mapSupport = {}
         self._tidList = {}
+        self._lno = 0
         n = 0
         for line in self._Database:
             self._lno += 1
@@ -273,8 +263,8 @@ class TopkPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                     self._tidList[si].append(n)
         for x, y in self._mapSupport.items():
             self._mapSupport[x][1] = max(self._mapSupport[x][1], abs(n - self._mapSupport[x][2]))
-        self._maxPer = self._convert(self._maxPer)
-        self._k = self._convert(self._k)
+        self._maxPer = self._convert(self._maxPerInput)
+        self._k = self._convert(self._kInput)
         self._mapSupport = {k: [v[0], v[1]] for k, v in self._mapSupport.items() if v[1] <= self._maxPer}
         plist = [key for key, value in sorted(self._mapSupport.items(), key=lambda x: (x[1][0], x[0]), reverse=True)]
         self._finalPatterns = {}

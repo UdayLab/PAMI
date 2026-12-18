@@ -240,12 +240,15 @@ class _Tree(object):
         global _maxPer, _last
         previous = 0
         la = 0
+        maxLa = 0
         tsList = sorted(timeStamps)
         for ts in tsList:
             la = max(0, la + ts - previous - _maxPer)
+            maxLa = max(maxLa, la)
             previous = ts
         la = max(0, la + _last - previous - _maxPer)
-        return len(timeStamps), la
+        maxLa = max(maxLa, la)
+        return len(timeStamps), maxLa
 
     def conditionalDatabases(self, conditionalPatterns, conditionalTimeStamps) -> tuple:
         """
@@ -298,21 +301,21 @@ class _Tree(object):
         for i in sorted(self.summaries, key=lambda x_: (self.info.get(x_)[0], -x_)):
             pattern = prefix[:]
             pattern.append(i)
-            Qk[tuple(pattern)] = self.info[i]
             if len(Qk) >= _k:
                 minSup = min([v[0] for v in Qk.values()])
-            if len(Qk) > _k:
-                temp = min([v[0] for v in Qk.values()])
-                res = [key for key in Qk if Qk[key] == temp]
-                for j in res:
-                    Qk[j] = None
-            patterns, timeStamps, info = self.getConditionalPatterns(i)
-            conditionalTree = _Tree()
-            conditionalTree.info = info.copy()
-            for pat in range(len(patterns)):
-                conditionalTree.addTransaction(patterns[pat], timeStamps[pat])
-            if len(patterns) > 0:
-                conditionalTree.generatePatterns(minSup, pattern, Qk)
+            # a pattern (and, by the anti-monotonicity of support, every superset of it) whose support does not
+            # exceed the k-th highest support found so far cannot enter the top-k patterns
+            if len(Qk) < _k or self.info[i][0] > minSup:
+                Qk[tuple(pattern)] = self.info[i]
+                if len(Qk) > _k:
+                    del Qk[min(Qk, key=lambda key: Qk[key][0])]
+                patterns, timeStamps, info = self.getConditionalPatterns(i)
+                conditionalTree = _Tree()
+                conditionalTree.info = info.copy()
+                for pat in range(len(patterns)):
+                    conditionalTree.addTransaction(patterns[pat], timeStamps[pat])
+                if len(patterns) > 0:
+                    conditionalTree.generatePatterns(minSup, pattern, Qk)
             self.removeNode(i)
 
 
@@ -473,22 +476,8 @@ class TSPIN(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
         Storing the complete transactions of the database/input file in a database variable
         """
         self._Database = []
-        if isinstance(self._iFile, _ab._pd.DataFrame):
-            data, ts = [], []
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'TS' in i:
-                ts = self._iFile['TS'].tolist()
-            if 'Transactions' in i:
-                data = self._iFile['Transactions'].tolist()
-            for i in range(len(data)):
-                tr = [ts[i][0]]
-                tr = tr + data[i]
-                self._Database.append(tr)
-
-        if isinstance(self._iFile, str):
-            if _ab._validators.url(self._iFile):
+        if isinstance(self._iFile, (str, _ab._pd.DataFrame)):
+            if isinstance(self._iFile, str) and _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line.strip()
@@ -518,6 +507,7 @@ class TSPIN(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
         :returns: return the one-length periodic frequent patterns
         """
         global _last
+        self._SPPList = {}
         tidLast = {}
         la = {}
         for transaction in self._Database:
@@ -638,6 +628,7 @@ class TSPIN(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
             raise Exception("Please enter the minSup in range between 0 to 1")
         generatedItems, pfList = self._periodicFrequentOneItem()
         updatedDatabases = self._updateDatabases(generatedItems)
+        self._rankedUp = {}
         for X, Y in self._rank.items():
             self._rankedUp[Y] = X
         info = {self._rank[k]: v for k, v in generatedItems.items()}

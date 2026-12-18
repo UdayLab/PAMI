@@ -205,23 +205,8 @@ class k3PMiner(CandidatePatternsMixin, _abstract.partialPeriodicPatterns):
         Storing the complete transactions of the database/input file in a database variable
         """
         self._Database = []
-        if isinstance(self._iFile, _abstract._pd.DataFrame):
-            timeStamp, data = [], []
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'TS' in i:
-                timeStamp = self._iFile['TS'].tolist()
-            if 'Transactions' in i:
-                data = self._iFile['Transactions'].tolist()
-            for i in range(len(data)):
-                tr = [timeStamp[i]]
-                tr = tr + data[i]
-                self._Database.append(tr)
-            self._lno = len(self._Database)
-            # print(self.Database)
-        if isinstance(self._iFile, str):
-            if _validators.url(self._iFile):
+        if isinstance(self._iFile, (str, _abstract._pd.DataFrame)):
+            if isinstance(self._iFile, str) and _validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     self._lno += 1
@@ -283,10 +268,6 @@ class k3PMiner(CandidatePatternsMixin, _abstract.partialPeriodicPatterns):
                         self._mapSupport[si][1] += 1
                     self._mapSupport[si][2] = n
                     self._tidList[si].append(n)
-        for x, y in self._mapSupport.items():
-            period = abs(self._lno - self._mapSupport[x][2])
-            if period <= self._period:
-                self._mapSupport[x][1] += 1
         self._mapSupport = {k: v[1] for k, v in self._mapSupport.items()}
         #print(self._mapSupport)
         plist = [key for key, value in sorted(self._mapSupport.items(), key=lambda x: x[1], reverse=True)]

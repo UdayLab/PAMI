@@ -190,13 +190,8 @@ class FTECLAT(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
         """
         self._Database = []
         if isinstance(self._iFile, _ab._pd.DataFrame):
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                temp = self._iFile['Transactions'].tolist()
-                for k in temp:
-                    self._Database.append(set(k))
+            # the shared reader accepts a column of item lists or of strings of items joined by sep
+            self._Database = [set(transaction) for transaction in _dbIO.readTransactionalDatabase(self._iFile, self._sep)]
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
@@ -262,7 +257,10 @@ class FTECLAT(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
         """
         items = [k for k, _ in sorted(self._mapSupport.items(), key=lambda x: (x[1], x[0]))]
         colOf = {item: j for j, item in enumerate(items)}
-        matrix = _np.zeros((len(self._Database), len(items)), dtype=_np.int32)
+        # Column-major order keeps each item's column contiguous, so reading a column per candidate is
+        # sequential; a present-item count never exceeds the number of items, so a small type suffices.
+        dtype = _np.uint8 if len(items) < 256 else (_np.uint16 if len(items) < 65536 else _np.int32)
+        matrix = _np.zeros((len(self._Database), len(items)), dtype=dtype, order='F')
         for row, transaction in enumerate(self._Database):
             for item in transaction:
                 j = colOf.get(item)

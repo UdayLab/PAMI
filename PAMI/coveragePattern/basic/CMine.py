@@ -209,12 +209,8 @@ class CMine(CandidatePatternsMixin, _ab._coveragePatterns):
         self._Database = []
         self._mapSupport = {}
         if isinstance(self._iFile, _ab._pd.DataFrame):
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                self._Database = self._iFile['Transactions'].tolist()
-
+            # the shared reader accepts a column of item lists or of strings of items joined by sep
+            self._Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
@@ -337,7 +333,8 @@ class CMine(CandidatePatternsMixin, _ab._coveragePatterns):
         self._maxOR = self._convert(self._maxOR)
         coverageItems = self.creatingCoverageItems()
         self._mapSupport = {k: len(v) for k, v in coverageItems.items()}
-        self._finalPatterns = {k: len(v) for k, v in coverageItems.items()}
+        self._finalPatterns = {k: len(v) for k, v in coverageItems.items()
+                               if len(v) / len(self._Database) >= self._minCS}
         coverageItemsBitset = self.tidToBitset(coverageItems)
         self.generateAllPatterns(coverageItemsBitset)
         self._endTime = _ab._time.time()

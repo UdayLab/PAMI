@@ -506,6 +506,7 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
 
     def __init__(self, iFile, _wFile, WS, regularity, sep='\t') -> None:
         super().__init__(iFile, _wFile, WS, regularity, sep)
+        self._WSInput, self._regularityInput = WS, regularity
 
     def _creatingItemSets(self) -> None:
         """
@@ -515,13 +516,6 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
         """
         self._Database = []
         self._weight = {}
-        if isinstance(self._iFile, _fp._pd.DataFrame):
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                self._Database = self._iFile['Transactions'].tolist()
-
         if isinstance(self._wFile, _fp._pd.DataFrame):
             _items, _weights = [], []
             if self._wFile.empty:
@@ -535,8 +529,8 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
                 self._weight[_items[i]] = _weights[i]
 
             # print(self.Database)
-        if isinstance(self._iFile, str):
-            if _fp._validators.url(self._iFile):
+        if isinstance(self._iFile, (str, _fp._pd.DataFrame)):
+            if isinstance(self._iFile, str) and _fp._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line.strip()
@@ -708,8 +702,8 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
         if self._WS is None:
             raise Exception("Please enter the Minimum Support")
         self._creatingItemSets()
-        self._WS = self._convert(self._WS)
-        self._regularity = self._convert(self._regularity)
+        self._WS = self._convert(self._WSInput)
+        self._regularity = self._convert(self._regularityInput)
         _WS, _regularity, _weights = self._WS, self._regularity, self._weight
         itemSet = self._frequentOneItem()
         updatedTransactions = self._updateTransactions(itemSet)

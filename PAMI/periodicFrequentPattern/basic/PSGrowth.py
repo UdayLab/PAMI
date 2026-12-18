@@ -479,10 +479,11 @@ class _Tree(object):
                     yield cp
             else:
                 if len(conditionalTree.info) != 0:
-                    j = []
-                    for r in timeStamps:
-                        j += r
-                    inf = getPeriodAndSupport(j)
+                    # Every conditional transaction ends at the leaf of this single path, so each item
+                    # of the path occurs in all of them and has the same support and periodicity.
+                    # Concatenating the summaries of different branches unmerged gave out-of-order
+                    # intervals, for which getPeriodAndSupport returned [0, 0].
+                    inf = list(conditionalTree.info[patterns[0][0]])
                     patterns[0].reverse()
                     upp = []
                     for jm in patterns[0]:
@@ -745,24 +746,8 @@ class PSGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         :return: None
         """
         self._Database = []
-        if isinstance(self._iFile, _ab._pd.DataFrame):
-            ts, data = [], []
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'TS' in i:
-                ts = self._iFile['TS'].tolist()
-            if 'Transactions' in i:
-                data = self._iFile['Transactions'].tolist()
-            for i in range(len(data)):
-                if data[i]:
-                    tr = [str(ts[i])] + [x for x in data[i].split(self._sep)]
-                    self._Database.append(tr)
-                else:
-                    self._Database.append([str(ts[i])])
-
-        if isinstance(self._iFile, str):
-            if _ab._validators.url(self._iFile):
+        if isinstance(self._iFile, (str, _ab._pd.DataFrame)):
+            if isinstance(self._iFile, str) and _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line.strip()
@@ -788,6 +773,7 @@ class PSGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         """
         data = {}
         global _minSup, _maxPer, _lno
+        self._lno = 0
         for tr in self._Database:
             self._lno += 1
             for i in range(1, len(tr)):
@@ -799,8 +785,8 @@ class PSGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                     data[tr[i]][2] += 1
         for key in data:
             data[key][0] = max(data[key][0], self._lno - data[key][1])
-        self._minSup = self._convert(self._minSup)
-        self._maxPer = self._convert(self._maxPer)
+        self._minSup = self._convert(self._minSupInput)
+        self._maxPer = self._convert(self._maxPerInput)
         _minSup, _maxPer, _lno = self._minSup, self._maxPer, self._lno
         data = {k: [v[2], v[0]] for k, v in data.items() if v[0] <= self._maxPer and v[2] >= self._minSup}
         genList = [k for k, v in sorted(data.items(), key=lambda x: (x[1][0], x[0]), reverse=True)]

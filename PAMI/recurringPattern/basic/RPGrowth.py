@@ -490,32 +490,25 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
         """
 
         self._Database = []
-        if isinstance(self._iFile, _ab._pd.DataFrame):
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                self._Database = self._iFile['Transactions'].tolist()
-        if isinstance(self._iFile, str):
-            if _ab._validators.url(self._iFile):
-                data = _dbIO.openUrl(self._iFile, self._sep)
-                for line in data:
-                    line.strip()
-                    line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self._sep)]
-                    temp = [x for x in temp if x]
-                    self._Database.append(temp)
-            else:
-                try:
-                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
-                        for line in f:
-                            line.strip()
-                            temp = [i.rstrip() for i in line.split(self._sep)]
-                            temp = [x for x in temp if x]
-                            self._Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+        if isinstance(self._iFile, str) and _ab._validators.url(self._iFile):
+            data = _dbIO.openUrl(self._iFile, self._sep)
+            for line in data:
+                line.strip()
+                line = line.decode("utf-8")
+                temp = [i.rstrip() for i in line.split(self._sep)]
+                temp = [x for x in temp if x]
+                self._Database.append(temp)
+        else:
+            try:
+                with _dbIO.openDatabase(self._iFile, self._sep) as f:
+                    for line in f:
+                        line.strip()
+                        temp = [i.rstrip() for i in line.split(self._sep)]
+                        temp = [x for x in temp if x]
+                        self._Database.append(temp)
+            except IOError:
+                print("File Not Found")
+                quit()
 
     def _OneItems(self):
         """
@@ -644,6 +637,7 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
         _maxPer, _minPS, _minRec, _lno = self._maxPer, self._minPS, self._minRec, len(self._Database)
         generatedItems, pfList = self._OneItems()
         updatedDatabases = self._updateDatabases(generatedItems)
+        self._rankedUp = {}
         for x, y in self._rank.items():
             self._rankedUp[y] = x
         info = {self._rank[k]: v for k, v in generatedItems.items()}
@@ -677,6 +671,7 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
         _maxPer, _minPS, _minRec, _lno = self._maxPer, self._minPS, self._minRec, len(self._Database)
         generatedItems, pfList = self._OneItems()
         updatedDatabases = self._updateDatabases(generatedItems)
+        self._rankedUp = {}
         for x, y in self._rank.items():
             self._rankedUp[y] = x
         info = {self._rank[k]: v for k, v in generatedItems.items()}

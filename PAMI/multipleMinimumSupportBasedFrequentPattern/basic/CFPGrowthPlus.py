@@ -362,13 +362,8 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
         """
         self.__Database = []
         if isinstance(self._iFile, _fp._pd.DataFrame):
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                self.__Database = self._iFile['Transactions'].tolist()
-
-            # print(self.Database)
+            # a dataframe holds the transactions as lists of items or as strings joined by the separator
+            self.__Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
         if isinstance(self._iFile, str):
             if _fp._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)

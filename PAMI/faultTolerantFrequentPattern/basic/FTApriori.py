@@ -184,15 +184,8 @@ class FTApriori(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
         """
         self._Database = []
         if isinstance(self._iFile, _ab._pd.DataFrame):
-            temp = []
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                temp = self._iFile['Transactions'].tolist()
-
-            for k in temp:
-                self._Database.append(set(k))
+            # the shared reader accepts a column of item lists or of strings of items joined by sep
+            self._Database = [set(transaction) for transaction in _dbIO.readTransactionalDatabase(self._iFile, self._sep)]
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
@@ -260,7 +253,10 @@ class FTApriori(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
         """
         items = sorted(self._mapSupport.keys())
         colOf = {item: j for j, item in enumerate(items)}
-        matrix = _np.zeros((len(self._Database), len(items)), dtype=_np.int32)
+        # Column-major order keeps each item's column contiguous, so reading a column per candidate is
+        # sequential; a present-item count never exceeds the number of items, so a small type suffices.
+        dtype = _np.uint8 if len(items) < 256 else (_np.uint16 if len(items) < 65536 else _np.int32)
+        matrix = _np.zeros((len(self._Database), len(items)), dtype=dtype, order='F')
         for row, transaction in enumerate(self._Database):
             for item in transaction:
                 j = colOf.get(item)
@@ -284,37 +280,41 @@ class FTApriori(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
 
         allFrequent: Dict[Tuple[int, ...], int] = {}
         # Level 1: every candidate item (already itemSup-filtered).
-        level: List[Tuple[Tuple[int, ...], _np.ndarray]] = []
+        level: List[Tuple[int, ...]] = []
         for j in range(len(items)):
             presentCount = matrix[:, j]
             support = int((presentCount >= 1 - c).sum())
             if support >= minSup:
-                level.append(((j,), presentCount))
+                level.append((j,))
                 allFrequent[(j,)] = support
 
         while len(level) > 1:
-            level.sort(key=lambda x: x[0])
-            prevSet = set(t for t, _ in level)
-            nextLevel: List[Tuple[Tuple[int, ...], _np.ndarray]] = []
+            level.sort()
+            prevSet = set(level)
+            nextLevel: List[Tuple[int, ...]] = []
             m = len(level)
             i = 0
             while i < m:
                 j = i + 1
-                prefix = level[i][0][:-1]
-                while j < m and level[j][0][:-1] == prefix:
+                prefix = level[i][:-1]
+                while j < m and level[j][:-1] == prefix:
                     j += 1
+                # Present-item counts are rebuilt once per prefix class instead of being stored for every
+                # frequent itemset, which would need one |D|-long vector per itemset of the level.
+                prefixCount = matrix[:, list(prefix)].sum(axis=1, dtype=matrix.dtype)
                 for a in range(i, j):
+                    countA = prefixCount + matrix[:, level[a][-1]]
                     for b in range(a + 1, j):
-                        candidate = level[a][0] + (level[b][0][-1],)
+                        candidate = level[a] + (level[b][-1],)
                         self._recordCandidate(tuple(items[col] for col in candidate))
                         # Prune: every (k-1)-subset must be frequent.
                         if any((candidate[:idx] + candidate[idx + 1:]) not in prevSet
                                for idx in range(len(candidate))):
                             continue
-                        presentCount = level[a][1] + matrix[:, candidate[-1]]
+                        presentCount = countA + matrix[:, candidate[-1]]
                         support = int((presentCount >= len(candidate) - c).sum())
                         if support >= minSup:
-                            nextLevel.append((candidate, presentCount))
+                            nextLevel.append(candidate)
                             allFrequent[candidate] = support
                 i = j
             level = nextLevel

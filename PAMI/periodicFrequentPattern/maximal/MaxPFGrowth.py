@@ -213,7 +213,9 @@ class _Tree(object):
         :return: maximal periodic frequent patterns
         """
         #global maximalTree
-        for _i__ in sorted(self.summaries, key=lambda x: (self.info.get(x), -x)):
+        # mine items in the reverse of their order in the tree branches (support, then item), so
+        # that every node is processed after its descendants; info[x] is [support, periodicity]
+        for _i__ in sorted(self.summaries, key=lambda x: (self.info.get(x)[0], -x)):
             pattern = prefix[:]
             pattern.append(_i__)
             condPattern, timeStamps, info = self.getConditionalPatterns(_i__)
@@ -560,20 +562,8 @@ class MaxPFGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         :return: None
         """
         self._Database = []
-        if isinstance(self._iFile, _ab._pd.DataFrame):
-            data, ts = [], []
-            if self._iFile.empty:
-                print("its empty..")
-            itemList = self._iFile.columns.values.tolist()
-            if 'TS' in itemList:
-                ts = self._iFile['TS'].tolist()
-            if 'Transactions' in itemList:
-                data = self._iFile['Transactions'].tolist()
-            for num in range(len(data)):
-                tr = [ts[num][0]] + data[num]
-                self._Database.append(tr)
-        if isinstance(self._iFile, str):
-            if _ab._validators.url(self._iFile):
+        if isinstance(self._iFile, (str, _ab._pd.DataFrame)):
+            if isinstance(self._iFile, str) and _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line.strip()
@@ -704,13 +694,14 @@ class MaxPFGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         if self._minSup is None:
             raise Exception("Please enter the Minimum Support")
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
-        self._maxPer = self._convert(self._maxPer)
+        self._minSup = self._convert(self._minSupInput)
+        self._maxPer = self._convert(self._maxPerInput)
         _minSup, _maxPer, _lno = self._minSup, self._maxPer, len(self._Database)
         if self._minSup > len(self._Database):
             raise Exception("Please enter the minSup in range between 0 to 1")
         _generatedItems = self._periodicFrequentOneItem()
         _updatedDatabases = self._updateDatabases(_generatedItems)
+        self._rankedUp = {}
         for x, y in self._rank.items():
             self._rankedUp[y] = x
         _info = {self._rank[k]: v for k, v in _generatedItems.items()}
@@ -747,13 +738,14 @@ class MaxPFGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         if self._minSup is None:
             raise Exception("Please enter the Minimum Support")
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
-        self._maxPer = self._convert(self._maxPer)
+        self._minSup = self._convert(self._minSupInput)
+        self._maxPer = self._convert(self._maxPerInput)
         _minSup, _maxPer, _lno = self._minSup, self._maxPer, len(self._Database)
         if self._minSup > len(self._Database):
             raise Exception("Please enter the minSup in range between 0 to 1")
         _generatedItems = self._periodicFrequentOneItem()
         _updatedDatabases = self._updateDatabases(_generatedItems)
+        self._rankedUp = {}
         for x, y in self._rank.items():
             self._rankedUp[y] = x
         _info = {self._rank[k]: v for k, v in _generatedItems.items()}

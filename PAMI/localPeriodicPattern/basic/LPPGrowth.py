@@ -405,35 +405,25 @@ class LPPGrowth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
         Storing the complete transactions of the database/input file in a database variable
         """
         self.__Database = []
-        if isinstance(self._localPeriodicPatterns__iFile, _ab._pd.DataFrame):
-            if self._localPeriodicPatterns__iFile.empty:
-                print("its empty..")
-            i = self._localPeriodicPatterns__iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                self.__Database = self._localPeriodicPatterns__iFile['Transactions'].tolist()
-            if 'Patterns' in i:
-                self.__Database = self._localPeriodicPatterns__iFile['Patterns'].tolist()
-
-        if isinstance(self._localPeriodicPatterns__iFile, str):
-            if _ab._validators.url(self._localPeriodicPatterns__iFile):
-                data = _dbIO.openUrl(self._localPeriodicPatterns__iFile, self._localPeriodicPatterns__sep)
-                for line in data:
-                    line.strip()
-                    line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self._localPeriodicPatterns__sep)]
-                    temp = [x for x in temp if x]
-                    self.__Database.append(temp)
-            else:
-                try:
-                    with _dbIO.openDatabase(self._localPeriodicPatterns__iFile, self._localPeriodicPatterns__sep) as f:
-                        for line in f:
-                            line.strip()
-                            temp = [i.rstrip() for i in line.split(self._localPeriodicPatterns__sep)]
-                            temp = [x for x in temp if x]
-                            self.__Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+        if isinstance(self._localPeriodicPatterns__iFile, str) and _ab._validators.url(self._localPeriodicPatterns__iFile):
+            data = _dbIO.openUrl(self._localPeriodicPatterns__iFile, self._localPeriodicPatterns__sep)
+            for line in data:
+                line.strip()
+                line = line.decode("utf-8")
+                temp = [i.rstrip() for i in line.split(self._localPeriodicPatterns__sep)]
+                temp = [x for x in temp if x]
+                self.__Database.append(temp)
+        else:
+            try:
+                with _dbIO.openDatabase(self._localPeriodicPatterns__iFile, self._localPeriodicPatterns__sep) as f:
+                    for line in f:
+                        line.strip()
+                        temp = [i.rstrip() for i in line.split(self._localPeriodicPatterns__sep)]
+                        temp = [x for x in temp if x]
+                        self.__Database.append(temp)
+            except IOError:
+                print("File Not Found")
+                quit()
 
     def __createLPPlist(self) -> None:
         """
@@ -488,6 +478,7 @@ class LPPGrowth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
         """
         Create tsList as bit vector from temporal data.
         """
+        self.__tsList = {}
         # for line in self.__Database:
         #     count = 1
         #     bitVector = 0b1 << count
@@ -783,6 +774,7 @@ class LPPGrowth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
         self._localPeriodicPatterns__maxPer = self.__convert(self._localPeriodicPatterns__maxPer)
         self._localPeriodicPatterns__maxSoPer = self.__convert(self._localPeriodicPatterns__maxSoPer)
         self._localPeriodicPatterns__minDur = self.__convert(self._localPeriodicPatterns__minDur)
+        self.__root = Tree()
         self.__createTSList()
         self.__generateLPP()
         self.__createLPPTree()

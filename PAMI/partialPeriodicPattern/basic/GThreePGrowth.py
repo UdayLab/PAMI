@@ -436,23 +436,8 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         Storing the complete transactions of the database/input file in a database variable
         """
         self._Database = []
-        if isinstance(self._iFile, _abstract._pd.DataFrame):
-            data, tids = [], []
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'TS' in i:
-                tids = self._iFile['TS'].tolist()
-            if 'Transactions' in i:
-                data = self._iFile['Transactions'].tolist()
-            for i in range(len(data)):
-                tr = [tids[i][0]]
-                tr = tr + data[i]
-                self._Database.append(tr)
-            self._lno = len(self._Database)
-            # print(self.Database)
-        if isinstance(self._iFile, str):
-            if _validators.url(self._iFile):
+        if isinstance(self._iFile, (str, _abstract._pd.DataFrame)):
+            if isinstance(self._iFile, str) and _validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line.strip()
