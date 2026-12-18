@@ -879,7 +879,7 @@ class UPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         data = []
         for a, b in self._finalPatterns.items():
             data.append([a.replace('\t', ' '), b[0], b[1]])
-            dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
+        dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
         return dataframe
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:

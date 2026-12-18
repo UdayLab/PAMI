@@ -543,7 +543,7 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         data = []
         for a, b in self._partialPeriodicPatterns__finalPatterns.items():
             data.append([a, b[0], b[1]])
-            dataFrame = pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodic Ratio'])
+        dataFrame = pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodic Ratio'])
         return dataFrame
     
     def getPatterns(self):

@@ -860,7 +860,7 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
         data = []
         for a, b in self.finalPatterns.items():
             data.append([a.replace('\t', ' '), b])
-            dataFrame = pd.DataFrame(data, columns=['Patterns', 'Utility'])
+        dataFrame = pd.DataFrame(data, columns=['Patterns', 'Utility'])
 
         return dataFrame
     

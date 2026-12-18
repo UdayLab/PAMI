@@ -686,7 +686,7 @@ class TSPIN(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
         data = []
         for a, b in self._finalPatterns.items():
             data.append([a, b[0], b[1]])
-            dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
+        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
         return dataFrame
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:

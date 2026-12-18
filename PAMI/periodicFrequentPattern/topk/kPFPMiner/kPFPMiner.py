@@ -470,7 +470,7 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         data = []
         for a, b in self._finalPatterns.items():
             data.append([a, b])
-            dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'periodicity'])
+        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'periodicity'])
         return dataFrame
 
     def save(self, outFile, fileFormat="csv"):

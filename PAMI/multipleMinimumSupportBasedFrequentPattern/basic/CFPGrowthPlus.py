@@ -593,7 +593,7 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
         data = []
         for a, b in self.__finalPatterns.items():
             data.append([a.replace('\t', ' '), b])
-            dataframe = _fp._pd.DataFrame(data, columns=['Patterns', 'Support'])
+        dataframe = _fp._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataframe
 
     def save(self, outFile, fileFormat="csv"):

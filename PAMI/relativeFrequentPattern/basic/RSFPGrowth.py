@@ -747,7 +747,7 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             for i in a:
                 pattern = pattern + i + " "
             data.append([pattern, b])
-            dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
+        dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataframe
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:

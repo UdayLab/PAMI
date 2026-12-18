@@ -794,7 +794,7 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
         data = []
         for a, b in self.__finalPatterns.items():
             data.append([a.replace('\t', ' '), b])
-            dataframe = _fp._pd.DataFrame(data, columns=['Patterns', 'Support'])
+        dataframe = _fp._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataframe
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:

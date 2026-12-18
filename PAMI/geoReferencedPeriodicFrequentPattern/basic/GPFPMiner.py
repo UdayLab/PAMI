@@ -544,7 +544,7 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
             for i in a:
                 pat += str(i) + "\t"
             data.append([pat, b[0], b[1]])
-            dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Period'])
+        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Period'])
         return dataFrame
 
     def save(self, outFile, fileFormat="csv"):

@@ -638,7 +638,7 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         data = []
         for a, b in self._finalPatterns.items():
             data.append([a, b])
-            dataFrame = _abstract._pd.DataFrame(data, columns=['Patterns', 'periodicSupport'])
+        dataFrame = _abstract._pd.DataFrame(data, columns=['Patterns', 'periodicSupport'])
         return dataFrame
 
     def save(self, outFile: str, fileFormat: str = "csv"):

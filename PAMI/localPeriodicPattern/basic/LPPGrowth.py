@@ -831,7 +831,7 @@ class LPPGrowth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
             for i in a:
                 pat = pat + i + ' '
             data.append([pat, b])
-            dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'PTL'])
+        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'PTL'])
         return dataFrame
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:

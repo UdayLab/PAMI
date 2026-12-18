@@ -150,7 +150,7 @@ class usingSD:
         data = []
         for a, b in self._finalPatterns.items():
             data.append([a, b])
-            dataFrame = _pd.DataFrame(data, columns=['Items', 'MIS'])
+        dataFrame = _pd.DataFrame(data, columns=['Items', 'MIS'])
         return dataFrame
 
     def save(self, outFile: str) -> None:

@@ -413,7 +413,7 @@ class FTApriori(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
             for i in a:
                 s = s + i + ' '
             data.append([s, b])
-            dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
+        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataFrame
 
     def save(self, outFile, fileFormat="csv") -> None:

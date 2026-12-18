@@ -465,7 +465,7 @@ class k3PMiner(CandidatePatternsMixin, _abstract.partialPeriodicPatterns):
         data = []
         for a, b in self._finalPatterns.items():
             data.append([a.replace('\t', ' '), b])
-            dataFrame = _abstract._pd.DataFrame(data, columns=['Patterns', 'Support'])
+        dataFrame = _abstract._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataFrame
 
     def save(self, outFile, fileFormat="csv"):

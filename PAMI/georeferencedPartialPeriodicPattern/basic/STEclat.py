@@ -525,7 +525,7 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
             for i in a:
                 pat += str(i) + ' '
             data.append([pat, b])
-            dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'periodicSupport'])
+        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'periodicSupport'])
         return dataFrame
 
     def save(self, outFile, fileFormat="csv"):

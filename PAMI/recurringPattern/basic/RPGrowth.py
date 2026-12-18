@@ -738,7 +738,7 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
                 str1 += '{' + str([z[0], z[1]]) + ' : ' + str(z[2]) + '}'
             str1 += '}'
             data.append([s.replace('\t', ' '), b[1], len(b[0]), str1])
-            dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Recurrance', 'intervals'])
+        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Recurrance', 'intervals'])
         return dataFrame
 
     def save(self, outFile, fileFormat="csv"):

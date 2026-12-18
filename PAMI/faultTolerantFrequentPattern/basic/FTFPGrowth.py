@@ -381,7 +381,7 @@ class FTFPGrowth(CandidatePatternsMixin, _fp._faultTolerantFrequentPatterns):
         for a, b in self._finalPatterns.items():
             s = ' '.join(a)
             data.append([s, b])
-            dataFrame = _fp._pd.DataFrame(data, columns=['Patterns', 'Support'])
+        dataFrame = _fp._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataFrame
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:
