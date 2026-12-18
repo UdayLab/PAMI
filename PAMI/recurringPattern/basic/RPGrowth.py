@@ -509,6 +509,10 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
             except IOError:
                 print("File Not Found")
                 quit()
+        # every line is one transaction: drop the empty lines and the repeated items of a line, and order the
+        # transactions by timestamp (a stable sort keeps the order of the lines that share a timestamp)
+        self._Database = [[row[0]] + list(dict.fromkeys(row[1:])) for row in self._Database if row]
+        self._Database.sort(key=lambda row: int(row[0]))
 
     def _OneItems(self):
         """
@@ -630,9 +634,11 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
         self._creatingItemSets()
-        self._minPS = self._convert(self._minPS)
-        self._maxPer = self._convert(self._maxPer)
-        self._minRec = int(self._minRec)
+        if not hasattr(self, '_inputs'):
+            self._inputs = (self._minPS, self._maxPer, self._minRec)
+        self._minPS = self._convert(self._inputs[0])
+        self._maxPer = self._convert(self._inputs[1])
+        self._minRec = int(self._inputs[2])
         self._finalPatterns = {}
         _maxPer, _minPS, _minRec, _lno = self._maxPer, self._minPS, self._minRec, len(self._Database)
         generatedItems, pfList = self._OneItems()
@@ -664,9 +670,11 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
         self._creatingItemSets()
-        self._minPS = self._convert(self._minPS)
-        self._maxPer = self._convert(self._maxPer)
-        self._minRec = int(self._minRec)
+        if not hasattr(self, '_inputs'):
+            self._inputs = (self._minPS, self._maxPer, self._minRec)
+        self._minPS = self._convert(self._inputs[0])
+        self._maxPer = self._convert(self._inputs[1])
+        self._minRec = int(self._inputs[2])
         self._finalPatterns = {}
         _maxPer, _minPS, _minRec, _lno = self._maxPer, self._minPS, self._minRec, len(self._Database)
         generatedItems, pfList = self._OneItems()

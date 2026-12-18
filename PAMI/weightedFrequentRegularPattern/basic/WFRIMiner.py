@@ -63,6 +63,7 @@ _regularity = str()
 _lno = int()
 _weights = {}
 _wf = {}
+_maxWeight = 0
 _fp._sys.setrecursionlimit(20000)
 
 
@@ -248,6 +249,7 @@ class _Tree:
         :return: support, periodicity
         """
         global _WS, _regularity, _lno, _weights
+        # _lno is the last (largest) timestamp of the database, where the last period of every pattern ends
         timeStamps.sort()
         cur = 0
         per = list()
@@ -277,7 +279,7 @@ class _Tree:
         :type pattern: list
         :returns: Returns conditional transactions by removing non-periodic and non-frequent items
         """
-        global _WS, _regularity
+        global _WS, _regularity, _maxWeight
         pat = []
         timeStamps = []
         data1 = {}
@@ -290,7 +292,9 @@ class _Tree:
         updatedDictionary = {}
         for m in data1:
             updatedDictionary[m] = self.getSupportAndPeriod(data1[m], pattern + [m])
-        updatedDictionary = {k: v for k, v in updatedDictionary.items() if v[0] >= _WS and v[1] <= _regularity}
+        # the weighted support is not anti-monotone, so the items are pruned with an anti-monotone upper bound of the
+        # weighted support of every superset (support times the largest item weight) and with the regularity
+        updatedDictionary = {k: v for k, v in updatedDictionary.items() if v[0] * _maxWeight >= _WS and v[1] <= _regularity}
         count = 0
         for p in conditionalPatterns:
             p1 = [v for v in p if v in updatedDictionary]
@@ -313,16 +317,18 @@ class _Tree:
         for i in sorted(self.summaries, key=lambda x: (self.info.get(x)[0], -x)):
             pattern = prefix[:]
             pattern.append(i)
+            # every item of the tree satisfies the regularity and the upper bound of the weighted support, so the
+            # search goes on below it; the pattern itself is reported only if its weighted support reaches WS
             if self.info[i][2] >= _WS:
                 yield pattern, self.info[i]
-                patterns, timeStamps, info = self.getConditionalPatterns(i, pattern)
-                conditionalTree = _Tree()
-                conditionalTree.info = info.copy()
-                for pat in range(len(patterns)):
-                    conditionalTree.addTransaction(patterns[pat], timeStamps[pat])
-                if len(patterns) > 0:
-                    for q in conditionalTree.generatePatterns(pattern):
-                        yield q
+            patterns, timeStamps, info = self.getConditionalPatterns(i, pattern)
+            conditionalTree = _Tree()
+            conditionalTree.info = info.copy()
+            for pat in range(len(patterns)):
+                conditionalTree.addTransaction(patterns[pat], timeStamps[pat])
+            if len(patterns) > 0:
+                for q in conditionalTree.generatePatterns(pattern):
+                    yield q
             self.removeNode(i)
 
 
@@ -549,6 +555,10 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
                 except IOError:
                     print("File Not Found")
                     quit()
+        # every line is one transaction: drop the empty lines and the repeated items of a line, and order the
+        # transactions by timestamp (a stable sort keeps the order of the lines that share a timestamp)
+        self._Database = [[row[0]] + list(dict.fromkeys(row[1:])) for row in self._Database if row]
+        self._Database.sort(key=lambda row: int(row[0]))
 
         if isinstance(self._wFile, str):
             if _fp._validators.url(self._wFile):
@@ -596,9 +606,9 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
 
         :return: list
         """
-        global _lno, _wf, _weights
+        global _lno, _wf, _weights, _maxWeight
         self._mapSupport = {}
-        _owf = {}
+        _lno = int(self._Database[-1][0]) if self._Database else 0
         for tr in self._Database:
             for i in range(1, len(tr)):
                 if tr[i] not in self._mapSupport:
@@ -608,16 +618,15 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
                     self._mapSupport[tr[i]][1] = int(tr[0])
                     self._mapSupport[tr[i]][2] += 1
         for key in self._mapSupport:
-            self._mapSupport[key][0] = max(self._mapSupport[key][0], abs(len(self._Database) - self._mapSupport[key][1]))
-        _lno = len(self._Database)
-        self._mapSupport = {k: [v[2], v[0]] for k, v in self._mapSupport.items() if v[0] <= self._regularity}
-        for x, y in self._mapSupport.items():
+            self._mapSupport[key][0] = max(self._mapSupport[key][0], _lno - self._mapSupport[key][1])
+        for x in self._mapSupport:
             if self._weight.get(x) is None:
                 self._weight[x] = 0
-        gmax = max([self._weight[values] for values in self._mapSupport.keys()])
-        for x, y in self._mapSupport.items():
-            _owf[x] = y[0] * gmax
-        self._mapSupport = {k: v for k, v in self._mapSupport.items() if v[0] * _owf[k] >= self._WS}
+        # largest weight of the items of the database: support * _maxWeight bounds the weighted support of a pattern
+        # and of all its supersets from above
+        _maxWeight = max([self._weight[x] for x in self._mapSupport], default=0)
+        self._mapSupport = {k: [v[2], v[0]] for k, v in self._mapSupport.items() if v[0] <= self._regularity}
+        self._mapSupport = {k: v for k, v in self._mapSupport.items() if v[0] * _maxWeight >= self._WS}
         for x, y in self._mapSupport.items():
             temp = self._weight[x] * y[0]
             _wf[x] = temp
@@ -707,6 +716,7 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
         _WS, _regularity, _weights = self._WS, self._regularity, self._weight
         itemSet = self._frequentOneItem()
         updatedTransactions = self._updateTransactions(itemSet)
+        self._rankDup = {}
         for x, y in self._rank.items():
             self._rankDup[y] = x
         info = {self._rank[k]: v for k, v in self._mapSupport.items()}
@@ -790,10 +800,10 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = x.strip() + ":" + str(y)
-            writer.write("%s \n" % s1)
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self._finalPatterns.items():
+                s1 = x.strip() + ":" + str(y)
+                writer.write("%s \n" % s1)
 
     def getPatterns(self) -> Dict[str, float]:
         """
