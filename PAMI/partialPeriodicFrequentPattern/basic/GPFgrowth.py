@@ -244,12 +244,13 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         """
         if type(value) is int:
             value = int(value)
+        # a float is a fraction of the number of transactions (rows), for minSup and maxPer alike
         if type(value) is float:
-            value = (self._maxTS * value)
+            value = (len(self.__Database) * value)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (self._maxTS * value)
+                value = (len(self.__Database) * value)
             else:
                 value = int(value)
         return value
@@ -259,24 +260,8 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         Storing the complete transactions of the database/input file in a database variable
         """
         self.__Database = []
-        if isinstance(self._partialPeriodicPatterns__iFile, pd.DataFrame):
-            timeStamp, data = [], []
-            if self._partialPeriodicPatterns__iFile.empty:
-                print("its empty..")
-            i = self._partialPeriodicPatterns__iFile.columns.values.tolist()
-            if 'ts' or 'TS' in i:
-                timeStamp = self._partialPeriodicPatterns__iFile['timeStamps'].tolist()
-            if 'Transactions' in i:
-                data = self._partialPeriodicPatterns__iFile['Transactions'].tolist()
-            if 'Patterns' in i:
-                data = self._partialPeriodicPatterns__iFile['Patterns'].tolist()
-            for i in range(len(data)):
-                tr = [timeStamp[i]]
-                tr.append(data[i])
-                self.__Database.append(tr)
-
-        if isinstance(self._partialPeriodicPatterns__iFile, str):
-            if validators.url(self._partialPeriodicPatterns__iFile):
+        if isinstance(self._partialPeriodicPatterns__iFile, (str, pd.DataFrame)):
+            if isinstance(self._partialPeriodicPatterns__iFile, str) and validators.url(self._partialPeriodicPatterns__iFile):
                 data = _dbIO.openUrl(self._partialPeriodicPatterns__iFile, self._partialPeriodicPatterns__sep)
                 for line in data:
                     line = line.decode("utf-8")
@@ -318,7 +303,9 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         :type arr: array
         :return: locs
         """
-        arr = list(set(arr)) + [self._maxTS, 0]
+        # every row is one transaction: timestamps are kept with repetition (a repeated timestamp is a period of
+        # 0), and the periods run from 0 to the first timestamp and from the last one to the database's last
+        arr = list(arr) + [self._maxTS, 0]
         sorted_arr = sorted(arr)
         count = 0
         for i in range(1, len(sorted_arr)):
@@ -409,7 +396,7 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
                 if tuple(transaction) in transactions:
                     transactions[tuple(transaction)].extend(locs)
                 else:
-                    transactions[tuple(transaction)] = locs
+                    transactions[tuple(transaction)] = list(locs)  # a copy: extend() must not change the node
 
                 for item in transaction:
                     if item in itemLocs:
@@ -453,7 +440,12 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         self._partialPeriodicPatterns__finalPatterns = {}
         self.__creatingItemSets()
         
-        self._partialPeriodicPatterns__minPR = float(self._partialPeriodicPatterns__minPR)
+        # convert from the user's inputs, so that a second mine() gives the same result
+        if not hasattr(self, '_minSupInput'):
+            self._minSupInput = self._partialPeriodicPatterns__minSup
+            self._maxPerInput = self._partialPeriodicPatterns__maxPer
+            self._minPRInput = self._partialPeriodicPatterns__minPR
+        self._partialPeriodicPatterns__minPR = float(self._minPRInput)
         
         self._maxTS = 0
         items = {}
@@ -465,8 +457,8 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
                     items[item] = []
                 items[item].append(index)
 
-        self._partialPeriodicPatterns__minSup = self.__convert(self._partialPeriodicPatterns__minSup)
-        self._partialPeriodicPatterns__maxPer = self.__convert(self._partialPeriodicPatterns__maxPer)
+        self._partialPeriodicPatterns__minSup = self.__convert(self._minSupInput)
+        self._partialPeriodicPatterns__maxPer = self.__convert(self._maxPerInput)
 
         # def _construct(self, items, data, patterns):
         root, itemNodes = self._construct(items, self.__Database)
@@ -559,7 +551,7 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         data = []
         for a, b in self._partialPeriodicPatterns__finalPatterns.items():
             data.append([a, b[0], b[1]])
-            dataFrame = pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodic Ratio'])
+        dataFrame = pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodic Ratio'])
         return dataFrame
     
     def getPatterns(self):

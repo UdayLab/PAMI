@@ -56,7 +56,6 @@ import os
 import sys
 import time
 from abc import ABC
-from urllib.request import urlopen
 
 import pandas as pd
 import psutil
@@ -64,6 +63,7 @@ import validators
 
 from PAMI.partialPeriodicFrequentPattern.basic.abstract import partialPeriodicPatterns
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
 
 
 class GPPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
@@ -120,20 +120,12 @@ class GPPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         self._Database = []
         source = self._partialPeriodicPatterns__iFile
         sep = self._partialPeriodicPatterns__sep
-        if isinstance(source, pd.DataFrame):
-            for timestamp, items in source[['TS', 'Transactions']].itertuples(index=False, name=None):
-                if items is None:
-                    items = []
-                if isinstance(items, str):
-                    items = items.split(sep)
-                self._Database.append([str(timestamp)] + [str(item) for item in items if str(item)])
+        if isinstance(source, str) and validators.url(source):
+            with _dbIO.openUrl(source, sep) as response:
+                self._readLines(line.decode("utf-8") for line in response)
         else:
-            if isinstance(source, str) and validators.url(source):
-                with urlopen(source) as response:
-                    self._readLines(line.decode("utf-8") for line in response)
-            else:
-                with open(source, encoding='utf-8') as stream:
-                    self._readLines(stream)
+            with _dbIO.openDatabase(source, sep) as stream:
+                self._readLines(stream)
 
     def _readLines(self, lines):
         for line in lines:
@@ -221,9 +213,15 @@ class GPPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         n = len(rows)
         self._tsFinal = self._tsOf[-1] if n else 0
 
-        self._minSupport = self._convert(self._partialPeriodicPatterns__minSup, n)
-        self._maxPeriod = self._convert(self._partialPeriodicPatterns__maxPer, self._tsFinal)
-        self._partialPeriodicPatterns__minPR = float(self._partialPeriodicPatterns__minPR)
+        # convert from the user's inputs, so that a second mine() gives the same result; a float threshold is a
+        # fraction of the number of transactions (rows), for minSup and maxPer alike
+        if not hasattr(self, '_minSupInput'):
+            self._minSupInput = self._partialPeriodicPatterns__minSup
+            self._maxPerInput = self._partialPeriodicPatterns__maxPer
+            self._minPRInput = self._partialPeriodicPatterns__minPR
+        self._minSupport = self._convert(self._minSupInput, n)
+        self._maxPeriod = self._convert(self._maxPerInput, n)
+        self._partialPeriodicPatterns__minPR = float(self._minPRInput)
         minSup = self._minSupport
         minPR = self._partialPeriodicPatterns__minPR
 
@@ -274,8 +272,18 @@ class GPPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         data = [[a, b[0], b[1]] for a, b in self._partialPeriodicPatterns__finalPatterns.items()]
         return pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodic Ratio'])
 
-    def save(self, outFile):
-        """Write each pattern as pattern:support:periodic-ratio."""
+    def save(self, outFile, fileFormat="csv"):
+        """
+        Write each pattern as pattern:support:periodic-ratio.
+
+        :param outFile: name of the output file
+        :type outFile: str
+        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
+        :type fileFormat: str
+        """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self.oFile = outFile
         with open(self.oFile, 'w') as f:
             for x, y in self._partialPeriodicPatterns__finalPatterns.items():

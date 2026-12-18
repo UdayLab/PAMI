@@ -284,7 +284,8 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
         self._creatingItemSets()
         self._getMISValues()
 
-        minMIS = min(self._MISValues.values())
+        # an empty database (or MIS file) has no patterns; min() fails on an empty sequence
+        minMIS = min(self._MISValues.values(), default=0)
 
         # Vertical representation: tidset of every item.
         tidsets: Dict[str, set] = {}
@@ -353,7 +354,7 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
         data = []
         for a, b in self._finalPatterns.items():
             data.append([a.replace('\t', ' '), b])
-            dataframe = _fp._pd.DataFrame(data, columns=['Patterns', 'Support'])
+        dataframe = _fp._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataframe
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:

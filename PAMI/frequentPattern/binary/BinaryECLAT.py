@@ -170,8 +170,8 @@ class BinaryECLAT(CandidatePatternsMixin, _ab._frequentPatterns):
 
     def _peekHeader(self, path: str) -> bool:
         """
-        Returns True if the first line of ``path`` contains non-numeric tokens, in which case it is
-        treated as a header row carrying the item names.
+        Returns True if the first line of ``path`` contains a token that is not 0 or 1 (a non-numeric item name or
+        a numeric one such as 25), in which case it is treated as a header row carrying the item names.
         """
         with _dbIO.openDatabase(path, self._sep) as f:
             first = f.readline().strip()
@@ -181,8 +181,10 @@ class BinaryECLAT(CandidatePatternsMixin, _ab._frequentPatterns):
         tokens = first.split() if delimiter is None else first.split(delimiter)
         for tok in tokens:
             try:
-                float(tok)
+                value = float(tok)
             except ValueError:
+                return True
+            if value not in (0.0, 1.0):
                 return True
         return False
 
@@ -324,7 +326,7 @@ class BinaryECLAT(CandidatePatternsMixin, _ab._frequentPatterns):
         self._startTime = _ab._time.time()
         self._finalPatterns = {}
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
+        self._minSup = self._convert(self._minSupInput)
 
         if self._nTransactions == 0 or self._packed.shape[0] == 0:
             self._wrapUp()

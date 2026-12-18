@@ -416,6 +416,8 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
 
     def __init__(self, iFile: Union[str, pd.DataFrame], minSup: Union[int, float, str], minRS: float, sep: str='\t') -> None:
         super().__init__(iFile, minSup, minRS, sep)
+        # the abstract class keeps the threshold as _minRatio, while this class reads _minRS
+        self._minRS = minRS
         self.__finalPatterns = {}
 
     def __creatingItemSets(self) -> None:
@@ -425,11 +427,8 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         """
         self.__Database = []
         if isinstance(self._iFile, _ab._pd.DataFrame):
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                self.__Database = self._iFile['Transactions'].tolist()
+            # a dataframe holds the transactions as lists of items or as strings joined by the separator
+            self.__Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
@@ -624,6 +623,10 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         self._minRS = float(self._minRS)
         self.__frequentOneItem()
         self.__finalPatterns = {}
+        # a new tree and buffers for every run, since a second run must not reuse the first one's
+        self.__tree = _Tree()
+        self.__fpNodeTempBuffer = []
+        self.__itemSetCount = 0
         self.__mapSupport = {k: v for k, v in self.__mapSupport.items() if v >= self._minSup}
         __itemSetBuffer = [k for k, v in sorted(self.__mapSupport.items(), key=lambda x: x[1], reverse=True)]
         for i in self.__Database:
@@ -662,6 +665,10 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             self._minRS = float(self._minRS)
             self.__frequentOneItem()
             self.__finalPatterns = {}
+            # a new tree and buffers for every run, since a second run must not reuse the first one's
+            self.__tree = _Tree()
+            self.__fpNodeTempBuffer = []
+            self.__itemSetCount = 0
             self.__mapSupport = {k: v for k, v in self.__mapSupport.items() if v >= self._minSup}
             __itemSetBuffer = [k for k, v in sorted(self.__mapSupport.items(), key=lambda x: x[1], reverse=True)]
             for i in self.__Database:
@@ -740,7 +747,7 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             for i in a:
                 pattern = pattern + i + " "
             data.append([pattern, b])
-            dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
+        dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataframe
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:

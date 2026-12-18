@@ -193,24 +193,8 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         :return: None
         """
         self._Database = []
-        if isinstance(self._partialPeriodicPatterns__iFile, pd.DataFrame):
-            data, ts = [], []
-            if self._partialPeriodicPatterns__iFile.empty:
-                print("its empty..")
-            i = self._partialPeriodicPatterns__iFile.columns.values.tolist()
-            if 'TS' in i:
-                ts = self._partialPeriodicPatterns__iFile['TS'].tolist()
-            if 'Transactions' in i:
-                data = self._partialPeriodicPatterns__iFile['Transactions'].tolist()
-            for i in range(len(data)):
-                if data[i]:
-                    tr = [str(ts[i])] + [x for x in data[i].split(self._partialPeriodicPatterns__sep)]
-                    self._Database.append(tr)
-                else:
-                    self._Database.append([str(ts[i])])
-
-        if isinstance(self._partialPeriodicPatterns__iFile, str):
-            if validators.url(self._partialPeriodicPatterns__iFile):
+        if isinstance(self._partialPeriodicPatterns__iFile, (str, pd.DataFrame)):
+            if isinstance(self._partialPeriodicPatterns__iFile, str) and validators.url(self._partialPeriodicPatterns__iFile):
                 data = _dbIO.openUrl(self._partialPeriodicPatterns__iFile, self._partialPeriodicPatterns__sep)
                 for line in data:
                     line.strip()
@@ -293,7 +277,10 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         :type arr: array
         :return: locs
         """
-        arr = list(set(arr))
+        # arr holds row indexes: every row is one transaction, so timestamps are kept with repetition (a repeated
+        # timestamp is a period of 0); the periods run from 0 to the first timestamp and from the last one to the
+        # database's last timestamp
+        arr = [self._rowTS[i] for i in arr]
         arr.append(self._maxTS)
         arr.append(0)
         sorted_arr = sorted(arr)
@@ -344,25 +331,32 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         self._creatingItemSets()
         self._partialPeriodicPatterns__finalPatterns = {}
         
+        # tid-sets hold row indexes, so that rows sharing a timestamp stay separate transactions
         items = {}
-        tids = set()
         maxTS = 0
+        self._rowTS = []
         for line in self._Database:
+            if not line:
+                continue
             index = int(line[0])
-            tids.add(index)
             maxTS = max(maxTS, index)
+            row = len(self._rowTS)
+            self._rowTS.append(index)
             for item in line[1:]:
                 if tuple([item]) not in items:
                     items[tuple([item])] = set()
-                items[tuple([item])].add(index)
-
+                items[tuple([item])].add(row)
         self._maxTS = maxTS
-
-        self._dbSize = maxTS
-
-        self._partialPeriodicPatterns__minSup = self.__convert(self._partialPeriodicPatterns__minSup)
-        self._partialPeriodicPatterns__maxPer = self.__convert(self._partialPeriodicPatterns__maxPer)
-        self._partialPeriodicPatterns__minPR = float(self._partialPeriodicPatterns__minPR)
+        # a float threshold is a fraction of the number of transactions (rows), for minSup and maxPer alike
+        self._dbSize = len(self._rowTS)
+        # convert from the user's inputs, so that a second mine() gives the same result
+        if not hasattr(self, '_minSupInput'):
+            self._minSupInput = self._partialPeriodicPatterns__minSup
+            self._maxPerInput = self._partialPeriodicPatterns__maxPer
+            self._minPRInput = self._partialPeriodicPatterns__minPR
+        self._partialPeriodicPatterns__minSup = self.__convert(self._minSupInput)
+        self._partialPeriodicPatterns__maxPer = self.__convert(self._maxPerInput)
+        self._partialPeriodicPatterns__minPR = float(self._minPRInput)
 
         cands = []
         nitems = {}
@@ -437,7 +431,7 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         data = []
         for a, b in self._partialPeriodicPatterns__finalPatterns.items():
             data.append([a, b[0], b[1]])
-            dataFrame = pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodic Ratio'])
+        dataFrame = pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodic Ratio'])
         return dataFrame
 
     def save(self, outFile, fileFormat="csv"):

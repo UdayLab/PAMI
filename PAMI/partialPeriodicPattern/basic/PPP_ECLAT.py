@@ -265,24 +265,8 @@ class PPP_ECLAT(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         :return: None
         """
         self._Database = []
-        if isinstance(self._iFile, pd.DataFrame):
-            data, ts = [], []
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'TS' in i:
-                ts = self._iFile['TS'].tolist()
-            if 'Transactions' in i:
-                data = self._iFile['Transactions'].tolist()
-            for i in range(len(data)):
-                if data[i]:
-                    tr = [str(ts[i])] + [x for x in data[i].split(self._sep)]
-                    self._Database.append(tr)
-                else:
-                    self._Database.append([str(ts[i])])
-
-        if isinstance(self._iFile, str):
-            if _ab._validators.url(self._iFile):
+        if isinstance(self._iFile, (str, pd.DataFrame)):
+            if isinstance(self._iFile, str) and _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line.strip()
@@ -316,9 +300,11 @@ class PPP_ECLAT(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         self.mine()
 
     def _getPerSup(self, arr):
+        """periodic support of a set of row indexes: the number of gaps between consecutive timestamps that are
+        at most period; rows sharing a timestamp give a gap of 0"""
         if len(arr) < 2:
             return 0
-        sorted_arr = sorted(arr)
+        sorted_arr = sorted(self._rowTS[i] for i in arr)
         count = 0
         for i in range(1, len(sorted_arr)):
             if sorted_arr[i] - sorted_arr[i-1] <= self._period:
@@ -363,20 +349,30 @@ class PPP_ECLAT(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         self._finalPatterns = {}
 
 
+        # every line is one transaction: the tid-sets hold row indexes, so that two rows sharing a timestamp
+        # are counted separately and their items do not co-occur
         items = {}
         maxTS = 0
+        self._rowTS = []
         for line in self._Database:
+            if not line:
+                continue
             index = int(line[0])
             maxTS = max(maxTS, index)
+            row = len(self._rowTS)
+            self._rowTS.append(index)
             for item in line[1:]:
                 if tuple([item]) not in items:
                     items[tuple([item])] = set()
-                items[tuple([item])].add(index)
+                items[tuple([item])].add(row)
 
         self._dbSize = maxTS
 
-        self._period = self._convert(self._period)
-        self._minPS = self._convert(self._minPS)
+        # convert from the user's inputs, so that a second mine() gives the same result
+        if not hasattr(self, '_minPSInput'):
+            self._minPSInput, self._periodInput = self._minPS, self._period
+        self._period = self._convert(self._periodInput)
+        self._minPS = self._convert(self._minPSInput)
 
         cands = []
         nitems = {}

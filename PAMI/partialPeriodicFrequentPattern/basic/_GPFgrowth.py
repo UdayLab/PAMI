@@ -741,7 +741,7 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
                     pattern = pattern + f' {item[0]}'
             #print(pattern)
             data.append([pattern, b[0], b[1]])
-            dataframe = pd.DataFrame(data, columns=['Patterns', 'Support', 'PeriodicRatio'])
+        dataframe = pd.DataFrame(data, columns=['Patterns', 'Support', 'PeriodicRatio'])
         return dataframe
 
     def save(self, outFile):

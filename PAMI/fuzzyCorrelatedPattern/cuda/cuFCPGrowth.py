@@ -478,7 +478,7 @@ class cuFCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
         data = []
         for a, b in self._finalPatterns.items():
             data.append(["\t".join([".".join(pair) for pair in a]), b[0], b[1]])
-            dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Confidence'])
+        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Confidence'])
         return dataFrame
 
     def save(self, outFile, fileFormat="csv"):

@@ -32,9 +32,15 @@ class FuzzyCMine(CandidatePatternsMixin, _coveragePatterns):
 
     def _rows(self):
         if isinstance(self._iFile, pd.DataFrame):
-            yield from self._iFile[['Transactions', 'fuzzyValues']].itertuples(
+            # a cell holds a list, or a string of labels or memberships joined by sep, as the other miners read it
+            for labels, values in self._iFile[['Transactions', 'fuzzyValues']].itertuples(
                 index=False, name=None
-            )
+            ):
+                if isinstance(labels, str):
+                    labels = [label for label in labels.split(self._sep) if label]
+                if isinstance(values, str):
+                    values = [value for value in values.split(self._sep) if value]
+                yield labels, values
             return
         with _dbIO.openDatabase(self._iFile, self._sep) as source:
             for line in source:

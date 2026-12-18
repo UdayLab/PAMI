@@ -478,6 +478,7 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     __rank = {}
     __rankDup = {}
     _numTrans = str()
+    _maxTS = None
     __tarunpat = {}
     _perFreqItems = None
 
@@ -494,7 +495,7 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         return: set
 
         """
-        ps1.add(tid)
+        ps1.append(tid)
         return ps1
 
     def func2(self, ps1, ps2):
@@ -508,7 +509,7 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
 
         """
 
-        ps1 |= ps2
+        ps1 += ps2
         return ps1
 
     def func3(self, tids, endts):
@@ -542,11 +543,13 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         return: frequent items
         """
         singleItems = data.flatMap(lambda x: [(x[i], x[0]) for i in range(1, len(x))])
-        ps = set()
+        # a list, not a set: the support of an item counts its transactions, also those that share a timestamp, as
+        # the tree does for the itemsets
+        ps = []
         freqItems = singleItems.aggregateByKey(ps, lambda ps1, tid: self.func1(ps1, tid),
                                                lambda tuple1, tuple2: self.func2(tuple1, tuple2))
         # print(freqItems.take(10))
-        freqItems = freqItems.map(lambda x: (x[0], self.func3(x[1], self._numTrans.value)))
+        freqItems = freqItems.map(lambda x: (x[0], self.func3(x[1], self._maxTS.value)))
         # print(freqItems.take(10))
         perFreqItems = [x for (x, y) in
                         sorted(freqItems.filter(lambda c: c[1] >= self._minSup).collect(), key=lambda x: -x[1])]
@@ -571,7 +574,7 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                                                 lambda tree, transaction: tree.add(transaction[0], [transaction[1]], 1),
                                                 lambda tree1, tree2: tree1.merge(tree2))
         itemsets = forest.flatMap(
-            lambda partId_bonsai: partId_bonsai[1].extract(self._minSup, self._maxPer, self._numTrans.value,
+            lambda partId_bonsai: partId_bonsai[1].extract(self._minSup, self._maxPer, self._maxTS.value,
                                                            lambda x: self.getPartitionId(x, numPartitions) ==
                                                                      partId_bonsai[0]))
         frequentItemsets = itemsets.map(
@@ -650,8 +653,12 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         # conf = conf.setMaster("local[*]")
         sc = SparkContext(conf=conf).getOrCreate()
         # sc = SparkContext.getOrCreate();
+        # The closures of this run pickle self: the broadcasts and patterns of an earlier run (whose context has been
+        # stopped) must not be part of it. The patterns were a class attribute shared by all objects and runs.
+        self._numTrans, self._maxTS, self._perFreqItems, self.__tarunpat = None, None, None, {}
+        sep = self._sep
         data = sc.textFile(self._iFile, minPartitions=self._numWorkers).map(
-            lambda x: [int(y) for y in x.strip().split(self._sep)])
+            lambda x: [int(y) for y in x.strip().split(sep)])
         # data = sc.textFile(finput).map(lambda x: [int(y) for y in x.strip().split(' ')])
         data.cache()
         # minSupport = data.count() * threshold/100
@@ -659,6 +666,8 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._minSup = self.__convert(self._minSup)
         self._maxPer = self.__convert(self._maxPer)
         self._numTrans = sc.broadcast(data.count())
+        # the periodicity of a pattern ends at the last timestamp of the database, not at the number of transactions
+        self._maxTS = sc.broadcast(data.map(lambda x: x[0]).max())
         self._perFreqItems = self.getFrequentItems(data)
         freqItemsets = self.getFrequentItemsets(data, self._perFreqItems)
         self.__finalPatterns = self.__tarunpat
@@ -683,8 +692,12 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         # conf = conf.setMaster("local[*]")
         sc = SparkContext(conf=conf).getOrCreate()
         # sc = SparkContext.getOrCreate();
+        # The closures of this run pickle self: the broadcasts and patterns of an earlier run (whose context has been
+        # stopped) must not be part of it. The patterns were a class attribute shared by all objects and runs.
+        self._numTrans, self._maxTS, self._perFreqItems, self.__tarunpat = None, None, None, {}
+        sep = self._sep
         data = sc.textFile(self._iFile, minPartitions=self._numWorkers).map(
-            lambda x: [int(y) for y in x.strip().split(self._sep)])
+            lambda x: [int(y) for y in x.strip().split(sep)])
         # data = sc.textFile(finput).map(lambda x: [int(y) for y in x.strip().split(' ')])
         data.cache()
         # minSupport = data.count() * threshold/100
@@ -692,6 +705,8 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._minSup = self.__convert(self._minSup)
         self._maxPer = self.__convert(self._maxPer)
         self._numTrans = sc.broadcast(data.count())
+        # the periodicity of a pattern ends at the last timestamp of the database, not at the number of transactions
+        self._maxTS = sc.broadcast(data.map(lambda x: x[0]).max())
         self._perFreqItems = self.getFrequentItems(data)
         freqItemsets = self.getFrequentItemsets(data, self._perFreqItems)
         self.__finalPatterns = self.__tarunpat
@@ -703,6 +718,8 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self.__memoryUSS = process.memory_full_info().uss
         self.__memoryRSS = process.memory_info().rss
 
+    # the usage shown at the top of this file and the other miners call mine()
+    mine = Mine
 
     def getMemoryUSS(self):
         """Total amount of USS memory consumed by the mining process will be retrieved from this function

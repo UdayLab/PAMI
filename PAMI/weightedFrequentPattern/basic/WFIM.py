@@ -64,6 +64,7 @@ _minWeight = int()
 _miniWeight = int()
 _maxWeight = int()
 _weights = {}
+_rankWeights = {}
 _fp._sys.setrecursionlimit(20000)
 
 
@@ -198,7 +199,7 @@ class _Tree:
         :param conditionalFreq: frequency of each item in the path
         :return: conditional patterns and frequency of each item in transactions
         """
-        global _minSup, _miniWeight
+        global _minSup, _maxWeight
         pat = []
         freq = []
         data1 = {}
@@ -208,7 +209,9 @@ class _Tree:
                     data1[j] += conditionalFreq[i]
                 else:
                     data1[j] = conditionalFreq[i]
-        up_dict = {k: v for k, v in data1.items() if v >= _minSup and v * _miniWeight > _minSup}
+        # the weighted support is not anti-monotone: an item is kept while support * MaxW, an anti-monotone upper
+        # bound of the weighted support of every pattern that contains it, reaches minSup
+        up_dict = {k: v for k, v in data1.items() if v * _maxWeight >= _minSup}
         count = 0
         for p in ConditionalPatterns:
             p1 = [v for v in p if v in up_dict]
@@ -226,11 +229,16 @@ class _Tree:
         :param prefix: an empty list
         :return: Frequent patterns that are extracted from fp-tree
         """
-        global _miniWeight, _maxWeight, _minWeight, _minSup
+        global _maxWeight, _minWeight, _minSup, _rankWeights
         for i in sorted(self.summaries, key=lambda x: (self.info.get(x), -x)):
             pattern = prefix[:]
             pattern.append(i)
-            yield pattern, self.info[i]
+            support = self.info[i]
+            weight = sum(_rankWeights[x] for x in pattern) / len(pattern)
+            # weighted frequent: weighted support (average weight * support) >= minSup, and not pruned by the
+            # minimum-weight condition of WFIM (support < minSup and weight < minWeight)
+            if weight * support >= _minSup and not (support < _minSup and weight < _minWeight):
+                yield pattern, support
             patterns, freq, info = self.getFinalConditionalPatterns(i)
             conditionalTree = _Tree()
             conditionalTree.info = info.copy()
@@ -417,6 +425,7 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
 
     def __init__(self, iFile: str, wFile: str, minSup: str, minWeight: int, sep: str='\t') -> None:
         super().__init__(iFile, wFile, minSup, minWeight, sep)
+        self._minSupInput, self._minWeightInput = minSup, minWeight
 
     def __creatingItemSets(self) -> None:
         """
@@ -426,13 +435,8 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
         """
         self.__Database = []
         if isinstance(self._iFile, _fp._pd.DataFrame):
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                self.__Database = self._iFile['Transactions'].tolist()
-
-            # print(self.Database)
+            # a dataframe holds the transactions as lists of items or as strings joined by the separator
+            self.__Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
         if isinstance(self._iFile, str):
             if _fp._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
@@ -473,7 +477,7 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
             if 'weights' in i:
                 weights = self._wFile['weights'].tolist()
             for i in range(len(weights)):
-                _weights[items[i]] = weights[i]
+                _weights[items[i]] = float(weights[i])
 
             # print(self.Database)
         if isinstance(self._wFile, str):
@@ -484,7 +488,8 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._sep)]
                     temp = [x for x in temp if x]
-                    _weights[temp[0]] = temp[1]
+                    # a weight is a number, read as in a file
+                    _weights[temp[0]] = float(temp[1])
             else:
                 try:
                     with _dbIO.openDatabase(self._wFile, self._sep) as f:
@@ -492,8 +497,8 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
                             line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
-                            s = int(float(temp[1]))
-                            _weights[temp[0]] = s
+                            if len(temp) >= 2:
+                                _weights[temp[0]] = float(temp[1])
                 except IOError:
                     print("File Not Found")
                     quit()
@@ -523,15 +528,17 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
 
         :return: list
         """
-        global _maxWeight
+        global _maxWeight, _weights
         self.__mapSupport = {}
         for tr in self.__Database:
-            for i in range(0, len(tr)):
-                if tr[i] not in self.__mapSupport:
-                    self.__mapSupport[tr[i]] = 1
+            for item in set(tr):
+                if item not in self.__mapSupport:
+                    self.__mapSupport[item] = 1
                 else:
-                    self.__mapSupport[tr[i]] += 1
-        self.__mapSupport = {k: v for k, v in self.__mapSupport.items() if v >= self._minSup and v * _maxWeight > self._minSup}
+                    self.__mapSupport[item] += 1
+        # MaxW: the largest weight of the items of the database (an item without a weight has weight 0)
+        _maxWeight = max((_weights.get(item, 0) for item in self.__mapSupport), default=0)
+        self.__mapSupport = {k: v for k, v in self.__mapSupport.items() if v * _maxWeight >= self._minSup}
         genList = [k for k, v in sorted(self.__mapSupport.items(), key=lambda x: x[1], reverse=True)]
         self.__rank = dict([(index, item) for (item, index) in enumerate(genList)])
         return genList
@@ -549,9 +556,9 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
         list1 = []
         for tr in self.__Database:
             list2 = []
-            for i in range(len(tr)):
-                if tr[i] in itemSet:
-                    list2.append(self.__rank[tr[i]])
+            for item in set(tr):
+                if item in self.__rank:
+                    list2.append(self.__rank[item])
             if len(list2) >= 1:
                 list2.sort()
                 list1.append(list2)
@@ -602,7 +609,7 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
         :return: None
         """
         self._resetCandidatePatterns()
-        global _minSup, _minWeight, _miniWeight, _maxWeight, _weights
+        global _minSup, _minWeight, _maxWeight, _weights, _rankWeights
         self.__startTime = _fp._time.time()
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
@@ -610,15 +617,16 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
             raise Exception("Please enter the Minimum Support")
         self.__creatingItemSets()
         self._scanningWeights()
-        _weights = {k: v for k, v in _weights.items() if v >= _minWeight}
-        _maxWeight = max([s for s in _weights.values()])
-        _miniWeight = min([s for s in _weights.values()])
-        self._minSup = self.__convert(self._minSup)
-        _minSup = self._minSup
+        # minSup: a count or a fraction of the transactions; minWeight: a weight, compared with the average item weight
+        self._minSup = self.__convert(self._minSupInput)
+        self._minWeight = float(self._minWeightInput)
+        _minSup, _minWeight = self._minSup, self._minWeight
         itemSet = self.__frequentOneItem()
         updatedTransactions = self.__updateTransactions(itemSet)
+        self.__rankDup = {}
         for x, y in self.__rank.items():
             self.__rankDup[y] = x
+        _rankWeights = {y: _weights.get(x, 0) for x, y in self.__rank.items()}
         info = {self.__rank[k]: v for k, v in self.__mapSupport.items()}
         __Tree = self.__buildTree(updatedTransactions, info)
         patterns = __Tree.generatePatterns([])
@@ -681,7 +689,7 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
         data = []
         for a, b in self.__finalPatterns.items():
             data.append([a.replace('\t', ' '), b])
-            dataframe = _fp._pd.DataFrame(data, columns=['Patterns', 'Support'])
+        dataframe = _fp._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataframe
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:
@@ -699,10 +707,10 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self.__finalPatterns.items():
-            s1 = x.strip() + ":" + str(y)
-            writer.write("%s \n" % s1)
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self.__finalPatterns.items():
+                s1 = x.strip() + ":" + str(y)
+                writer.write("%s \n" % s1)
 
     def getPatterns(self) -> Dict[str, int]:
         """

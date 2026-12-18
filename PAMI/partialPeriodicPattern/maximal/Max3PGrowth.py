@@ -556,23 +556,8 @@ class Max3PGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         """
 
         self._Database = []
-        if isinstance(self._iFile, _abstract._pd.DataFrame):
-            timeStamp, data = [], []
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'TS' in i:
-                timeStamp = self._iFile['TS'].tolist()
-            if 'Transactions' in i:
-                data = self._iFile['Transactions'].tolist()
-            for i in range(len(data)):
-                tr = [timeStamp[i]]
-                tr = tr + data[i]
-                self._Database.append(tr)
-            self._lno = len(self._Database)
-            # print(self.Database)
-        if isinstance(self._iFile, str):
-            if _validators.url(self._iFile):
+        if isinstance(self._iFile, (str, _abstract._pd.DataFrame)):
+            if isinstance(self._iFile, str) and _validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     self._lno += 1
@@ -705,13 +690,16 @@ class Max3PGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         if self._periodicSupport is None:
             raise Exception("Please enter the Minimum Support")
         self._creatingitemSets()
-        self._periodicSupport = self._convert(self._periodicSupport)
-        self._period = self._convert(self._period)
+        # convert from the user's inputs, so that a second mine() gives the same result; a threshold that no
+        # pattern can reach (or an empty database) gives no patterns instead of an exception
+        if not hasattr(self, '_periodicSupportInput'):
+            self._periodicSupportInput, self._periodInput = self._periodicSupport, self._period
+        self._periodicSupport = self._convert(self._periodicSupportInput)
+        self._period = self._convert(self._periodInput)
         _periodicSupport, _period, _lno = self._periodicSupport, self._period, len(self._Database)
-        if self._periodicSupport > len(self._Database):
-            raise Exception("Please enter the periodicSupport in range between 0 to 1")
         generatedItems = self._periodicFrequentOneItem()
         updatedDatabases = self._updateDatabases(generatedItems)
+        self._rankDup = {}
         for x, y in self._rank.items():
             self._rankDup[y] = x
         info = {self._rank[k]: v for k, v in generatedItems.items()}
@@ -776,7 +764,7 @@ class Max3PGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         data = []
         for a, b in self._finalPatterns.items():
             data.append([a.replace('\t', ' '), b])
-            dataFrame = _abstract._pd.DataFrame(data, columns=['Patterns', 'periodicSupport'])
+        dataFrame = _abstract._pd.DataFrame(data, columns=['Patterns', 'periodicSupport'])
         return dataFrame
 
     def save(self, outFile, fileFormat="csv"):
