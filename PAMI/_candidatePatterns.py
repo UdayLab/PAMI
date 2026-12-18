@@ -1,6 +1,9 @@
 """Shared storage for explicitly generated candidate patterns."""
 
 
+from PAMI._miningTimeout import MiningTimeoutMixin
+
+
 _atoms = frozenset((str, int, float, bool, bytes, type(None)))
 
 
@@ -23,7 +26,7 @@ def _freeze(pattern):
     return pattern
 
 
-class CandidatePatternsMixin:
+class CandidatePatternsMixin(MiningTimeoutMixin):
     """Keep the distinct explicit candidates from the most recent mining run."""
 
     def _resetCandidatePatterns(self):

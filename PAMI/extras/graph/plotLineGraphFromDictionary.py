@@ -61,7 +61,7 @@ class plotLineGraphFromDictionary:
     """
 
     def __init__(self, data: dict, end: int = 100, start: int = 0, title: str = '', xlabel: str = '',
-                 ylabel: str = '') -> None:
+                 ylabel: str = '', *, interactive: bool = False, allTicks: bool = False, minSup=None, patternCount=None) -> None:
         """
         :param data: dictionary to plot; keys are x, values are y
         :type data: dict
@@ -75,6 +75,11 @@ class plotLineGraphFromDictionary:
         :type xlabel: str
         :param ylabel: ylabel of graph
         :type ylabel: str
+        :param interactive: Display a graph with hover and zoom in notebooks.
+            Use ``obj.save("graph.html")`` to share the interactive graph.
+        :param minSup: Optional mining threshold to display in the interactive tooltip.
+        :param patternCount: Optional number of patterns found in the same mining run.
+        :param allTicks: Label every x value.
         :return: None
         """
         if not isinstance(data, dict):
@@ -95,12 +100,59 @@ class plotLineGraphFromDictionary:
         last = int(len(items) * end / 100)
         self.x = positions[first:last]
         self.y = [v for _, v in items[first:last]]
+        xlabel = xlabel if xlabel or numericKeys else 'rank'
+        self.interactive = interactive
+        if interactive:
+            import plotly.graph_objects as go
+
+            hover = (xlabel or 'x') + ': %{x}<br>' + (ylabel or 'y') + ': %{y}'
+            labels = None
+            if patternCount is not None:
+                hover = 'Pattern count: %{meta[1]}<br>' + hover
+            if minSup is not None:
+                hover = 'minSup = %{meta[0]}<br>' + hover
+            elif not numericKeys:
+                labels = [str(k) for k, _ in items[first:last]]
+                hover = 'Item: %{text}<br>' + hover
+            self.figure = go.Figure(go.Scatter(
+                x=self.x, y=self.y, text=labels, meta=[minSup, patternCount], mode='lines+markers',
+                marker_size=4, hovertemplate=hover + '<extra></extra>'))
+            self.figure.update_layout(
+                title=title, xaxis_title=xlabel, yaxis_title=ylabel,
+                template='plotly_white', hovermode='x', hoverdistance=-1,
+                spikedistance=-1)
+            self.figure.update_xaxes(showspikes=True, spikemode='across+marker',
+                                     spikesnap='data', spikethickness=1)
+            if allTicks:
+                self.figure.update_xaxes(tickmode='array', tickvals=self.x)
+            self._displayInNotebook()
+            return
 
         self.figure, self.axes = plt.subplots()
         self.axes.plot(self.x, self.y, marker='.')
         self.axes.set_title(title)
-        self.axes.set_xlabel(xlabel if xlabel or numericKeys else 'rank')
+        self.axes.set_xlabel(xlabel)
         self.axes.set_ylabel(ylabel)
+        if allTicks:
+            self.axes.set_xticks(self.x)
+
+    def _displayInNotebook(self) -> None:
+        """Embed a self-contained plot without requiring a JupyterLab extension."""
+        try:
+            from IPython import get_ipython
+        except ImportError:
+            return
+        if getattr(get_ipython(), 'kernel', None) is None:
+            return
+
+        from html import escape
+        from IPython.display import HTML, display
+
+        chart = self.figure.to_html(full_html=False, default_height='400px',
+                                    config={'displaylogo': False})
+        display(HTML(f'<iframe title="Interactive graph" width="100%" height="410" '
+                     f'style="border:0" sandbox="allow-scripts allow-downloads" '
+                     f'srcdoc="{escape(chart)}"></iframe>'))
 
     def save(self, oFile: str) -> None:
         """
@@ -110,7 +162,12 @@ class plotLineGraphFromDictionary:
         :type oFile: str
         :return: None
         """
-        self.figure.savefig(oFile, bbox_inches='tight')
+        if self.interactive:
+            if not str(oFile).lower().endswith(('.html', '.htm')):
+                raise ValueError("Save interactive graphs as .html or .htm")
+            self.figure.write_html(oFile)
+        else:
+            self.figure.savefig(oFile, bbox_inches='tight')
 
 
 if __name__ == '__main__':

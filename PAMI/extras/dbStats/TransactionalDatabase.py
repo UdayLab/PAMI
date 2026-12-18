@@ -322,7 +322,21 @@ class TransactionalDatabase:
         print(f'Variance in Transaction Sizes : {self.getVarianceTransactionLength()}')
         print(f'Sparsity : {self.getSparsity()}')
   
-    def plotGraphs(self, allTicks: bool = False) -> None:
+    def plotGraphs(self, allTicks: bool = False, *, interactive: bool = False, minSup=None, patternCount=None) -> None:
+        """Use interactive=True for embedded notebook graphs with a hover guide."""
+        if interactive:
+            from PAMI.extras.graph.plotLineGraphFromDictionary import plotLineGraphFromDictionary
+
+            frequencies = self.getSortedListOfItemFrequencies()
+            plotLineGraphFromDictionary(
+                frequencies, title='Item frequency', xlabel='Item rank',
+                ylabel='Frequency', interactive=True, minSup=minSup, patternCount=patternCount)
+            plotLineGraphFromDictionary(
+                self.getTransanctionalLengthDistribution(), title='Transaction length distribution',
+                xlabel='Transaction length', ylabel='Number of transactions',
+                interactive=True, allTicks=allTicks)
+            return
+
         import plotly.express as px
         # itemFrequencies = self.getFrequenciesInRange()
         itemFrequencies = self.getSortedListOfItemFrequencies()

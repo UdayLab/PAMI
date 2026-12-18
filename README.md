@@ -215,6 +215,45 @@ print('Memory (RSS): ' + str(obj.getMemoryRSS()))
 print('Memory (USS): ' + str(obj.getMemoryUSS()))
 ```
 
+Every mining run has a **45-minute wall-clock timeout**, regardless of minimum support.
+Supply `timeout` in seconds when creating a miner, or override it for one call.
+Use `None` to disable the limit.
+
+```python
+obj = alg.FPGrowth(fileURL, minSup, timeout=600)  # 10 minutes per run
+obj.mine()
+obj.mine(timeout=120)  # 2 minutes for this call
+obj.mine(timeout=None)  # unlimited for this call
+```
+
+An expired Python call raises `TimeoutError`. Discard partial results from that
+run. In-process interruption of native calls can be delayed until Python regains
+control. Background threads and remote jobs can have their own lifetimes.
+
+For a hard cutoff on the local miner process, use the command below with the
+miner's usual positional arguments. It exits with code 124 on timeout.
+Omit `--timeout` for 45 minutes, or use `--timeout none` to disable it.
+
+```shell
+python -m PAMI --timeout 600 PAMI.frequentPattern.basic.Apriori input.txt output.txt 5
+```
+
+Use `memoryLimitMB` to stop a run when the miner process exceeds a resident
+memory (RSS) limit, measured in MiB. It defaults to `None` (unlimited).
+Set it on the constructor or override it for one call:
+
+```python
+obj.mine(memoryLimitMB=2048)  # 2 GiB for the whole Python process
+obj.mine(memoryLimitMB=None)  # disable the memory limit for this run
+```
+
+The Python API checks RSS at entry, periodically during mining, and on return.
+If the limit is exceeded, it raises `MemoryError`. Sampling can miss brief
+peaks, and in-process checks can be delayed during native calls. GPU memory
+and separate worker processes are outside this limit. The CLI option
+`--memory-limit-mb 2048` monitors the miner from a separate process and exits
+with code 125 when it detects an overrun.
+
 Use `obj.getCandidatePatterns()` to retrieve distinct explicit candidates, and
 `len(obj.getCandidatePatterns())` to count them. This includes rejected candidates
 from the latest run and requires additional memory. Algorithms without explicit

@@ -76,7 +76,15 @@ class graphDatabase:
         print(f'total_unique_vertex_labels: {total_unique_vertex_labels}')
         print(f'total_unique_edge_labels: {total_unique_edge_labels}')
 
-    def plotNodeDistribution(self):
+    def plotNodeDistribution(self, *, interactive=False):
+        if interactive:
+            import plotly.express as px
+
+            counts = self.nodes_per_graph
+            px.histogram(x=counts, nbins=max(20, len(set(counts))),
+                         labels={'x': 'Number of nodes'},
+                         title='Distribution of nodes per graph').show()
+            return
         
         plt.figure(figsize=(6, 4))
         plt.hist(self.nodes_per_graph, bins=max(20, len(set(self.nodes_per_graph))), edgecolor='black')
@@ -86,7 +94,15 @@ class graphDatabase:
         plt.tight_layout()
         plt.show()
 
-    def plotEdgeDistribution(self):
+    def plotEdgeDistribution(self, *, interactive=False):
+        if interactive:
+            import plotly.express as px
+
+            counts = self.edges_per_graph
+            px.histogram(x=counts, nbins=max(20, len(set(counts))),
+                         labels={'x': 'Number of edges'},
+                         title='Distribution of edges per graph').show()
+            return
         
         plt.figure(figsize=(6, 4))
         plt.hist(self.edges_per_graph, bins=max(20, len(set(self.edges_per_graph))), edgecolor='black')

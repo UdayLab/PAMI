@@ -7,7 +7,7 @@ class graphDatabase:
     def __init__(self, iFile) ->  None:
         self.iFile = iFile
 
-    def plot(self):
+    def plot(self, *, interactive=False):
         with open(self.iFile, 'r') as file:
             lines = file.readlines()
 
@@ -34,6 +34,36 @@ class graphDatabase:
 
         if current_graph is not None:
             graphs.append((current_graph, vertex_labels, edge_labels))
+
+        if interactive:
+            import plotly.graph_objects as go
+
+            for i, (graph, vertex_labels, edge_labels) in enumerate(graphs, start=1):
+                positions = nx.spring_layout(graph, seed=42)
+                fig = go.Figure()
+                edge_x, edge_y = [], []
+                mid_x, mid_y, labels = [], [], []
+                for (u, v), label in edge_labels.items():
+                    x0, y0 = positions[u]
+                    x1, y1 = positions[v]
+                    edge_x.extend([x0, x1, None])
+                    edge_y.extend([y0, y1, None])
+                    mid_x.append((x0 + x1) / 2)
+                    mid_y.append((y0 + y1) / 2)
+                    labels.append(label)
+                fig.add_scatter(x=edge_x, y=edge_y, mode='lines', hoverinfo='skip')
+                fig.add_scatter(x=mid_x, y=mid_y, mode='text', text=labels,
+                                hovertemplate='Edge: %{text}<extra></extra>')
+                fig.add_scatter(x=[positions[v][0] for v in graph],
+                                y=[positions[v][1] for v in graph], customdata=list(graph),
+                                text=[vertex_labels.get(v, str(v)) for v in graph],
+                                mode='markers+text', textposition='top center',
+                                hovertemplate='Vertex %{customdata}: %{text}<extra></extra>')
+                fig.update_layout(title=f'Frequent Subgraph {i}', showlegend=False)
+                fig.update_xaxes(visible=False)
+                fig.update_yaxes(visible=False, scaleanchor='x')
+                fig.show()
+            return
 
         n_rows = int(len(graphs) ** 0.5)
         n_cols = (len(graphs) // n_rows) + (len(graphs) % n_rows > 0)
