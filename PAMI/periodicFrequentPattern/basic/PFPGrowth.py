@@ -244,31 +244,15 @@ class PFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         :return: None
         """
         self._Database = []
-        if isinstance(self._iFile, _ab._pd.DataFrame):
-            data, ts = [], []
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'TS' in i:
-                ts = self._iFile['TS'].tolist()
-            if 'Transactions' in i:
-                data = self._iFile['Transactions'].tolist()
-            for i in range(len(data)):
-                if data[i]:
-                    tr = [str(ts[i])] + [x for x in data[i].split(self._sep)]
-                    self._Database.append(tr)
-                else:
-                    self._Database.append([str(ts[i])])
-
-        if isinstance(self._iFile, str):
-            if _ab._validators.url(self._iFile):
+        if isinstance(self._iFile, (str, _ab._pd.DataFrame)):
+            if isinstance(self._iFile, str) and _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line.strip()
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._sep)]
                     temp = [x for x in temp if x]
-                    if temp:                      # a blank line is not a transaction
+                    if temp:
                         self._Database.append(temp)
             else:
                 try:
@@ -277,7 +261,7 @@ class PFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                             line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
-                            if temp:              # a blank line is not a transaction
+                            if temp:
                                 self._Database.append(temp)
                 except IOError:
                     print("File Not Found")
@@ -476,12 +460,9 @@ class PFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._creatingItemSets()
         self._minSup = self._convert(self._minSupInput)
         self._maxPer = self._convert(self._maxPerInput)
-        # the database ends at its last timestamp, not at its number of transactions: timestamps can have gaps
-        lastTS = max((int(line[0]) for line in self._Database if line), default=0)
-        _minSup, _maxPer, _lno = self._minSup, self._maxPer, lastTS
-        if self._minSup > len(self._Database):
-            raise Exception("Please enter the minSup in range between 0 to 1")
-        
+        # the periodicity of a pattern ends at the last timestamp of the database, not at the number of rows
+        _minSup, _maxPer = self._minSup, self._maxPer
+        _lno = max((int(line[0]) for line in self._Database if line), default=0)
 
         items = {}
 

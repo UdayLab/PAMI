@@ -236,21 +236,15 @@ class _Tree(object):
         :return: support, periodicity
         """
 
-        #global _maxPer, _lno,_period,_periodicSupport
+        # partial periodic model (Saideep et al., ICDMW 2019): the periodic support is the number of gaps
+        # between consecutive timestamps of the pattern that are at most period; every row is one transaction,
+        # so two rows sharing a timestamp give a gap of 0
         timeStamps.sort()
-        cur = 0
-        per = list()
         sup = 0
-        for j in range(len(timeStamps)):
-            timedif=timeStamps[j] - cur
-            per.append(timedif)
-            cur = timeStamps[j]
-            if _period>=timedif:
+        for j in range(1, len(timeStamps)):
+            if timeStamps[j] - timeStamps[j - 1] <= _period:
                 sup += 1
-        per.append(_lno - cur)
-        if len(per) == 0:
-            return [0, 0]
-        return [sup, max(per)]
+        return [sup]
 
     def conditionalDatabases(self, conditionalPatterns, conditionalTimeStamps):
         """
@@ -276,7 +270,7 @@ class _Tree(object):
         updatedDictionary = {}
         for m in data1:
             updatedDictionary[m] = self.getSupportAndPeriod(data1[m])
-        updatedDictionary = {k: v for k, v in updatedDictionary.items() if v[0] >= _periodicSupport and v[1] <= _period}
+        updatedDictionary = {k: v for k, v in updatedDictionary.items() if v[0] >= _periodicSupport}
         count = 0
         for p in conditionalPatterns:
             p1 = [v for v in p if v in updatedDictionary]
@@ -473,22 +467,8 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         Storing the complete transactions of the database/input file in a database variable
         """
         self._Database = []
-        if isinstance(self._iFile, _ab._pd.DataFrame):
-            data, ts = [], []
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'TS' in i:
-                ts = self._iFile['TS'].tolist()
-            if 'Transactions' in i:
-                data = self._iFile['Transactions'].tolist()
-            for i in range(len(data)):
-                tr = [ts[i][0]]
-                tr = tr + data[i]
-                self._Database.append(tr)
-
-        if isinstance(self._iFile, str):
-            if _ab._validators.url(self._iFile):
+        if isinstance(self._iFile, (str, _ab._pd.DataFrame)):
+            if isinstance(self._iFile, str) and _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line.strip()
@@ -516,19 +496,13 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         :returns: return the one-length periodic frequent patterns
         """
         global _periodicSupport,_period
-        data = {}
+        timeStamps = {}
         for tr in self._Database:
-            for i in range(1, len(tr)):
-                if tr[i] not in data:
-                    data[tr[i]] = [int(tr[0]), int(tr[0]), 1]
-                else:
-                    data[tr[i]][0] = max(data[tr[i]][0], (int(tr[0]) - data[tr[i]][1]))
-                    data[tr[i]][1] = int(tr[0])
-                    if _period>=int(tr[0]) - data[tr[i]][1]:
-                        data[tr[i]][2] += 1
-        for key in data:
-            data[key][0] = max(data[key][0], abs(len(self._Database) - data[key][1]))
-        data = {k: [v[2], v[0]] for k, v in data.items() if v[2] >= _periodicSupport}
+            for item in dict.fromkeys(tr[1:]):
+                timeStamps.setdefault(item, []).append(int(tr[0]))
+        self._recordCandidates((self._changeDic[item],) for item in timeStamps)
+        data = {k: _Tree.getSupportAndPeriod(v) for k, v in timeStamps.items()}
+        data = {k: v for k, v in data.items() if v[0] >= _periodicSupport}
         pfList = [k for k, v in sorted(data.items(), key=lambda x: (x[1][0], x[0]), reverse=True)]
         self._rank = dict([(index, item) for (item, index) in enumerate(pfList)])
         return data, pfList
@@ -632,37 +606,7 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         Mining process will start from this function
         """
 
-        #global _minSup, _maxPer, _lno,_period,_periodicSupport
-        self._resetCandidatePatterns()
-        self._startTime = _ab._time.time()
-        if self._iFile is None:
-            raise Exception("Please enter the file path or file name:")
-        if self._periodicSupport is None:
-            raise Exception("Please enter the Periodic Support")
-        self._creatingItemSets()
-        changeDic = self._convertNumber()
-        self._periodicSupport = self._convert(self._periodicSupport)
-        self._period = self._convert(self._period)
-        _periodicSupport, _period, _lno = self._periodicSupport, self._period, len(self._Database)
-        if self._periodicSupport > len(self._Database):
-            raise Exception("Please enter the minSup in range between 0 to 1")
-
-        generatedItems, pfList = self._periodicFrequentOneItem()
-        updatedDatabases = self._updateDatabases(generatedItems)
-        self._rankedUp={y:x for x, y in self._rank.items()}
-        info = {self._rank[k]: v for k, v in generatedItems.items()}
-        Tree = self._buildTree(updatedDatabases, info)
-        patterns = Tree.generatePatterns([])
-
-        self._finalPatterns = {}
-        self._finalPatterns={self._savePeriodic(i[0],changeDic):i[1]for i in patterns}
-        self._endTime = _ab._time.time()
-        process = _ab._psutil.Process(_ab._os.getpid())
-        self._memoryUSS = float()
-        self._memoryRSS = float()
-        self._memoryUSS = process.memory_full_info().uss
-        self._memoryRSS = process.memory_info().rss
-        print("Periodic Frequent patterns were generated successfully using PPGrowth algorithm ")
+        self.mine()
 
     def mine(self):
         """
@@ -677,12 +621,17 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         if self._periodicSupport is None:
             raise Exception("Please enter the Periodic Support")
         self._creatingItemSets()
+        self._Database = [line for line in self._Database if line]
         changeDic = self._convertNumber()
-        self._periodicSupport = self._convert(self._periodicSupport)
-        self._period = self._convert(self._period)
+        self._changeDic = changeDic
+        # convert from the user's inputs, so that a second mine() gives the same result; a threshold that no
+        # pattern can reach (or an empty database) gives no patterns instead of an exception
+        if not hasattr(self, '_periodicSupportInput'):
+            self._periodicSupportInput, self._periodInput = self._periodicSupport, self._period
+        self._periodicSupport = self._convert(self._periodicSupportInput)
+        self._period = self._convert(self._periodInput)
+        global _periodicSupport, _period, _lno
         _periodicSupport, _period, _lno = self._periodicSupport, self._period, len(self._Database)
-        if self._periodicSupport > len(self._Database):
-            raise Exception("Please enter the minSup in range between 0 to 1")
 
         generatedItems, pfList = self._periodicFrequentOneItem()
         updatedDatabases = self._updateDatabases(generatedItems)
@@ -692,7 +641,7 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         patterns = Tree.generatePatterns([])
 
         self._finalPatterns = {}
-        self._finalPatterns={self._savePeriodic(i[0],changeDic):i[1]for i in patterns}
+        self._finalPatterns={self._savePeriodic(i[0],changeDic):i[1][0] for i in patterns}
         self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
         self._memoryUSS = float()
@@ -739,8 +688,8 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         dataFrame = {}
         data = []
         for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' '), b[0], b[1]])
-            dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
+            data.append([a.replace('\t', ' ').strip(), b])
+        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'periodicSupport'])
         return dataFrame
 
     def save(self, outFile, fileFormat="csv"):
@@ -758,7 +707,7 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         self._oFile = outFile
         writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():
-            s1 = x.strip() + ":" + str(y[0]) + ":" + str(y[1])
+            s1 = x.strip() + ":" + str(y)
             writer.write("%s \n" % s1)
 
     def getPatterns(self):

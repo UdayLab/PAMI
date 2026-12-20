@@ -234,6 +234,7 @@ class SPPEclat(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
         self._minSup = minSup
         self._maxPer = maxPer
         self._maxLa = maxLA
+        self._minSupInput, self._maxPerInput, self._maxLaInput = minSup, maxPer, maxLA
         self._sep = sep
 
     def _creatingItemsets(self):
@@ -241,31 +242,23 @@ class SPPEclat(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
         Storing the complete transactions of the database/input file in a database variable
         """
         self._Database = []
-        if isinstance(self._iFile, _ab._pd.DataFrame):
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                self._Database = self._iFile['Transactions'].tolist()
-            if 'Patterns' in i:
-                self._Database = self._iFile['Patterns'].tolist()
-        if isinstance(self._iFile, str):
-            if _ab._validators.url(self._iFile):
+        if isinstance(self._iFile, (str, _ab._pd.DataFrame)):
+            if isinstance(self._iFile, str) and _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
-                    line.strip()
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._sep)]
                     temp = [x for x in temp if x]
-                    self._Database.append(temp)
+                    if temp:
+                        self._Database.append(temp)
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
-                            line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
-                            self._Database.append(temp)
+                            if temp:
+                                self._Database.append(temp)
                 except IOError:
                     print("File Not Found")
                     quit()
@@ -291,68 +284,68 @@ class SPPEclat(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
 
     def _createSPPList(self):
         """
-        to convert the single length stable periodic patterns
+        To find the stable periodic-frequent items and to mine the longer patterns from them.
+
+        Every line of the database is one transaction: the support of a pattern is its number of transactions and
+        its timestamps are taken with repetition (two transactions at one timestamp give a period of 0). The
+        transactions are numbered in the order of their timestamps, so that the list of the transaction numbers of
+        a pattern, kept in increasing order, gives its timestamps in increasing order.
         """
-        tidLast = {}
-        la = {}
         self._SPPList = {}
-        self._tsList = {}
-        for transaction in self._Database:
-            ts = int(transaction[0])
-            for item in transaction[1:]:
-                if item not in self._SPPList:
-                    la[item] = max(0, ts - self._maxPer)
-                    self._SPPList[item] = [1, la[item]]
-                    self._tsList[item] = [ts]
+        rows = sorted(((int(transaction[0]), transaction[1:]) for transaction in self._Database), key=lambda x: x[0])
+        self._times = [ts for ts, _ in rows]
+        self._last = self._times[-1] if self._times else 0
+        tidList = {}
+        for tid, (ts, items) in enumerate(rows):
+            for item in dict.fromkeys(items):
+                tidList.setdefault(item, []).append(tid)
+        for item, tids in tidList.items():
+            if len(tids) >= self._minSup:
+                la = self._calculateLa(tids)
+                if la <= self._maxLa:
+                    self._SPPList[item] = [len(tids), la]
+        items = sorted(self._SPPList, key=lambda x: self._SPPList[x][0], reverse=True)
+        self._Generation([], [(item, tidList[item]) for item in items])
+
+    def _Generation(self, prefix, candidates):
+        """
+        To generate the patterns using depth-first search over equivalence classes.
+
+        :param prefix: items of the current prefix
+        :param candidates: list of (item, transaction numbers of prefix + item) of the stable periodic-frequent
+                           extensions of the prefix
+        """
+        for i, (item, tids) in enumerate(candidates):
+            pattern = prefix + [item]
+            self._recordCandidate(frozenset(pattern))
+            self._finalPatterns['\t'.join(pattern)] = [len(tids), self._calculateLa(tids)]
+            extensions = []
+            for other, otherTids in candidates[i + 1:]:
+                otherSet = set(otherTids)
+                common = [t for t in tids if t in otherSet]
+                if len(common) >= self._minSup and self._calculateLa(common) <= self._maxLa:
+                    extensions.append((other, common))
                 else:
-                    s = self._SPPList[item][0] + 1
-                    la[item] = max(0, la[item] + ts - tidLast.get(item) - self._maxPer)
-                    self._SPPList[item] = [s, max(la[item], self._SPPList[item][1])]
-                    self._tsList[item].append(ts)
-                tidLast[item] = ts
-            self._last = ts
-        for item in self._SPPList:
-            la[item] = max(0, la[item] + self._last - tidLast[item] - self._maxPer)
-            self._SPPList[item][1] = max(la[item], self._SPPList[item][1])
-        self._SPPList = {k: v for k, v in self._SPPList.items() if v[0] >= self._minSup and v[1] <= self._maxLa}
-        self._SPPList = {k: v for k, v in sorted(self._SPPList.items(), key=lambda x: x[1][0], reverse=True)}
-        self._Generation(list(self._SPPList), set())
+                    self._recordCandidate(frozenset(pattern + [other]))
+            if extensions:
+                self._Generation(pattern, extensions)
 
-    def _Generation(self, GPPFList, CP):
+    def _calculateLa(self, tids):
         """
-        To generate the patterns using depth-first search
+        To calculate the largest lability of a pattern from its transaction numbers (in increasing order)
         """
-        for i in range(len(GPPFList)):
-            item = GPPFList[i]
-            CP1 = CP | {item}
-            self._recordCandidate(frozenset(CP1))
-            if CP != set():
-                self._tsList['\t'.join(CP1)] = list(set(self._tsList['\t'.join(CP)]) & set(self._tsList[item]))
-            la = self._calculateLa(self._tsList['\t'.join(CP1)])
-            support = len(self._tsList['\t'.join(CP1)])
-            if la <= self._maxLa and len(self._tsList['\t'.join(CP1)]) >= self._minSup:
-                #CP = CP1
-                self._finalPatterns['\t'.join(CP1)] = [support, la]
-                if i+1 < len(GPPFList):
-                    self._Generation(GPPFList[i+1:], CP1)
-
-    def _calculateLa(self, tsList):
-        """
-        To calculate the liability of a patterns based on its timestamps
-        """
+        times = self._times
         previous = 0
         la = 0
-        tsList = sorted(tsList)
-        laList = []
-        for ts in tsList:
+        maxla = 0
+        for tid in tids:
+            ts = times[tid]
             la = max(0, la + ts - previous - self._maxPer)
-            laList.append(la)
+            if la > maxla:
+                maxla = la
             previous = ts
-            
         la = max(0, la + self._last - previous - self._maxPer)
-        laList.append(la)
-        maxla = max(laList)
-        return maxla
+        return max(maxla, la)
 
     @deprecated("It is recommended to use mine() instead of mine() for mining process")
     def startMine(self):
@@ -369,12 +362,12 @@ class SPPEclat(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
         self._creatingItemsets()
-        self._minSup = self._convert(self._minSup)
-        self._maxPer = self._convert(self._maxPer)
-        self._maxLa = self._convert(self._maxLa)
+        self._minSup = self._convert(self._minSupInput)
+        self._maxPer = self._convert(self._maxPerInput)
+        self._maxLa = self._convert(self._maxLaInput)
         self._finalPatterns = {}
-        #print(self._minSup, self._maxPer, self._maxLa)
         self._createSPPList()
+        self._times = []
         self._endTime = _ab._time.time()
         self._memoryUSS = float()
         self._memoryRSS = float()
@@ -424,10 +417,10 @@ class SPPEclat(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = x.strip() + ":" + str(y[0]) + ":" + str(y[1])
-            writer.write("%s \n" % s1)
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self._finalPatterns.items():
+                s1 = x.strip() + ":" + str(y[0]) + ":" + str(y[1])
+                writer.write("%s \n" % s1)
 
     def getPatternsAsDataFrame(self):
         """
@@ -441,7 +434,7 @@ class SPPEclat(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
         data = []
         for a, b in self._finalPatterns.items():
             data.append([a.replace('\t', ' '), b[0], b[1]])
-            dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
+        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
         return dataFrame
 
     def getMemoryRSS(self):

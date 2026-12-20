@@ -67,6 +67,81 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
 
+def _rowsOfBits(bits: int) -> List[int]:
+    """
+    Row indexes, in increasing order, of the set bits of a bit vector (bit r stands for row r of the database).
+    """
+    s = bin(bits)[:1:-1]
+    rows = []
+    i = s.find('1')
+    while i != -1:
+        rows.append(i)
+        i = s.find('1', i + 1)
+    return rows
+
+
+def _bitsOfRows(rows: List[int], size: int) -> int:
+    """
+    Bit vector of a list of row indexes.
+    """
+    vector = bytearray((size + 7) // 8)
+    for r in rows:
+        vector[r >> 3] |= 1 << (r & 7)
+    return int.from_bytes(bytes(vector), 'little')
+
+
+def _periodicTimeIntervals(stamps: List[int], tsMax: int, maxPer: float, maxSoPer: float, minDur: float) -> Set[Tuple[int, int]]:
+    """
+    Periodic time-intervals (PTL) of a pattern from its timestamps (Fournier-Viger et al., Information Sciences 2020).
+
+    stamps are the timestamps of the transactions that contain the pattern, in increasing order and with repetition
+    (two transactions with the same timestamp give a period of 0). An interval opens at ts_{k-1} when the period
+    ts_k - ts_{k-1} is at most maxPer; while it is open the spillover is soPer = max(0, soPer + per - maxPer). When
+    soPer exceeds maxSoPer, the interval closes at the last occurrence before that period. The period from the last
+    occurrence to the last timestamp of the database (tsMax) is processed the same way, and an interval that is
+    still open after it ends at tsMax. An interval is kept if its end minus its start is at least minDur; the
+    reported end is the end used for this duration test.
+
+    As in the earlier PAMI implementations, soPer is set to maxSoPer when an interval opens (before the opening
+    period is added), so the spillover a pattern can absorb is built up by periods shorter than maxPer.
+    """
+    PTL = set()
+    if not stamps:
+        return PTL
+    start = None
+    soPer = 0
+    tsPre = stamps[0]
+    for ts in stamps[1:]:
+        per = ts - tsPre
+        if start is None:
+            if per > maxPer:
+                tsPre = ts
+                continue
+            start = tsPre
+            soPer = maxSoPer
+        soPer = max(0, soPer + per - maxPer)
+        if soPer > maxSoPer:
+            if tsPre - start >= minDur:
+                PTL.add((start, tsPre))
+            start = None
+        tsPre = ts
+    if start is not None:
+        soPer = max(0, soPer + tsMax - tsPre - maxPer)
+        if soPer > maxSoPer:
+            if tsPre - start >= minDur:
+                PTL.add((start, tsPre))
+        elif tsMax - start >= minDur:
+            PTL.add((start, tsMax))
+    return PTL
+
+
+def _patternItems(pattern: Union[Tuple[str, ...], str]) -> List[str]:
+    """
+    Items of a pattern key (a single item is stored as a string, an itemset as a tuple).
+    """
+    return [pattern] if isinstance(pattern, str) else list(pattern)
+
+
 class LPPMDepth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
 
     """
@@ -205,14 +280,13 @@ class LPPMDepth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
     _localPeriodicPatterns__maxPer = str()
     _localPeriodicPatterns__maxSoPer = str()
     _localPeriodicPatterns__minDur = str()
-    __tsmin = 0
-    __tsmax = 0
+    __tsMax = 0
     _localPeriodicPatterns__startTime = float()
     _localPeriodicPatterns__endTime = float()
     _localPeriodicPatterns__memoryUSS = float()
     _localPeriodicPatterns__memoryRSS = float()
     _localPeriodicPatterns__finalPatterns = {}
-    __tsList = {}
+    __times = []
     _localPeriodicPatterns__sep = ' '
     __Database = []
 
@@ -221,261 +295,164 @@ class LPPMDepth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
         Storing the complete transactions of the database/input file in a database variable
         """
         self.__Database = []
-        if isinstance(self._localPeriodicPatterns__iFile, _ab._pd.DataFrame):
-            if self._localPeriodicPatterns__iFile.empty:
-                print("its empty..")
-            i = self._localPeriodicPatterns__iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                self.__Database = self._localPeriodicPatterns__iFile['Transactions'].tolist()
-            if 'Patterns' in i:
-                self.__Database = self._localPeriodicPatterns__iFile['Patterns'].tolist()
+        if isinstance(self._localPeriodicPatterns__iFile, str) and _ab._validators.url(self._localPeriodicPatterns__iFile):
+            data = _dbIO.openUrl(self._localPeriodicPatterns__iFile, self._localPeriodicPatterns__sep)
+            for line in data:
+                line.strip()
+                line = line.decode("utf-8")
+                temp = [i.rstrip() for i in line.split(self._localPeriodicPatterns__sep)]
+                temp = [x for x in temp if x]
+                self.__Database.append(temp)
+        else:
+            try:
+                with _dbIO.openDatabase(self._localPeriodicPatterns__iFile, self._localPeriodicPatterns__sep) as f:
+                    for line in f:
+                        line.strip()
+                        temp = [i.rstrip() for i in line.split(self._localPeriodicPatterns__sep)]
+                        temp = [x for x in temp if x]
+                        self.__Database.append(temp)
+            except IOError:
+                print("File Not Found")
+                quit()
 
-        if isinstance(self._localPeriodicPatterns__iFile, str):
-            if _ab._validators.url(self._localPeriodicPatterns__iFile):
-                data = _dbIO.openUrl(self._localPeriodicPatterns__iFile, self._localPeriodicPatterns__sep)
-                for line in data:
-                    line.strip()
-                    line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self._localPeriodicPatterns__sep)]
-                    temp = [x for x in temp if x]
-                    self.__Database.append(temp)
-            else:
-                try:
-                    with _dbIO.openDatabase(self._localPeriodicPatterns__iFile, self._localPeriodicPatterns__sep) as f:
-                        for line in f:
-                            line.strip()
-                            temp = [i.rstrip() for i in line.split(self._localPeriodicPatterns__sep)]
-                            temp = [x for x in temp if x]
-                            self.__Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
-
-    def __createTSlist(self) -> None:
-        """
-        Create tsList as bit vector from temporal data.
-        """
-        count = 1
-        bitVector = None
-        for line in self.__Database:
-            bitVector = 0b1 << count
-            bitVector = bitVector | 0b1
-            ts = line[0]
-            for item in line[1:]:
-                if self.__tsList.get(item):
-                    different = abs(bitVector.bit_length() - self.__tsList[item].bit_length())
-                    self.__tsList[item] = self.__tsList[item] << different
-                    self.__tsList[item] = self.__tsList[item] | 0b1
-                else:
-                    self.__tsList[item] = bitVector
-            count += 1
-            self.__tsmax = int(ts)
-        for item in self.__tsList:
-            different = abs(bitVector.bit_length() - self.__tsList[item].bit_length())
-            self.__tsList[item] = self.__tsList[item] << different
-        self._localPeriodicPatterns__maxPer = self.__convert(self._localPeriodicPatterns__maxPer)
-        self._localPeriodicPatterns__maxSoPer = self.__convert(self._localPeriodicPatterns__maxSoPer)
-        self._localPeriodicPatterns__minDur = self.__convert(self._localPeriodicPatterns__minDur)
-
-    def __generateLPP(self) -> None:
-        """
-        Generate local periodic items from bit vector tsList.
-        When finish generating local periodic items, execute mining depth first search.
-        """
-        I = set()
-        self._recordCandidates((item,) for item in self.__tsList)
-        PTL = {}
-        for item in self.__tsList:
-            PTL[item] = set()
-            ts = list(bin(self.__tsList[item]))
-            ts = ts[2:]
-            start = -1
-            currentTs = 1
-            tsPre = ' '
-            soPer = ' '
-            for t in ts[currentTs:]:
-                if t == '0':
-                    currentTs += 1
-                    continue
-                else:
-                    tsPre = currentTs
-                    currentTs += 1
-                    break
-            for t in ts[currentTs:]:
-                if t == '0':
-                    currentTs += 1
-                    continue
-                else:
-                    per = currentTs - tsPre
-                    if per <= self._localPeriodicPatterns__maxPer and start == -1:
-                        start = tsPre
-                        soPer = self._localPeriodicPatterns__maxSoPer
-                    if start != -1:
-                        soPer = max(0, soPer + per - self._localPeriodicPatterns__maxPer)
-                        if soPer > self._localPeriodicPatterns__maxSoPer:
-                            if tsPre - start >= self._localPeriodicPatterns__minDur:
-                                PTL[item].add((start, tsPre))
-                            """else:
-                                bitVector = 0b1 << currentTs
-                                different = abs(self.tsList[item].bit_length() - bitVector.bit_length())
-                                bitVector = bitVector | 0b1
-                                bitVector = bitVector << different
-                                self.tsList[item] = self.tsList[item] | bitVector"""
-                            start = -1
-                    tsPre = currentTs
-                    currentTs += 1
-            if start != -1:
-                soPer = max(0, soPer + self.__tsmax - tsPre - self._localPeriodicPatterns__maxPer)
-                if soPer > self._localPeriodicPatterns__maxSoPer and tsPre - start >= self._localPeriodicPatterns__minDur:
-                    PTL[item].add((start, tsPre))
-                """else:
-                    bitVector = 0b1 << currentTs+1
-                    different = abs(self.tsList[item].bit_length() - bitVector.bit_length())
-                    bitVector = bitVector | 0b1
-                    bitVector = bitVector << different
-                    self.tsList[item] = self.tsList[item] | bitVector"""
-                if soPer <= self._localPeriodicPatterns__maxSoPer and self.__tsmax - start >= self._localPeriodicPatterns__minDur:
-                    PTL[item].add((start, self.__tsmax))
-                """else:
-                    bitVector = 0b1 << currentTs+1
-                    different = abs(self.tsList[item].bit_length() - bitVector.bit_length())
-                    bitVector = bitVector | 0b1
-                    bitVector = bitVector << different
-                    self.tsList[item] = self.tsList[item] | bitVector"""
-            if len(PTL[item]) > 0:
-                I |= {item}
-                self._localPeriodicPatterns__finalPatterns[item] = PTL[item]
-        I = sorted(list(I))
-        # I = set(I)
-        self.__LPPMDepthSearch(I)
-
-    def __calculatePTL(self, tsList: int) -> Set[Tuple[int, int]]:
-        """
-        calculate PTL from tsList as bit vector.
-
-        :param tsList: it is one item's tsList which is used bit vector.
-        :type tsList: int
-        :return: it is PTL of input item.
-        :rtype: set
-        """
-        tsList = list(bin(tsList))
-        tsList = tsList[2:]
-        start = -1
-        currentTs = 1
-        PTL = set()
-        tsPre = ' '
-        soPer = ' '
-        for ts in tsList[currentTs:]:
-            if ts == '0':
-                currentTs += 1
-                continue
-            else:
-                tsPre = currentTs
-                currentTs += 1
-                break
-        for ts in tsList[currentTs:]:
-            if ts == '0':
-                currentTs += 1
-                continue
-            else:
-                per = currentTs - tsPre
-                if per <= self._localPeriodicPatterns__maxPer and start == -1:
-                    start = tsPre
-                    soPer = self._localPeriodicPatterns__maxSoPer
-                if start != -1:
-                    soPer = max(0, soPer + per - self._localPeriodicPatterns__maxPer)
-                    if soPer > self._localPeriodicPatterns__maxSoPer:
-                        if tsPre - start >= self._localPeriodicPatterns__minDur:
-                            PTL.add((start, tsPre))
-                        start = -1
-                tsPre = currentTs
-                currentTs += 1
-        if start != -1:
-            soPer = max(0, soPer + self.__tsmax - tsPre - self._localPeriodicPatterns__maxPer)
-            if soPer > self._localPeriodicPatterns__maxSoPer and tsPre - start >= self._localPeriodicPatterns__minDur:
-                PTL.add((start, tsPre))
-            if soPer <= self._localPeriodicPatterns__maxSoPer and self.__tsmax - start >= self._localPeriodicPatterns__minDur:
-                PTL.add((start, tsPre))
-        return PTL
-
-    def __LPPMDepthSearch(self, extensionsOfP: List[Union[Tuple[str, ...], str]]) -> None:
-        """
-        Mining n-length local periodic pattens from n-1-length patterns by depth first search.
-
-        :param extensionsOfP: it is n-1 length patterns list.
-        :type extensionsOfP: list
-        :return: None
-        """
-        for x in range(len(extensionsOfP)-1):
-            extensionsOfPx = set()
-            for y in range(x+1,len(extensionsOfP)):
-                left = (extensionsOfP[x],) if isinstance(extensionsOfP[x], str) else extensionsOfP[x]
-                right = (extensionsOfP[y],) if isinstance(extensionsOfP[y], str) else extensionsOfP[y]
-                self._recordCandidate(frozenset(left + right))
-                tspxy = self.__tsList[extensionsOfP[x]] & self.__tsList[extensionsOfP[y]]
-                PTL = self.__calculatePTL(tspxy)
-                if len(PTL) > 0:
-                    if type(extensionsOfP[x]) == str:
-                        pattern = (extensionsOfP[x], extensionsOfP[y])
-                        self._localPeriodicPatterns__finalPatterns[pattern] = PTL
-                        self.__tsList[pattern] = tspxy
-                        extensionsOfPx.add(pattern)
-                    else:
-                        px = [item for item in extensionsOfP[x]]
-                        py = [item for item in extensionsOfP[y]]
-                        pattern = set(px + py)
-                        self._localPeriodicPatterns__finalPatterns[tuple(pattern)] = PTL
-                        self.__tsList[tuple(pattern)] = tspxy
-                        extensionsOfPx.add(tuple(pattern))
-            if extensionsOfPx:
-                self.__LPPMDepthSearch(list(extensionsOfPx))
+    def __init__(self, iFile: Any, maxPer: Union[int, float, str], maxSoPer: Union[int, float, str],
+                 minDur: Union[int, float, str], sep: str = '\t') -> None:
+        super().__init__(iFile, maxPer, maxSoPer, minDur, sep)
+        # the user inputs are kept so that every run converts them afresh
+        self._maxPerInput = maxPer
+        self._maxSoPerInput = maxSoPer
+        self._minDurInput = minDur
 
     def __convert(self, value: Union[int, float, str]) -> Union[int, float]:
         """
-        to convert the type of user specified minSup value
+        Converts a user-specified threshold: an int is a count (of time units), a float a fraction of the number of
+        transactions in the database.
 
-        :param value: user specified minSup value
+        :param value: user specified threshold
         :type value: int or float or str
-        :return: converted type
+        :return: converted value
         :rtype: int or float
         """
-        if type(value) is int:
-            value = int(value)
-        if type(value) is float:
-            value = (len(self.__Database) * value)
         if type(value) is str:
-            if '.' in value:
-                value = float(value)
-                value = (len(self.__Database) * value)
-            else:
-                value = int(value)
+            value = float(value) if '.' in value else int(value)
+        if type(value) is float:
+            value = len(self.__times) * value
         return value
+
+    def __createTimeline(self) -> Dict[str, List[int]]:
+        """
+        Reads the timestamp of every transaction (rows are ordered by timestamp, a timestamp may repeat), the last
+        timestamp of the database (tsMax), the converted thresholds, and the rows that contain each item.
+
+        :return: the row indexes of each item
+        :rtype: dict
+        """
+        rows = []
+        for line in self.__Database:
+            if line:
+                rows.append((int(line[0]), line[1:]))
+        rows.sort(key=lambda row: row[0])
+        self.__times = [ts for ts, _ in rows]
+        self.__tsMax = self.__times[-1] if self.__times else 0
+        self._localPeriodicPatterns__maxPer = self.__convert(getattr(self, '_maxPerInput', self._localPeriodicPatterns__maxPer))
+        self._localPeriodicPatterns__maxSoPer = self.__convert(getattr(self, '_maxSoPerInput', self._localPeriodicPatterns__maxSoPer))
+        self._localPeriodicPatterns__minDur = self.__convert(getattr(self, '_minDurInput', self._localPeriodicPatterns__minDur))
+        itemRows = {}
+        for r, (_, items) in enumerate(rows):
+            for item in items:
+                tids = itemRows.setdefault(item, [])
+                if not tids or tids[-1] != r:
+                    tids.append(r)
+        return itemRows
+
+    def __calculatePTL(self, rows: List[int]) -> Set[Tuple[int, int]]:
+        """
+        Periodic time-intervals of a pattern from the (increasing) row indexes of the transactions that contain it.
+
+        :param rows: row indexes
+        :type rows: list
+        :return: PTL
+        :rtype: set
+        """
+        times = self.__times
+        return _periodicTimeIntervals([times[r] for r in rows], self.__tsMax, self._localPeriodicPatterns__maxPer,
+                                      self._localPeriodicPatterns__maxSoPer, self._localPeriodicPatterns__minDur)
+
+    def __search(self, itemRows: Dict[str, List[int]]) -> None:
+        """
+        Finds the local periodic items and grows them into itemsets by intersecting bit vectors of rows
+        (bit r stands for row r, whose timestamp is looked up to compute the periodic time-intervals).
+
+        :param itemRows: row indexes of each item
+        :type itemRows: dict
+        """
+        self._recordCandidates((item,) for item in itemRows)
+        size = len(self.__times)
+        members = []
+        for item in sorted(itemRows):
+            PTL = self.__calculatePTL(itemRows[item])
+            if PTL:
+                self._localPeriodicPatterns__finalPatterns[item] = PTL
+                members.append((item, _bitsOfRows(itemRows[item], size)))
+        if len(members) > 1:
+            self.__LPPMDepthSearch((), members)
+
+    def __extend(self, pattern: Tuple[str, ...], bits: int, others: List[Tuple[str, int]]) -> List[Tuple[str, int]]:
+        """
+        Extends a local periodic pattern by each of the later items of its equivalence class.
+
+        :param pattern: local periodic pattern
+        :param bits: bit vector of the rows that contain the pattern
+        :param others: (item, bit vector of the rows of the prefix of pattern and the item) for the later items
+        :return: (item, bit vector) of the items whose extension is a local periodic pattern
+        """
+        extensions = []
+        for item, other in others:
+            candidate = pattern + (item,)
+            self._recordCandidate(candidate)
+            both = bits & other
+            if not both:
+                continue
+            PTL = self.__calculatePTL(_rowsOfBits(both))
+            if PTL:
+                self._localPeriodicPatterns__finalPatterns[candidate] = PTL
+                extensions.append((item, both))
+        return extensions
+
+    def __LPPMDepthSearch(self, prefix: Tuple[str, ...], members: List[Tuple[str, int]]) -> None:
+        """
+        Depth-first search: mines every local periodic pattern that extends prefix by items of members.
+
+        :param prefix: local periodic pattern (empty at the start)
+        :param members: (item, bit vector of the rows of prefix and the item) for each item whose extension of prefix
+            is a local periodic pattern, in a fixed order
+        """
+        for i, (item, bits) in enumerate(members):
+            pattern = prefix + (item,)
+            extensions = self.__extend(pattern, bits, members[i + 1:])
+            if len(extensions) > 1:
+                self.__LPPMDepthSearch(pattern, extensions)
 
     @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
     def startMine(self) -> None:
         """
-        Mining process start from here. This function calls createTSlist and generateLPP.
+        Mining process start from here.
         """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self) -> None:
         """
-        Mining process start from here. This function calls createTSlist and generateLPP.
+        Mining process start from here.
         """
         self._resetCandidatePatterns()
         self._localPeriodicPatterns__startTime = _ab._time.time()
         self._localPeriodicPatterns__finalPatterns = {}
         self.__creatingItemSets()
-        self._localPeriodicPatterns__maxPer = self.__convert(self._localPeriodicPatterns__maxPer)
-        self._localPeriodicPatterns__maxSoPer = self.__convert(self._localPeriodicPatterns__maxSoPer)
-        self._localPeriodicPatterns__minDur = self.__convert(self._localPeriodicPatterns__minDur)
-        self.__createTSlist()
-        self.__generateLPP()
+        itemRows = self.__createTimeline()
+        self.__search(itemRows)
         self._localPeriodicPatterns__endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
-        self._localPeriodicPatterns__memoryRSS = float()
-        self._localPeriodicPatterns__memoryUSS = float()
         self._localPeriodicPatterns__memoryUSS = process.memory_full_info().uss
         self._localPeriodicPatterns__memoryRSS = process.memory_info().rss
 
@@ -520,11 +497,8 @@ class LPPMDepth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
         dataFrame = {}
         data = []
         for a, b in self._localPeriodicPatterns__finalPatterns.items():
-            pat = str()
-            for i in a:
-                pat = pat + i + ' '
-            data.append([pat, b])
-            dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'PTL'])
+            data.append([' '.join(_patternItems(a)), b])
+        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'PTL'])
         return dataFrame
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:
@@ -541,16 +515,13 @@ class LPPMDepth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self._localPeriodicPatterns__oFile = outFile
-        writer = open(self._localPeriodicPatterns__oFile, 'w+')
-        for x, y in self._localPeriodicPatterns__finalPatterns.items():
-            pat = str()
-            for i in x:
-                pat = pat + i + '\t'
-            pat = pat + ":"
-            for i in y:
-                pat = pat + str(i) + '\t'
-            patternsAndPTL = pat.strip()
-            writer.write("%s \n" % patternsAndPTL)
+        with open(self._localPeriodicPatterns__oFile, 'w+') as writer:
+            for x, y in self._localPeriodicPatterns__finalPatterns.items():
+                pat = '\t'.join(_patternItems(x)) + '\t:'
+                for i in sorted(y):
+                    pat = pat + str(i) + '\t'
+                patternsAndPTL = pat.strip()
+                writer.write("%s \n" % patternsAndPTL)
 
     def getPatterns(self) -> Dict[Union[Tuple[str, ...], str], Set[Tuple[int, int]]]:
         """
@@ -576,11 +547,11 @@ if __name__ == '__main__':
     _ap = str()
     if len(_ab._sys.argv) == 5 or len(_ab._sys.argv) == 6:
         if len(_ab._sys.argv) == 6:
-            _ap = LPPMDepth(_ab._sys.argv[1], _ab._sys.argv[3], float(_ab._sys.argv[4]), _ab._sys.argv[5])
+            _ap = LPPMDepth(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4], _ab._sys.argv[5])
             _ap.mine()
             _ap.save(_ab._sys.argv[2])
         if len(_ab._sys.argv) == 5:
-            _ap = LPPMDepth(_ab._sys.argv[1], _ab._sys.argv[2], float(_ab._sys.argv[3]), _ab._sys.argv[4])
+            _ap = LPPMDepth(_ab._sys.argv[1], _ab._sys.argv[2], _ab._sys.argv[3], _ab._sys.argv[4])
             _ap.mine()
 
         print("Total number of Local Periodic Patterns:", len(_ap.getPatterns()))

@@ -806,12 +806,18 @@ def openDatabase(iFile, sep='\t'):
     extension) is opened as it is. A parquet, feather, json, jsonl or xlsx file is read completely and is
     presented as the lines of the text format of PAMI, so that the caller reads every format the same way.
 
-    :param iFile: name of the input file
-    :type iFile: str
+    A pandas dataframe is accepted as well and is presented as lines in the same way: a column ``TS`` (or
+    ``ts``, ``timestamp``) is put in front of the items, and the column ``Transactions`` may hold either lists of
+    items or strings of items joined by the separator. Every other column becomes one section of the line.
+
+    :param iFile: name of the input file, or a dataframe
+    :type iFile: str or pd.DataFrame
     :param sep: separator of the values in a line. The default separator is tab space.
     :type sep: str
     :return: a file object that yields the lines of the database
     """
+    if isinstance(iFile, _pd.DataFrame):
+        return _io.StringIO(''.join([line + '\n' for line in _frameToLines(iFile, sep)]))
     fileFormat = getFileFormat(iFile)
     if fileFormat in textFormats:
         return open(iFile, 'r', encoding='utf-8')

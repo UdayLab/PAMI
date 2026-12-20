@@ -490,32 +490,29 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
         """
 
         self._Database = []
-        if isinstance(self._iFile, _ab._pd.DataFrame):
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                self._Database = self._iFile['Transactions'].tolist()
-        if isinstance(self._iFile, str):
-            if _ab._validators.url(self._iFile):
-                data = _dbIO.openUrl(self._iFile, self._sep)
-                for line in data:
-                    line.strip()
-                    line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self._sep)]
-                    temp = [x for x in temp if x]
-                    self._Database.append(temp)
-            else:
-                try:
-                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
-                        for line in f:
-                            line.strip()
-                            temp = [i.rstrip() for i in line.split(self._sep)]
-                            temp = [x for x in temp if x]
-                            self._Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+        if isinstance(self._iFile, str) and _ab._validators.url(self._iFile):
+            data = _dbIO.openUrl(self._iFile, self._sep)
+            for line in data:
+                line.strip()
+                line = line.decode("utf-8")
+                temp = [i.rstrip() for i in line.split(self._sep)]
+                temp = [x for x in temp if x]
+                self._Database.append(temp)
+        else:
+            try:
+                with _dbIO.openDatabase(self._iFile, self._sep) as f:
+                    for line in f:
+                        line.strip()
+                        temp = [i.rstrip() for i in line.split(self._sep)]
+                        temp = [x for x in temp if x]
+                        self._Database.append(temp)
+            except IOError:
+                print("File Not Found")
+                quit()
+        # every line is one transaction: drop the empty lines and the repeated items of a line, and order the
+        # transactions by timestamp (a stable sort keeps the order of the lines that share a timestamp)
+        self._Database = [[row[0]] + list(dict.fromkeys(row[1:])) for row in self._Database if row]
+        self._Database.sort(key=lambda row: int(row[0]))
 
     def _OneItems(self):
         """
@@ -637,13 +634,16 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
         self._creatingItemSets()
-        self._minPS = self._convert(self._minPS)
-        self._maxPer = self._convert(self._maxPer)
-        self._minRec = int(self._minRec)
+        if not hasattr(self, '_inputs'):
+            self._inputs = (self._minPS, self._maxPer, self._minRec)
+        self._minPS = self._convert(self._inputs[0])
+        self._maxPer = self._convert(self._inputs[1])
+        self._minRec = int(self._inputs[2])
         self._finalPatterns = {}
         _maxPer, _minPS, _minRec, _lno = self._maxPer, self._minPS, self._minRec, len(self._Database)
         generatedItems, pfList = self._OneItems()
         updatedDatabases = self._updateDatabases(generatedItems)
+        self._rankedUp = {}
         for x, y in self._rank.items():
             self._rankedUp[y] = x
         info = {self._rank[k]: v for k, v in generatedItems.items()}
@@ -670,13 +670,16 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
         self._creatingItemSets()
-        self._minPS = self._convert(self._minPS)
-        self._maxPer = self._convert(self._maxPer)
-        self._minRec = int(self._minRec)
+        if not hasattr(self, '_inputs'):
+            self._inputs = (self._minPS, self._maxPer, self._minRec)
+        self._minPS = self._convert(self._inputs[0])
+        self._maxPer = self._convert(self._inputs[1])
+        self._minRec = int(self._inputs[2])
         self._finalPatterns = {}
         _maxPer, _minPS, _minRec, _lno = self._maxPer, self._minPS, self._minRec, len(self._Database)
         generatedItems, pfList = self._OneItems()
         updatedDatabases = self._updateDatabases(generatedItems)
+        self._rankedUp = {}
         for x, y in self._rank.items():
             self._rankedUp[y] = x
         info = {self._rank[k]: v for k, v in generatedItems.items()}
@@ -743,7 +746,7 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
                 str1 += '{' + str([z[0], z[1]]) + ' : ' + str(z[2]) + '}'
             str1 += '}'
             data.append([s.replace('\t', ' '), b[1], len(b[0]), str1])
-            dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Recurrance', 'intervals'])
+        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Recurrance', 'intervals'])
         return dataFrame
 
     def save(self, outFile, fileFormat="csv"):

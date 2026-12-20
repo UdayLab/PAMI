@@ -823,7 +823,7 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
             for i in a:
                 s = s + i + " "
             data.append([s, b])
-            dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
+        dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataframe
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:

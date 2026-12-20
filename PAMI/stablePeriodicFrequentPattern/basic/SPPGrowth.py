@@ -441,6 +441,7 @@ class SPPGrowth(CandidatePatternsMixin):
         self._minSup = minSup
         self._maxPer = maxPer
         self._maxLa = maxLa
+        self._minSupInput, self._maxPerInput, self._maxLaInput = minSup, maxPer, maxLa
         self._sep = sep
 
     def _creatingItemSets(self):
@@ -448,22 +449,8 @@ class SPPGrowth(CandidatePatternsMixin):
         Storing the complete transactions of the database/input file in a database variable
         """
         self._Database = []
-        if isinstance(self._iFile, _ab._pd.DataFrame):
-            data, ts = [], []
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'TS' in i:
-                ts = self._iFile['TS'].tolist()
-            if 'Transactions' in i:
-                data = self._iFile['Transactions'].tolist()
-            for i in range(len(data)):
-                tr = [ts[i][0]]
-                tr = tr + data[i]
-                self._Database.append(tr)
-
-        if isinstance(self._iFile, str):
-            if _ab._validators.url(self._iFile):
+        if isinstance(self._iFile, (str, _ab._pd.DataFrame)):
+            if isinstance(self._iFile, str) and _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line.strip()
@@ -482,6 +469,10 @@ class SPPGrowth(CandidatePatternsMixin):
                 except IOError:
                     print("File Not Found")
                     quit()
+        # every line is one transaction: drop the empty lines and the repeated items of a line, and order the
+        # transactions by timestamp (a stable sort keeps the order of the lines that share a timestamp)
+        self._Database = [[row[0]] + list(dict.fromkeys(row[1:])) for row in self._Database if row]
+        self._Database.sort(key=lambda row: int(row[0]))
 
     def _periodicFrequentOneItem(self):
         """
@@ -493,6 +484,7 @@ class SPPGrowth(CandidatePatternsMixin):
         tidLast = {}
         la = {}
         self.SPPList = {}
+        _last = int(self._Database[-1][0]) if self._Database else 0
         for transaction in self._Database:
             ts = int(transaction[0])
             for item in transaction[1:]:
@@ -504,7 +496,6 @@ class SPPGrowth(CandidatePatternsMixin):
                     la[item] = max(0, la[item] + ts - tidLast.get(item) - self._maxPer)
                     self.SPPList[item] = [s, max(la[item], self.SPPList[item][1])]
                 tidLast[item] = ts
-            _last = ts
         for item in self.SPPList:
             la[item] = max(0, la[item] + _last - tidLast[item] - self._maxPer)
             self.SPPList[item][1] = max(la[item], self.SPPList[item][1])
@@ -609,13 +600,11 @@ class SPPGrowth(CandidatePatternsMixin):
         if self._minSup is None:
             raise Exception("Please enter the Minimum Support")
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
-        self._maxPer = self._convert(self._maxPer)
-        self._maxLa = self._convert(self._maxLa)
+        self._minSup = self._convert(self._minSupInput)
+        self._maxPer = self._convert(self._maxPerInput)
+        self._maxLa = self._convert(self._maxLaInput)
         _minSup, _maxPer, _maxLa, _lno = self._minSup, self._maxPer, self._maxLa, len(self._Database)
-        #print(_minSup, _maxPer, _maxLa)
-        if self._minSup > len(self._Database):
-            raise Exception("Please enter the minSup in range between 0 to 1")
+        self._rankedUp = {}
         generatedItems, pfList = self._periodicFrequentOneItem()
         updatedDatabases = self._updateDatabases(generatedItems)
         for x, y in self._rank.items():
@@ -677,7 +666,7 @@ class SPPGrowth(CandidatePatternsMixin):
         data = []
         for a, b in self._finalPatterns.items():
             data.append([a.replace('\t', ' '), b[0], b[1]])
-            dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
+        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
         return dataFrame
 
     def save(self, outFile, fileFormat="csv"):
@@ -693,10 +682,10 @@ class SPPGrowth(CandidatePatternsMixin):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = x.strip() + ":" + str(y[0]) + ":" + str(y[1])
-            writer.write("%s \n" % s1)
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self._finalPatterns.items():
+                s1 = x.strip() + ":" + str(y[0]) + ":" + str(y[1])
+                writer.write("%s \n" % s1)
 
     def getPatterns(self):
         """

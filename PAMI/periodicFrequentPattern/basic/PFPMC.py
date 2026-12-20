@@ -260,23 +260,27 @@ class PFPMC(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     #     return max(diffs) + 1
 
     def _getPeriodic(self, tids: set):
-        tids = list(tids)
-        tids.sort()
+        """
+        Periodicity of a pattern from the rows (transactions) in which it occurs: the largest of its first timestamp,
+        the gaps between its consecutive timestamps (0 for rows sharing a timestamp) and the gap from its last
+        timestamp to the last timestamp of the database. Returns maxPer + 1 as soon as a gap exceeds maxPer.
+        """
+        if not tids:
+            return self._lastTid
+        tids = sorted(self._stamps[r] for r in tids)
         temp = self._maxPer + 1
-        if self._lastTid in tids:
-            tids.remove(self._lastTid)
-        #diffs = []
-        tempPer = 0
-        period = 0
+        period = tids[0]
+        if period > self._maxPer:
+            return temp
         for i in range(len(tids) - 1):
-            if tids[i+1] - tids[i] == 1:
-                tempPer += 1
-            else:
-                period = max(period, tempPer + 1)
+            per = tids[i + 1] - tids[i]
+            if per > period:
+                period = per
                 if period > self._maxPer:
                     return temp
-                tempPer = 0
-
+        period = max(period, self._lastTid - tids[-1])
+        if period > self._maxPer:
+            return temp
         return period
 
     def _convert(self, value) -> float:
@@ -305,31 +309,17 @@ class PFPMC(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         """
         #plist = []
         Database = []
-        if isinstance(self._iFile, _ab._pd.DataFrame):
-            ts, data = [], []
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'TS' in i:
-                ts = self._iFile['TS'].tolist()
-            if 'Transactions' in i:
-                data = self._iFile['Transactions'].tolist()
-            for i in range(len(data)):
-                if data[i]:
-                    tr = [str(ts[i])] + [x for x in data[i].split(self._sep)]
-                    Database.append(tr)
-                else:
-                    Database.append([str(ts[i])])
-                    
-        if isinstance(self._iFile, str):
-            if _ab._validators.url(self._iFile):
+        # a dataframe is read as the lines of a file by _dbIO.openDatabase
+        if isinstance(self._iFile, (str, _ab._pd.DataFrame)):
+            if isinstance(self._iFile, str) and _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line.strip()
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._sep)]
                     temp = [x for x in temp if x]
-                    Database.append(temp)
+                    if temp:
+                        Database.append(temp)
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
@@ -337,39 +327,47 @@ class PFPMC(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                             line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
-                            Database.append(temp)
+                            if temp:
+                                Database.append(temp)
                 except IOError:
                     print("File Not Found")
                     quit()
         #tid = 0
+        self._tidSet = set()
+        self._tids = {}  # {key: pattern, value: set of tids}; the diffset of a pattern is its complement in _tidSet
         itemsets = {}  # {key: item, value: list of tids}
         #periodicHelper = {}  # {key: item, value: [period, last_tid]}
-        for line in Database:
-            tid = int(line[0])
-            self._tidSet.add(tid)
+        # every row is one transaction: tid-sets hold row indexes, so rows sharing a timestamp stay distinct
+        # transactions, support counts rows and the timestamps of a pattern keep their repetitions
+        self._stamps = []
+        for row, line in enumerate(Database):
+            self._stamps.append(int(line[0]))
+            self._tidSet.add(row)
             for item in line[1:]:
                 if item in itemsets:
-                    itemsets[item].add(tid)
+                    itemsets[item].add(row)
                 else:
-                    itemsets[item] = {tid}
+                    itemsets[item] = {row}
 
-        maxNos = [int(x[0]) for x in Database]
-        self._lno = max(maxNos)
+        self._lno = max(self._stamps, default=0)
 
         self._dbSize = len(Database)
-        self._lastTid = max(self._tidSet)
-        self._minSup = self._convert(self._minSup)
-        self._maxPer = self._convert(self._maxPer)
+        self._lastTid = self._lno
+        self._minSup = self._convert(self._minSupInput)
+        self._maxPer = self._convert(self._maxPerInput)
         del Database
         candidates = []
         self._recordCandidates((item,) for item in itemsets)
         for item, tids in itemsets.items():
-            diff = self._tidSet.difference(tids)
-            per = self._getPeriodic(diff)
             sup = len(tids)
-            if sup >= self._minSup and per <= self._maxPer:
+            if sup < self._minSup:
+                continue
+            per = self._getPeriodic(tids)
+            if per <= self._maxPer:
+                diff = {self._stamps[r] for r in self._tidSet.difference(tids)}
                 candidates.append(item)
                 self._finalPatterns[item] = [sup, per, diff]
+                self._tids[item] = tids
         return candidates
 
     def _generateDiffsetEclat(self, candidates: list) -> None:
@@ -382,13 +380,18 @@ class PFPMC(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                 i2_list = item2.split()
                 if i1_list[:-1] == i2_list[:-1]:
                     self._recordCandidate(tuple(i1_list + [i2_list[-1]]))
-                    union_DiffSet = self._finalPatterns[item2][2].union(self._finalPatterns[item1][2])
-                    sorted(union_DiffSet)
-                    union_supp = self._dbSize - len(union_DiffSet)
-                    period = self._getPeriodic(union_DiffSet)
-                    if union_supp >= self._minSup and period <= self._maxPer:
+                    # diff(item1) | diff(item2) is the complement of tids(item1) & tids(item2); joining the
+                    # (small) tidsets avoids building a near-database-sized diffset for every candidate
+                    tids = self._tids[item1] & self._tids[item2]
+                    union_supp = len(tids)
+                    if union_supp < self._minSup:
+                        continue
+                    period = self._getPeriodic(tids)
+                    if period <= self._maxPer:
+                        union_DiffSet = {self._stamps[r] for r in self._tidSet.difference(tids)}
                         newKey = item1 + "\t" + i2_list[-1]
                         self._finalPatterns[newKey] = [union_supp, period, union_DiffSet]
+                        self._tids[newKey] = tids
                         new_freqList.append(newKey)
                 else:
                     break
@@ -407,6 +410,7 @@ class PFPMC(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._finalPatterns = {}
         frequentSets = self._creatingOneItemSets()
         self._generateDiffsetEclat(frequentSets)
+        self._tids = {}
         self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
         self._memoryRSS = float()
@@ -477,7 +481,7 @@ class PFPMC(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         data = []
         for a, b in self._finalPatterns.items():
             data.append([a, b[0], b[1]])
-            dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
+        dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
         return dataframe
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:

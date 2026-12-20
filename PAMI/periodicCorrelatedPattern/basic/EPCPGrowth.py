@@ -255,6 +255,7 @@ class _Tree(object):
             per.append(timeStamps[j] - cur)
             cur = timeStamps[j]
             sup += 1
+        # the last period ends at the last timestamp of the database (_lno holds it), not at the number of rows
         per.append(_lno - cur)
         if len(per) == 0:
             return [0, 0, 0, 0]
@@ -265,7 +266,7 @@ class _Tree(object):
         for i in pattern:
             l1.append(_frequentList[i][1])
         conf = sup/max(l)
-        perConf = max(per)/min(l1)
+        perConf = max(per)/min(l1) if min(l1) > 0 else float('inf')
         #print(pattern, timeStamps, l, l1, sup, max(per), conf, perConf)
         return [sup, max(per), conf, perConf]
 
@@ -478,27 +479,17 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
     _rankedUp = {}
     _lno = 0
 
+    def __init__(self, iFile, minSup, minAllConf, maxPer, maxPerAllConf, sep='\t'):
+        super().__init__(iFile, minSup, minAllConf, maxPer, maxPerAllConf, sep)
+        self._minSupInput, self._maxPerInput = minSup, maxPer
+
     def _creatingItemSets(self) -> None:
         """
         Storing the complete transactions of the database/input file in a database variable
         """
         self._Database = []
-        if isinstance(self._iFile, _ab._pd.DataFrame):
-            data, ts = [], []
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'TS' in i:
-                ts = self._iFile['TS'].tolist()
-            if 'Transactions' in i:
-                data = self._iFile['Transactions'].tolist()
-            for i in range(len(data)):
-                tr = [ts[i][0]]
-                tr = tr + data[i]
-                self._Database.append(tr)
-
-        if isinstance(self._iFile, str):
-            if _ab._validators.url(self._iFile):
+        if isinstance(self._iFile, (str, _ab._pd.DataFrame)):
+            if isinstance(self._iFile, str) and _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line.strip()
@@ -517,6 +508,10 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
                 except IOError:
                     print("File Not Found")
                     quit()
+        # every line is one transaction: drop the empty lines and the repeated items of a line, and order the
+        # transactions by timestamp (a stable sort keeps the order of the lines that share a timestamp)
+        self._Database = [[row[0]] + list(dict.fromkeys(row[1:])) for row in self._Database if row]
+        self._Database.sort(key=lambda row: int(row[0]))
 
     def _periodicFrequentOneItem(self) -> tuple:
         """
@@ -536,7 +531,7 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
                     data[tr[i]][1] = int(tr[0])
                     data[tr[i]][2] += 1
         for key in data:
-            data[key][0] = max(data[key][0], abs(len(self._Database) - data[key][1]))
+            data[key][0] = max(data[key][0], _lno - data[key][1])
         data = {k: [v[2], v[0], 1, 1] for k, v in data.items() if v[0] <= self._maxPer and v[2] >= self._minSup}
         pfList = [k for k, v in sorted(data.items(), key=lambda x_: (x_[1][0], x_[0]), reverse=True)]
         self._rank = dict([(index, item) for (item, index) in enumerate(pfList)])
@@ -619,41 +614,7 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
         """
         Mining process will start from this function
         """
-
-        self._resetCandidatePatterns()
-        global _minSup, _maxPer, _minAllConf, _maxPerAllConf, _lno
-        self._startTime = _ab._time.time()
-        if self._iFile is None:
-            raise Exception("Please enter the file path or file name:")
-        if self._minSup is None:
-            raise Exception("Please enter the Minimum Support")
-        self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
-        self._minAllConf = float(self._minAllConf)
-        self._maxPer = self._convert(self._maxPer)
-        self._maxPerAllConf = float(self._maxPerAllConf)
-        _minSup, _minAllConf, _maxPer, _maxPerAllConf, _lno = self._minSup, self._minAllConf,  self._maxPer, self._maxPerAllConf, len(self._Database)
-        #print(_minSup, _minAllConf, _maxPer, _maxPerAllConf)
-        if self._minSup > len(self._Database):
-            raise Exception("Please enter the minSup in range between 0 to 1")
-        generatedItems, pfList = self._periodicFrequentOneItem()
-        updatedDatabases = self._updateDatabases(generatedItems)
-        for x, y in self._rank.items():
-            self._rankedUp[y] = x
-        info = {self._rank[k]: v for k, v in generatedItems.items()}
-        Tree = self._buildTree(updatedDatabases, info)
-        patterns = Tree.generatePatterns([])
-        self._finalPatterns = {}
-        for i in patterns:
-            sample = self._savePeriodic(i[0])
-            self._finalPatterns[sample] = i[1]
-        self._endTime = _ab._time.time()
-        process = _ab._psutil.Process(_ab._os.getpid())
-        self._memoryUSS = float()
-        self._memoryRSS = float()
-        self._memoryUSS = process.memory_full_info().uss
-        self._memoryRSS = process.memory_info().rss
-        print("Correlated Periodic-Frequent patterns were generated successfully using EPCPGrowth algorithm ")
+        self.mine()
 
     def mine(self) -> None:
         """
@@ -668,16 +629,17 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
         if self._minSup is None:
             raise Exception("Please enter the Minimum Support")
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
+        self._minSup = self._convert(self._minSupInput)
         self._minAllConf = float(self._minAllConf)
-        self._maxPer = self._convert(self._maxPer)
+        self._maxPer = self._convert(self._maxPerInput)
         self._maxPerAllConf = float(self._maxPerAllConf)
-        _minSup, _minAllConf, _maxPer, _maxPerAllConf, _lno = self._minSup, self._minAllConf,  self._maxPer, self._maxPerAllConf, len(self._Database)
-        #print(_minSup, _minAllConf, _maxPer, _maxPerAllConf)
-        if self._minSup > len(self._Database):
-            raise Exception("Please enter the minSup in range between 0 to 1")
+        # _lno is the last (largest) timestamp of the database, where the last period of every pattern ends
+        _lno = int(self._Database[-1][0]) if self._Database else 0
+        _minSup, _minAllConf, _maxPer, _maxPerAllConf = self._minSup, self._minAllConf,  self._maxPer, self._maxPerAllConf
+        _frequentList.clear()
         generatedItems, pfList = self._periodicFrequentOneItem()
         updatedDatabases = self._updateDatabases(generatedItems)
+        self._rankedUp = {}
         for x, y in self._rank.items():
             self._rankedUp[y] = x
         info = {self._rank[k]: v for k, v in generatedItems.items()}
@@ -738,7 +700,7 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
         data = []
         for a, b in self._finalPatterns.items():
             data.append([a.replace('\t', ' '), b[0], b[1], b[2], b[3]])
-            dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity', 'allConf', 'maxPerAllConf'])
+        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity', 'allConf', 'maxPerAllConf'])
         return dataFrame
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:
@@ -754,10 +716,10 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = x.strip() + ":" + str(y[0]) + ":" + str(y[1]) + ":" + str(y[2]) + ":" + str(y[3])
-            writer.write("%s \n" % s1)
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self._finalPatterns.items():
+                s1 = x.strip() + ":" + str(y[0]) + ":" + str(y[1]) + ":" + str(y[2]) + ":" + str(y[3])
+                writer.write("%s \n" % s1)
 
     def getPatterns(self) -> dict:
         """ Function to send the set of periodic-frequent patterns after completion of the mining process

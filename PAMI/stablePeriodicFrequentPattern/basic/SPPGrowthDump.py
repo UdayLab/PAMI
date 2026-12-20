@@ -198,12 +198,16 @@ class _Tree:
         global _maxPer, _last
         previous = 0
         la = 0
+        # the lability of a pattern is the largest of its labilities over time, not the last one
+        maxLa = 0
         tsList = sorted(timeStamps)
         for ts in tsList:
             la = max(0, la + ts - previous - _maxPer)
+            maxLa = max(maxLa, la)
             previous = ts
         la = max(0, la + _last - previous - _maxPer)
-        return len(timeStamps), la
+        maxLa = max(maxLa, la)
+        return len(timeStamps), maxLa
 
     def conditionalDatabases(self, conditionalPatterns, conditionalTimeStamps):
         """
@@ -306,8 +310,11 @@ class SPPGrowth(CandidatePatternsMixin):
             if 'Transactions' in i:
                 data = self._iFile['Transactions'].tolist()
             for i in range(len(data)):
-                tr = [ts[i][0]]
-                tr = tr + data[i]
+                # a timestamp is a number (or a list holding it), and a transaction a list of items or a string of
+                # items joined by sep
+                tr = [ts[i][0] if isinstance(ts[i], (list, tuple)) else ts[i]]
+                items = data[i] if isinstance(data[i], (list, tuple)) else str(data[i]).split(self._sep)
+                tr = tr + [str(x) for x in items if str(x)]
                 self._Database.append(tr)
 
         if isinstance(self._iFile, str):
@@ -340,6 +347,8 @@ class SPPGrowth(CandidatePatternsMixin):
         global _last
         tidLast = {}
         la = {}
+        # SPPList is a class attribute: a second run must not start from the items of the first one
+        self.SPPList = {}
         for transaction in self._Database:
             ts = int(transaction[0])
             for item in transaction[1:]:
