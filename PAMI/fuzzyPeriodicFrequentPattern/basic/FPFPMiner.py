@@ -386,7 +386,7 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
             value = (self._dbLen * value)
         if type(value) is str:
             if '.' in value:
-                value = (self._dbLen * value)
+                value = (self._dbLen * float(value))
             else:
                 value = int(value)
         return value
@@ -397,7 +397,7 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
 
         :return: None
         """
-        data, self._transactions, self._fuzzyValues, ts = [], [], [], []
+        data, self._transactions, self._fuzzyValues, self._ts = [], [], [], []
         if isinstance(self._iFile, _ab._pd.DataFrame):
             if self._iFile.empty:
                 print("its empty..")
@@ -456,19 +456,15 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
         Fuzzy periodic Frequent pattern mining process will start from here
         """
         self._resetCandidatePatterns()
-        maxTID = 0
-        lastTIDs = {}
         self._startTime = _ab._time.time()
         self._creatingItemSets()
         self._finalPatterns = {}
-        tid = int()
+        self._mapItemSum, self._itemSetBuffer, self._dbLen = {}, [], 0
+        self._lastTS = max(map(int, self._ts), default=0)
         for line in range(len(self._transactions)):
-            tid = int(self._ts[line])
             self._dbLen += 1
             items = self._transactions[line]
             quantities = self._fuzzyValues[line]
-            if tid < maxTID:
-                maxTID = tid
             for i in range(0, len(items)):
                 item = items[i]
                 if item in self._mapItemSum:
@@ -501,7 +497,6 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
                 k = tuple([item])
                 mapItemsToFFLIST[k] = fUList
                 listOfFFIList.append(fUList)
-                lastTIDs[item] = tid
         listOfFFIList.sort(key=_ab._functools.cmp_to_key(self._compareItems))
         for line in range(len(self._transactions)):
             tid = int(self._ts[line])
@@ -527,16 +522,11 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
                     remainingUtility = remainUtil
                 if mapItemsToFFLIST.get(tuple([pair.item])) is not None:
                     FFListOfItem = mapItemsToFFLIST[tuple([pair.item])]
-                    if len(FFListOfItem.elements) == 0:
-                        element = _Element(tid, pair.quantity, remainingUtility, 0)
-                    else:
-                        if lastTIDs[pair.item] == tid:
-                            element = _Element(tid, pair.quantity, remainingUtility, maxTID - tid)
-                        else:
-                            lastTid = FFListOfItem.elements[-1].tid
-                            curPer = tid - lastTid
-                            element = _Element(tid, pair.quantity, remainingUtility, curPer)
-                    FFListOfItem.addElement(element)
+                    # the first period starts at timestamp 0, as in _construct
+                    lastTid = FFListOfItem.elements[-1].tid if FFListOfItem.elements else 0
+                    FFListOfItem.addElement(_Element(tid, pair.quantity, remainingUtility, tid - lastTid))
+        for fUList in listOfFFIList:
+            self._closePeriods(fUList)
         self._FPFPMining(self._itemSetBuffer, 0, listOfFFIList)
         self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
@@ -544,6 +534,11 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
         self._memoryRSS = float()
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
+
+    def _closePeriods(self, fUList: _FFList) -> None:
+        """Include the period from the last occurrence to the last timestamp of the database."""
+        if fUList.elements:
+            fUList.maxPeriod = max(fUList.maxPeriod, self._lastTS - fUList.elements[-1].tid)
 
     def _FPFPMining(self, prefix, prefixLen, fsFim):
 
@@ -560,15 +555,16 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
         for i in range(0, len(fsFim)):
             X = fsFim[i]
             self._recordCandidate(tuple(prefix[:prefixLen]) + (X.item,))
-            if X.sumLUtil >= self._minSup and X.maxPeriod <= self._maxPer:
-                self._WriteOut(prefix, prefixLen, X.item, X.sumLUtil, X.maxPeriod)
+            if X.sumLUtil < self._minSup or X.maxPeriod > self._maxPer:
+                continue   # no superset can be frequent and periodic
+            self._WriteOut(prefix, prefixLen, X.item, X.sumLUtil, X.maxPeriod)
             if X.sumRUtil >= self._minSup:
                 exULs = []
                 for j in range(i + 1, len(fsFim)):
                     Y = fsFim[j]
                     exULs.append(self._construct(X, Y))
                     self._joinsCnt += 1
-                self._itemSetBuffer.insert(prefixLen, X.item)
+                self._itemSetBuffer[prefixLen:] = [X.item]
                 self._FPFPMining(self._itemSetBuffer, prefixLen + 1, exULs)
 
     def getMemoryUSS(self) -> float:
@@ -619,6 +615,7 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
             eXY = _Element(ex.tid, min([ex.lUtils, ey.lUtils], key=lambda x: float(x)), ey.rUtils, ex.tid - prev)
             pxyUL.addElement(eXY)
             prev = ex.tid
+        self._closePeriods(pxyUL)
         return pxyUL
 
     def _findElementWithTID(self, UList, tid) -> _Element:
@@ -723,27 +720,11 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
 
 
 if __name__ == "__main__":
-    _ap = str()
-    if len(_ab._sys.argv) == 5 or len(_ab._sys.argv) == 6:
-        if len(_ab._sys.argv) == 6:  # to  include a user specified separator
-            _ap = FPFPMiner(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4], _ab._sys.argv[5])
-        if len(_ab._sys.argv) == 5:  # to consider "\t" as a separator
-            _ap = FPFPMiner(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4])
+    _a = _ab._sys.argv
+    if len(_a) in (5, 6):
+        _ap = FPFPMiner(_a[1], float(_a[3]), int(_a[4]), _a[5] if len(_a) == 6 else "\t")
         _ap.mine()
-        _ap.mine()
-        print("Total number of Fuzzy Periodic-Frequent Patterns:", len(_ap.getPatterns()))
-        _ap.save(_ab._sys.argv[2])
-        print("Total Memory in USS:", _ap.getMemoryUSS())
-        print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", _ap.getRuntime())
+        _ap.save(_a[2])
+        _ap.printResults()
     else:
-        _ap = FPFPMiner('sample.txt', 1, 10, ' ')
-        _ap.mine()
-        _ap.mine()
-        print("Total number of Fuzzy Periodic-Frequent Patterns:", len(_ap.getPatterns()))
-        _ap.save('output.txt')
-        print("Total Memory in USS:", _ap.getMemoryUSS())
-        print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", _ap.getRuntime())
-        print("Error! The number of input parameters do not match the total number of parameters provided")
-
+        print("Usage: python3 FPFPMiner.py <inputFile> <outputFile> <minSup> <maxPer> [<sep>]")

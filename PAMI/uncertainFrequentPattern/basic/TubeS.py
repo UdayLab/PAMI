@@ -806,7 +806,7 @@ class TubeS(CandidatePatternsMixin, _fp._frequentPatterns):
         :return: returning frequent patterns
         :rtype: dict
         """
-        return len(self._finalPatterns)
+        return self._finalPatterns
 
     def printResults(self):
         """

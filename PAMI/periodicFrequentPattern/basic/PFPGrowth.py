@@ -306,7 +306,7 @@ class PFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         arr = np.sort(arr)
         arr = np.diff(arr)
 
-        return np.max(arr)
+        return int(np.max(arr))
 
     def _construct(self, items, data, minSup, maxPer, maxTS, patterns):
 
@@ -423,7 +423,7 @@ class PFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             newItemNodes = {}
 
             for transaction, locs in transactions.items():
-                transaction = sorted([item for item in transaction if item in itemLocs], key = lambda x: itemLocs[x], reverse = True)
+                transaction = sorted([item for item in transaction if item in itemLocs], key=lambda x: (-itemLocs[x], x))
                 if len(transaction) < 1:
                     continue
                 currNode = newRoot
@@ -584,7 +584,6 @@ if __name__ == "__main__":
             _ap = PFPGrowth(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4], _ab._sys.argv[5])
         if len(_ab._sys.argv) == 5:
             _ap = PFPGrowth(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4])
-        _ap.mine()
         _ap.mine()
         print("Total number of Periodic-Frequent Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])

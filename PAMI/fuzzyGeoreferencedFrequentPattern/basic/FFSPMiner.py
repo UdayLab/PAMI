@@ -58,6 +58,11 @@ from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 
 
+def _baseItem(label: str) -> str:
+    """The item without its fuzzy label: 'Point(47.75 -15.75).M' -> 'Point(47.75 -15.75)'"""
+    return label.rsplit('.', 1)[0] if '.' in label else label
+
+
 class _FFList:
     """
     A class represent a Fuzzy List of an element
@@ -310,7 +315,7 @@ class FFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         """
         compare = self._mapItemSum[o1.item] - self._mapItemSum[o2.item]
         if compare == 0:
-            return 0
+            return (o1.item > o2.item) - (o1.item < o2.item)   # same order in every transaction
         else:
             return compare
 
@@ -346,9 +351,9 @@ class FFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                 print("its empty..")
             i = self._iFile.columns.values.tolist()
             if 'Transactions' in i:
-                self.transactions = self._iFile['Transactions'].tolist()
+                self._transactions = self._iFile['Transactions'].tolist()
             if 'fuzzyValues' in i:
-                self.fuzzyValues = self._iFile['Utilities'].tolist()
+                self._fuzzyValues = self._iFile['fuzzyValues'].tolist()
 
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
@@ -442,7 +447,10 @@ class FFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         self._startTime = _ab._time.time()
         self._creatingItemSets()
         self._finalPatterns = {}
+        self._mapItemSum, self._itemSetBuffer, self._dbLen = {}, [], 0
+        self._minSup = float(self._minSup)
         self._mapNeighbours()
+        self._mapItemNeighbours = {item: set(n) - {item} for item, n in self._mapItemNeighbours.items()}
         for line in range(len(self._transactions)):
             items = self._transactions[line]
             quantities = self._fuzzyValues[line]
@@ -491,21 +499,18 @@ class FFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                     if pair.quantity > 0:
                         revisedTransaction.append(pair)
             revisedTransaction.sort(key=_ab._functools.cmp_to_key(self._compareItems))
+            later = {}   # item without label -> sum of the memberships that come later in the order
             for i in range(len(revisedTransaction) - 1, -1, -1):
                 pair = revisedTransaction[i]
-                remainUtil = 0
-                for j in range(len(revisedTransaction) - 1, i, -1):
-                    if self._mapItemNeighbours.get(pair.item[0]) is None:
-                        continue
-                    if revisedTransaction[j].item[0] in self._mapItemNeighbours[pair.item[0]]:
-                        remainUtil += revisedTransaction[j].quantity
-                remainingUtility = remainUtil
+                base = _baseItem(pair.item)
+                remainingUtility = sum(later[n] for n in self._mapItemNeighbours.get(base, ()) if n in later)
+                later[base] = later.get(base, 0) + pair.quantity
                 if mapItemsToFFLIST.get(pair.item) is not None:
                     FFListOfItem = mapItemsToFFLIST[pair.item]
                     element = _Element(tid, pair.quantity, remainingUtility)
                     FFListOfItem.addElement(element)
             tid += 1
-        itemNeighbours = list(self._mapItemNeighbours.keys())
+        itemNeighbours = set().union(*self._mapItemNeighbours.values())
         self._FSFIMining(self._itemSetBuffer, 0, listOfFFList, self._minSup, itemNeighbours)
         self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
@@ -532,17 +537,18 @@ class FFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         for i in range(0, len(FSFIM)):
             X = FSFIM[i]
             self._recordCandidate(tuple(prefix[:prefixLen]) + (X.item,))
-            if X.sumIUtil >= minSup:
-                self._WriteOut(prefix, prefixLen, X.item, X.sumIUtil)
-            newNeighbours = self._Intersection(self._mapItemNeighbours.get(X.item[0]), itemNeighbours)
+            if X.sumIUtil < minSup:
+                continue   # no superset can be frequent
+            self._WriteOut(prefix, prefixLen, X.item, X.sumIUtil)
             if X.sumRUtil >= minSup:
+                newNeighbours = self._Intersection(self._mapItemNeighbours.get(_baseItem(X.item)), itemNeighbours)
                 exULs = []
                 for j in range(i + 1, len(FSFIM)):
                     Y = FSFIM[j]
-                    if Y.item[0] in newNeighbours:
+                    if _baseItem(Y.item) in newNeighbours:
                         exULs.append(self._construct(X, Y))
                         self._joinsCnt += 1
-                self._itemSetBuffer.insert(prefixLen, X.item)
+                self._itemSetBuffer[prefixLen:] = [X.item]
                 self._FSFIMining(self._itemSetBuffer, prefixLen + 1, exULs, minSup, newNeighbours)
 
     def _Intersection(self, neighbourX: List, neighbourY: List) -> List:
@@ -556,13 +562,9 @@ class FFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         :return: set of common neighbours of 2 itemSets
         :rtype: set
         """
-        result = []
         if neighbourX is None or neighbourY is None:
-            return result
-        for i in range(0, len(neighbourX)):
-            if neighbourX[i] in neighbourY:
-                result.append(neighbourX[i])
-        return result
+            return set()
+        return neighbourX & neighbourY
 
     def getMemoryUSS(self) -> float:
         """
@@ -712,26 +714,11 @@ class FFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
 
 
 if __name__ == "__main__":
-    _ap = str()
-    if len(_ab._sys.argv) == 5 or len(_ab._sys.argv) == 6:
-        if len(_ab._sys.argv) == 6:
-            _ap = FFSPMiner(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4], _ab._sys.argv[5])
-        if len(_ab._sys.argv) == 5:
-            _ap = FFSPMiner(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4])
+    _a = _ab._sys.argv
+    if len(_a) in (5, 6):
+        _ap = FFSPMiner(_a[1], _a[3], float(_a[4]), _a[5] if len(_a) == 6 else "\t")
         _ap.mine()
-        _ap.mine()
-        print("Total number of Spatial Fuzzy Frequent  Patterns:", len(_ap.getPatterns()))
-        _ap.save(_ab._sys.argv[2])
-        print("Total Memory in USS:", _ap.getMemoryUSS())
-        print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", _ap.getRuntime())
+        _ap.save(_a[2])
+        _ap.printResults()
     else:
-        _ap = FFSPMiner('sample.txt', 'nei.txt', 1, ' ')
-        _ap.mine()
-        _ap.mine()
-        print("Total number of Fuzzy-Frequent Patterns:", len(_ap.getPatterns()))
-        _ap.save('output.txt')
-        print("Total Memory in USS:", _ap.getMemoryUSS())
-        print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", _ap.getRuntime())
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python3 FFSPMiner.py <inputFile> <outputFile> <neighbourFile> <minSup> [<sep>]")
