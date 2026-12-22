@@ -14,6 +14,7 @@
 [![pages-build-deployment](https://github.com/UdayLab/PAMI/actions/workflows/pages/pages-build-deployment/badge.svg)](https://github.com/UdayLab/PAMI/actions/workflows/pages/pages-build-deployment)
 [![Dependabot Updates](https://github.com/UdayLab/PAMI/actions/workflows/dependabot/dependabot-updates/badge.svg)](https://github.com/UdayLab/PAMI/actions/workflows/dependabot/dependabot-updates)
 [![CodeQL](https://github.com/UdayLab/PAMI/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/UdayLab/PAMI/actions/workflows/github-code-scanning/codeql)
+[![Datasets DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25510414.svg)](https://doi.org/10.5281/zenodo.25510414)
 
 [Click here for more information](https://pepy.tech/project/pami)
 
@@ -73,6 +74,7 @@ PAttern MIning (PAMI) is a Python library containing several algorithms to disco
 5. Code documentation https://pami-1.readthedocs.io
 
 6. Datasets   https://u-aizu.ac.jp/~udayrage/datasets.html
+   (archived on Zenodo as "PAttern MIning (PAMI) datasets", DOI [10.5281/zenodo.25510414](https://doi.org/10.5281/zenodo.25510414))
 
 7. Discussions on PAMI usage https://github.com/UdayLab/PAMI/discussions
 
