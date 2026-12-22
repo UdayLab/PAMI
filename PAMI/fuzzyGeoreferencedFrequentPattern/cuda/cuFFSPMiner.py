@@ -465,7 +465,7 @@ class cuFFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         data = []
         for a, b in self._finalPatterns.items():
             data.append(["\t".join([x[0] for x in a]), b])
-            dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
+        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataFrame
 
     def save(self, outFile, fileFormat="csv"):

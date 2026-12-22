@@ -716,7 +716,7 @@ class TubeP(CandidatePatternsMixin, _fp._frequentPatterns):
         data = []
         for a, b in self._finalPatterns.items():
             data.append([a.replace('\t', ' '), b])
-            dataframe = _fp._pd.DataFrame(data, columns=['Patterns', 'Support'])
+        dataframe = _fp._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataframe
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:
@@ -737,14 +737,14 @@ class TubeP(CandidatePatternsMixin, _fp._frequentPatterns):
             s1 = x.strip() + ":" + str(y)
             writer.write("%s \n" % s1)
 
-    def getPatterns(self) -> int:
+    def getPatterns(self) -> dict:
         """
         Function to send the set of frequent patterns after completion of the mining process
 
         :return: returning frequent patterns
         :rtype: dict
         """
-        return len(self._finalPatterns)
+        return self._finalPatterns
 
     def printResults(self) -> None:
         """

@@ -61,6 +61,7 @@ from PAMI import _databaseIO as _dbIO
 
 _fp._sys.setrecursionlimit(20000)
 _MIS = {}
+_minMIS = 0
 
 class _Node:
     """
@@ -203,7 +204,8 @@ class _Tree:
                 else:
                     data1[j] = conditionalFreq[i]
         #up_dict = {k: v for k, v in data1.items() if v >= _minSup}
-        up_dict = data1.copy()
+        # prune items whose support is below the smallest MIS: no itemset containing them can be frequent
+        up_dict = {k: v for k, v in data1.items() if v >= _minMIS}
         count = 0
         for p in ConditionalPatterns:
             p1 = [v for v in p if v in up_dict]
@@ -391,13 +393,8 @@ class CFPGrowth(CandidatePatternsMixin, _fp._frequentPatterns):
         """
         self.__Database = []
         if isinstance(self._iFile, _fp._pd.DataFrame):
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                self.__Database = self._iFile['Transactions'].tolist()
-
-            # print(self.Database)
+            # the shared reader accepts a column of item lists or of strings of items joined by sep
+            self.__Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
         if isinstance(self._iFile, str):
             if _fp._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
@@ -564,26 +561,28 @@ class CFPGrowth(CandidatePatternsMixin, _fp._frequentPatterns):
 
         """
         self._resetCandidatePatterns()
-        global _MIS
+        global _MIS, _minMIS
         _MIS = {}  # reset shared state so repeated runs / multiple instances do not leak stale ranks
         self.__startTime = _fp._time.time()
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
         self.__creatingItemSets()
         self._getMISValues()
-        #MIS = self._MISValues
-        itemSet = self.__frequentOneItem()
-        updatedTransactions = self.__updateTransactions(itemSet)
-        for x, y in self.__rank.items():
-            _MIS[y] = self._MISValues[x]
-            self.__rankDup[y] = x
-        info = {self.__rank[k]: v for k, v in self.__mapSupport.items()}
-        __Tree = self.__buildTree(updatedTransactions, info)
-        patterns = __Tree.generatePatterns([])
         self.__finalPatterns = {}
-        for k in patterns:
-            s = self.__savePeriodic(k[0])
-            self.__finalPatterns[str(s)] = k[1]
+        # an empty database (or MIS file) has no patterns; min() below would fail on it
+        if self.__Database and self._MISValues:
+            _minMIS = min(self._MISValues.values())
+            itemSet = self.__frequentOneItem()
+            updatedTransactions = self.__updateTransactions(itemSet)
+            for x, y in self.__rank.items():
+                _MIS[y] = self._MISValues[x]
+                self.__rankDup[y] = x
+            info = {self.__rank[k]: v for k, v in self.__mapSupport.items()}
+            __Tree = self.__buildTree(updatedTransactions, info)
+            patterns = __Tree.generatePatterns([])
+            for k in patterns:
+                s = self.__savePeriodic(k[0])
+                self.__finalPatterns[str(s)] = k[1]
         print("Frequent patterns were generated successfully using basic algorithm")
         self.__endTime = _fp._time.time()
         self.__memoryUSS = float()
@@ -632,7 +631,7 @@ class CFPGrowth(CandidatePatternsMixin, _fp._frequentPatterns):
         data = []
         for a, b in self.__finalPatterns.items():
             data.append([a.replace('\t', ' '), b])
-            dataframe = _fp._pd.DataFrame(data, columns=['Patterns', 'Support'])
+        dataframe = _fp._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataframe
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:

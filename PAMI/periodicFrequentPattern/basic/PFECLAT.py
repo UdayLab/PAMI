@@ -207,31 +207,16 @@ class PFECLAT(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         :return: None
         """
         self._Database = []
-        if isinstance(self._iFile, _ab._pd.DataFrame):
-            data, ts = [], []
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'TS' in i:
-                ts = self._iFile['TS'].tolist()
-            if 'Transactions' in i:
-                data = self._iFile['Transactions'].tolist()
-            for i in range(len(data)):
-                if data[i]:
-                    tr = [str(ts[i])] + [x for x in data[i].split(self._sep)]
-                    self._Database.append(tr)
-                else:
-                    self._Database.append([str(ts[i])])
-
-        if isinstance(self._iFile, str):
-            if _ab._validators.url(self._iFile):
+        if isinstance(self._iFile, (str, _ab._pd.DataFrame)):
+            if isinstance(self._iFile, str) and _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line.strip()
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._sep)]
                     temp = [x for x in temp if x]
-                    self._Database.append(temp)
+                    if temp:
+                        self._Database.append(temp)
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
@@ -239,7 +224,8 @@ class PFECLAT(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                             line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
-                            self._Database.append(temp)
+                            if temp:
+                                self._Database.append(temp)
                 except IOError:
                     print("File Not Found")
                     quit()
@@ -250,10 +236,15 @@ class PFECLAT(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self.mine()
 
     def _getMaxPer(self, arr, maxTS):
+        """
+        Periodicity of a pattern from the row indexes of the transactions containing it: the largest of its first
+        timestamp, the gaps between its consecutive timestamps (0 for rows sharing a timestamp) and the gap from its
+        last timestamp to the last timestamp of the database.
+        """
         if not arr:
             return maxTS
-            
-        sorted_arr = sorted(arr)
+
+        sorted_arr = sorted(self._stamps[r] for r in arr)
         max_per = sorted_arr[0]
         
         for i in range(1, len(sorted_arr)):
@@ -277,17 +268,22 @@ class PFECLAT(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._finalPatterns = {}
         frequentSets = self._creatingItemSets()
 
+        # every row is one transaction, so tid-sets hold row indexes: rows that share a timestamp stay distinct
+        # transactions, support counts rows, and the timestamps of a pattern keep their repetitions
         items = {}
         maxTS = 0
-        for line in self._Database:
+        self._stamps = []
+        for row, line in enumerate(self._Database):
             index = int(line[0])
+            self._stamps.append(index)
             maxTS = max(maxTS, index)
             for item in line[1:]:
                 if tuple([item]) not in items:
                     items[tuple([item])] = set()
-                items[tuple([item])].add(index)
+                items[tuple([item])].add(row)
 
-        self._dbSize = maxTS
+        # float thresholds are fractions of the number of transactions
+        self._dbSize = len(self._Database)
 
         self._minSup = self._convert(self._minSupInput)
         self._maxPer = self._convert(self._maxPerInput)
@@ -304,7 +300,7 @@ class PFECLAT(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             per = self._getMaxPer(items[item], maxTS)
             if per <= maxPer:
                 keys.append(item)
-                self._finalPatterns[item] = [len(items[item]), per, set(items[item])]
+                self._finalPatterns[item] = [len(items[item]), per, {self._stamps[r] for r in items[item]}]
 
         while keys:
             newKeys = []
@@ -320,7 +316,7 @@ class PFECLAT(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                         if sup >= minSup and per <= maxPer:
                             items[newKey] = intersect
                             newKeys.append(newKey)
-                            self._finalPatterns[newKey] = [sup, per, set(intersect)]
+                            self._finalPatterns[newKey] = [sup, per, {self._stamps[r] for r in intersect}]
                     else:
                         break
             keys = newKeys
@@ -382,7 +378,7 @@ class PFECLAT(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         data = []
         for a, b in self._finalPatterns.items():
             data.append([a, b[0], b[1]])
-            dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
+        dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
         return dataframe
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:

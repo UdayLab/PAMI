@@ -213,7 +213,9 @@ class _Tree(object):
         :return: maximal periodic frequent patterns
         """
         #global maximalTree
-        for _i__ in sorted(self.summaries, key=lambda x: (self.info.get(x), -x)):
+        # mine items in the reverse of their order in the tree branches (support, then item), so
+        # that every node is processed after its descendants; info[x] is [support, periodicity]
+        for _i__ in sorted(self.summaries, key=lambda x: (self.info.get(x)[0], -x)):
             pattern = prefix[:]
             pattern.append(_i__)
             condPattern, timeStamps, info = self.getConditionalPatterns(_i__)
@@ -560,27 +562,16 @@ class MaxPFGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         :return: None
         """
         self._Database = []
-        if isinstance(self._iFile, _ab._pd.DataFrame):
-            data, ts = [], []
-            if self._iFile.empty:
-                print("its empty..")
-            itemList = self._iFile.columns.values.tolist()
-            if 'TS' in itemList:
-                ts = self._iFile['TS'].tolist()
-            if 'Transactions' in itemList:
-                data = self._iFile['Transactions'].tolist()
-            for num in range(len(data)):
-                tr = [ts[num][0]] + data[num]
-                self._Database.append(tr)
-        if isinstance(self._iFile, str):
-            if _ab._validators.url(self._iFile):
+        if isinstance(self._iFile, (str, _ab._pd.DataFrame)):
+            if isinstance(self._iFile, str) and _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line.strip()
                     line = line.decode("utf-8")
                     temp = [item.rstrip() for item in line.split(self._sep)]
                     temp = [x for x in temp if x]
-                    self._Database.append(temp)
+                    if temp:
+                        self._Database.append(temp)
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
@@ -588,7 +579,8 @@ class MaxPFGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                             line.strip()
                             temp = [item_.rstrip() for item_ in line.split(self._sep)]
                             temp = [x for x in temp if x]
-                            self._Database.append(temp)
+                            if temp:
+                                self._Database.append(temp)
                 except IOError:
                     print("File Not Found")
                     quit()
@@ -611,7 +603,7 @@ class MaxPFGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                     data[tr[tr1]][1] = int(tr[0])
                     data[tr[tr1]][2] += 1
         for key in data:
-            data[key][0] = max(data[key][0], abs(len(self._Database) - data[key][1]))
+            data[key][0] = max(data[key][0], abs(self._lno - data[key][1]))
         data = {k: [v[2], v[0]] for k, v in data.items() if v[0] <= self._maxPer and v[2] >= self._minSup}
         pfList = [k for k, v in sorted(data.items(), key=lambda x: (x[1][0], x[0]), reverse=True)]
         self._rank = dict([(index, item) for (item, index) in enumerate(pfList)])
@@ -704,13 +696,14 @@ class MaxPFGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         if self._minSup is None:
             raise Exception("Please enter the Minimum Support")
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
-        self._maxPer = self._convert(self._maxPer)
-        _minSup, _maxPer, _lno = self._minSup, self._maxPer, len(self._Database)
-        if self._minSup > len(self._Database):
-            raise Exception("Please enter the minSup in range between 0 to 1")
+        self._minSup = self._convert(self._minSupInput)
+        self._maxPer = self._convert(self._maxPerInput)
+        # the periodicity of a pattern ends at the last timestamp of the database, not at the number of rows
+        self._lno = max((int(tr[0]) for tr in self._Database), default=0)
+        _minSup, _maxPer, _lno = self._minSup, self._maxPer, self._lno
         _generatedItems = self._periodicFrequentOneItem()
         _updatedDatabases = self._updateDatabases(_generatedItems)
+        self._rankedUp = {}
         for x, y in self._rank.items():
             self._rankedUp[y] = x
         _info = {self._rank[k]: v for k, v in _generatedItems.items()}
@@ -747,13 +740,14 @@ class MaxPFGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         if self._minSup is None:
             raise Exception("Please enter the Minimum Support")
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
-        self._maxPer = self._convert(self._maxPer)
-        _minSup, _maxPer, _lno = self._minSup, self._maxPer, len(self._Database)
-        if self._minSup > len(self._Database):
-            raise Exception("Please enter the minSup in range between 0 to 1")
+        self._minSup = self._convert(self._minSupInput)
+        self._maxPer = self._convert(self._maxPerInput)
+        # the periodicity of a pattern ends at the last timestamp of the database, not at the number of rows
+        self._lno = max((int(tr[0]) for tr in self._Database), default=0)
+        _minSup, _maxPer, _lno = self._minSup, self._maxPer, self._lno
         _generatedItems = self._periodicFrequentOneItem()
         _updatedDatabases = self._updateDatabases(_generatedItems)
+        self._rankedUp = {}
         for x, y in self._rank.items():
             self._rankedUp[y] = x
         _info = {self._rank[k]: v for k, v in _generatedItems.items()}
@@ -816,7 +810,7 @@ class MaxPFGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         data = []
         for a, b in self._finalPatterns.items():
             data.append([a, b[0], b[1]])
-            dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
+        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
         return dataFrame
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:

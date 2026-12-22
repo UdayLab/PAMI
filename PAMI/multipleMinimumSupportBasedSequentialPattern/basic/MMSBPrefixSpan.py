@@ -156,40 +156,45 @@ class MMSBprefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
                 temp = self._iFile['Transactions'].tolist()
 
             for k in temp:
-                self._Database.append(set(k))
+                self._Database.append(self._toSequence(k))
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
-                    line.strip()
-                    line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self._sep)]
-                    temp = [x for x in temp if x]
-                    self._Database.append(set(temp))
+                    self._Database.append(self._toSequence(line.decode("utf-8")))
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
-                            line.strip()
-                            temp = [i.rstrip() for i in line.split(self._sep+'-1'+self._sep)]
-                            temp = [x for x in temp if x ]
-
-                            seq = []
-                            for j in temp:
-                                if len(j)>1:
-                                   for i in list(sorted(set(j.split(self._sep)))):
-                                       seq.append(i)
-                                   seq.append(-1)
-
-                                else:
-                                    seq.append(i)
-                                    seq.append(-1)
-                            self._Database.append(seq)
-
-
+                            self._Database.append(self._toSequence(line))
                 except IOError:
                     print("File Not Found")
                     quit()
+
+    def _toSequence(self, line):
+        """
+        To convert a line of the database into a sequence: the items of every itemset in sorted order, each
+        itemset followed by -1. In the line, the items are separated by sep and every itemset ends with -1.
+
+        :param line: a line of the database, or the list of its values
+        :return: the sequence
+        :rtype: list
+        """
+        values = line if isinstance(line, (list, tuple)) else line.strip().split(self._sep)
+        seq, itemset = [], []
+        for value in values:
+            value = str(value).strip()
+            if value in ('-1', '-2'):
+                if itemset:
+                    seq.extend(sorted(set(itemset)))
+                    seq.append(-1)
+                itemset = []
+            elif value:
+                itemset.append(value)
+        if itemset:
+            seq.extend(sorted(set(itemset)))
+            seq.append(-1)
+        return seq
 
     def _convert(self, value):
         """
@@ -581,7 +586,7 @@ class MMSBprefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
         data = []
         for a, b in self._finalPatterns.items():
             data.append([a, b])
-            dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
+        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataFrame
 
     def save(self, outFile, fileFormat="csv"):

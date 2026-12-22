@@ -639,7 +639,7 @@ class CoMine(CandidatePatternsMixin, _ab._correlatedPatterns):
             for i in a:
                 pat += str(i) + " "
             data.append([pat, b[0], b[1]])
-            dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Confidence'])
+        dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Confidence'])
         return dataframe
 
     def save(self, outFile) -> None:

@@ -508,7 +508,7 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
                 for item in a[1:]:
                     pattern = pattern + f' {item}'
             data.append([pattern, b[0], b[1]])
-            dataframe = pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
+        dataframe = pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
         return dataframe
 
     def save(self, outFile):

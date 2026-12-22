@@ -169,7 +169,7 @@ class _Tree(object):
                 currentNode = currentNode.children[transaction[i]]
         currentNode.timeStamps = currentNode.timeStamps + tid
 
-    def getConditionalPatterns(self, alpha):
+    def getConditionalPatterns(self, alpha, minSup=0):
         """
         Generates all the conditional patterns of a respective node
 
@@ -189,7 +189,7 @@ class _Tree(object):
                 set2.reverse()
                 finalPatterns.append(set2)
                 finalSets.append(set1)
-        finalPatterns, finalSets, info = self.conditionalDatabases(finalPatterns, finalSets)
+        finalPatterns, finalSets, info = self.conditionalDatabases(finalPatterns, finalSets, minSup)
         return finalPatterns, finalSets, info
 
     @staticmethod
@@ -240,14 +240,17 @@ class _Tree(object):
         global _maxPer, _last
         previous = 0
         la = 0
+        maxLa = 0
         tsList = sorted(timeStamps)
         for ts in tsList:
             la = max(0, la + ts - previous - _maxPer)
+            maxLa = max(maxLa, la)
             previous = ts
         la = max(0, la + _last - previous - _maxPer)
-        return len(timeStamps), la
+        maxLa = max(maxLa, la)
+        return len(timeStamps), maxLa
 
-    def conditionalDatabases(self, conditionalPatterns, conditionalTimeStamps) -> tuple:
+    def conditionalDatabases(self, conditionalPatterns, conditionalTimeStamps, minSup=0) -> tuple:
         """
         It generates the conditional patterns with periodic-frequent items
 
@@ -255,6 +258,9 @@ class _Tree(object):
         :type conditionalPatterns: list
         :param conditionalTimeStamps: Represents the timestamps of a conditional patterns of a node
         :type conditionalTimeStamps: list
+        :param minSup: a lower bound of the support of the k-th pattern: an item of lower support cannot extend the
+                       prefix into a top-k pattern, since support is anti-monotone
+        :type minSup: int
         :returns: Returns conditional transactions by removing non-periodic and non-frequent items
         """
 
@@ -271,7 +277,7 @@ class _Tree(object):
         updatedDictionary = {}
         for m in data1:
             updatedDictionary[m] = self.getSupportAndPeriod(data1[m])
-        updatedDictionary = {k: v for k, v in updatedDictionary.items() if v[1] <= _maxLa}
+        updatedDictionary = {k: v for k, v in updatedDictionary.items() if v[0] >= minSup and v[1] <= _maxLa}
         count = 0
         for p in conditionalPatterns:
             p1 = [v for v in p if v in updatedDictionary]
@@ -298,21 +304,23 @@ class _Tree(object):
         for i in sorted(self.summaries, key=lambda x_: (self.info.get(x_)[0], -x_)):
             pattern = prefix[:]
             pattern.append(i)
-            Qk[tuple(pattern)] = self.info[i]
             if len(Qk) >= _k:
-                minSup = min([v[0] for v in Qk.values()])
-            if len(Qk) > _k:
-                temp = min([v[0] for v in Qk.values()])
-                res = [key for key in Qk if Qk[key] == temp]
-                for j in res:
-                    Qk[j] = None
-            patterns, timeStamps, info = self.getConditionalPatterns(i)
-            conditionalTree = _Tree()
-            conditionalTree.info = info.copy()
-            for pat in range(len(patterns)):
-                conditionalTree.addTransaction(patterns[pat], timeStamps[pat])
-            if len(patterns) > 0:
-                conditionalTree.generatePatterns(minSup, pattern, Qk)
+                minSup = max(minSup, min(v[0] for v in Qk.values()))
+            # a pattern (and, by the anti-monotonicity of support, every superset of it) whose support does not
+            # exceed the k-th highest support found so far cannot enter the top-k patterns
+            if len(Qk) < _k or self.info[i][0] > minSup:
+                Qk[tuple(pattern)] = self.info[i]
+                if len(Qk) > _k:
+                    del Qk[min(Qk, key=lambda key: Qk[key][0])]
+                if len(Qk) >= _k:
+                    minSup = max(minSup, min(v[0] for v in Qk.values()))
+                patterns, timeStamps, info = self.getConditionalPatterns(i, minSup)
+                conditionalTree = _Tree()
+                conditionalTree.info = info.copy()
+                for pat in range(len(patterns)):
+                    conditionalTree.addTransaction(patterns[pat], timeStamps[pat])
+                if len(patterns) > 0:
+                    conditionalTree.generatePatterns(minSup, pattern, Qk)
             self.removeNode(i)
 
 
@@ -473,22 +481,8 @@ class TSPIN(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
         Storing the complete transactions of the database/input file in a database variable
         """
         self._Database = []
-        if isinstance(self._iFile, _ab._pd.DataFrame):
-            data, ts = [], []
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'TS' in i:
-                ts = self._iFile['TS'].tolist()
-            if 'Transactions' in i:
-                data = self._iFile['Transactions'].tolist()
-            for i in range(len(data)):
-                tr = [ts[i][0]]
-                tr = tr + data[i]
-                self._Database.append(tr)
-
-        if isinstance(self._iFile, str):
-            if _ab._validators.url(self._iFile):
+        if isinstance(self._iFile, (str, _ab._pd.DataFrame)):
+            if isinstance(self._iFile, str) and _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line.strip()
@@ -509,7 +503,10 @@ class TSPIN(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
                 except IOError:
                     print("File Not Found")
                     quit()
-
+        # every line is one transaction: drop the empty lines and the repeated items of a line, and order the
+        # transactions by timestamp (a stable sort keeps the order of the lines that share a timestamp)
+        self._Database = [[row[0]] + list(dict.fromkeys(row[1:])) for row in self._Database if row]
+        self._Database.sort(key=lambda row: int(row[0]))
 
     def _periodicFrequentOneItem(self) -> Tuple[Dict[str, List[int]], List[str]]:
         """
@@ -518,8 +515,10 @@ class TSPIN(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
         :returns: return the one-length periodic frequent patterns
         """
         global _last
+        self._SPPList = {}
         tidLast = {}
         la = {}
+        _last = int(self._Database[-1][0]) if self._Database else 0
         for transaction in self._Database:
             ts = int(transaction[0])
             for item in transaction[1:]:
@@ -531,7 +530,6 @@ class TSPIN(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
                     la[item] = max(0, la[item] + ts - tidLast.get(item) - self._maxPer)
                     self._SPPList[item] = [s, max(la[item], self._SPPList[item][1])]
                 tidLast[item] = ts
-            _last = ts
         for item in self._SPPList:
             la[item] = max(0, la[item] + _last - tidLast[item] - self._maxPer)
             self._SPPList[item][1] = max(la[item], self._SPPList[item][1])
@@ -630,20 +628,28 @@ class TSPIN(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
         if self._maxLa is None:
             raise Exception("Please enter the Minimum Support")
         self._creatingItemSets()
-        self._maxLa = self._convert(self._maxLa)
-        self._maxPer = self._convert(self._maxPer)
-        self._k = self._convert(self._k)
+        if not hasattr(self, '_inputs'):
+            self._inputs = (self._maxLa, self._maxPer, self._k)
+        self._maxLa = self._convert(self._inputs[0])
+        self._maxPer = self._convert(self._inputs[1])
+        self._k = self._convert(self._inputs[2])
         _maxLa, _maxPer, _k, _lno = self._maxLa, self._maxPer, self._k, len(self._Database)
-        if self._maxLa > len(self._Database):
-            raise Exception("Please enter the minSup in range between 0 to 1")
         generatedItems, pfList = self._periodicFrequentOneItem()
+        # every stable item is a pattern, so the k-th highest support of the items is a lower bound of the support
+        # of the k-th pattern: the items (and so the patterns) of lower support are removed at once
+        supports = sorted((v[0] for v in generatedItems.values()), reverse=True)
+        bound = supports[_k - 1] if 0 < _k <= len(supports) else 0
+        generatedItems = {item: v for item, v in generatedItems.items() if v[0] >= bound}
+        pfList = [item for item in pfList if item in generatedItems]
+        self._rank = dict([(index, item) for (item, index) in enumerate(pfList)])
         updatedDatabases = self._updateDatabases(generatedItems)
+        self._rankedUp = {}
         for X, Y in self._rank.items():
             self._rankedUp[Y] = X
         info = {self._rank[k]: v for k, v in generatedItems.items()}
         Tree = self._buildTree(updatedDatabases, info)
         patterns = {}
-        Tree.generatePatterns(1, [], patterns)
+        Tree.generatePatterns(max(1, bound), [], patterns)
         self._finalPatterns = {}
         for X, Y in patterns.items():
             sample = self._savePeriodic(X)
@@ -695,7 +701,7 @@ class TSPIN(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
         data = []
         for a, b in self._finalPatterns.items():
             data.append([a, b[0], b[1]])
-            dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
+        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
         return dataFrame
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:
@@ -711,10 +717,10 @@ class TSPIN(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for X_, Y_ in self._finalPatterns.items():
-            s1 = X_ + ":" + str(Y_[0]) + ":" + str(Y_[1])
-            writer.write("%s \n" % s1)
+        with open(self._oFile, 'w+') as writer:
+            for X_, Y_ in self._finalPatterns.items():
+                s1 = X_ + ":" + str(Y_[0]) + ":" + str(Y_[1])
+                writer.write("%s \n" % s1)
 
     def getPatterns(self) -> dict:
         """

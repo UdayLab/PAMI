@@ -59,6 +59,11 @@ from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 
 
+def _baseItem(label: str) -> str:
+    """The item without its fuzzy label: 'Point(47.75 -15.75).M' -> 'Point(47.75 -15.75)'"""
+    return label.rsplit('.', 1)[0] if '.' in label else label
+
+
 class _FFList:
     """
     A class represent a Fuzzy List of an element
@@ -350,6 +355,8 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
             if self._iFile.empty:
                 print("its empty..")
             i = self._iFile.columns.values.tolist()
+            if 'TS' in i:
+                self._ts = [int(x) for x in self._iFile['TS'].tolist()]
             if 'Transactions' in i:
                 self._transactionsDB = self._iFile['Transactions'].tolist()
             if 'fuzzyValues' in i:
@@ -447,7 +454,11 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         self._startTime = _ab._time.time()
         self._mapNeighbours()
         self._creatingItemSets()
-        self._finalPatterns = {}
+        self._finalPatterns, self._finalPeriodicPatterns = {}, {}
+        self._itemSupData, self._mapItemSum, self._tidList, self._itemSetBuffer, self._dbLen = {}, {}, {}, [], 0
+        self._minSup, self._maxPer = float(self._minSup), float(self._maxPer)
+        self._mapItemNeighbours = {item: set(n) - {item} for item, n in self._mapItemNeighbours.items()}
+        self._lastTS = max(self._ts, default=0)
         recent_occur = {}
         for line in range(len(self._transactionsDB)):
             item_list = self._transactionsDB[line]
@@ -469,13 +480,12 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                     self._tidList[item] = [ts]
                     recent_occur[item] = [ts]
                 fuzzy_ref = fuzzyValues_list[i]
-                if item[0] in self._mapItemNeighbours:
-                    if item in self._itemSupData.keys():
-                        self._itemSupData[item] += fuzzy_ref
-                    else:
-                        self._itemSupData[item] = fuzzy_ref
+                if item in self._itemSupData:
+                    self._itemSupData[item] += fuzzy_ref
+                else:
+                    self._itemSupData[item] = fuzzy_ref
         for item in self._tidList.keys():
-            self._tidList[item].append(len(self._transactionsDB) - recent_occur[item][-1])
+            self._tidList[item].append(self._lastTS - recent_occur[item][-1])
         del recent_occur
         """
         Using Maximum Scalar Cardinality Value strategy to narrow down search space and generate candidate fuzzy periodic-frequent items. 
@@ -505,43 +515,34 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
             if self._itemSupData[item] >= self._minSup:
                 self._mapItemSum[item] = self._itemSupData[item]
                 fuList = _FFList(item)
-                if int(self._maxPer) >= max(self._tidList[item]):
+                if self._maxPer >= max(self._tidList[item]):
                     fuList.isPeriodic = True
                 mapItemsToFFLIST[item] = fuList
                 listOfFFList.append(fuList)
         del self._itemSupData
         del self._tidList
         listOfFFList.sort(key=_ab._functools.cmp_to_key(self._compareItems))
-        tid = 0
         for j in range(len(self._transactionsDB)):
-            item_list = list(set(self._transactionsDB[j]).intersection(set(self._mapItemSum.keys())))
-            fuzzy_list = [self._fuzzyValuesDB[j][i] for i in range(len(self._fuzzyValuesDB[j])) if self._transactionsDB[j][i] in self._mapItemSum.keys()]
+            tid = self._ts[j]
             revisedTransaction = []
-            for i in range(0, len(item_list)):
-                pair = _Pair()
-                pair.item = item_list[i]
-                fuzzy_ref = fuzzy_list[i]
-                pair.quantity = fuzzy_ref
-                if pair.quantity > 0:
+            for item, fuzzy_ref in zip(self._transactionsDB[j], self._fuzzyValuesDB[j]):
+                if item in self._mapItemSum and fuzzy_ref > 0:
+                    pair = _Pair()
+                    pair.item = item
+                    pair.quantity = fuzzy_ref
                     revisedTransaction.append(pair)
             revisedTransaction.sort(key=_ab._functools.cmp_to_key(self._compareItems))
             qaunt = {}
             for i in range(len(revisedTransaction) - 1, -1, -1):
                 pair = revisedTransaction[i]
-                qaunt[pair.item[0]] = pair.quantity
-                remainUtil = 0
-                temp = list(set(self._mapItemNeighbours[pair.item[0]]).intersection(set(qaunt.keys())))
-                # print(temp, self._mapItemNeighbours[pair.item[0]], qaunt)
-                for k in temp:
-                    remainUtil += float(qaunt[k])
-                del temp
-                remainingUtility = remainUtil
+                base = _baseItem(pair.item)
+                remainingUtility = sum(qaunt[n] for n in self._mapItemNeighbours.get(base, ()) if n in qaunt)
+                qaunt[base] = qaunt.get(base, 0) + pair.quantity
                 FFListObject = mapItemsToFFLIST[pair.item]
                 element = _Element(tid, pair.quantity, remainingUtility)
                 FFListObject.addElement(element)
             del qaunt
-            tid += 1
-        itemNeighbours = list(self._mapItemNeighbours.keys())
+        itemNeighbours = set().union(*self._mapItemNeighbours.values())
         self._FSFIMining(self._itemSetBuffer, 0, listOfFFList, self._minSup, itemNeighbours)
         self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
@@ -568,17 +569,18 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         for i in range(0, len(FSFIM)):
             _FFListObject1 = FSFIM[i]
             self._recordCandidate(tuple(prefix[:prefixLen]) + (_FFListObject1.item,))
-            if _FFListObject1.sumIUtil >= minSup:
-                self._WriteOut(prefix, prefixLen, _FFListObject1, _FFListObject1.sumIUtil)
-            newNeighbourList = self._Intersection(self._mapItemNeighbours.get(_FFListObject1.item[0]), itemNeighbours)
+            if _FFListObject1.sumIUtil < minSup or not _FFListObject1.isPeriodic:
+                continue   # no superset can be frequent and periodic
+            self._WriteOut(prefix, prefixLen, _FFListObject1, _FFListObject1.sumIUtil)
             if _FFListObject1.sumRUtil >= minSup:
+                newNeighbourList = self._Intersection(self._mapItemNeighbours.get(_baseItem(_FFListObject1.item)), itemNeighbours)
                 exULs = []
                 for j in range(i + 1, len(FSFIM)):
                     _FFListObject2 = FSFIM[j]
-                    if _FFListObject2.item in newNeighbourList:
+                    if _baseItem(_FFListObject2.item) in newNeighbourList:
                         exULs.append(self._construct(_FFListObject1, _FFListObject2))
                         self._joinsCnt += 1
-                self._itemSetBuffer.insert(prefixLen, _FFListObject1.item)
+                self._itemSetBuffer[prefixLen:] = [_FFListObject1.item]
                 self._FSFIMining(self._itemSetBuffer, prefixLen + 1, exULs, minSup, newNeighbourList)
 
     def _Intersection(self, neighbourX, neighbourY):
@@ -592,13 +594,9 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         :return : set of common neighbours of 2 itemSets
         :rtype :set
         """
-        result = []
         if neighbourX is None or neighbourY is None:
-            return result
-        for i in range(0, len(neighbourX)):
-            if neighbourX[i] in neighbourY:
-                result.append(neighbourX[i])
-        return result
+            return set()
+        return neighbourX & neighbourY
 
     def getMemoryUSS(self):
         """
@@ -657,7 +655,9 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                                   Ob2Element.rUtils)
             _newFFListObject.addElement(newElement)
 
-        if periodlist and int(self._maxPer) >= max(periodlist):
+        if periodlist:
+            periodlist.append(self._lastTS - recent_occur)   # from the last occurrence to the end of the database
+        if periodlist and self._maxPer >= max(periodlist):
             _newFFListObject.isPeriodic = True
         else:
             _newFFListObject.isPeriodic = False
@@ -724,7 +724,7 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         data = []
         for a, b in self._finalPeriodicPatterns.items():
             data.append([a.replace('\t', ' '), b])
-            dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
+        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataFrame
 
     def getPatterns(self):
@@ -766,29 +766,11 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
 
 
 if __name__ == "__main__":
-    _ap = str()
-    if len(_ab._sys.argv) == 5 or len(_ab._sys.argv) == 6:
-        if len(_ab._sys.argv) == 6:
-            _ap = FGPFPMiner(_ab._sys.argv[1], _ab._sys.argv[2], _ab._sys.argv[3], _ab._sys.argv[4], _ab._sys.argv[5])
-        if len(_ab._sys.argv) == 5:
-            _ap = FGPFPMiner(_ab._sys.argv[1], _ab._sys.argv[2], _ab._sys.argv[3], _ab._sys.argv[4], _ab._sys.argv[5])
+    _a = _ab._sys.argv
+    if len(_a) in (6, 7):
+        _ap = FGPFPMiner(_a[1], _a[3], float(_a[4]), float(_a[5]), _a[6] if len(_a) == 7 else "\t")
         _ap.mine()
-        _ap.mine()
-        print("Total number of Spatial Fuzzy Periodic Frequent  Patterns:", len(_ap.getPatterns()))
-        _ap.save(_ab._sys.argv[2])
-        print("Total Memory in USS:", _ap.getMemoryUSS())
-        print("Total Memory in RSS",  _ap.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", _ap.getRuntime())
-        _ap.save("outputfile.txt")
+        _ap.save(_a[2])
+        _ap.printResults()
     else:
-        _ap = FGPFPMiner('sample.txt','nei.txt', 1, 10, ' ')
-        _ap.mine()
-        _ap.mine()
-        print("Total number of Fuzzy Periodic-Frequent Patterns:", len(_ap.getPatterns()))
-        _ap.save('output.txt')
-        print("Total Memory in USS:", _ap.getMemoryUSS())
-        print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", _ap.getRuntime())
-        print("Error! The number of input parameters do not match the total number of parameters provided")
-
-
+        print("Usage: python3 FGPFPMiner.py <inputFile> <outputFile> <neighbourFile> <minSup> <maxPer> [<sep>]")
