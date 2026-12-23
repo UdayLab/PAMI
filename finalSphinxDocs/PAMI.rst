@@ -17,6 +17,7 @@ Subpackages
    PAMI.fuzzyFrequentPattern
    PAMI.fuzzyGeoreferencedFrequentPattern
    PAMI.fuzzyGeoreferencedPeriodicFrequentPattern
+   PAMI.fuzzyPartialPeriodicFrequentPattern
    PAMI.fuzzyPartialPeriodicPatterns
    PAMI.fuzzyPeriodicFrequentPattern
    PAMI.geoReferencedPeriodicFrequentPattern
