@@ -57,6 +57,7 @@ import sys
 import time
 from abc import ABC
 
+import numpy as np
 import pandas as pd
 import psutil
 import validators
@@ -147,54 +148,63 @@ class GPPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
 
     def _interestingPeriods(self, tids):
         """
-        Number of interesting periods |IP| of a pattern, given its tid list in increasing order.
+        Number of interesting periods |IP| of a pattern, given its tid list (sorted numpy array).
         Periods include the first period from ts_initial = 0 and the last period to ts_final.
-        Two occurrences with the same timestamp give a period of 0.
+        Two occurrences with the same timestamp give a period of 0 (Lemma 3.3).
         """
+        ts = self._tsArr[tids]
         maxPer = self._maxPeriod
-        tsOf = self._tsOf
-        count = 0
-        previous = 0
-        for tid in tids:
-            current = tsOf[tid]
-            if current - previous <= maxPer:
-                count += 1
-            previous = current
-        if self._tsFinal - previous <= maxPer:
+        if len(ts) == 0:
+            return 1 if self._tsFinal <= maxPer else 0
+        count = int(np.count_nonzero(np.diff(ts, prepend=0) <= maxPer))
+        if self._tsFinal - ts[-1] <= maxPer:
             count += 1
         return count
 
-    # ---------------------------------------------------------------- search
+    @staticmethod
+    def _intersect(a, b):
+        """Intersection of two sorted arrays of distinct tids: binary search of the shorter in the longer."""
+        if len(a) > len(b):
+            a, b = b, a
+        if len(a) == 0:
+            return a
+        idx = np.searchsorted(b, a)
+        np.minimum(idx, len(b) - 1, out=idx)
+        return a[b[idx] == a]
 
-    def _search(self, prefix, prefixTids, start):
+    def _search(self, prefix, members):
         """
-        Depth-first search (thesis, Algorithm 3.2).
-
-        :param prefix: tuple of items of the current prefix A
-        :param prefixTids: set of tids of A (None if A is empty)
-        :param start: position in self._cands of the first item that may extend A
+        Depth-first search over equivalence classes (thesis, Algorithm 3.2).
+        :param prefix: tuple of items of the prefix A
+        :param members: the class M_A, a list of (item i, TID^{A u {i}}) for the candidates A u {i},
+                        in the order of the candidate items
         """
-        cands = self._cands
         minSup = self._minSupport
         minPR = self._partialPeriodicPatterns__minPR
-        for j in range(start, len(cands)):
-            item = cands[j]
-            pattern = prefix + (item,)
-            self._recordCandidate(pattern)
-            if prefixTids is None:
-                tids = self._tidSet[item]
-            else:
-                tids = prefixTids & self._tidSet[item]            # TID^B = TID^A ∩ TID^i
-            sup = len(tids)
-            if sup < minSup:
-                continue
-            ip = self._interestingPeriods(sorted(tids))
-            if ip / (minSup + 1) < minPR:                         # not a candidate: prune subtree
-                continue
-            ratio = ip / (sup + 1)
-            if ratio >= minPR:
-                self._partialPeriodicPatterns__finalPatterns[pattern] = [sup, ratio]
-            self._search(pattern, tids, j + 1)                     # recursion on B
+        bound = minSup + 1
+        final = self._partialPeriodicPatterns__finalPatterns
+        intersect = self._intersect
+        for k in range(len(members)):
+            item, tidsB = members[k]
+            patternB = prefix + (item,)
+            classB = []
+            for m in range(k + 1, len(members)):
+                other, tidsJ = members[m]
+                pattern = patternB + (other,)
+                self._recordCandidate(pattern)
+                tids = intersect(tidsB, tidsJ)                    # TID^C = TID^B n TID^J (Lemma 3.4)
+                sup = len(tids)
+                if sup < minSup:
+                    continue
+                ip = self._interestingPeriods(tids)
+                if ip / bound < minPR:                            # not a candidate (Corollary 3.1)
+                    continue
+                classB.append((other, tids))
+                ratio = ip / (sup + 1)
+                if ratio >= minPR:
+                    final[pattern] = [sup, ratio]
+            if classB:
+                self._search(patternB, classB)
 
     def startMine(self):
         self.mine()
@@ -226,24 +236,29 @@ class GPPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         minPR = self._partialPeriodicPatterns__minPR
 
         # GPPF-list: item -> increasing tid list (thesis, Algorithm 3.1).
+        self._tsArr = np.asarray(self._tsOf)
         tidList = {}
         for tid, (_, items) in enumerate(rows):
             for item in set(items):                       # an item counts once per transaction
                 tidList.setdefault(item, []).append(tid)
-
-        # Keep candidate items only, sorted by descending support (ties: item name).
-        cands = []
-        for item, tids in tidList.items():
-            if len(tids) >= minSup and self._interestingPeriods(tids) / (minSup + 1) >= minPR:
-                cands.append(item)
-        cands.sort(key=lambda item: (-len(tidList[item]), item))
-        self._cands = cands
-        self._tidSet = {item: set(tidList[item]) for item in cands}
         self._recordCandidates([(item,) for item in tidList])
-
-        sys.setrecursionlimit(max(sys.getrecursionlimit(), len(cands) + 100))
-        self._search((), None, 0)
-
+        dtype = np.int32 if n < 2**31 else np.int64
+        members = []
+        for item, tids in tidList.items():
+            if len(tids) < minSup:
+                continue
+            tids = np.asarray(tids, dtype=dtype)
+            ip = self._interestingPeriods(tids)
+            if ip / (minSup + 1) < minPR:
+                continue
+            members.append((item, tids))
+            ratio = ip / (len(tids) + 1)
+            if ratio >= minPR:
+                self._partialPeriodicPatterns__finalPatterns[(item,)] = [len(tids), ratio]
+        del tidList
+        members.sort(key=lambda m: (-len(m[1]), m[0]))   # descending support, ties by item name
+        sys.setrecursionlimit(max(sys.getrecursionlimit(), len(members) + 100))
+        self._search((), members)
         self._partialPeriodicPatterns__finalPatterns = {
             "\t".join(k): v for k, v in self._partialPeriodicPatterns__finalPatterns.items()}
 
