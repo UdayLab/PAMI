@@ -1,57 +1,73 @@
+"""syntheticUtilityDatabase: generator of synthetic utility databases.
+
+The generator is implemented by the class :class:`syntheticUtilityDatabase`.
+"""
+
 import random as _rd
 import psutil,os,time
 
 class syntheticUtilityDatabase:
-    """
-    This class creates a synthetic utility database.
+    r"""Generator of a synthetic utility database in the colon-separated format.
 
-    Attributes:
-        totalTransactions :int
-                    Number of transactions.
-        numOfItems : int
-                    Number of items.
-        maxUtilRange : int
-                    Maximum utility range.
-        avgTransactionLength : int
-                    The length of average transaction.
-        _memoryUSS : float
-                    To store the total amount of USS memory consumed by the program
-        _memoryRSS : float
-                    To store the total amount of RSS memory consumed by the program
-        _startTime : float
-                    To record the start time of the mining process
-        _endTime : float
-                    To record the completion time of the mining process
+    A utility database stores, for every transaction, its items, its transaction utility and the utility of every item.
+    The generator writes ``totalTransactions`` lines in the format ``items:transactionUtility:utilities`` read by the
+    PAMI high-utility pattern miners, with random items, lengths and utilities.
 
-    Methods:
-        __init__(totalTransactions, numOfItems, maxUtilRange, avgTransactionLength)
-            Constructor to initialize the database parameters.
-        createSyntheticUtilityDatabase(outputFile)
-            Create utility database and store it in the specified output file.
-        createRandomNumbers(n, targetSum)
-            Generate a list of random numbers with a specified target sum.
-        save(outputFile)
-            Save the generated utility database to a CSV file.
-        getMemoryUSS()
-            Total amount of USS memory consumed by the mining process will be retrieved from this function
-        getMemoryRSS()
-            Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        getRuntime()
-            Total amount of runtime taken by the mining process will be retrieved from this function
-    Credits:
-        The complete program was written by A.Hemanth sree sai under the supervision of Professor Rage Uday Kiran.
+    Parameters
+    ----------
+    totalTransactions : int
+        Number of transactions.
+    numOfItems : int
+        Number of items; the items are the integers 1, ..., ``numOfItems``.
+    maxUtilRange : int
+        Largest utility of an item (inclusive); utilities are drawn from [1, ``maxUtilRange``].
+    avgTransactionLength : int
+        Controls the transaction lengths, which are drawn uniformly from [1, ``avgTransactionLength + 20``]; it must
+        not exceed ``numOfItems``.
+
+    See Also
+    --------
+    PAMI.extras.syntheticDataGenerator.UtilityDatabase.UtilityDatabase : Dense table of internal utilities.
+
+    Notes
+    -----
+    For every transaction, a length :math:`L` is drawn uniformly from [1, ``avgTransactionLength + 20``], so that the
+    mean length is ``avgTransactionLength / 2 + 10.5`` rather than ``avgTransactionLength``. :math:`L` items are drawn
+    uniformly *with* replacement, so that an item can repeat in a transaction, and :math:`L` utilities are drawn
+    uniformly from [1, ``maxUtilRange``]; their sum is written as the transaction utility. The third section of the line
+    is not these utilities but 13 random integers whose sum is approximately 2000, independent of :math:`L` (see the bug
+    list of the documentation). A line is therefore
+
+    .. code-block:: text
+
+       i1<TAB>...<TAB>iL<TAB>:sum of the L utilities:u1<TAB>...<TAB>u13<TAB>
+
+    The generator uses the module :mod:`random`, so that ``random.seed`` makes the output reproducible. Importing the
+    module prints an error message because of a stray ``else`` branch of its ``__main__`` test.
+
+    The program was written by A. Hemanth Sree Sai under the supervision of Professor Rage Uday Kiran.
+
+    Examples
+    --------
+    >>> import random
+    >>> from PAMI.extras.syntheticDataGenerator.syntheticUtilityDatabase import syntheticUtilityDatabase
+    >>> random.seed(0)
+    >>> generator = syntheticUtilityDatabase(2, 10, 5, 3)
+    >>> generator.createSyntheticUtilityDatabase("utilityDatabase.txt")
+    >>> for line in open("utilityDatabase.txt"):
+    ...     items, utility, utilities = line.rstrip("\n").split(":")
+    ...     print(len(items.split()), utility, len(utilities.split()))
+    13 38 13
+    23 76 13
+
+    From a terminal, the program writes a demonstration database of 100000 transactions to ``T10_util-12.csv``:
+
+    .. code-block:: console
+
+       $ python -m PAMI.extras.syntheticDataGenerator.syntheticUtilityDatabase
     """
 
     def __init__(self, totalTransactions: int, numOfItems: int, maxUtilRange: int, avgTransactionLength: int) -> None:
-        """
-        Constructor to initialize the database parameters.
-
-        Parameters:
-            totalTransactions (int): Number of transactions.
-            numOfItems (int): Number of items.
-            maxUtilRange (int): Maximum utility range.
-            avgTransactionLength (int): The length of average transaction.
-        """
         self.totalTransactions = totalTransactions
         self.numOfItems = numOfItems
         self.maxUtilRange = maxUtilRange
@@ -63,11 +79,18 @@ class syntheticUtilityDatabase:
         self._memoryRSS = float()
 
     def createSyntheticUtilityDatabase(self, outputFile: str) -> None:
-        """
-        Create utility database and store it in the specified output file.
+        """Generate the utility database and write it to a file.
 
-        Parameters:
-            outputFile (str): File name or path to store the database.
+        If ``avgTransactionLength`` exceeds ``numOfItems``, an error message is printed and nothing is written. The runtime and the memory of the process are recorded at the end.
+
+        Parameters
+        ----------
+        outputFile : str
+            Name of the output file.
+
+        Returns
+        -------
+        None
         """
         self._startTime = time.time()
         if self.avgTransactionLength > self.numOfItems:
@@ -99,15 +122,21 @@ class syntheticUtilityDatabase:
 
     @staticmethod
     def createRandomNumbers(n: int, targetSum: int) -> list[float]:
-        """
-        Generate a list of random numbers with a specified target sum.
+        """Return ``n`` random integers whose sum is approximately ``targetSum``.
 
-        Parameters:
-            n (int): Number of random numbers to generate.
-            targetSum (int): Target sum for the generated random numbers.
+        ``n`` values are drawn uniformly from [0, 1], normalised to sum to 1, multiplied by ``targetSum`` and rounded, so that the sum can differ from ``targetSum`` by the rounding.
 
-        Returns:
-            list: List of generated random numbers normalized and multiplied by the target sum.
+        Parameters
+        ----------
+        n : int
+            Number of values.
+        targetSum : int
+            Desired sum of the values.
+
+        Returns
+        -------
+        list of int
+            The ``n`` rounded values.
         """
         randNumbers = [_rd.uniform(0, 1) for _ in range(n)]
         randSum = sum(randNumbers)
@@ -116,43 +145,52 @@ class syntheticUtilityDatabase:
         return result
 
     def save(self, outputFile: str) -> None:
-        """
-        Save the generated utility database to a CSV file.
+        """Write :attr:`transactions` to a tab-separated file.
 
-        Parameters:
-            outputFile (str): File name or path to store the CSV file.
+        The generated database is written by :meth:`createSyntheticUtilityDatabase`; :attr:`transactions` is never filled, so that this method writes an empty file.
+
+        Parameters
+        ----------
+        outputFile : str
+            Name of the output file.
+
+        Returns
+        -------
+        None
         """
         with open(outputFile, 'w') as f:
             for transaction in self.transactions:
                 f.write('\t'.join(map(str, transaction)) + '\n')
 
     def getMemoryUSS(self) -> float:
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) recorded by the generation.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        int
+            USS memory of the process, in bytes, measured at the end of :meth:`createSyntheticUtilityDatabase`.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self) -> float:
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) recorded by the generation.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        int
+            RSS memory of the process, in bytes, measured at the end of :meth:`createSyntheticUtilityDatabase`.
         """
 
         return self._memoryRSS
 
     def getRuntime(self) -> float:
-        """
-        Calculating the total amount of runtime taken by the mining process
+        """Return the time taken by :meth:`createSyntheticUtilityDatabase`.
 
-
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Wall-clock time of the last call of :meth:`createSyntheticUtilityDatabase`, in seconds.
         """
 
         return self._endTime - self._startTime

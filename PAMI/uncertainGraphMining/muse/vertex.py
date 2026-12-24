@@ -1,4 +1,7 @@
+"""vertex: labelled vertex of an uncertain graph, used by MUSE."""
+
 class Vertex:
+    """Labelled vertex with its list of incident edges; vertices compare by id."""
     def __init__(self, iD, vLabel):
         self.id = iD
         self.vLabel = vLabel

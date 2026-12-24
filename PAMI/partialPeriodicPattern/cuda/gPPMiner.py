@@ -1,3 +1,8 @@
+"""gPPMiner: partial periodic pattern mining in temporal databases on a GPU (PyCUDA).
+
+The algorithm is implemented by the class :class:`gPPMiner`.
+"""
+
 import os
 import csv
 import time
@@ -79,6 +84,79 @@ from PAMI import _databaseIO as _dbIO
 
 class gPPMiner(CandidatePatternsMixin):
 
+    r"""Partial periodic pattern mining on a GPU with gPPMiner (PyCUDA).
+
+    gPPMiner discovers the partial periodic patterns [1]_ of a temporal database with an ECLAT-style level-wise
+    search whose periodic supports are computed on an NVIDIA GPU with PyCUDA. The timestamps of every item are
+    stored as a bit vector of 64-bit words, and a CUDA kernel computes the periodic support of all candidates of a
+    level in parallel.
+
+    Parameters
+    ----------
+    filePath : str, os.PathLike or pandas.DataFrame
+        Input temporal database, read through ``PAMI._databaseIO.openDatabase`` (a text file of any supported
+        format, or a data frame with the columns ``TS`` and ``Transactions``). Every transaction is a positive
+        integer timestamp followed by its items; the transactions must be in ascending order of timestamp, since the
+        last one gives the largest timestamp.
+    periodicSupport : int
+        Minimum periodic support (minPS), a count; it is not converted.
+    maxPeriod : int
+        Maximum inter-arrival time (period), in the unit of the timestamps.
+    sep : str, default='\t'
+        Separator of the timestamp and the items in a line of a text file.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+
+    See Also
+    --------
+    cuGPPMiner : The same search with CuPy.
+    PPP_ECLAT : The same search on the CPU.
+
+    Notes
+    -----
+    Let :math:`I` be a set of items and let a temporal database :math:`TDB` be a list of transactions
+    :math:`(ts, Y)` with a timestamp :math:`ts` and :math:`Y \subseteq I`. Let :math:`TS^X = (ts_1, \ldots, ts_m)` be the
+    ordered timestamps of the transactions that contain a pattern :math:`X`. The inter-arrival times of :math:`X` are
+    :math:`iat_k = ts_{k+1} - ts_k` for :math:`1 \leq k < m`, and the periodic support of :math:`X` is
+    :math:`PS(X) = |\{k : iat_k \leq period\}|`, the number of periodic occurrences. :math:`X` is a partial periodic
+    pattern if :math:`PS(X) \geq minPS`. Unlike the periodicity of a periodic-frequent pattern, a long gap only costs one
+    periodic occurrence instead of disqualifying the pattern, and the gaps before the first and after the last
+    occurrence are not counted. The periodic support is anti-monotone, so that a pattern whose periodic support is below
+    minPS is never extended.
+
+    In the running example (timestamps 1, 2, 3, 4 and 6) with period = 2, bread has the inter-arrival times 1, 1, 1 and 2
+    (:math:`PS = 4`), milk has 1, 2 and 2 (:math:`PS = 3`), butter has 1 and 3 (:math:`PS = 1`), and {bread, milk} has
+    :math:`PS = 3`.
+
+    Bit :math:`t - 1` of the vector of an item is set if the item occurs at timestamp :math:`t`. A single item is
+    kept if its periodic support is at least ``periodicSupport``, but a longer pattern only if it is larger, and
+    the value stored for a single item stops counting once it exceeds the threshold. The keys of
+    :meth:`getPatterns` are tuples of str (sorted for patterns of two or more items). The class needs an NVIDIA GPU
+    and PyCUDA (``pycuda``); its module cannot be imported without it. It has no ``getPatternsAsDataFrame`` or
+    ``save`` method, and its ``__main__`` block mines the fixed file ``temporal_pumsb.csv``. The example below was
+    not run on a GPU; it shows the calls only.
+
+    The module gives no credits.
+
+    References
+    ----------
+    .. [1] R. U. Kiran, H. Shang, M. Toyoda and M. Kitsuregawa, "Discovering partial periodic itemsets in temporal
+       databases," in *Proc. SSDBM*, 2017, article 30, pp. 1-6. https://doi.org/10.1145/3085504.3085535
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({"TS": [1, 2, 3, 4, 6], "Transactions": [
+    ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
+    ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
+    >>> from PAMI.partialPeriodicPattern.cuda.gPPMiner import gPPMiner  # doctest: +SKIP
+    >>> miner = gPPMiner(db, periodicSupport=2, maxPeriod=2)  # doctest: +SKIP
+    >>> miner.mine()  # doctest: +SKIP
+    >>> patterns = miner.getPatterns()  # doctest: +SKIP
+    """
     supportAndPeriod = supportAndPeriod.get_function("supportAndPeriod")
 
     def __init__(self, filePath, periodicSupport, maxPeriod, sep="\t"):
@@ -179,8 +257,10 @@ class gPPMiner(CandidatePatternsMixin):
 
     @deprecated("It is recommended to use mine() instead of mine() for mining process")
     def startMine(self):
-        """
-        Start the mining process
+        """Mine the complete set of partial periodic patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
@@ -260,8 +340,18 @@ class gPPMiner(CandidatePatternsMixin):
     #             self.__eclat(bitValues, keys, index2id)
 
     def mine(self):
-        """
-        Start the mining process
+        """Mine the complete set of partial periodic patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         startTime = time.time()
@@ -360,18 +450,53 @@ class gPPMiner(CandidatePatternsMixin):
 
 
     def getRuntime(self):
+        """Return the wall-clock time of the last mining run.
+
+        Returns
+        -------
+        float
+            Runtime in seconds.
+        """
         return self.__time
 
     def getMemoryRSS(self):
+        """Return the resident set size (RSS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
+        """
         return self.__memRSS
 
     def getMemoryUSS(self):
+        """Return the unique set size (USS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
+        """
         return self.__memUSS
 
     def getGPUMemory(self):
+        """Return the GPU memory used by the last mining run.
+
+        Returns
+        -------
+        int
+            Device memory in bytes.
+        """
         return self.__GPU_MEM
 
     def getPatterns(self):
+        """Return the partial periodic patterns found by the last call of :meth:`mine`.
+
+        Returns
+        -------
+        dict
+            Maps each pattern (tuple of str, the items of the pattern) to the periodic support of the pattern (int or numpy.uint64).
+        """
         return self.Patterns
 
 

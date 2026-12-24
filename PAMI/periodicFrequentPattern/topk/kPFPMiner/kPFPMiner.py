@@ -1,35 +1,7 @@
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
+"""kPFPMiner: top-k periodic pattern mining in temporal databases.
 
-#             import PAMI.periodicFrequentPattern.kPFPMiner as alg
-#
-#             obj = alg.kPFPMiner(iFile, k)
-#
-#             obj.mine()
-#
-#             periodicFrequentPatterns = obj.getPatterns()
-#
-#             print("Total number of top-k Periodic Frequent Patterns:", len(periodicFrequentPatterns))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
-
-
+The algorithm is implemented by the class :class:`kPFPMiner`.
+"""
 
 __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
@@ -62,117 +34,89 @@ from PAMI import _databaseIO as _dbIO
 
 
 class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
-    """
-    :Description:   Top - K is and algorithm to discover top periodic-frequent patterns in a temporal database.
+    r"""Top-k periodic pattern mining with the kPFPMiner algorithm.
 
-    :Reference:   Likhitha, P., Ravikumar, P., Kiran, R.U., Watanobe, Y. (2022).
-                  Discovering Top-k Periodic-Frequent Patterns in Very Large Temporal Databases. Big Data Analytics.
-                 BDA 2022. Lecture Notes in Computer Science, vol 13773. Springer, Cham. https://doi.org/10.1007/978-3-031-24094-2_14
+    kPFPMiner [1]_ discovers the k patterns of a temporal database with the smallest periodicity, without a minimum
+    support and without a maximum periodicity, which are difficult to choose. The search is a depth-first search
+    over transaction sets in which the k-th smallest periodicity found so far is the pruning bound.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of periodic frequent pattern's
-    :param  oFile: str :
-                   Name of the output file to store complete set of periodic frequent pattern's
+    Parameters
+    ----------
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input temporal database: the name or URL of a file, or a data frame. In a text file every line is one
+        transaction: its timestamp (an int) followed by its items, all separated by ``sep``. A data frame has a
+        column ``TS`` with the timestamps and a column ``Transactions`` with the items of each transaction, as a
+        list or as a string joined by ``sep``. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl or
+        xlsx) is detected from its extension; any other extension is read as text.
+    k : int, float or str
+        Number of patterns to find. A float, or a str with a decimal point, is multiplied by the number of
+        transactions.
+    sep : str, default='\t'
+        Separator of the timestamp and the items in a line of a text file, and of the items of a string in the
+        ``Transactions`` column of a data frame. It does not change the output: the keys of :meth:`getPatterns` are
+        the item of a single-item pattern, and the items, each followed by a space, of a longer pattern.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    See Also
+    --------
+    TopkPFPGrowth : Top-k by support under a maximum periodicity.
+    PFPGrowth : All periodic-frequent patterns.
 
-    :Attributes:
+    Notes
+    -----
+    Let :math:`I` be a set of items. A temporal database :math:`TDB` is a list of transactions :math:`(ts, Y)`,
+    in which :math:`ts` is a timestamp and :math:`Y \subseteq I`. Let :math:`TS^X = (ts_1, \ldots, ts_m)` be the ordered
+    timestamps of the transactions that contain a pattern :math:`X \subseteq I`. The support of :math:`X` is
+    :math:`sup(X) = m`. The periods of :math:`X` are :math:`ts_1 - ts_{ini}`, :math:`ts_k - ts_{k-1}` for
+    :math:`1 < k \leq m`, and :math:`ts_{fin} - ts_m`, where :math:`ts_{ini} = 0` and :math:`ts_{fin}` is the largest
+    timestamp of :math:`TDB`; the periodicity :math:`per(X)` is the largest period. :math:`X` is a periodic-frequent
+    pattern if :math:`sup(X) \geq minSup` and :math:`per(X) \leq maxPer`. Since the support cannot increase and the
+    periodicity cannot decrease when a pattern is extended, an infrequent or aperiodic pattern is never extended.
 
-        iFile : str
-            Input file name or path of the input file
-        k: int
-            User specified counte of top-k periodic frequent patterns
-        sep : str
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
-            However, the users can override their default separator.
-        oFile : str
-            Name of the output file or the path of the output file
-        startTime:float
-            To record the start time of the mining process
-        endTime:float
-            To record the completion time of the mining process
-        finalPatterns: dict
-            Storing the complete set of patterns in a dictionary variable
-        memoryUSS : float
-            To store the total amount of USS memory consumed by the program
-        memoryRSS : float
-            To store the total amount of RSS memory consumed by the program
+    The result is a set of k patterns of smallest :math:`per(X)`. Since the periodicity cannot decrease when a
+    pattern is extended, a pattern whose periodicity exceeds the current bound (the largest periodicity among the
+    k patterns kept) is not extended, and the computation of a periodicity stops as soon as it exceeds the bound.
+    When several patterns share the k-th periodicity, the first one found is kept. :meth:`getPatterns` maps each
+    pattern to its periodicity (int), in ascending order of periodicity.
 
-    :Methods:
+    The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
-        mine()
-            Mining process will start from here
-        getPatterns()
-            Complete set of patterns will be retrieved with this function
-        save(oFile)
-            Complete set of frequent patterns will be loaded in to a output file
-        getPatternsAsDataFrame()
-            Complete set of frequent patterns will be loaded in to a dataframe
-        getMemoryUSS()
-            Total amount of USS memory consumed by the mining process will be retrieved from this function
-        getMemoryRSS()
-            Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        getRuntime()
-            Total amount of runtime taken by the mining process will be retrieved from this function
-        creatingItemSets()
-            Scans the dataset or dataframes and stores in list format
-        frequentOneItem()
-            Generates one frequent patterns
-        eclatGeneration(candidateList)
-            It will generate the combinations of frequent items
-        generateFrequentPatterns(tidList)
-            It will generate the combinations of frequent items from a list of items
+    References
+    ----------
+    .. [1] P. Likhitha, P. Ravikumar, R. U. Kiran and Y. Watanobe, "Discovering top-k periodic-frequent patterns in
+       very large temporal databases," in *Proc. BDA*, LNCS 13773, 2022, pp. 200-210.
+       https://doi.org/10.1007/978-3-031-24094-2_14
 
-    **Executing the code on terminal:**
-    ------------------------------------------
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({"TS": [1, 2, 3, 4, 6], "Transactions": [
+    ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
+    ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
+    >>> from PAMI.periodicFrequentPattern.topk.kPFPMiner.kPFPMiner import kPFPMiner
+    >>> miner = kPFPMiner(db, k=3)
+    >>> miner.mine()
+    kPFPMiner has successfully generated top-k frequent patterns
+    >>> for pattern, value in sorted(miner.getPatterns().items()):
+    ...     print(repr(pattern), value)
+    'bread' 2
+    'bread milk ' 2
+    'milk' 2
+
+    As a data frame, with the columns ``Patterns`` and ``periodicity``:
+
+    >>> miner.getPatternsAsDataFrame().shape
+    (3, 2)
+
+    From a terminal (arguments in the order that the ``__main__`` block of the module reads them):
+
     .. code-block:: console
 
-
-       Format:
-
-
-       (.venv) $ python3 kPFPMiner.py <inputFile> <outputFile> <k>
-
-       Examples :
-
-       (.venv) $  python3 kPFPMiner.py sampleDB.txt patterns.txt 10
-
-
-    **Sample run of the importing code:
-    --------------------------------------
-    .. code-block:: python
-
-            import PAMI.periodicFrequentPattern.kPFPMiner as alg
-
-            obj = alg.kPFPMiner(iFile, k)
-
-            obj.mine()
-
-            periodicFrequentPatterns = obj.getPatterns()
-
-            print("Total number of top-k Periodic Frequent Patterns:", len(periodicFrequentPatterns))
-
-            obj.save(oFile)
-
-            Df = obj.getPatternsAsDataFrame()
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-
-    **Credits:**
-    --------------
-            The complete program was written by P.Likhitha  under the supervision of Professor Rage Uday Kiran.
-
+       $ python -m PAMI.periodicFrequentPattern.topk.kPFPMiner.kPFPMiner inputFile outputFile k [sep]
     """
 
     _startTime = float()
@@ -374,14 +318,26 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
 
     @deprecated("It is recommended to use mine() instead of startMine() for mining process")
     def startMine(self):
-        """
-        Main function of the program
+        """Mine the complete set of top-k periodic patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self.mine()
 
     def mine(self):
-        """
-        Main function of the program
+        """Mine the complete set of top-k periodic patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
@@ -416,37 +372,47 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._memoryRSS = process.memory_info().rss
 
     def getMemoryUSS(self):
-        """Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self):
-        """Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self._memoryRSS
 
     def getRuntime(self):
-        """Calculating the total amount of runtime taken by the mining process
+        """Return the wall-clock time of the last mining run.
 
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self):
-        """Storing final frequent patterns in a dataframe
+        """Return the top-k periodic patterns as a data frame, one row per pattern.
 
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern joined by ``sep``) and ``periodicity``:
+
+            * ``periodicity`` (int) -- largest period of the pattern
         """
 
         dataFrame = {}
@@ -457,13 +423,14 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         return dataFrame
 
     def save(self, outFile, fileFormat="csv"):
-        """Complete set of frequent patterns will be loaded in to a output file
+        """Write the top-k periodic patterns to a file.
 
-        :param outFile: name of the output file
-
-        :type outFile: file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -475,14 +442,17 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             writer.write("%s \n" % patternsAndSupport)
 
     def getPatterns(self):
-        """ Function to send the set of frequent patterns after completion of the mining process
+        """Return the top-k periodic patterns found by the last call of :meth:`mine`.
 
-        :return: returning frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern; the items of a longer pattern are each followed by a space) to the periodicity of the pattern (int).
         """
         return self._finalPatterns
 
     def printResults(self):
+        """Print the number of top-k periodic patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of  Top-k Periodic Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())

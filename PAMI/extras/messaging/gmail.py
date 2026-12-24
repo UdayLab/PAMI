@@ -1,3 +1,8 @@
+"""gmail: sending of e-mails through the Gmail SMTP server.
+
+The e-mails are sent by the class :class:`gmail`.
+"""
+
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
 
@@ -23,12 +28,51 @@ from email.message import EmailMessage
 
 class gmail:
 
+    """Sending of e-mails through the Gmail SMTP server.
+
+    Long mining runs can send their results by e-mail. Every call of :meth:`send` connects to ``smtp.gmail.com`` on port
+    587, starts TLS, logs in and sends one plain-text message from the account.
+
+    Parameters
+    ----------
+    userName : str
+        Gmail address of the sender, also used as the ``From`` header.
+    password : str
+        Password of the account; Gmail requires an app password for SMTP login.
+
+    See Also
+    --------
+    PAMI.extras.messaging.discord.discord : Sending of messages to a Discord channel.
+
+    Examples
+    --------
+    >>> from PAMI.extras.messaging.gmail import gmail
+    >>> mailer = gmail("sender@gmail.com", "app-password")
+    >>> mailer.send("receiver@example.com", "PAMI results", "1024 patterns found")  # doctest: +SKIP
+    """
     def __init__(self, userName: str, password: str) -> None:
         self.userName = userName
         self.password = password
 
 
     def send(self, toAddress: str, subject: str, body: str) -> None:
+        """Send a plain-text e-mail.
+
+        An error during login or sending is printed and not raised; a failure to connect to the server raises.
+
+        Parameters
+        ----------
+        toAddress : str
+            Address of the receiver.
+        subject : str
+            Subject of the e-mail.
+        body : str
+            Text of the e-mail.
+
+        Returns
+        -------
+        None
+        """
         smtp_server = smtplib.SMTP('smtp.gmail.com', 587)
         try:
 

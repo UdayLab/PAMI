@@ -1,37 +1,7 @@
-# k3PMiner is and algorithm to discover top - k partial periodic patterns in a temporal  database.
-#
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
+"""k3PMiner: top-k partial periodic pattern mining in temporal databases.
 
-#
-#             import PAMI.partialPeriodicPattern.topk.k3PMiner as alg
-#
-#             obj = alg.k3PMiner(iFile, k, periodicity)
-#
-#             obj.mine()
-#
-#             partialPeriodicPatterns = obj.getPatterns()
-#
-#             print("Total number of top partial periodic Patterns:", len(partialPeriodicPatterns))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-
-
+The algorithm is implemented by the class :class:`k3PMiner`.
+"""
 
 __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
@@ -65,124 +35,96 @@ from PAMI import _databaseIO as _dbIO
 
 
 class k3PMiner(CandidatePatternsMixin, _abstract.partialPeriodicPatterns):
-    """
-    :Description:   k3PMiner is and algorithm to discover top - k partial periodic patterns in a temporal  database.
+    r"""Top-k partial periodic pattern mining with the k3PMiner algorithm.
 
-    :Reference:  Palla Likhitha,Rage Uday Kiran, Discovering Top-K Partial Periodic Patterns in Big Temporal Databases https://dl.acm.org/doi/10.1007/978-3-031-39847-6_28
+    k3PMiner [1]_ discovers the k partial periodic patterns of a temporal database with the highest periodic
+    support, which replaces the minimum periodic support by the number of patterns wanted. The search is a
+    depth-first search over transaction sets in which the k-th largest periodic support found so far is the
+    pruning bound.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of periodic frequent pattern's
-    :param  oFile: str :
-                   Name of the output file to store complete set of periodic frequent pattern's
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    Parameters
+    ----------
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input temporal database: the name or URL of a file, or a data frame. In a text file every line is one
+        transaction: its timestamp (an int) followed by its items, all separated by ``sep``. A data frame has a
+        column ``TS`` with the timestamps and a column ``Transactions`` with the items of each transaction, as a
+        list or as a string joined by ``sep``. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl or
+        xlsx) is detected from its extension; any other extension is read as text.
+    k : int, float or str
+        Number of patterns to find. A float, or a str with a decimal point, is multiplied by the number of
+        transactions and truncated to an int.
+    period : int, float or str
+        Maximum inter-arrival time (period) of a periodic occurrence, in the unit of the timestamps. It is converted
+        like the periodic support.
+    sep : str, default='\t'
+        Separator of the timestamp and the items in a line of a text file, and of the items of a string in the
+        ``Transactions`` column of a data frame. It does not change the output: the keys of :meth:`getPatterns` are
+        the items joined by a tab.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
+    See Also
+    --------
+    PPP_ECLAT : All partial periodic patterns above minPS.
+    kPFPMiner : Top-k periodic-frequent patterns.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of frequent pattern's
-    :param  oFile: str :
-                   Name of the output file to store complete set of frequent patterns
-    :param  period: str:
-                   Minimum partial periodic...
+    Notes
+    -----
+    Let :math:`I` be a set of items and let a temporal database :math:`TDB` be a list of transactions
+    :math:`(ts, Y)` with a timestamp :math:`ts` and :math:`Y \subseteq I`. Let :math:`TS^X = (ts_1, \ldots, ts_m)` be the
+    ordered timestamps of the transactions that contain a pattern :math:`X`. The inter-arrival times of :math:`X` are
+    :math:`iat_k = ts_{k+1} - ts_k` for :math:`1 \leq k < m`, and the periodic support of :math:`X` is
+    :math:`PS(X) = |\{k : iat_k \leq period\}|`, the number of periodic occurrences. :math:`X` is a partial periodic
+    pattern if :math:`PS(X) \geq minPS`. Unlike the periodicity of a periodic-frequent pattern, a long gap only costs one
+    periodic occurrence instead of disqualifying the pattern, and the gaps before the first and after the last
+    occurrence are not counted. The periodic support is anti-monotone, so that a pattern whose periodic support is below
+    minPS is never extended.
 
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    In the running example (timestamps 1, 2, 3, 4 and 6) with period = 2, bread has the inter-arrival times 1, 1, 1 and 2
+    (:math:`PS = 4`), milk has 1, 2 and 2 (:math:`PS = 3`), butter has 1 and 3 (:math:`PS = 1`), and {bread, milk} has
+    :math:`PS = 3`.
 
-    :Attributes:
+    The k patterns kept are stored in a min-heap of periodic supports. A pattern qualifies if its periodic support
+    is positive and, once k patterns are kept, larger than the smallest of them; because the periodic support is
+    anti-monotone, a pattern that does not qualify is not extended. When several patterns share the k-th periodic
+    support, the first ones found are kept. The patterns are returned in descending order of periodic support.
 
-            iFile : str
-                Input file name or path of the input file
-            k: int
-                User specified count of top partial periodic patterns
-            sep : str
-                This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
-                However, the users can override their default separator.
-            oFile : str
-                Name of the output file or the path of the output file
-            startTime:float
-                To record the start time of the mining process
-            endTime:float
-                To record the completion time of the mining process
-            finalPatterns: dict
-                Storing the complete set of patterns in a dictionary variable
-            memoryUSS : float
-                To store the total amount of USS memory consumed by the program
-            memoryRSS : float
-                To store the total amount of RSS memory consumed by the program
+    The program was written by P.Likhitha under the supervision of Professor Rage Uday Kiran.
 
-    :Methods:
+    References
+    ----------
+    .. [1] P. Likhitha and R. U. Kiran, "Discovering top-k partial periodic patterns in big temporal databases,"
+       in *Proc. DEXA*, LNCS, 2023, pp. 352-357. https://doi.org/10.1007/978-3-031-39847-6_28
 
-            mine()
-                Mining process will start from here
-            getPatterns()
-                Complete set of patterns will be retrieved with this function
-            save(oFile)
-                Complete set of frequent patterns will be loaded in to a output file
-            getPatternsAsDataFrame()
-                Complete set of frequent patterns will be loaded in to a dataframe
-            getMemoryUSS()
-                Total amount of USS memory consumed by the mining process will be retrieved from this function
-            getMemoryRSS()
-                Total amount of RSS memory consumed by the mining process will be retrieved from this function
-            getRuntime()
-                Total amount of runtime taken by the mining process will be retrieved from this function
-            creatingItemSets()
-                Scans the dataset or dataframes and stores in list format
-            frequentOneItem()
-                Generates one frequent patterns
-            eclatGeneration(candidateList)
-                It will generate the combinations of frequent items
-            generateFrequentPatterns(tidList)
-                It will generate the combinations of frequent items from a list of items
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({"TS": [1, 2, 3, 4, 6], "Transactions": [
+    ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
+    ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
+    >>> from PAMI.partialPeriodicPattern.topk.k3PMiner import k3PMiner
+    >>> miner = k3PMiner(db, k=3, period=2)
+    >>> miner.mine()
+    TopK partial periodic patterns were generated successfully
+    >>> for pattern, value in sorted(miner.getPatterns().items()):
+    ...     print(repr(pattern), value)
+    'bread' 4
+    'bread\tmilk' 3
+    'milk' 3
 
-    **Executing the code on terminal:**
-    -------------------------------------
-     .. code-block:: console
+    The data frame has the columns ``Patterns`` and ``Support``; the latter holds the periodic support:
 
+    >>> miner.getPatternsAsDataFrame().shape
+    (3, 2)
 
-       Format:
+    From a terminal (arguments in the order that the ``__main__`` block of the module reads them):
 
-       python3 k3PMiner.py <iFile> <oFile> <k> <period>
+    .. code-block:: console
 
-       Examples:
-
-       python3 k3PMiner.py sampleDB.txt patterns.txt 10 3
-
-
-    **Sample run of the importing code:**
-    --------------------------------------
-    ...     code-block:: python
-
-            import PAMI.partialPeriodicPattern.topk.k3PMiner as alg
-
-            obj = alg.Topk_PPPGrowth(iFile, k, period)
-
-            obj.mine()
-
-            partialPeriodicPatterns = obj.getPatterns()
-
-            print("Total number of top partial periodic Patterns:", len(partialPeriodicPatterns))
-
-            obj.save(oFile)
-
-            Df = obj.getPatternsAsDataFrame()
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-
-    **Credits:**
-    ---------------
-            The complete program was written by P.Likhitha  under the supervision of Professor Rage Uday Kiran.
-
+       $ python -m PAMI.partialPeriodicPattern.topk.k3PMiner inputFile outputFile k period [sep]
     """
 
     _startTime = float()
@@ -325,17 +267,27 @@ class k3PMiner(CandidatePatternsMixin, _abstract.partialPeriodicPatterns):
 
     @deprecated("It is recommended to use mine() instead of mine() for mining process")
     def startMine(self):
-        """
-        Main function of the program
+        """Mine the complete set of top-k partial periodic patterns.
 
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self):
-        """
-        Main function of the program
+        """Mine the complete set of top-k partial periodic patterns from the input database.
 
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         self._startTime = _abstract._time.time()
@@ -364,37 +316,47 @@ class k3PMiner(CandidatePatternsMixin, _abstract.partialPeriodicPatterns):
         self._memoryRSS = process.memory_info().rss
 
     def getMemoryUSS(self):
-        """Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self):
-        """Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self._memoryRSS
 
     def getRuntime(self):
-        """Calculating the total amount of runtime taken by the mining process
+        """Return the wall-clock time of the last mining run.
 
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self):
-        """Storing final frequent patterns in a dataframe
+        """Return the top-k partial periodic patterns as a data frame, one row per pattern.
 
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (str, the key of :meth:`getPatterns` with the tabs replaced by spaces) and ``Support``:
+
+            * ``Support`` (int) -- periodic support of the pattern
         """
 
         dataFrame = {}
@@ -405,12 +367,14 @@ class k3PMiner(CandidatePatternsMixin, _abstract.partialPeriodicPatterns):
         return dataFrame
 
     def save(self, outFile, fileFormat="csv"):
-        """Complete set of frequent patterns will be loaded in to an output file
+        """Write the top-k partial periodic patterns to a file.
 
-        :param outFile: name of the output file
-        :type outFile: file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -422,16 +386,17 @@ class k3PMiner(CandidatePatternsMixin, _abstract.partialPeriodicPatterns):
             writer.write("%s \n" % patternsAndSupport)
 
     def getPatterns(self):
-        """ Function to send the set of frequent patterns after completion of the mining process
+        """Return the top-k partial periodic patterns found by the last call of :meth:`mine`.
 
-        :return: returning frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern joined by a tab) to the periodic support of the pattern (int).
         """
         return self._finalPatterns
 
     def printResults(self):
-        """ This function is used to print the results
-        """
+        """Print the number of top-k partial periodic patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Top K Partial Periodic Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())

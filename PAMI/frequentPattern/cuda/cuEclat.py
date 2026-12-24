@@ -1,38 +1,7 @@
-# cuECLAT is one of the fundamental algorithm to discover frequent patterns in a transactional database.
-#
-#
-# **Importing this algorithm into a python program**
-# ----------------------------------------------------
-#
-#             import PAMI.frequentPattern.cuda.cuEclat as alg
-#
-#             obj = alg.cuEclat(iFile, minSup)
-#
-#             obj.mine()
-#
-#             frequentPatterns = obj.getPatterns()
-#
-#             print("Total number of Frequent Patterns:", len(frequentPatterns))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""cuEclat: frequent pattern mining in transactional databases on a CUDA GPU.
 
-
-
+The algorithm is implemented by the class :class:`cuEclat`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -104,98 +73,94 @@ from PAMI import _databaseIO as _dbIO
 
 
 class cuEclat(CandidatePatternsMixin, _ab._frequentPatterns):
-    """
-    :Description: ECLAT is one of the fundamental algorithm to discover frequent patterns in a transactional database.
+    r"""Frequent pattern mining with ECLAT over tid-lists on a CUDA GPU (cuEclat).
 
-    :Reference:  Mohammed Javeed Zaki: Scalable Algorithms for Association Mining. IEEE Trans. Knowl. Data Eng. 12(3):
-            372-390 (2000), https://ieeexplore.ieee.org/document/846291
+    cuEclat discovers the complete set of frequent patterns in a transactional database with the vertical
+    layout of ECLAT (Equivalence CLAss Transformation) [1]_: every pattern is stored with its tid-list, and two
+    patterns are joined only if they share all items but the last (an equivalence class). The supports of the
+    candidates of a level are computed in one kernel launch by merge-intersecting their tid-lists on the GPU.
+    Unlike :class:`cuApriori`, which joins every pair, the prefix condition generates every candidate once.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of frequent patterns
-    :param  oFile: str :
-                   Name of the output file to store complete set of frequent patterns
-    :param  minSup: int :
-                   The user can specify minSup either in count or proportion of database size. If the program detects the data type of minSup is integer, then it treats minSup is expressed in count. Otherwise, it will be treated as float.
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    Parameters
+    ----------
+    iFile : str or pandas.DataFrame
+        Input transactional database: the name or URL of a text file with one transaction per line and the items
+        separated by ``sep``, or a data frame with a column ``Transactions`` whose rows are lists of items. A data
+        frame without that column gives an empty database.
+    minSup : int, float or str
+        Minimum support (minSup). An int is a number of transactions, and a float is a proportion of the number of
+        transactions (the float is multiplied by the number of transactions and not rounded). A str is read as a
+        float if it contains a decimal point and as an int otherwise.
+    sep : str, default='\t'
+        Separator of the items in a line of a text file, and of the items of a pattern in the output.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
+    See Also
+    --------
+    cuEclatBit : GPU ECLAT over bit vectors.
+    cuApriori : GPU Apriori over tid-lists.
+    PAMI.frequentPattern.basic.ECLAT.ECLAT : ECLAT on the CPU.
 
+    Notes
+    -----
+    Let :math:`I` be a set of items and let a transactional database :math:`TDB` be a list of transactions, each a
+    subset of :math:`I`. The support of a pattern :math:`X \subseteq I`, :math:`sup(X)`, is the number of transactions
+    that contain :math:`X`, and :math:`X` is a frequent pattern if :math:`sup(X) \geq minSup`. Since every subset of a
+    frequent pattern is frequent (the downward-closure property), a pattern with an infrequent subset is never
+    extended.
 
-    :Attributes:
+    The search proceeds level by level over all equivalence classes at once (not depth-first). A pattern is
+    extended only if it is frequent. The order of the items is the iteration order of the Python sets that hold
+    the transactions, so that the order of the items in a key of :meth:`getPatterns` can differ between runs;
+    the example therefore sorts the items of each pattern.
 
-        startTime : float
-          To record the start time of the mining process
+    The class requires an NVIDIA GPU with CUDA and the packages ``cupy`` and ``pycuda``: the module
+    ``PAMI.frequentPattern.cuda.abstract`` imports both, and the class selects GPU 0 when it is defined, so
+    that the module cannot be imported without a GPU.
 
-        endTime : float
-          To record the completion time of the mining process
+    The program was written by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
 
-        finalPatterns : dict
-          Storing the complete set of patterns in a dictionary variable
+    .. figure:: /images/transactionalDatabaseExample.png
+       :width: 560px
+       :alt: The five transactions of the running example and their frequent patterns at minSup = 3
 
-        memoryUSS : float
-          To store the total amount of USS memory consumed by the program
+       The running example of the frequent-pattern miners: five transactions and the frequent patterns at minSup = 3.
 
-        memoryRSS : float
-          To store the total amount of RSS memory consumed by the program
+    References
+    ----------
+    .. [1] M. J. Zaki, "Scalable algorithms for association mining," *IEEE Transactions on Knowledge and Data
+       Engineering*, vol. 12, no. 3, pp. 372-390, 2000. https://doi.org/10.1109/69.846291
 
-        Database : list
-          To store the transactions of a database in list
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({"Transactions": [
+    ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
+    ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
+    >>> from PAMI.frequentPattern.cuda.cuEclat import cuEclat  # doctest: +SKIP
+    >>> miner = cuEclat(db, minSup=3)  # doctest: +SKIP
+    >>> miner.mine()  # doctest: +SKIP
+    Frequent patterns were generated successfully using cuEclat algorithm
+    >>> def items(pattern):
+    ...     return tuple(sorted(pattern))
+    >>> for pattern, support in sorted((items(p), s) for p, s in miner.getPatterns().items()):  # doctest: +SKIP
+    ...     print(pattern, support)
+    ('bread',) 5
+    ('bread', 'butter') 3
+    ('bread', 'milk') 4
+    ('butter',) 3
+    ('milk',) 4
 
-
-
-    **Methods to execute code on terminal**
-    ----------------------------------------------------
+    From a terminal, the program reads ``inputFile``, mines it with ``minSup`` and writes the patterns to ``outputFile``;
+    the optional ``sep`` is the separator of the items. The program calls :meth:`mine` twice.
 
     .. code-block:: console
 
-      Format:
-
-      (.venv) $ python3 cuEclat.py <inputFile> <outputFile> <minSup>
-
-      Example Usage:
-
-      (.venv) $ python3 cuEclat.py sampleDB.txt patterns.txt 10.0
-
-    .. note:: minSup will be considered in percentage of database transactions
-
-
-    **Importing this algorithm into a python program**
-    ----------------------------------------------------
-
-    .. code-block:: python
-
-             import PAMI.frequentPattern.cuda.cuEclat as alg
-
-             obj = alg.cuEclat(iFile, minSup)
-
-             obj.mine()
-
-             frequentPatterns = obj.getPatterns()
-
-             print("Total number of Frequent Patterns:", len(frequentPatterns))
-
-             obj.save(oFile)
-
-             Df = obj.getPatternsAsDataFrame()
-
-             memUSS = obj.getMemoryUSS()
-
-             print("Total Memory in USS:", memUSS)
-
-             memRSS = obj.getMemoryRSS()
-
-             print("Total Memory in RSS", memRSS)
-
-             run = obj.getRuntime()
-
-             print("Total ExecutionTime in seconds:", run)
-
-
-    **Credits:**
-    -------------
-
-             The complete program was written by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
-
+       $ python -m PAMI.frequentPattern.cuda.cuEclat inputFile outputFile minSup [sep]
     """
 
     _ab._cp.cuda.Device(0).use()
@@ -303,15 +268,27 @@ class cuEclat(CandidatePatternsMixin, _ab._frequentPatterns):
 
     @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
     def startMine(self):
-        """
-        Frequent pattern mining process will start from here
+        """Mine the complete set of frequent patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self):
-        """
-        Frequent pattern mining process will start from here
+        """Mine the complete set of frequent patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         self._Database = []
@@ -376,37 +353,51 @@ class cuEclat(CandidatePatternsMixin, _ab._frequentPatterns):
             
 
     def getMemoryUSS(self):
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        """Return the unique set size (USS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self):
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        """Return the resident set size (RSS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self._memoryRSS
 
     def getRuntime(self):
-        """
-        Calculating the total amount of runtime taken by the mining process
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        """Return the wall-clock time of the last mining run.
+
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self):
-        """
-        Storing final frequent patterns in a dataframe
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+        """Return the frequent patterns as a data frame, one row per pattern.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern joined by ``sep``) and ``Support``:
+
+            * ``Support`` (int) -- number of transactions that contain the pattern
+
+        .. warning::
+            The code calls ``str.replace`` on every key, but all keys are tuples, so that the call
+            raises AttributeError after every run that finds a frequent item.
         """
 
         dataFrame = {}
@@ -418,12 +409,19 @@ class cuEclat(CandidatePatternsMixin, _ab._frequentPatterns):
         return dataFrame
 
     def save(self, outFile, fileFormat="csv"):
-        """
-        Complete set of frequent patterns will be loaded in to an output file
-        :param outFile: name of the output file
-        :type outFile: csvfile
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        """Write the frequent patterns to a file.
+
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
+
+        .. warning::
+            For a text format (csv, tsv, txt) the code calls ``str.strip`` on every key, which raises
+            AttributeError for the tuple keys; the other formats go through :meth:`getPatternsAsDataFrame` and
+            fail in the same way.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -435,17 +433,17 @@ class cuEclat(CandidatePatternsMixin, _ab._frequentPatterns):
             writer.write("%s \n" % s1)
 
     def getPatterns(self):
-        """
-        Function to send the set of frequent patterns after completion of the mining process
-        :return: returning frequent patterns
-        :rtype: dict
+        """Return the frequent patterns found by the last call of :meth:`mine`.
+
+        Returns
+        -------
+        dict
+            Maps each pattern (tuple of str, the items of the pattern, in an order that depends on the run) to the support of the pattern (int).
         """
         return self._finalPatterns
 
     def printResults(self):
-        """
-        This function is used to print the results
-        """
+        """Print the number of frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())

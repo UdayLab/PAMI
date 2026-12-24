@@ -1,33 +1,7 @@
-# PPGrowth is one of the fundamental algorithm to discover periodic-frequent patterns in a transactional database.
-#
-# **Importing this algorithm into a python program**
-#
-#     from PAMI.periodicFrequentPattern.basic import PPGrowth as alg
-#
-#     obj = alg.PPGrowth(iFile, minSup, maxPer)
-#
-#     obj.mine()
-#
-#     periodicFrequentPatterns = obj.getPatterns()
-#
-#     print("Total number of Periodic Frequent Patterns:", len(periodicFrequentPatterns))
-#
-#     obj.save(oFile)
-#
-#     Df = obj.getPatternsAsDataFrame()
-#
-#     memUSS = obj.getMemoryUSS()
-#
-#     print("Total Memory in USS:", memUSS)
-#
-#     memRSS = obj.getMemoryRSS()
-#
-#     print("Total Memory in RSS", memRSS)
-#
-#     run = obj.getRuntime()
-#
-#     print("Total ExecutionTime in seconds:", run)
+"""PPGrowth: partial periodic pattern mining in multiple time series.
 
+The algorithm is implemented by the class :class:`PPGrowth`.
+"""
 
 __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
@@ -309,143 +283,100 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
 class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
-    """
-    About this algorithm
-    ====================
+    r"""Partial periodic pattern mining in multiple time series with the PP-growth algorithm.
 
-    :Description:   PPGrowth is one of the fundamental algorithm to discover periodic-frequent patterns in a transactional database.
+    PP-growth [1]_ discovers the complete set of partial periodic patterns in multiple, possibly irregular, time
+    series. The time series are given as a temporal database in which the transaction of a timestamp holds the
+    events of all series observed at that time. A pattern is partial periodic if the number of its inter-arrival
+    times that are at most the period reaches the periodic support, so that irregular gaps are tolerated. PP-growth
+    compresses the database into a prefix tree and grows the patterns from conditional trees.
 
-    :Reference:   C. Saideep, R. Uday Kiran, K. Zettsu, P. Fournier-Viger, M. Kitsuregawa and P. Krishna Reddy,
-                 "Discovering Periodic Patterns in Irregular Time Series," 2019 International Conference on Data Mining Workshops (ICDMW), 2019,
-                  pp. 1020-1028, doi: 10.1109/ICDMW.2019.00147.
+    Parameters
+    ----------
+    iFile : str or pandas.DataFrame
+        Input temporal database: the name or URL of a file, or a data frame with the columns ``TS`` (int timestamps)
+        and ``Transactions`` (lists of items). In a text file every line is one transaction,
+        ``timestamp<sep>item<sep>item...``, with an integer timestamp; several lines may share a timestamp. Lines
+        need not be sorted by timestamp. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx)
+        is detected from its extension; any other extension is read as text.
+    periodicSupport : int, float or str
+        Minimum periodic support (minPS). An int is used as it is, and a float is multiplied by the number of
+        transactions (lines) of the database. A str is read as a float if it contains a decimal point and as an int
+        otherwise.
+    period : int, float or str
+        Period (per), in units of the timestamps. An int is used as it is, and a float is multiplied by the number
+        of transactions (lines) of the database, not by the largest timestamp. A str is read as a float if it
+        contains a decimal point and as an int otherwise.
+    sep : str, default='\t'
+        Separator of the timestamp and the items in a line of a text file.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of periodic frequent pattern's
-    :param  oFile: str :
-                   Name of the output file to store complete set of periodic frequent pattern's
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    See Also
+    --------
+    GPFgrowth : Partial periodic-frequent patterns with a periodic-ratio.
+    PFPGrowth : Periodic-frequent patterns over the whole database.
 
+    Notes
+    -----
+    Let :math:`I` be a set of items. A temporal database :math:`TDB` is a list of transactions
+    :math:`t_k = (ts_k, Y_k)`, where :math:`ts_k` is an integer timestamp and :math:`Y_k \subseteq I`; several
+    transactions may share a timestamp. The ts-list :math:`TS^X = (ts^X_1, \ldots, ts^X_m)` of a pattern
+    :math:`X \subseteq I` is the list of the timestamps of the transactions that contain :math:`X`, in increasing
+    order and with repetition, and the support of :math:`X` is :math:`sup(X) = m`. The inter-arrival times of
+    :math:`X` are :math:`ts^X_k - ts^X_{k-1}` for :math:`1 < k \leq m`; two transactions with the same timestamp
+    give an inter-arrival time of 0. The periodic support :math:`ps(X)` is the number of inter-arrival times that
+    are at most the user-specified period :math:`per`, and :math:`X` is a partial periodic pattern if
+    :math:`ps(X) \geq minPS`. The periodic support is anti-monotone, which bounds the search space.
 
-    :Attributes:
+    The items are renumbered in the order of their first occurrence, and the partial periodic items are inserted
+    into a prefix tree in descending order of periodic support. For each item, the prefix paths of its nodes form
+    the conditional pattern base, from which the items that satisfy minPS build the conditional tree.
 
-        iFile : file
-            Name of the Input file or path of the input file
-        oFile : file
-            Name of the output file or path of the output file
-        minSup: int or float or str
-            The user can specify minSup either in count or proportion of database size.
-            If the program detects the data type of minSup is integer, then it treats minSup is expressed in count.
-            Otherwise, it will be treated as float.
-            Example: minSup=10 will be treated as integer, while minSup=10.0 will be treated as float
-        maxPer: int or float or str
-            The user can specify maxPer either in count or proportion of database size.
-            If the program detects the data type of maxPer is integer, then it treats maxPer is expressed in count.
-            Otherwise, it will be treated as float.
-            Example: maxPer=10 will be treated as integer, while maxPer=10.0 will be treated as float
-        sep : str
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
-            However, the users can override their default separator.
-        memoryUSS : float
-            To store the total amount of USS memory consumed by the program
-        memoryRSS : float
-            To store the total amount of RSS memory consumed by the program
-        startTime:float
-            To record the start time of the mining process
-        endTime:float
-            To record the completion time of the mining process
-        Database : list
-            To store the transactions of a database in list
-        mapSupport : Dictionary
-            To maintain the information of item and their frequency
-        lno : int
-            To represent the total no of transaction
-        tree : class
-            To represents the Tree class
-        itemSetCount : int
-            To represents the total no of patterns
-        finalPatterns : dict
-            To store the complete patterns
+    The running example of the temporal families is the five transactions of the frequent-pattern miners with the
+    timestamps 1, 2, 3, 5 and 6, so that timestamp 4 is empty. With per = 1, bread (timestamps 1, 2, 3, 5, 6) has
+    the inter-arrival times 1, 1, 2, 1, so that :math:`ps(bread) = 3`.
 
-    :Methods:
+    The complete program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
-        mine()
-            Mining process will start from here
-        getPatterns()
-            Complete set of patterns will be retrieved with this function
-        save(oFile)
-            Complete set of periodic-frequent patterns will be loaded in to a output file
-        getPatternsAsDataFrame()
-            Complete set of periodic-frequent patterns will be loaded in to a dataframe
-        getMemoryUSS()
-            Total amount of USS memory consumed by the mining process will be retrieved from this function
-        getMemoryRSS()
-            Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        getRuntime()
-            Total amount of runtime taken by the mining process will be retrieved from this function
-        creatingItemSets(fileName)
-            Scans the dataset and stores in a list format
-        PeriodicFrequentOneItem()
-            Extracts the one-periodic-frequent patterns from database
-        updateDatabases()
-            Update the database by removing aperiodic items and sort the Database by item decreased support
-        buildTree()
-            After updating the Database, remaining items will be added into the tree by setting root node as null
-        convert()
-            to convert the user specified value
+    References
+    ----------
+    .. [1] C. Saideep, R. U. Kiran, K. Zettsu, P. Fournier-Viger, M. Kitsuregawa and P. K. Reddy, "Discovering periodic
+       patterns in irregular time series," in *Proc. ICDM Workshops (ICDMW)*, 2019, pp. 1020-1028.
+       https://doi.org/10.1109/ICDMW.2019.00147
 
-    Execution methods
-    =================
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({"TS": [1, 2, 3, 5, 6], "Transactions": [
+    ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
+    ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
+    >>> from PAMI.partialPeriodicPatternInMultipleTimeSeries.PPGrowth import PPGrowth
+    >>> miner = PPGrowth(db, periodicSupport=2, period=1)
+    >>> miner.mine()
+    Periodic Frequent patterns were generated successfully using PPGrowth algorithm
+    >>> for pattern, ps in sorted(miner.getPatterns().items()):
+    ...     print(pattern.split(), ps)
+    ['bread'] 3
+    ['milk'] 2
+    ['milk', 'bread'] 2
 
+    The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns`` and
+    ``periodicSupport``:
 
-    **Terminal command**
+    >>> miner.save("partialPeriodicPatterns.txt")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (3, 2)
 
+    From a terminal, the program reads ``inputFile``, mines it with ``periodicSupport`` and ``period`` and writes
+    the patterns to ``outputFile``; the optional ``sep`` is the separator of a line:
 
     .. code-block:: console
 
-       Format:
-
-       (.venv) $ python3 PPGrowth.py <inputFile> <outputFile> <minSup> <maxPer>
-
-       Examples:
-
-       (.venv) $  python3 PPGrowth.py sampleTDB.txt patterns.txt 0.3 0.4
-
-    **Sample run of importing the code:**
-    ----------------------------------------
-
-        from PAMI.periodicFrequentPattern.basic import PPGrowth as alg
-
-        obj = alg.PPGrowth(iFile, minSup, maxPer)
-
-        obj.mine()
-
-        periodicFrequentPatterns = obj.getPatterns()
-
-        print("Total number of Periodic Frequent Patterns:", len(periodicFrequentPatterns))
-
-        obj.save(oFile)
-
-        Df = obj.getPatternsAsDataFrame()
-
-        memUSS = obj.getMemoryUSS()
-
-        print("Total Memory in USS:", memUSS)
-
-        memRSS = obj.getMemoryRSS()
-
-        print("Total Memory in RSS", memRSS)
-
-        run = obj.getRuntime()
-
-        print("Total ExecutionTime in seconds:", run)
-
-    **Credits:**
-    --------------
-
-
-            The complete program was written by P.Likhitha  under the supervision of Professor Rage Uday Kiran.
-
+       $ python -m PAMI.partialPeriodicPatternInMultipleTimeSeries.PPGrowth inputFile outputFile periodicSupport period [sep]
     """
     _startTime = float()
     _endTime = float()
@@ -602,15 +533,27 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
 
     @deprecated("It is recommended to use mine() instead of mine() for mining process")
     def startMine(self):
-        """
-        Mining process will start from this function
+        """Mine the complete set of partial periodic patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
 
         self.mine()
 
     def mine(self):
-        """
-        Mining process will start from this function
+        """Mine the complete set of partial periodic patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
 
         #global _minSup, _maxPer, _lno,_period,_periodicSupport
@@ -651,38 +594,47 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         print("Periodic Frequent patterns were generated successfully using PPGrowth algorithm ")
 
     def getMemoryUSS(self):
-        """Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self):
-        """Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self._memoryRSS
 
     def getRuntime(self):
-        """Calculating the total amount of runtime taken by the mining process
+        """Return the wall-clock time of the last mining run.
 
-
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self):
-        """Storing final periodic-frequent patterns in a dataframe
+        """Return the partial periodic patterns as a data frame, one row per pattern.
 
-        :return: returning periodic-frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern joined by a space) and ``periodicSupport``:
+
+            * ``periodicSupport`` (int) -- periodic support of the pattern
         """
 
         dataFrame = {}
@@ -693,13 +645,14 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         return dataFrame
 
     def save(self, outFile, fileFormat="csv"):
-        """
-        Complete set of periodic-frequent patterns will be loaded in to a output file
+        """Write the partial periodic patterns to a file.
 
-        :param outFile: name of the output file
-        :type outFile: file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -711,17 +664,17 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
             writer.write("%s \n" % s1)
 
     def getPatterns(self):
-        """ Function to send the set of periodic-frequent patterns after completion of the mining process
+        """Return the partial periodic patterns found by the last call of :meth:`mine`.
 
-        :return: returning periodic-frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern, each followed by a tab) to the periodicsupport of the pattern (int).
         """
         return self._finalPatterns
 
     def printResults(self):
-        """
-        This function is used to print the results
-        """
+        """Print the number of partial periodic patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Partial Periodic Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())

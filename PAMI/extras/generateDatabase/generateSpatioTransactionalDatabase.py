@@ -1,21 +1,7 @@
-# generateTransactionalDatabase is a code used to convert the database into Temporal database.
-#
-#  **Importing this algorithm into a python program**
-#  --------------------------------------------------------
-#     from PAMI.extras.generateDatabase import generateTransactionalDatabase as db
-#     obj = db(10, 5, 10)
-#     obj.create()
-#     obj.save('db.txt')
-#     print(obj.getTransactions()) to get the transactional database as a pandas dataframe
+"""generateSpatioTransactionalDatabase: generator of synthetic transactional databases of points.
 
-# **Running the code from the command line**
-# --------------------------------------------------------
-#     python generateDatabase.py 10 5 10 db.txt
-#     cat db.txt
-#
-
-
-
+The generator is implemented by the class :class:`generateSpatioTransactionalDatabase`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -41,42 +27,94 @@ import sys
 
 
 class generateSpatioTransactionalDatabase:
-    """
-    :Description Generate a transactional database with the given number of lines, average number of items per line, and total number of items
+    r"""Generator of a synthetic transactional database whose items are grid points.
 
-    :Attributes:
-    numLines: int  
-        - number of lines
-    avgItemsPerLine: int 
-        - average number of items per line
-    numItems: int 
-        - total number of items
+    The generator assigns to every item a random integer point of the rectangle [``x1``, ``x2``) :math:`\times`
+    [``y1``, ``y2``) and creates ``numLines`` transactions of points whose average length is exactly
+    ``avgItemsPerLine``. Such databases are inputs of the geo-referenced (spatial) frequent pattern miners.
 
-    :Methods:
-        create: 
-            Generate the transactional database
-        save: 
-            Save the transactional database to a file
-        getTransactions: 
-            Get the transactional database
+    Parameters
+    ----------
+    numLines : int
+        Number of transactions.
+    avgItemsPerLine : int
+        Average number of items per transaction; the sum of the lengths is ``numLines * avgItemsPerLine``.
+    numItems : int
+        Number of items (points).
+    x1 : int
+        Smallest x coordinate (inclusive).
+    y1 : int
+        Smallest y coordinate (inclusive).
+    x2 : int
+        Largest x coordinate (exclusive).
+    y2 : int
+        Largest y coordinate (exclusive).
 
+    Raises
+    ------
+    ValueError
+        If ``numItems`` exceeds the number of grid points ``(x2 - x1) * (y2 - y1)``.
 
+    See Also
+    --------
+    PAMI.extras.generateDatabase.generateSpatioTemporalDatabase.generateTemporalDatabase : With timestamps.
+    PAMI.extras.syntheticDataGenerator.TransactionalDatabase.TransactionalDatabase : Items are integers.
 
-    
+    Notes
+    -----
+    The points of the items are drawn uniformly from the grid; the set of used points is never updated, so that two
+    items can share a point. The lengths are drawn by :meth:`generateArray` (values in [1, ``numItems``], not all
+    equal, with the required sum), and the items of a transaction are chosen uniformly without replacement. The file
+    written by :meth:`save` separates the points of a transaction by commas and writes a point as the string of a
+    Python tuple, e.g. ``(3, 2),(3, 3)``; since the tuple itself contains a comma, the file cannot be split on commas.
+    The generator uses ``numpy.random``, so that ``numpy.random.seed`` makes the output reproducible.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from PAMI.extras.generateDatabase.generateSpatioTransactionalDatabase import generateSpatioTransactionalDatabase
+    >>> np.random.seed(0)
+    >>> generator = generateSpatioTransactionalDatabase(3, 2, 4, 0, 0, 5, 5)
+    >>> generator.itemPoint
+    {1: (4, 0), 2: (3, 3), 3: (3, 1), 4: (3, 2)}
+    >>> generator.create()
+    >>> generator.save("spatialTransactions.txt")
+    >>> print(open("spatialTransactions.txt").read())
+    (3, 2),(3, 3)
+    (3, 3),(4, 0),(3, 2)
+    (4, 0)
+    <BLANKLINE>
+
+    From a terminal, the program first writes a demonstration database to ``db.txt`` and then generates a database
+    from the arguments:
+
+    .. code-block:: console
+
+       $ python -m PAMI.extras.generateDatabase.generateSpatioTransactionalDatabase numLines avgItemsPerLine numItems x1 y1 x2 y2
     """
     def getPoint(self, x1, y1, x2, y2):
 
+        """Draw a random integer point of the rectangle.
+
+        Parameters
+        ----------
+        x1 : int
+            Smallest x coordinate (inclusive).
+        y1 : int
+            Smallest y coordinate (inclusive).
+        x2 : int
+            Largest x coordinate (exclusive).
+        y2 : int
+            Largest y coordinate (exclusive).
+
+        Returns
+        -------
+        tuple of int
+            The point ``(x, y)``.
+        """
         return (np.random.randint(x1, x2), np.random.randint(y1, y2))
 
     def __init__(self, numLines, avgItemsPerLine, numItems, x1, y1, x2, y2) -> None:
-        """
-        Initialize the transactional database with the given parameters
-
-        Parameters:
-        numLines: int - number of lines
-        avgItemsPerLine: int - average number of items per line
-        numItems: int - total number of items
-        """
 
         self.numLines = numLines
         self.avgItemsPerLine = avgItemsPerLine
@@ -102,20 +140,21 @@ class generateSpatioTransactionalDatabase:
             self.itemPoint[i] = point
     
     def tuning(self, array, sumRes) -> list:
-        """
-        Tune the array so that the sum of the values is equal to sumRes
+        """Change random entries of ``array`` by one until its sum equals ``sumRes``.
 
-        :param array: list of values
+        A random entry is decreased while the sum is too large and increased while it is too small; no bound is enforced, so that entries may become 0 or negative.
 
-        :type array: list
+        Parameters
+        ----------
+        array : numpy.ndarray of int
+            Values to adjust in place.
+        sumRes : int
+            Required sum.
 
-        :param sumRes: the sum of the values in the array to be tuned
-
-        :type sumRes: int
-
-        :return: list of values with the tuned values and the sum of the values in the array to be tuned and sumRes is equal to sumRes
-
-        :rtype: list
+        Returns
+        -------
+        numpy.ndarray of int
+            ``array``, whose sum is now ``sumRes``.
         """
 
         while np.sum(array) != sumRes:
@@ -132,24 +171,23 @@ class generateSpatioTransactionalDatabase:
         
 
     def generateArray(self, nums, avg, maxItems) -> list:
-        """
-        Generate a random array of length n whose values average to m
+        """Return ``nums`` random integers whose average is ``avg``.
 
-        :param nums: number of values
+        The values are drawn from [1, ``maxItems``), tuned to the sum ``nums * avg`` with :meth:`tuning`, and corrected until every value lies in [1, ``maxItems``] and not all values are equal. The loop does not end if no such array exists (e.g. ``avg > maxItems``).
 
-        :type nums: list
+        Parameters
+        ----------
+        nums : int
+            Number of values.
+        avg : int or float
+            Required average; the sum is ``nums * avg``.
+        maxItems : int
+            Upper bound of the values.
 
-        :param avg: average value
-
-        :type avg: float
-
-        :param maxItems: maximum value
-
-        :type maxItems: int
-
-        :return: random array
-
-        :rtype: list
+        Returns
+        -------
+        numpy.ndarray of int
+            The ``nums`` values.
         """
 
         # generate n random values
@@ -181,9 +219,11 @@ class generateSpatioTransactionalDatabase:
         return values
 
     def create(self) -> None:
-        """
-        Generate the transactional database
-        :return: None
+        """Generate the transactions of points and append them to :attr:`db`.
+
+        Returns
+        -------
+        None
         """
         #db = set()
 
@@ -200,14 +240,16 @@ class generateSpatioTransactionalDatabase:
             # self.db.append(line)
 
     def save(self, filename) -> None:
-        """
-        Save the transactional database to a file
+        """Write the transactions to a text file, one transaction per line with comma-separated points.
 
-        :param filename: name of the file
+        Parameters
+        ----------
+        filename : str
+            Name of the output file.
 
-        :type filename: str
-
-        :return: None
+        Returns
+        -------
+        None
         """
 
         with open(filename, 'w') as f:
@@ -217,12 +259,12 @@ class generateSpatioTransactionalDatabase:
                 f.write(','.join(line) + '\n')
 
     def getTransactions(self) -> pd.DataFrame:
-        """
-        Get the transactional database
+        """Return the transactions as a data frame.
 
-        :return: the transactional database
-
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Data frame with one unnamed column (``0``) whose cells are the points of a transaction joined by tabs.
         """
         df = pd.DataFrame(['\t'.join(map(str, line)) for line in self.db])
         return df

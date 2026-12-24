@@ -1,21 +1,7 @@
-# UtilityDatabase is a code used to get stats of the database.
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#             from PAMI.extras.dbStats import UtilityDatabase as db
-#
-#             obj = db.UtilityDatabase(iFile, "\t")
-#
-#             obj.save(oFile)
-#
-#             obj.run()
-#
-#             obj.printStats()
-#
+"""UtilityDatabase: statistics of a utility database.
 
-
-
+The statistics are computed by the class :class:`UtilityDatabase`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -42,40 +28,88 @@ from typing import Union
 import PAMI.extras.graph.plotLineGraphFromDictionary as plt
 
 class UtilityDatabase:
-    """
-    :Description:  UtilityDatabase is class to get stats of database.
+    r"""Statistics of a utility database.
 
-    :Attributes:
+    In a utility database every item of a transaction carries a utility, such as the profit of the item in a purchase.
+    The class reports the number of transactions, the number of distinct items, the minimum, average and maximum
+    transaction length, their spread, the sparsity, the frequency of every item and the total utility of every item,
+    which help to choose a minimum utility (minUtil) before high utility pattern mining.
 
-        :param inputFile: file :
-           input file path
-        :param sep: str
-            separator in file. Default is tab space.
+    Parameters
+    ----------
+    inputFile : str or pandas.DataFrame
+        Input utility database: the name or URL of a text file, or a data frame. In a file, every line is one
+        transaction of the form ``item1<sep>item2<sep>...:transactionUtility:u1<sep>u2<sep>...``, the items, the
+        transaction utility (not used) and the integer utility of every item, in the order of the items; the transaction
+        identifier is the line number, starting at 1. A data frame must have the columns ``Transactions`` (or
+        ``Patterns``) and ``Utility``, whose cells are the list of items and the list of their utilities.
+    sep : str, default='\t'
+        Separator of the items and of the utilities in a line of a text file.
 
-    **Importing this algorithm into a python program**
-    --------------------------------------------------------
-    .. code-block:: python
+    Attributes
+    ----------
+    database : dict of int to list of str
+        The items of every transaction, keyed by transaction identifier; filled by :meth:`run`.
+    utility : dict of str to int
+        The total utility of every item, in decreasing order.
+    lengthList : list of int
+        The length of every transaction, in the order of ``database``.
 
-            from PAMI.extras.dbStats import UtilityDatabase as db
+    See Also
+    --------
+    PAMI.extras.dbStats.TransactionalDatabase.TransactionalDatabase : Statistics of a transactional database.
+    PAMI.extras.dbStats.FuzzyDatabase.FuzzyDatabase : Statistics of a fuzzy database.
 
-            obj = db.UtilityDatabase(iFile, "\t" )
+    Notes
+    -----
+    Let :math:`D = \{t_1, \ldots, t_n\}` be a utility database over a set of items :math:`I`, in which :math:`u(i, t_k)`
+    is the utility of item :math:`i` in transaction :math:`t_k`. The total utility of an item is :math:`u(i) = \sum_{t_k
+    \ni i} u(i, t_k)`; :meth:`getSortedUtilityValuesOfItem` returns these totals and :meth:`getMinimumUtility`,
+    :meth:`getAverageUtility` and :meth:`getMaximumUtility` summarise them over the items. :meth:`getTotalUtility` is
+    :math:`\sum_{i \in I} u(i)`. The sparsity is the proportion of empty cells of the binary transaction-by-item matrix,
+    :math:`1 - \sum_k |t_k| / (n \cdot |I|)`. When the utilitys are read, a value of zero is dropped, which misaligns
+    the remaining values of the transaction with its items.
 
-            obj.save(oFile)
+    Examples
+    --------
+    >>> from PAMI.extras.dbStats.UtilityDatabase import UtilityDatabase
+    >>> _ = open("utility.txt", "w").write("a\tb:7:5\t2\nb\tc\td:9:3\t4\t2\na\tc:8:6\t2\n")
+    >>> stats = UtilityDatabase("utility.txt", sep="\t")
+    >>> stats.run()
+    >>> stats.printStats()
+    Database size : 3
+    Number of items : 4
+    Minimum Transaction Size : 2
+    Average Transaction Size : 2.3333333333333335
+    Maximum Transaction Size : 3
+    Minimum utility : 2
+    Average utility : 6.0
+    Maximum utility : 11
+    Standard Deviation Transaction Size : 0.4714045207910317
+    Variance : 0.3333333333333333
+    Sparsity : 0.4166666666666667
+    >>> stats.getSortedUtilityValuesOfItem()
+    {'a': 11, 'c': 6, 'b': 5, 'd': 2}
+    >>> stats.getTotalUtility()
+    24
 
-            obj.run()
+    A data frame needs the columns ``Transactions`` and ``Utility``:
 
-            obj.printStats()
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({"Transactions": [["a", "b"], ["b", "c"]], "Utility": [[5, 2], [3, 4]]})
+    >>> stats = UtilityDatabase(db)
+    >>> stats.run()
+    >>> stats.getSortedUtilityValuesOfItem()
+    {'a': 5, 'b': 5, 'c': 4}
 
+    From a terminal, the program prints the statistics of ``inputFile`` and plots them:
+
+    .. code-block:: console
+
+       $ python -m PAMI.extras.dbStats.UtilityDatabase inputFile sep
     """
 
     def __init__(self, inputFile: Union[str, pd.DataFrame], sep: str='\t') -> None:
-        """
-        :param inputFile: input file name or path
-        :type inputFile: str
-        :param sep: separator in file
-        :type sep: str or
-        :return: None
-        """
         self.inputFile = inputFile
         self.database = {}
         self.lengthList = []
@@ -84,11 +118,22 @@ class UtilityDatabase:
         self.Database,self.utilityValues = None,None
 
     def run(self) -> None:
+        """Read the database; call it before any other method.
+
+        Returns
+        -------
+        None
+        """
         self.readDatabase()
 
     def creatingItemSets(self) -> None:
-        """
-        Storing the complete transactions of the database/input file in a database variable
+        """Read the items and the utility values of every transaction of the input.
+
+        A file that cannot be opened prints ``File Not Found`` and ends the program.
+
+        Returns
+        -------
+        None
         """
         self.Database = []
         self.utilityValues = []
@@ -129,8 +174,11 @@ class UtilityDatabase:
                     quit()
 
     def readDatabase(self) -> None:
-        """
-        read database from input file and store into database and size of each transaction.
+        """Read the input database and compute the total utility of every item.
+
+        Returns
+        -------
+        None
         """
         numberOfTransaction = 0
         self.creatingItemSets()
@@ -146,85 +194,105 @@ class UtilityDatabase:
         self.utility = {k: v for k, v in sorted(self.utility.items(), key=lambda x:x[1], reverse=True)}
 
     def getDatabaseSize(self) -> int:
-        """
-        get the size of database
-        :return: size of database
-        :rtype: int
+        """Return the number of transactions.
+
+        Returns
+        -------
+        int
+            Number of transactions of the database.
         """
         return len(self.database)
 
     def getTotalNumberOfItems(self) -> int:
-        """
-        get the number of items in database.
-        :return: number of items
-        :rtype: int
+        """Return the number of distinct items.
+
+        Returns
+        -------
+        int
+            Number of distinct items of the database.
         """
         return len(self.getSortedListOfItemFrequencies())
 
     def getMinimumTransactionLength(self) -> int:
-        """
-        get the minimum transaction length
-        :return: minimum transaction length
-        :rtype: int
+        """Return the length of the shortest transaction.
+
+        Returns
+        -------
+        int
+            Minimum number of items in a transaction.
         """
         return min(self.lengthList)
 
     def getAverageTransactionLength(self) -> float:
-        """
-        get the average transaction length. It is sum of all transaction length divided by database length.
-        :return: average transaction length
-        :rtype: float
+        """Return the average transaction length.
+
+        Returns
+        -------
+        float
+            Sum of the transaction lengths divided by the number of transactions.
         """
         totalLength = sum(self.lengthList)
         return totalLength / len(self.database)
 
     def getMaximumTransactionLength(self) -> int:
-        """
-        get the maximum transaction length
-        :return: maximum transaction length
-        :rtype: int
+        """Return the length of the longest transaction.
+
+        Returns
+        -------
+        int
+            Maximum number of items in a transaction.
         """
         return max(self.lengthList)
 
     def getStandardDeviationTransactionLength(self) -> float:
-        """
-        get the standard deviation transaction length
-        :return: standard deviation transaction length
-        :rtype: float
+        """Return the standard deviation of the transaction lengths.
+
+        Returns
+        -------
+        float
+            Population standard deviation (divisor :math:`n`) of the transaction lengths.
         """
         return statistics.pstdev(self.lengthList)
 
     def getVarianceTransactionLength(self) -> float:
-        """
-        get the variance transaction length
-        :return: variance transaction length
-        :rtype: float
+        """Return the variance of the transaction lengths.
+
+        Returns
+        -------
+        float
+            Sample variance (divisor :math:`n-1`) of the transaction lengths.
         """
         return statistics.variance(self.lengthList)
 
     def getNumberOfItems(self) -> int:
-        """
-        get the number of items in database.
-        :return: number of items
-        :rtype: int
+        """Return the number of distinct items.
+
+        Returns
+        -------
+        int
+            Number of distinct items; the same as :meth:`getTotalNumberOfItems`.
         """
         return len(self.getSortedListOfItemFrequencies())
 
     def getSparsity(self) -> float:
         # percentage of 0 dense dataframe
-        """
-        get the sparsity of database
-        :return: sparsity of database in floating values
-        :rtype: float
+        """Return the sparsity of the database.
+
+        Returns
+        -------
+        float
+            Proportion of empty cells of the transaction-by-item matrix, in [0, 1].
         """
         matrixSize = self.getDatabaseSize()*len(self.getSortedListOfItemFrequencies())
         return (matrixSize - sum(self.getSortedListOfItemFrequencies().values())) / matrixSize
 
     def getSortedListOfItemFrequencies(self) -> dict:
-        """
-        get sorted list of item frequencies
-        :return: item frequencies
-        :rtype: dict
+        """Return the frequency of every item, most frequent first.
+
+        Returns
+        -------
+        dict of str to int
+            Maps every item to the number of transactions that contain it, in decreasing order of frequency.
         """
         itemFrequencies = {}
         for tid in self.database:
@@ -234,10 +302,17 @@ class UtilityDatabase:
         return {k: v for k, v in sorted(itemFrequencies.items(), key=lambda x:x[1], reverse=True)}
     
     def getFrequenciesInRange(self) -> dict:
-        """
-        This function is used to get the Frequencies in range
-        :return: Frequencies In Range
-        :rtype: dict
+        r"""Return the number of items in five ranges of item frequency.
+
+        The bounds are :math:`b_j = \lfloor j \cdot m / 6 \rfloor`, :math:`j = 1, \ldots, 5`, where :math:`m` is the
+        maximum item frequency; the ranges are the open intervals :math:`(0, b_1)` and :math:`(b_{j-1}, b_j)`, so that a
+        value equal to a bound or greater than :math:`b_5` is not counted.
+
+        Returns
+        -------
+        dict of int to int
+            Maps the number of items in a range to the upper bound :math:`b_j` of the range. Since the number is the
+            key, ranges with the same number of items overwrite one another.
         """
         fre = self.getSortedListOfItemFrequencies()
         rangeFrequencies = {}
@@ -253,10 +328,12 @@ class UtilityDatabase:
         return rangeFrequencies
 
     def getTransanctionalLengthDistribution(self) -> dict:
-        """
-        get transaction length
-        :return: a dictionary of Transaction Length Distribution
-        :rtype: dict
+        """Return the distribution of the transaction lengths.
+
+        Returns
+        -------
+        dict of int to int
+            Maps every transaction length to the number of transactions of that length, in increasing order of length.
         """
         transactionLength = {}
         for length in self.lengthList:
@@ -265,62 +342,80 @@ class UtilityDatabase:
         return {k: v for k, v in sorted(transactionLength.items(), key=lambda x:x[0])}
 
     def save(self, data, outputFile) -> None:
-        """
-        store data into outputFile
-        :param data: input data
-        :type data: dict
-        :param outputFile: output file name or path to store
-        :type outputFile: str
-        :return: None
+        """Write a dictionary to a text file, one ``key<TAB>value`` pair per line.
+
+        Parameters
+        ----------
+        data : dict
+            The data to write, e.g. the result of :meth:`getSortedListOfItemFrequencies`.
+        outputFile : str
+            Name of the output file.
+
+        Returns
+        -------
+        None
         """
         with open(outputFile, 'w') as f:
             for key, value in data.items():
                 f.write(f'{key}\t{value}\n')
 
     def getTotalUtility(self) -> int:
-        """
-        get sum of utility
-        :return: total utility
-        :rtype: int
+        """Return the sum of the utility values of all items.
+
+        Returns
+        -------
+        int
+            Sum over all transactions of the utility of every item.
         """
         return sum(list(self.utility.values()))
 
     def getMinimumUtility(self) -> int:
-        """
-        get the minimum utility
-        :return: integer value of minimum utility
-        :rtype: int
+        """Return the smallest total utility of an item.
+
+        Returns
+        -------
+        int
+            Minimum over the items of their total utility.
         """
         return min(list(self.utility.values()))
 
     def getAverageUtility(self) -> float:
-        """
-        get the average utility
-        :return: average utility
-        :rtype: float
+        """Return the average total utility of an item.
+
+        Returns
+        -------
+        float
+            Sum of the total utility values divided by the number of items.
         """
         return sum(list(self.utility.values())) / len(self.utility)
 
     def getMaximumUtility(self) -> int:
-        """
-        get the maximum utility
-        :return: integer value of maximum utility
-        :rtype: int
+        """Return the largest total utility of an item.
+
+        Returns
+        -------
+        int
+            Maximum over the items of their total utility.
         """
         return max(list(self.utility.values()))
 
     def getSortedUtilityValuesOfItem(self) -> dict:
-        """
-        get sorted utility value each item. key is item and value is utility of item
-        :return: sorted dictionary utility value of item
-        :rtype: dict
+        """Return the total utility of every item, largest first.
+
+        Returns
+        -------
+        dict of str to int
+            Maps every item to the sum of its utility values over the transactions, in decreasing order.
         """
         return self.utility
     
     def printStats(self) -> None:
 
-        """
-        This function is used to print the results
+        """Print the main statistics of the database.
+
+        Returns
+        -------
+        None
         """
         print(f'Database size : {self.getDatabaseSize()}')
         print(f'Number of items : {self.getTotalNumberOfItems()}')
@@ -337,6 +432,12 @@ class UtilityDatabase:
     
     def plotGraphs(self) -> None:
         
+        """Plot the item frequency ranges and the transaction-length distribution.
+
+        Returns
+        -------
+        None
+        """
         itemFrequencies = self.getFrequenciesInRange()
         transactionLength = self.getTransanctionalLengthDistribution()
         plt.plotLineGraphFromDictionary(itemFrequencies, 100, 0, 'Frequency', 'no of items', 'frequency')

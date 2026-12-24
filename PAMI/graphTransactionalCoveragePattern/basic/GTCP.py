@@ -1,32 +1,7 @@
-# GTCP is graph transactional coverage pattern mining algorithm which essentially computes the coverage patterns for graph transactional data with applications in Drug discovery
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
+"""GTCP: coverage pattern mining in graph transactional databases.
 
-#       from PAMI.graphTransactionalCoveragePattern.basic.GTCP import GTCP
-#
-#       fname="Toydata.txt"
-#
-#       obj=GTCP(fname,0.1,0.1,0.3,0.2)
-#
-#       obj.mine()  
-#
-#       obj.getPatterns()
-#
-#       memUSS = obj.getMemoryUSS()
-#
-#       obj.save(oFile)
-#
-#       print("Total Memory in USS:", memUSS)
-#
-#       memRSS = obj.getMemoryRSS()
-#
-#       print("Total Memory in RSS", memRSS)
-#
-#       run = obj.getRuntime()
-#
-#       print("Total ExecutionTime in seconds:", run)
-
-
+The algorithm is implemented by the class :class:`GTCP`.
+"""
 
 from bitarray import bitarray
 from PAMI.subgraphMining.basic import gspan as gsp
@@ -38,6 +13,85 @@ from PAMI import _databaseIO as _dbIO
 
 
 class GTCP(CandidatePatternsMixin):
+    r"""Coverage pattern mining in graph transactional databases with the GTCP algorithm.
+
+    GTCP discovers graph transactional coverage patterns: sets of graphs of a graph database that together
+    contain a large part of its frequent subgraphs while overlapping little. It first mines the frequent
+    subgraphs with :class:`~PAMI.subgraphMining.basic.gspan.GSpan`, turns every graph into the bit set of the
+    frequent subgraphs it contains, and then applies the level-wise search of coverage pattern mining [1]_ to
+    the graphs, with the graphs as items and the subgraphs as transactions.
+
+    Parameters
+    ----------
+    iFile : str or os.PathLike
+        Input graph database in the format of gSpan: ``t # <id>``, ``v <vertex id> <label>`` and ``e <vertex id>
+        <vertex id> <label>`` lines. Vertex and edge labels must be integers. The constructor already mines the
+        frequent subgraphs.
+    minsup : float
+        Minimum support of the frequent subgraphs, a proportion of the graphs (see
+        :class:`~PAMI.subgraphMining.basic.gspan.GSpan`); single vertices are not counted as subgraphs.
+    minGTC : float
+        Minimum graph transaction coverage (minGTC): the minimum proportion of the frequent subgraphs that a graph
+        of a pattern must contain.
+    minGTPC : float
+        Minimum graph transactional pattern coverage (minGTPC): the minimum proportion of the frequent subgraphs
+        that the graphs of a pattern contain together.
+    maxOR : float, default=0.2
+        Maximum overlap ratio (maxOR) of a pattern.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+
+    See Also
+    --------
+    PAMI.subgraphMining.basic.gspan.GSpan : The frequent subgraph miner used by GTCP.
+
+    Notes
+    -----
+    Let :math:`F` be the set of frequent subgraphs of the graph database and, for a graph :math:`g`, let
+    :math:`F(g) \subseteq F` be the frequent subgraphs that :math:`g` contains. The graph transaction coverage of
+    :math:`g` is :math:`GTC(g) = |F(g)| / |F|`. For a pattern :math:`P = \langle g_1, \ldots, g_n \rangle`, ordered by
+    descending coverage, the coverage is :math:`GTPC(P) = |\bigcup_{g \in P} F(g)| / |F|` and the overlap ratio is
+    :math:`OR(P) = |F(g_n) \cap \bigcup_{j < n} F(g_j)| / |F(g_n)|`. :math:`P` is a coverage pattern if
+    :math:`GTC(g) \geq minGTC` for every :math:`g \in P`, :math:`GTPC(P) \geq minGTPC` and :math:`OR(P) \leq maxOR`.
+
+    The graphs with :math:`GTC(g) \geq minGTC` are sorted by descending coverage. A graph whose coverage already
+    reaches minGTPC is a pattern of one graph and is not extended; the other graphs form the non-overlap patterns of
+    length 1. Two non-overlap patterns of length :math:`k` that share their first :math:`k - 1` graphs are joined; a join
+    with :math:`OR \leq maxOR` is reported if its coverage reaches minGTPC and is kept for the next level otherwise.
+    The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
+
+    :meth:`getPatterns` returns a list of ``(list of graph ids, coverage)`` pairs, not a dict. Calling :meth:`mine` twice
+    on the same object repeats patterns. The module needs the ``bitarray`` package.
+
+    References
+    ----------
+    .. [1] P. G. Srinivas, P. K. Reddy, A. V. Trinath, S. Bhargav and R. U. Kiran, "Mining coverage patterns from transactional databases,"
+       *Journal of Intelligent Information Systems*, vol. 45, pp. 423-439, 2015. https://doi.org/10.1007/s10844-014-0318-3
+
+    Examples
+    --------
+    >>> _ = open("graphs.txt", "w").write(
+    ...     "t # 0\nv 0 1\nv 1 2\nv 2 3\ne 0 1 1\ne 1 2 2\n"
+    ...     "t # 1\nv 0 1\nv 1 2\ne 0 1 1\n"
+    ...     "t # 2\nv 0 1\nv 1 2\nv 2 3\ne 0 1 1\ne 0 2 2\n")
+    >>> from PAMI.graphTransactionalCoveragePattern.basic.GTCP import GTCP
+    >>> miner = GTCP("graphs.txt", minsup=0.3, minGTC=0.4, minGTPC=1.0, maxOR=0.5)
+    Subgraph mining completed
+    >>> miner.mine()
+    >>> miner.getPatterns()
+    [([0, 2], 1.0)]
+
+    At minsup = 0.3 the five frequent subgraphs (of one or two edges) are contained by graph 0 (three subgraphs, coverage
+    0.6), graph 1 (one, 0.2) and graph 2 (three, 0.6); graphs 0 and 2 share one subgraph, so their overlap ratio is
+    1/3 and together they cover all five subgraphs.
+
+    >>> miner.getPatternsAsDataFrame()
+      Patterns  Coverage
+    0      0 2       1.0
+    """
     def __init__(self,iFile,minsup,minGTC,minGTPC,maxOR=0.2):
         """
             iFile : input file
@@ -72,8 +126,18 @@ class GTCP(CandidatePatternsMixin):
         print("Subgraph mining completed")
 
     def mine(self):
-        """
-            Mine the coverage patterns
+        """Mine the complete set of graph transactional coverage patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
@@ -81,25 +145,34 @@ class GTCP(CandidatePatternsMixin):
     
 
     def getPatterns(self):
-        """
-            Get all the coverage patterns
+        """Return the coverage patterns found by the last call of :meth:`mine`.
+
+        Returns
+        -------
+        list of tuple
+            One ``(pattern, coverage)`` pair per pattern: the list of graph ids (int) of the pattern and its coverage
+            (float).
         """
         return self.L
 
     def Coverage(self,g):
-        """
-            Get coverage of a graph
-            param
-                g : Graph id
+        """Get coverage of a graph.
+
+        Parameters
+        ----------
+        g
+            Graph id.
         """
         return self.Df[g].count()/len(self.Sf)
 
 
     def patternCoverage(self,pattern):
-        """
-            Get patternCoverage of a pattern
-            param
-                pattern: pattern for which pattern coverage needs to be computed
+        """Get patternCoverage of a pattern.
+
+        Parameters
+        ----------
+        pattern
+            Pattern for which pattern coverage needs to be computed.
         """
         Csets=list(map(lambda x:self.Df[x] ,pattern))
         newset=bitarray(len(self.Sf))
@@ -108,10 +181,12 @@ class GTCP(CandidatePatternsMixin):
         return newset
 
     def OverlapRatio(self,pattern):
-        """
-            Get Overlap ratio of a pattern
-            param
-                pattern: pattern for which overlap ratio needs to be computed
+        """Get Overlap ratio of a pattern.
+
+        Parameters
+        ----------
+        pattern
+            Pattern for which overlap ratio needs to be computed.
         """
 
         lastitem=pattern[-1]
@@ -150,11 +225,14 @@ class GTCP(CandidatePatternsMixin):
         return final_list
 
     def join(self,l1,l2):
-        """
-            Join two patterns
-            Param 
-                l1: Pattern 1
-                l2: Pattern 2
+        """Join two patterns.
+
+        Parameters
+        ----------
+        l1
+            Pattern 1.
+        l2
+            Pattern 2.
         """
         #patterns=[]
         #Nol=[]
@@ -182,24 +260,27 @@ class GTCP(CandidatePatternsMixin):
     
 
     def getPatternsAsDataFrame(self):
-        """
-        Storing final coverage patterns in a dataframe
+        """Return the graph transactional coverage patterns as a data frame, one row per pattern.
 
-        :return: returning coverage patterns in a dataframe
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the graph ids of the pattern joined by a space) and ``Coverage``:
+
+            * ``Coverage`` (float) -- coverage (GTPC) of the pattern
         """
         data = [[" ".join(str(graph) for graph in pattern), coverage] for pattern, coverage in self.L]
         return _ab._pd.DataFrame(data, columns=['Patterns', 'Coverage'])
 
     def save(self, outFile, fileFormat="csv"):
-        """
-        Complete set of coverage patterns will be loaded in to an output file.
-        Each line holds the tab-separated graph ids of a pattern, followed by ':coverage'.
+        """Write the graph transactional coverage patterns to a file.
 
-        :param outFile: name of the output file
-        :type outFile: csv file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -209,6 +290,7 @@ class GTCP(CandidatePatternsMixin):
                 writer.write("%s:%s\n" % ("\t".join(str(graph) for graph in pattern), coverage))
 
     def writePatterns(self):
+        """Write the patterns to ``<input file name>_results.txt``, one ``[graph ids], Coverage : value`` line per pattern."""
         outf=self.iFile.split(".")[0]+"_results.txt"
         f=open(outf,"w+")
         for i in self.L:
@@ -252,30 +334,33 @@ class GTCP(CandidatePatternsMixin):
         self._memoryRSS = process.memory_info().rss
     
     def getMemoryUSS(self):
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self):
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
         return self._memoryRSS
 
     def getRuntime(self):
-        """
-        Calculating the total amount of runtime taken by the mining process
+        """Return the wall-clock time of the last mining run.
 
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
         return self._endTime-self._startTime
 

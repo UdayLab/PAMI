@@ -1,22 +1,7 @@
-# DF2DB in this code dataframe is converting databases into sparse or dense transactional, temporal, Utility.
-#
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#             from PAMI.extras.DF2DB import DF2DB as db
-#
-#             obj = db.DF2DB(idf, "sparse/dense")
-#
-#             obj.convert2Transactional("outputFileName", ">=", 16) # To create transactional database
-#
-#             obj.convert2Temporal("outputFileName", ">=", 16) # To create temporal database
-#
-#             obj.convert2Utility("outputFileName") # To create utility database
-#
+"""DF2DB: conversion of a data frame into transactional, temporal, utility and other databases.
 
-
-
+The conversion is implemented by the class :class:`DF2DB`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -51,43 +36,77 @@ condition_operator = {
 }
 
 class DF2DB:
-    """
-    :Description:  This class will create database for given DataFrame based on Threshold values and conditions are defined in the class.
-                   Converts Dataframe into sparse or dense dataframes.
+    r"""Conversion of a data frame into a PAMI database.
 
-    :Attributes:
+    Quantitative data, such as sensor readings or sales, are usually stored as a table in which every row is an
+    observation and every column is an item. The class converts such a dense data frame into the text databases that the
+    PAMI miners read: transactional, temporal, utility, uncertain transactional, geo-referenced, multiple time series and
+    sequential databases. An item belongs to the transaction of a row if its value satisfies a user-specified condition,
+    such as ``value >= 16``.
 
-        :param inputDF: DataFrame :
-             It is sparse or dense DataFrame
-        :param thresholdValue: int or float :
-             It is threshold value of all item
-        :param condition: str :
-             It is condition of all item
-        :param DFtype: str :
-             It is DataFrame type. It should be sparse or dense. Default DF is sparse.
-        :param memoryUSS : float
-            To store the total amount of USS memory consumed by the program
-        :param memoryRSS : float
-            To store the total amount of RSS memory consumed by the program
-        :param startTime : float
-            To record the start time of the mining process
-        endTime : float
-            To record the completion time of the mining process
+    Parameters
+    ----------
+    inputDF : pandas.DataFrame
+        Dense data frame: the index holds the row (transaction) identifiers and every column is an item whose name is
+        written to the output. For :meth:`convert2SequentialDatabase` the frame has instead a ``customerID`` column and
+        item-valued columns.
+    DFtype : str, default='dense'
+        ``'dense'`` or ``'sparse'``; the comparison is case-sensitive. The conversion methods of this class always read
+        ``inputDF`` as a dense frame; for a sparse frame (columns ``tid``, ``item``, ``value``) use
+        :class:`~PAMI.extras.convert.sparseDF2DB.sparseDF2DB` directly.
 
+    Raises
+    ------
+    Exception
+        If ``DFtype`` is neither ``'dense'`` nor ``'sparse'``.
 
-    **Importing this algorithm into a python program**
-    --------------------------------------------------------
-    .. code-block:: python
+    See Also
+    --------
+    PAMI.extras.convert.denseDF2DB.denseDF2DB : Conversion of a dense data frame.
+    PAMI.extras.convert.sparseDF2DB.sparseDF2DB : Conversion of a sparse (tid, item, value) data frame.
 
-            from PAMI.extras.DF2DB import DF2DB as db
+    Notes
+    -----
+    Let :math:`D` be a data frame with rows :math:`r` and item columns :math:`i`, let :math:`\theta` be ``condition`` and
+    :math:`v` be ``thresholdValue``. The transaction of row :math:`r` is
 
-            obj = db.DF2DB(idf, "sparse/dense")
+    .. math:: t_r = \{ i \mid D[r, i] \; \theta \; v \},
 
-            obj.convert2Transactional("outputFileName",condition,threshold) # To create transactional database
+    in the order of the columns, and a row whose transaction is empty is not written. The output formats are:
 
-            obj.convert2Temporal("outputFileName",condition,threshold) # To create temporal database
+    * transactional: ``i1<TAB>i2<TAB>...``, one line per row;
+    * temporal: ``ts<TAB>i1<TAB>i2...``, where the timestamp is the row label plus one, so the index must be integer;
+    * utility: ``i1<TAB>i2...:u:u1<TAB>u2...``, with every non-missing cell of the row as an item, its value as the
+      utility and the row sum as the transaction utility (the condition is not applied);
+    * uncertain transactional: ``i1<TAB>i2...:<TAB>p1<TAB>p2...``, where the probability of a value :math:`x` is
+      :math:`round(0.1 + 0.036 \, |25 - x|, 2)`.
 
-            obj.convert2Utility("outputFileName",condition,threshold) # To create utility database
+    The geo-referenced conversions write the same lines as the transactional and temporal conversions.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from PAMI.extras.convert.DF2DB import DF2DB
+    >>> df = pd.DataFrame({"a": [3, 0, 5, 2], "b": [0, 4, 1, 6], "c": [2, 2, 0, 7]})
+    >>> converter = DF2DB(df, "dense")
+    >>> converter.convert2TransactionalDatabase("transactional.txt", ">", 1)
+    >>> print(open("transactional.txt").read(), end="")
+    a	c
+    b	c
+    a
+    a	b	c
+    >>> converter.convert2TemporalDatabase("temporal.txt", ">", 1)
+    >>> print(open("temporal.txt").read(), end="")
+    1	a	c
+    2	b	c
+    3	a
+    4	a	b	c
+    >>> converter.convert2UtilityDatabase("utility.txt")
+    >>> print(open("utility.txt").read(), end="")
+    a	b	c:5:3	0	2
+    a	b	c:6:0	4	2
+    a	b	c:6:5	1	0
+    a	b	c:15:2	6	7
     """
 
 
@@ -114,13 +133,29 @@ class DF2DB:
                                    txn_sep: str = '\t',
                                    seq_sep: str = '-1',
                                    oFile: str = 'sequential_database.csv') -> None:
-        """
-        Groups transactions by 'customerID' into sequences.
+        r"""Write a sequential database, one sequence per customer.
 
-        :param iFile: Output CSV filename.
-        :param sep:   Field separator for the output file.
-        :param txn_sep: Separator between items within a transaction.
-        :param seq_sep: Separator between transactions within a sequence.
+        The rows of ``inputDF`` are grouped by the column ``customerID`` in increasing order of the customer; within a group, every row is an itemset made of its non-missing values in column order. One line per customer is written.
+
+        Parameters
+        ----------
+        sep : str, default='\t'
+            Not used.
+        txn_sep : str, default='\t'
+            Separator of the items of one row (itemset).
+        seq_sep : str, default='-1'
+            String placed between consecutive itemsets of a sequence; it is joined without surrounding separators.
+        oFile : str, default='sequential_database.csv'
+            Name of the output file.
+
+        Returns
+        -------
+        None
+
+        Raises
+        ------
+        ValueError
+            If ``inputDF`` has no ``customerID`` column.
         """
 
         self.df = self.inputDF
@@ -154,14 +189,22 @@ class DF2DB:
                 f.write(f"{row['sequence']}\n")
 
     def convert2TransactionalDatabase(self, oFile: str, condition: str, thresholdValue: Union[int, float]) -> None:
-        """
-        create transactional database and return oFileName
-        :param oFile: file name or path to store database
-        :type oFile: str
-        :param condition: It is condition to judge the value
-        :type condition: str
-        :param thresholdValue: user defined threshold value
-        :type thresholdValue: int or float
+        """Write a transactional database.
+
+        Every row with at least one item satisfying the condition becomes one line of tab-separated items.
+
+        Parameters
+        ----------
+        oFile : str
+            Name of the output file.
+        condition : str
+            Comparison of a cell value with ``thresholdValue`` that keeps an item: ``'<'``, ``'>'``, ``'<='``, ``'>='``, ``'=='`` or ``'!='``. Any other string prints ``Condition error`` and leaves the output file empty.
+        thresholdValue : int or float
+            Value with which every cell is compared.
+
+        Returns
+        -------
+        None
         """
         self._startTime = time.time()
         with open(oFile, 'w') as f:
@@ -186,14 +229,22 @@ class DF2DB:
         self._endTime  = time.time()
 
     def convert2TemporalDatabase(self, oFile: str, condition: str, thresholdValue: Union[int, float]) -> None:
-        """
-        create temporal database and return oFile name
-        :param oFile: file name or path to store database
-        :type oFile: str
-        :param condition: It is condition to judge the value
-        :type condition: str
-        :param thresholdValue: user defined threshold value
-        :type thresholdValue: int or float
+        """Write a temporal database.
+
+        Every row with at least one item satisfying the condition becomes one line ``ts<TAB>items``, whose timestamp is the row label plus one.
+
+        Parameters
+        ----------
+        oFile : str
+            Name of the output file.
+        condition : str
+            Comparison of a cell value with ``thresholdValue`` that keeps an item: ``'<'``, ``'>'``, ``'<='``, ``'>='``, ``'=='`` or ``'!='``. Any other string prints ``Condition error`` and leaves the output file empty.
+        thresholdValue : int or float
+            Value with which every cell is compared.
+
+        Returns
+        -------
+        None
         """
         self._startTime = time.time()
         with open(oFile, 'w') as f:
@@ -219,10 +270,18 @@ class DF2DB:
         self._endTime  = time.time()
 
     def convert2UtilityDatabase(self, oFile: str) ->None:
-        """
-        create utility database and return oFile name
-        :param oFile:  file name or path to store database
-        :type oFile: str
+        """Write a utility database.
+
+        Every row becomes one line ``items:transaction utility:utilities``; the items are the columns with a non-missing value (zeros included), and the transaction utility is the row sum.
+
+        Parameters
+        ----------
+        oFile : str
+            Name of the output file.
+
+        Returns
+        -------
+        None
         """
         self._startTime = time.time()
         with open(oFile, 'w') as f:
@@ -243,15 +302,23 @@ class DF2DB:
         self._endTime = time.time()
 
     def convert2geoReferencedTransactionalDatabase(self, oFile: str, condition: str, thresholdValue: Union[int, float]) -> str:
-        """
-        create transactional database and return oFileName
-        :param oFile: file name or path to store database
-        :type oFile: str
-        :param condition: It is condition to judge the value
-        :type condition: str
-        :param thresholdValue: user defined threshold value
-        :type thresholdValue: int or float
-        :rtype: str
+        """Write a geo-referenced transactional database.
+
+        The lines are written as in :meth:`convert2TransactionalDatabase`.
+
+        Parameters
+        ----------
+        oFile : str
+            Name of the output file; the column names should be points such as ``Point(x y)``.
+        condition : str
+            Comparison of a cell value with ``thresholdValue`` that keeps an item: ``'<'``, ``'>'``, ``'<='``, ``'>='``, ``'=='`` or ``'!='``. Any other string prints ``Condition error`` and leaves the output file empty.
+        thresholdValue : int or float
+            Value with which every cell is compared.
+
+        Returns
+        -------
+        str
+            The output file name of the internal converter, which is ``' '`` because that converter is not used; the database is written to ``oFile``.
         """
         self._startTime = time.time()
         with open(oFile, 'w') as f:
@@ -277,15 +344,23 @@ class DF2DB:
         return self.DF2DB.getFileName()
 
     def convert2geoReferencedTemporalDatabase(self, oFile: str, condition: str, thresholdValue: Union[int, float]) -> str:
-        """
-        create temporal database and return oFile name
-        :param oFile: file name or path to store database
-        :type oFile: str
-        :param condition: It is condition to judge the value
-        :type condition: str
-        :param thresholdValue: user defined threshold value
-        :type thresholdValue: int or float
-        :rtype: str
+        """Write a geo-referenced temporal database.
+
+        The lines are written as in :meth:`convert2TemporalDatabase`.
+
+        Parameters
+        ----------
+        oFile : str
+            Name of the output file; the column names should be points such as ``Point(x y)``.
+        condition : str
+            Comparison of a cell value with ``thresholdValue`` that keeps an item: ``'<'``, ``'>'``, ``'<='``, ``'>='``, ``'=='`` or ``'!='``. Any other string prints ``Condition error`` and leaves the output file empty.
+        thresholdValue : int or float
+            Value with which every cell is compared.
+
+        Returns
+        -------
+        str
+            The output file name of the internal converter, which is ``' '`` because that converter is not used; the database is written to ``oFile``.
         """
         self._startTime = time.time()
         with open(oFile, 'w') as f:
@@ -314,16 +389,24 @@ class DF2DB:
 
     def convert2MultipleTimeSeries(self, oFile: str, condition: str,
                                    thresholdValue: Union[int, float], interval: int) -> None:
-        """
-        :Description: Create the multiple time series database.
+        """Write a multiple time series database.
 
-        :param oFile:  Write multiple time series database into outputFile.
-        :type oFile:  str
-        :param interval: Breaks the given timeseries into intervals.
-        :type interval: int
-        :param condition: It is condition to judge the value in dataframe
-        :param thresholdValue: User defined value.
-        :type thresholdValue: int or float
+        The rows are taken in windows of ``interval`` rows. For every window, one line ``positions:items:values`` is written, where every item satisfying the condition contributes its position in the window (1 to ``interval``), its name and its value; every field is followed by a tab. Column names must be strings. The rows of an incomplete last window are not written, the condition is not validated, and the file is not closed explicitly.
+
+        Parameters
+        ----------
+        oFile : str
+            Name of the output file.
+        condition : str
+            Comparison of a cell value with ``thresholdValue`` that keeps an item: ``'<'``, ``'>'``, ``'<='``, ``'>='``, ``'=='`` or ``'!='``. Any other string prints ``Condition error`` and leaves the output file empty.
+        thresholdValue : int or float
+            Value with which every cell is compared.
+        interval : int
+            Number of consecutive rows that form one line (window).
+
+        Returns
+        -------
+        None
         """
         self._startTime = time.time()
         writer = open(oFile, 'w+')
@@ -364,6 +447,23 @@ class DF2DB:
 
     def convert2UncertainTransactionalDatabase(self, oFile: str, condition: str,
                                        thresholdValue: Union[int, float]) -> None:
+        r"""Write an uncertain transactional database.
+
+        Every item satisfying the condition receives the existential probability :math:`round(0.1 + 0.036 \, |25 - x|, 2)` of its value :math:`x`. A line with several items is written as ``i1<TAB>i2:<TAB>p1<TAB>p2`` (with a tab after the colon), and a line with one item as ``i1:p1``. Runtime and memory are not measured.
+
+        Parameters
+        ----------
+        oFile : str
+            Name of the output file.
+        condition : str
+            Comparison of a cell value with ``thresholdValue`` that keeps an item: ``'<'``, ``'>'``, ``'<='``, ``'>='``, ``'=='`` or ``'!='``. Any other string prints ``Condition error`` and leaves the output file empty.
+        thresholdValue : int or float
+            Value with which every cell is compared.
+
+        Returns
+        -------
+        None
+        """
         with open(oFile, 'w') as f:
             if condition not in condition_operator:
                 print('Condition error')
@@ -393,31 +493,34 @@ class DF2DB:
 
 
     def getMemoryUSS(self) -> float:
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) of the process after the last conversion.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes used only by the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self) -> float:
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) of the process after the last conversion.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes of the process that is held in RAM.
         """
 
         return self._memoryRSS
 
     def getRuntime(self) -> float:
-        """
-        Calculating the total amount of runtime taken by the mining process
+        """Return the runtime of the last conversion.
 
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Wall-clock time in seconds.
         """
 
         return self._endTime - self._startTime

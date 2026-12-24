@@ -1,3 +1,5 @@
+"""graph: labelled undirected graph of a graph database, used by TKG."""
+
 from .edge import Edge
 from .vertex import Vertex
 

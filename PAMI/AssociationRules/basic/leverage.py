@@ -1,35 +1,7 @@
-# This code uses "leverage" metric to extract the association rules from given frequent patterns.
-#
-# **Importing this algorithm into a python program**
-#
-#             import PAMI.AssociationRules.basic import leverage as alg
-#
-#             obj = alg.leverage(iFile, minLev)
-#
-#             obj.mine()
-#
-#             associationRules = obj.getAssociationRules()
-#
-#             print("Total number of Association Rules:", len(associationRules))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getAssociationRulesAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""leverage: association rules filtered by leverage.
 
-
+The algorithm is implemented by the class :class:`leverage`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -67,80 +39,106 @@ from PAMI import _databaseIO as _dbIO
 
 
 class leverage(CandidatePatternsMixin):
-    """
-    About this algorithm
-    ====================
+    r"""Association rule mining with the leverage measure.
 
-    :**Description**: Association Rules are derived from frequent patterns using "leverage" metric.
+    The class derives the association rules whose leverage reaches a user-specified minimum leverage (minLev) from a set
+    of frequent patterns. The leverage of Piatetsky-Shapiro [1]_ is the difference between the observed support of a
+    rule and the support expected if the antecedent and the consequent were independent. Whereas lift is a ratio, which
+    favours rare patterns, leverage is a difference in proportions of transactions, which favours rules that concern
+    many transactions.
 
-    :**Reference**:
+    Parameters
+    ----------
+    iFile : str, os.PathLike or pandas.DataFrame
+        Frequent patterns with their supports: the name or URL of a file, or a data frame. Each line of a file is
+        ``item1<sep>item2...:support``, as written by the ``save`` method of the frequent-pattern miners in text
+        format; a data frame has a column whose name contains ``pattern`` (items joined by ``sep``) and one whose
+        name contains ``support``, as returned by ``getPatternsAsDataFrame``. Every subset of a pattern must be in
+        the input, which holds when the input is the complete set of frequent patterns.
+    minLev : float
+        Minimum leverage (minLev), a number in [-0.25, 0.25]; 0 means independence.
+    sep : str, default='\t'
+        Separator of the items of a pattern in the input, and of the items of a rule in the output.
+    dbLen : int or None, default=None
+        Number of transactions of the database from which the patterns were mined. It converts supports that are
+        counts into proportions.
+    dbFile : str or None, default=None
+        Name or URL of that database, used only if ``dbLen`` is None: its number of non-empty lines is the number of
+        transactions.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :**Parameters**:    - **iFile** (*str*) -- *Name of the Input file to mine complete set of association rules*
-                        - **oFile** (*str*) -- *Name of the Output file to write association rules*
-                        - **minLev** (*float*) -- *Minimum leverage to mine all the satisfying association rules. The user can specify the minLev in float between the range of 0 to 1.*
-                        - **sep** (*str*) -- *This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.*
+    See Also
+    --------
+    confidence : Rules filtered by confidence.
+    lift : Rules filtered by lift.
 
-    :**Attributes**:    - **startTime** (*float*) -- *To record the start time of the mining process.*
-                        - **endTime** (*float*) -- *To record the completion time of the mining process.*
-                        - **finalPatterns** (*dict*) -- *Storing the complete set of patterns in a dictionary variable.*
-                        - **memoryUSS** (*float*) -- *To store the total amount of USS memory consumed by the program.*
-                        - **memoryRSS** (*float*) -- *To store the total amount of RSS memory consumed by the program.*
+    Notes
+    -----
+    Let :math:`TDB` be a transactional database of :math:`n` transactions and let :math:`sup(X)` be the support of a
+    pattern :math:`X`. An association rule :math:`A \Rightarrow C` relates two disjoint non-empty patterns, the
+    antecedent :math:`A` and the consequent :math:`C`, whose union :math:`A \cup C` is frequent. With supports expressed as proportions, the leverage of the rule is
 
+    .. math::
 
-    Execution methods
-    =================
+       lev(A \Rightarrow C) = sup(A \cup C) - sup(A) \cdot sup(C),
 
-    **Terminal command**
+    and the rule is reported if :math:`lev(A \Rightarrow C) \geq minLev`.
 
-    .. code-block:: console
+    For every input pattern :math:`X` of two or more items, every non-empty proper subset :math:`A \subset X` is taken as
+    the antecedent and :math:`C = X \setminus A` as the consequent; the supports of :math:`A` and :math:`C` are looked up
+    in the input, so that the database itself is not read.
 
-      Format:
+    If a support of the input exceeds 1, the supports are taken as counts and divided by ``dbLen``; if ``dbLen`` is None,
+    by the number of lines of ``dbFile``; and if both are None, by the largest support of the input, which equals the
+    number of transactions only if some item occurs in every transaction. The supports stored with the rules are
+    therefore proportions.
 
-      (.venv) $ python3 leverage.py <inputFile> <outputFile> <minLev> <sep>
+    The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
-      Example Usage:
+    References
+    ----------
+    .. [1] G. Piatetsky-Shapiro, "Discovery, analysis, and presentation of strong rules," in *Knowledge Discovery in Databases*,
+       G. Piatetsky-Shapiro and W. J. Frawley, Eds. AAAI/MIT Press, 1991.
 
-      (.venv) $ python3 leverage.py sampleDB.txt patterns.txt 0.5 ' '
+    Examples
+    --------
+    The rules are derived from the frequent patterns of the running example of the frequent-pattern miners, mined
+    with minSup = 2 and written to a file; ``dbLen`` gives the number of transactions:
 
-    .. note:: minLev can be specified in a value between 0 and 1.
-    
-    
-    **Calling from a python program**
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({"Transactions": [
+    ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
+    ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
+    >>> from PAMI.frequentPattern.basic.FPGrowth import FPGrowth
+    >>> fp = FPGrowth(db, minSup=2)
+    >>> fp.mine()
+    Frequent patterns were generated successfully using frequentPatternGrowth algorithm
+    >>> fp.save("frequentPatterns.txt")
+    >>> from PAMI.AssociationRules.basic.leverage import leverage
+    >>> miner = leverage("frequentPatterns.txt", minLev=-0.1, dbLen=5)
+    >>> miner.mine()
+    Association rules successfully generated
+    >>> for antecedent, consequent, support, value in sorted(miner.getAssociationRules()):
+    ...     print(antecedent, "->", consequent, support, round(value, 3))
+    ('bread',) -> ('butter',) 0.6 0.0
+    ('bread',) -> ('butter', 'milk') 0.4 0.0
+    ('bread',) -> ('milk',) 0.8 0.0
+    ('bread', 'butter') -> ('milk',) 0.4 -0.08
+    ('bread', 'milk') -> ('butter',) 0.4 -0.08
+    ('butter',) -> ('bread',) 0.6 0.0
+    ('butter',) -> ('bread', 'milk') 0.4 -0.08
+    ('butter',) -> ('milk',) 0.4 -0.08
+    ('butter', 'milk') -> ('bread',) 0.4 0.0
+    ('milk',) -> ('bread',) 0.8 0.0
+    ('milk',) -> ('bread', 'butter') 0.4 -0.08
+    ('milk',) -> ('butter',) 0.4 -0.08
 
-    .. code-block:: python
-
-            import PAMI.AssociationRules.basic import leverage as alg
-
-            obj = alg.leverage(iFile, minLev)
-
-            obj.mine()
-
-            associationRules = obj.getAssociationRules()
-
-            print("Total number of Association Rules:", len(associationRules))
-
-            obj.save(oFile)
-
-            Df = obj.getAssociationRulesAsDataFrame()
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-
-
-    Credits
-    =======
-
-            The complete program was written by P. Likhitha  under the supervision of Professor Rage Uday Kiran.
-
+    The ``__main__`` block of the module passes its fourth argument as ``sep`` instead of ``dbLen`` and fails, so the
+    class has no working command-line interface; call it from Python as above.
     """
 
     _minLev = float()
@@ -225,7 +223,20 @@ class leverage(CandidatePatternsMixin):
 
 
     def mine(self):
-        """Generate rules with leverage ≥ `minLev`."""
+        """Derive the association rules whose leverage reaches the threshold from the input patterns.
+
+        The rules are appended to those of earlier calls and are read with :meth:`getAssociationRules`,
+        :meth:`getAssociationRulesAsDataFrame` or :meth:`save`.
+
+        Raises
+        ------
+        KeyError
+            If a subset of an input pattern is not in the input.
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
+        """
         self._resetCandidatePatterns()
         self._startTime = time.time()
         self._readPatterns()
@@ -251,39 +262,59 @@ class leverage(CandidatePatternsMixin):
 
 
     def getMemoryUSS(self):
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self):
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self._memoryRSS
 
     def getRuntime(self):
-        """
-        Calculating the total amount of runtime taken by the mining process
+        """Return the wall-clock time of the last mining run.
 
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._endTime - self._startTime
 
     def getAssociationRules(self):
+        """Return the association rules found by :meth:`mine`.
+
+        Returns
+        -------
+        list of tuple
+            One tuple ``(antecedent, consequent, support, leverage)`` per rule: the antecedent and the consequent
+            are sorted tuples of str, ``support`` is the support of their union and ``leverage`` (float) the
+            leverage of the rule.
+        """
         return self._associationRules
 
     def getAssociationRulesAsDataFrame(self):
+        """Return the association rules as a data frame, one row per rule.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Antecedent`` and ``Consequent`` (the items joined by ``sep``), ``Support`` (the support of their
+            union) and ``Leverage`` (float).
+        """
         rows = [
             {"Antecedent": self._sep.join(a),
              "Consequent": self._sep.join(c),
@@ -294,6 +325,20 @@ class leverage(CandidatePatternsMixin):
         return pd.DataFrame(rows)
 
     def save(self, outFile: str, fileFormat: str = "csv"):
+        """Write the association rules to a file.
+
+        A text file starts with a header line and holds one rule per line, ``antecedent -> consequent : support :
+        leverage``, with the items joined by ``sep``; the other formats hold the data frame of
+        :meth:`getAssociationRulesAsDataFrame`.
+
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``,
+            ``'jsonl'`` or ``'xlsx'``; csv, tsv and txt are written as text.
+        """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveTable(self.getAssociationRulesAsDataFrame(), outFile, fileFormat)
             return
@@ -304,18 +349,19 @@ class leverage(CandidatePatternsMixin):
 
 
     def getAssociationRules(self):
-        """
-        Function to send the set of frequent patterns after completion of the mining process
+        """Return the association rules found by :meth:`mine`.
 
-        :return: returning frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        list of tuple
+            One tuple ``(antecedent, consequent, support, leverage)`` per rule: the antecedent and the consequent
+            are sorted tuples of str, ``support`` is the support of their union and ``leverage`` (float) the
+            leverage of the rule.
         """
         return self._associationRules
 
     def printResults(self):
-        """
-        Function to send the result after completion of the mining process
-        """
+        """Print the number of association rules, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Association Rules:", len(self.getAssociationRules()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())

@@ -1,38 +1,7 @@
-# MaxFP-Growth is one of the fundamental algorithm to discover maximal frequent patterns in a transactional database.
-#
-# **Importing this algorithm into a python program**
-# ---------------------------------------------------------
-#
-#             from PAMI.frequentPattern.maximal import MaxFPGrowth as alg
-#
-#             obj = alg.MaxFPGrowth("../basic/sampleTDB.txt", "2")
-#
-#             obj.mine()
-#
-#             frequentPatterns = obj.getPatterns()
-#
-#             print("Total number of Frequent Patterns:", len(frequentPatterns))
-#
-#             obj.save("patterns")
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""MaxFPGrowth: maximal frequent pattern mining in transactional databases.
 
-
-
-
+The algorithm is implemented by the class :class:`MaxFPGrowth`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -402,111 +371,97 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
 class MaxFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
-    """
-    :Description: MaxFP-Growth is one of the fundamental algorithm to discover maximal frequent patterns in a transactional database.
+    r"""Maximal frequent pattern mining with the FPMax (MaxFP-growth) algorithm.
 
-    :Reference:   Grahne, G. and Zhu, J., "High Performance Mining of Maximal Frequent itemSets",
-                  http://users.encs.concordia.ca/~grahne/papers/hpdm03.pdf
+    MaxFPGrowth [1]_ discovers the complete set of maximal frequent patterns in a transactional database, the
+    frequent patterns that have no frequent proper superset. It grows the patterns from a frequent-pattern tree
+    (FP-tree) as FP-growth does, and stores the maximal patterns found so far in a second prefix tree, the
+    maximal-frequent-itemset tree (MFI-tree), against which every conditional pattern base is tested, so that a
+    branch whose patterns are all subsets of a known maximal pattern is not mined.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of frequent patterns
-    :param  oFile: str :
-                   Name of the output file to store complete set of frequent patterns
-    :param  minSup: int or float or str :
-                   The user can specify minSup either in count or proportion of database size. If the program detects the data type of minSup is integer, then it treats minSup is expressed in count.
-    :param  maxPer: float :
-                   The user can specify maxPer in count or proportion of database size. If the program detects the data type of maxPer is integer, then it treats maxPer is expressed in count.
+    Parameters
+    ----------
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input transactional database: the name or URL of a file, or a data frame with a column ``Transactions``
+        whose values are lists of items (or strings of items separated by ``sep``). A text file holds one
+        transaction per line, its items separated by ``sep``. The format of a file (csv, tsv, txt, parquet, feather,
+        json, jsonl or xlsx) is detected from its extension; any other extension is read as text.
+    minSup : int, float or str
+        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1) is a proportion of the
+        number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
+    sep : str, default='\t'
+        Separator of the items in a line of a text file. The items of a pattern in :meth:`getPatterns` are always
+        separated by a tab, and by a space in :meth:`getPatternsAsDataFrame`.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    See Also
+    --------
+    GenMax : Maximal patterns by backtracking search over tid-sets.
+    MaxMiner : Maximal patterns with look-ahead superset-frequency pruning.
+    FPGrowth : All frequent patterns from an FP-tree.
 
+    Notes
+    -----
+    Let :math:`I` be a set of items and let a transactional database :math:`TDB` be a list of transactions, each a
+    subset of :math:`I`. The support of a pattern :math:`X \subseteq I`, :math:`sup(X)`, is the number of transactions
+    that contain :math:`X`, and :math:`X` is a frequent pattern if :math:`sup(X) \geq minSup`. Since every subset of a
+    frequent pattern is frequent (the downward-closure property), a pattern with an infrequent subset is never
+    extended. A frequent pattern :math:`X` is maximal if no proper superset of :math:`X` is
+    frequent. Every frequent pattern is a subset of a maximal frequent pattern, but the supports of the subsets are not
+    recoverable from the maximal patterns.
 
+    The frequent items of each transaction are inserted into the FP-tree in descending order of support, and the
+    items of a tree are processed in increasing order of support. For an item, the pattern :math:`P` (the prefix plus the
+    item) and the frequent items :math:`E` of its conditional pattern base are formed; if :math:`P \cup E` is a subset of a
+    pattern of the MFI-tree, the item is skipped. Otherwise, if the conditional pattern base is empty, :math:`P` is maximal
+    and is inserted into the MFI-tree; if not, its conditional FP-tree is mined recursively. The nodes of a processed item
+    are removed from the tree. The items of a reported pattern are in descending order of support, each followed by a
+    tab.
 
-    :Attributes:
+    .. figure:: /images/transactionalDatabaseExample.png
+       :width: 560px
+       :alt: The five transactions of the running example and their frequent patterns at minSup = 3
 
-        startTime : float
-          To record the start time of the mining process
+       The running example of the frequent-pattern miners: five transactions and the frequent patterns at minSup = 3.
 
-        endTime : float
-          To record the completion time of the mining process
+    The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
-        finalPatterns : dict
-          Storing the complete set of patterns in a dictionary variable
+    References
+    ----------
+    .. [1] G. Grahne and J. Zhu, "High Performance Mining of Maximal Frequent itemSets," in *Proc. SIAM Workshop on
+       High Performance Data Mining (HPDM)*, 2003.
+       http://users.encs.concordia.ca/~grahne/papers/hpdm03.pdf
 
-        memoryUSS : float
-          To store the total amount of USS memory consumed by the program
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({"Transactions": [
+    ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
+    ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
+    >>> from PAMI.frequentPattern.maximal.MaxFPGrowth import MaxFPGrowth
+    >>> miner = MaxFPGrowth(db, minSup=3)
+    >>> miner.mine()
+    Maximal Frequent patterns were generated successfully using MaxFp-Growth algorithm
+    >>> sorted(miner.getPatterns().items())
+    [('bread\tbutter\t', 3), ('bread\tmilk\t', 4)]
 
-        memoryRSS : float
-          To store the total amount of RSS memory consumed by the program
+    The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns``
+    and ``Support``:
 
-        Database : list
-          To store the transactions of a database in list
+    >>> miner.save("patterns.txt")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (2, 2)
 
-        mapSupport : Dictionary
-            To maintain the information of item and their frequency
-        lno : int
-            it represents the total no of transactions
-        tree : class
-            it represents the Tree class
-        itemSetCount : int
-            it represents the total no of patterns
-        finalPatterns : dict
-            it represents to store the patterns
-
-
-    **Methods to execute code on terminal**
-    ---------------------------------------------------------
+    From a terminal, the program reads ``inputFile``, mines it with ``minSup`` and writes the
+    maximal frequent patterns to ``outputFile``; the optional ``sep`` is the separator of the items:
 
     .. code-block:: console
 
-      Format:
-
-      (.venv) $ python3 MaxFPGrowth.py <inputFile> <outputFile> <minSup>
-
-      Example Usage:
-
-      (.venv) $ python3 MaxFPGrowth.py sampleDB.txt patterns.txt 0.3
-
-    .. note:: minSup will be considered in percentage of database transactions
-
-
-
-    **Importing this algorithm into a python program**
-    ---------------------------------------------------------
-
-    .. code-block:: python
-
-            from PAMI.frequentPattern.maximal import MaxFPGrowth as alg
-
-            obj = alg.MaxFPGrowth("../basic/sampleTDB.txt", "2")
-
-            obj.mine()
-
-            frequentPatterns = obj.getPatterns()
-
-            print("Total number of Frequent Patterns:", len(frequentPatterns))
-
-            obj.save("patterns")
-
-            Df = obj.getPatternsAsDataFrame()
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-
-
-    **Credits:**
-    -------------------
-                The complete program was written by P.Likhitha  under the supervision of Professor Rage Uday Kiran.
-
+       $ python -m PAMI.frequentPattern.maximal.MaxFPGrowth inputFile outputFile minSup [sep]
     """
     _startTime = float()
     _endTime = float()
@@ -618,16 +573,28 @@ class MaxFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
 
     @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
     def startMine(self):
-        """
-        Mining process will start from this function
+        """Mine the complete set of maximal frequent patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
 
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self):
-        """
-        Mining process will start from this function
+        """Mine the complete set of maximal frequent patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
 
         self._resetCandidatePatterns()
@@ -664,39 +631,47 @@ class MaxFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         print("Maximal Frequent patterns were generated successfully using MaxFp-Growth algorithm ")
 
     def getMemoryUSS(self):
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        """Return the unique set size (USS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self):
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        """Return the resident set size (RSS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self._memoryRSS
 
     def getRuntime(self):
-        """
-        Calculating the total amount of runtime taken by the mining process
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        """Return the wall-clock time of the last mining run.
+
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self):
-        """
+        """Return the maximal frequent patterns as a data frame, one row per pattern.
 
-        Storing final frequent patterns in a dataframe
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern separated by spaces followed by a space) and ``Support``:
 
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+            * ``Support`` (int) -- number of transactions that contain the pattern
         """
 
         # dataframe = {}
@@ -710,14 +685,14 @@ class MaxFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         return dataframe
 
     def save(self, outFile, fileFormat="csv"):
-        """
+        """Write the maximal frequent patterns to a file.
 
-        Complete set of frequent patterns will be loaded in to an output file
-
-        :param outFile: name of the output file
-        :type outFile: csvfile
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -729,17 +704,17 @@ class MaxFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             writer.write("%s \n" % s1)
 
     def getPatterns(self):
-        """
-        Function to send the set of frequent patterns after completion of the mining process
-        :return: returning frequent patterns
-        :rtype: dict
+        """Return the maximal frequent patterns found by the last call of :meth:`mine`.
+
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern in descending order of support, each followed by a tab) to the support of the pattern (int).
         """
         return self._finalPatterns
 
     def printResults(self):
-        """
-        This functon is used to print the results
-        """
+        """Print the number of maximal frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print('Total number of Maximal Frequent Patterns: ' + str(len(self.getPatterns())))
         print('Runtime: ' + str(self.getRuntime()))
         print('Memory (RSS): ' + str(self.getMemoryRSS()))

@@ -1,40 +1,7 @@
-# UPFPGrowthPlus is used to discover periodic-frequent patterns in an uncertain temporal database.
-#
-# **Importing this algorithm into a python program**
-#
-#             from PAMI.uncertainPeriodicFrequentPattern.basic import UPFPGrowthPlus as alg
-#
-#             iFile = 'sampleDB.txt'
-#
-#             minSup = 10  # can also be specified between 0 and 1
-#
-#             maxPer = 3   # can also be specified between 0 and 1
-#
-#             obj = alg.UPFPGrowthPlus(iFile, minSup, maxPer)
-#
-#             obj.mine()
-#
-#             periodicFrequentPatterns = obj.getPatterns()
-#
-#             print("Total number of uncertain Periodic Frequent Patterns:", len(periodicFrequentPatterns))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""UPFPGrowthPlus: periodic-frequent pattern mining in uncertain temporal databases.
 
+The algorithm is implemented by the class :class:`UPFPGrowthPlus`.
+"""
 
 __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
@@ -410,173 +377,107 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
 class UPFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
-    """
-    About this algorithm
-    ====================
+    r"""Periodic-frequent pattern mining in uncertain temporal databases with the UPFP-growth++ algorithm.
 
-    :Description: Basic Plus is  to discover periodic-frequent patterns in a uncertain temporal database.
+    UPFP-growth++ [1]_ discovers the periodic-frequent patterns of an uncertain temporal database with the
+    search of UPFP-growth, but bounds the expected support of patterns of three or more items more tightly, so
+    that fewer candidates are generated and verified.
 
-    :Reference:  Palla Likhitha, Rage Veena,Rage Uday Kiran, Koji Zettsu, Masashi Toyoda, Philippe Fournier-Viger, (2023).
-                 UPFP-growth++: An Efficient Algorithm to Find Periodic-Frequent Patterns in Uncertain Temporal Databases.
-                 ICONIP 2022. Communications in Computer and Information Science, vol 1792. Springer, Singapore.
-                 https://doi.org/10.1007/978-981-99-1642-9_16
+    Parameters
+    ----------
+    iFile : str or os.PathLike
+        Input uncertain temporal database: the name or URL of a file. In a text file every line is one transaction,
+        ``timestamp<sep>item<sep>item...:probability<sep>probability...``, with an integer timestamp. As
+        implemented, the reader pairs the timestamp with the first probability and drops the last item of every line
+        (see Notes). The format of a file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from
+        its extension; any other extension is read as text. The data-frame branch of the reader fails, so use a
+        file.
+    minSup : int, float or str
+        Minimum expected support (minSup), used as it is: a float is an absolute expected support, not a proportion.
+        A str is read as a float if it contains a decimal point and as an int otherwise.
+    maxPer : int, float or str
+        Maximum periodicity (maxPer), in units of the timestamps, used as it is. A str is read as a float if it
+        contains a decimal point and as an int otherwise.
+    sep : str, default='\t'
+        Separator of the timestamp, the items and the probabilities in a line of a text file.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
+    See Also
+    --------
+    UPFPGrowth : The same search with the cap bound only.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of Uncertain Periodic Frequent Patterns
-    :param  oFile: str :
-                   Name of the output file to store complete set of Uncertain Periodic Frequent patterns
-    :param  minSup: str:
-                   minimum support thresholds were tuned to find the appropriate ranges in the limited memory
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
-    :param  maxper: floot :
-                   where maxPer represents the maximum periodicity threshold value specified by the user.
+    Notes
+    -----
+    Let :math:`I` be a set of items. An uncertain temporal database is a list of transactions
+    :math:`t_k = (ts_k, Y_k)` with an integer timestamp :math:`ts_k`, in which every item :math:`i \in Y_k` has an
+    existential probability :math:`p(i, t_k)`. The expected support of a pattern :math:`X` is
+    :math:`expSup(X) = \sum_{X \subseteq Y_k} \prod_{i \in X} p(i, t_k)`. Let :math:`ts^X_1 < \ldots < ts^X_m` be the
+    timestamps of the transactions that contain :math:`X`; its periods are :math:`ts^X_1 - 0`,
+    :math:`ts^X_{j} - ts^X_{j-1}` and :math:`n - ts^X_m`, where :math:`n` is the number of lines of the database (the
+    implementation uses the number of lines, not the last timestamp), and its periodicity :math:`per(X)` is the largest
+    period. :math:`X` is a periodic-frequent pattern if :math:`expSup(X) \geq minSup` and :math:`per(X) \leq maxPer`.
 
+    The first scan computes the expected support and the periodicity of every item. The items that satisfy both
+    thresholds are inserted, in descending order of expected support, into a prefix tree whose nodes accumulate the cap
+    :math:`p(i, t_k) \cdot \max_{j < i} p(j, t_k)` and whose last node of each transaction keeps its timestamp. The
+    patterns are grown from conditional trees; an item of a conditional tree is kept only if the sum of its caps reaches
+    minSup and the periodicity of its timestamps does not exceed maxPer. A final scan replaces the bound by the exact
+    expected support (the periodicity of a pattern is the one computed from the tree).
 
-    :Attributes:
+    A node at depth :math:`k \geq 3` records the largest probability of its item, and the bound of a pattern
+    is the cap of the node multiplied :math:`k - 2` times by that probability. Node values are rounded to two
+    decimals. The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
 
-        iFile: file
-            Name of the Input file or path of input file
+    .. warning::
 
-        oFile: file
-            Name of the output file or path of output file
+       As implemented, the reader takes the first token of a line (the timestamp) as an item: for the line
+       ``1 a b c:0.9 0.8 0.6`` it reads the items ``1`` (0.9), ``a`` (0.8) and ``b`` (0.6), and drops ``c``. The
+       timestamps therefore appear in the patterns, the probabilities are shifted by one item, and the last item of a
+       line is never read. A second call of :meth:`mine` on the same object doubles the number of lines used for the
+       last period. The example below shows this behaviour.
 
-        minSup: int or float or str
-            The user can specify minSup either in count or proportion of database size.
-            If the program detects the data type of minSup is integer, then it treats minSup is expressed in count.
-            Otherwise, it will be treated as float.
-            Example: minSup=10 will be treated as integer, while minSup=10.0 will be treated as float
+    The keys of :meth:`getPatterns` are the items of a pattern, each followed by a space, suffix first.
 
-        maxPer: int or float or str
-            The user can specify maxPer either in count or proportion of database size.
-            If the program detects the data type of maxPer is integer, then it treats maxPer is expressed in count.
-            Otherwise, it will be treated as float.
-            Example: maxPer=10 will be treated as integer, while maxPer=10.0 will be treated as float
+    The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
-        sep: str
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
-            However, the users can override their default separator.
+    References
+    ----------
+    .. [1] P. Likhitha, P. Veena, R. U. Kiran, K. Zettsu, M. Toyoda and P. Fournier-Viger, "UPFP-growth++: an efficient algorithm to find
+       periodic-frequent patterns in uncertain temporal databases," in *Proc. ICONIP 2022*, CCIS 1792, 2023, pp. 182-194.
+       https://doi.org/10.1007/978-981-99-1642-9_16
 
-        memoryUSS: float
-            To store the total amount of USS memory consumed by the program
+    Examples
+    --------
+    >>> _ = open("uncertainTemporal.txt", "w").write(
+    ...     "1\ta\tb\tc:0.9\t0.8\t0.6\n2\ta\tb:0.8\t0.9\n3\ta\tb\tc:0.7\t0.9\t0.8\n"
+    ...     "4\ta\tc:0.9\t0.7\n5\tb\tc:0.8\t0.9\n6\ta\tb:1.0\t0.7\n")
+    >>> from PAMI.uncertainPeriodicFrequentPattern.basic.UPFPGrowthPlus import UPFPGrowthPlus
+    >>> miner = UPFPGrowthPlus("uncertainTemporal.txt", minSup=1, maxPer=6)
+    >>> miner.mine()
+    Periodic Frequent patterns were generated successfully using UPFP-Growth++ algorithm
+    >>> for pattern, (support, periodicity) in sorted(miner.getPatterns().items()):
+    ...     print(repr(pattern), round(support, 2), periodicity)
+    '6 ' 1.0 6
+    'a ' 4.0 2
+    'b ' 2.3 2
+    'b a ' 1.2 3
 
-        memoryRSS: float
-            To store the total amount of RSS memory consumed by the program
+    The timestamp ``6`` is reported as a pattern and ``c`` is missing, as described in the warning. The patterns can
+    also be returned as a data frame with the columns ``Patterns``, ``Support`` and ``Periodicity``:
 
-        startTime: float
-            To record the start time of the mining process
+    >>> miner.getPatternsAsDataFrame().shape
+    (4, 3)
 
-        endTime: float
-            To record the completion time of the mining process
-
-        Database: list
-            To store the transactions of a database in list
-
-        mapSupport: Dictionary
-            To maintain the information of item and their frequency
-
-        lno: int
-            To represent the total no of transaction
-
-        tree: class
-            To represents the Tree class
-
-        itemSetCount: int
-            To represents the total no of patterns
-
-        finalPatterns: dict
-            To store the complete patterns
-
-    :Methods:
-
-        mine()
-            Mining process will start from here
-        getPatterns()
-            Complete set of patterns will be retrieved with this function
-        save(oFile)
-            Complete set of periodic-frequent patterns will be loaded in to a output file
-        getPatternsAsDataFrame()
-            Complete set of periodic-frequent patterns will be loaded in to a dataframe
-        getMemoryUSS()
-            Total amount of USS memory consumed by the mining process will be retrieved from this function
-        getMemoryRSS()
-            Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        getRuntime()
-            Total amount of runtime taken by the mining process will be retrieved from this function
-        creatingItemSets(fileName)
-            Scans the dataset and stores in a list format
-        updateDatabases()
-            Update the database by removing aperiodic items and sort the Database by item decreased support
-        buildTree()
-            After updating the Database, remaining items will be added into the tree by setting root node as null
-        convert()
-            to convert the user specified value
-        PeriodicFrequentOneItems()
-            To extract the one-length periodic-frequent items
-
-    Execution methods
-    =================
-
-
-    **Terminal command**
-
+    From a terminal, the program reads ``inputFile``, mines it with ``minSup`` and ``maxPer`` and writes the patterns to ``outputFile``; the optional ``sep`` is the separator. The program calls :meth:`mine` twice and reports the result of the second call:
 
     .. code-block:: console
 
-       Format:
-
-       (.venv) $ python3 UPFPGrowthPlus.py <inputFile> <outputFile> <minSup> <maxPer>
-
-       Examples Usage:
-
-       (.venv) $ python3 UPFPGrowthPlus.py sampleTDB.txt patterns.txt 0.3 4
-
-    .. note:: minSup and maxPer will be considered in support count or frequency
-
-
-    **Calling from a python program**
-
-    .. code-block:: python
-
-            from PAMI.uncertainPeriodicFrequentPattern import UPFPGrowthPlus as alg
-
-            iFile = 'sampleDB.txt'
-
-            minSup = 10  # can also be specified between 0 and 1
-
-            maxPer = 2   # can also be specified between 0 and 1
-
-            obj = alg.UPFPGrowthPlus(iFile, minSup, maxPer)
-
-            obj.mine()
-
-            periodicFrequentPatterns = obj.getPatterns()
-
-            print("Total number of uncertain Periodic Frequent Patterns:", len(periodicFrequentPatterns))
-
-            obj.save(oFile)
-
-            Df = obj.getPatternsAsDataFrame()
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-
-
-    **Credits**:
-    --------------
-        The complete program was written by P.Likhitha  under the supervision of Professor Rage Uday Kiran.\n
-
-        """
+       $ python -m PAMI.uncertainPeriodicFrequentPattern.basic.UPFPGrowthPlus inputFile outputFile minSup maxPer [sep]
+    """
     _startTime = float()
     _endTime = float()
     _minSup = float()
@@ -722,14 +623,7 @@ class UPFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         return list1
 
     def _Check(self, i, x):
-        """
-        To check the presence of item or pattern in transaction
-
-        :param x: it represents the pattern
-        :type x : list
-        :param i : represents the uncertain transactions
-        :type i : list
-        """
+        """To check the presence of item or pattern in transaction."""
         for m in x:
             k = 0
             for n in i:
@@ -793,15 +687,27 @@ class UPFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     @deprecated(
          "It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
     def startMine(self):
-        """
-        Main method where the patterns are mined by constructing tree and remove the false patterns by counting the original support of a patterns
+        """Mine the complete set of periodic-frequent patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self):
-        """
-        Main method where the patterns are mined by constructing tree and remove the false patterns by counting the original support of a patterns
+        """Mine the complete set of periodic-frequent patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         global _minSup, _maxPer, _first, _last, _lno
@@ -827,44 +733,47 @@ class UPFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._memoryRSS = process.memory_info().rss
 
     def getMemoryUSS(self):
-        """
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        Total amount of USS memory consumed by the mining process will be retrieved from this function.
-
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self):
-        """
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
-
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self._memoryRSS
 
     def getRuntime(self):
-        """
+        """Return the wall-clock time of the last mining run.
 
-        Calculating the total amount of runtime taken by the mining process
-
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self):
-        """
+        """Return the periodic-frequent patterns as a data frame, one row per pattern.
 
-        Storing final frequent patterns in a dataframe
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the key of :meth:`getPatterns`) and ``Support``, ``Periodicity``:
 
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+            * ``Support`` (float) -- expected support of the pattern
+            * ``Periodicity`` (int) -- periodicity (largest period) of the pattern
         """
 
         dataframe = {}
@@ -875,14 +784,14 @@ class UPFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         return dataframe
 
     def save(self, outFile, fileFormat="csv"):
-        """
+        """Write the periodic-frequent patterns to a file.
 
-        Complete set of frequent patterns will be loaded in to an output file
-
-        :param outFile: name of the output file
-        :type outFile: csv file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -894,19 +803,17 @@ class UPFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             writer.write("%s \n" % s1)
 
     def getPatterns(self):
-        """
+        """Return the periodic-frequent patterns found by the last call of :meth:`mine`.
 
-        Function to send the set of frequent patterns after completion of the mining process
-
-        :return: returning frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern, each followed by a space) to the list ``[expected support, periodicity]`` of the pattern (list of float and int).
         """
         return self._finalPatterns
 
     def printResults(self):
-        """
-        This function is used to print the results
-        """
+        """Print the number of periodic-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of  Uncertain Periodic-Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())

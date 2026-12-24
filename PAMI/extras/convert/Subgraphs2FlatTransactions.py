@@ -1,26 +1,47 @@
-# The goal of the below is to obtain flat transactions from the output of subgraph mining
-# Flat transactions are transactions that contain the list of subgraphs that are present in a graph
-#
-#   from PAMI.extras.graph import flatTransactions as ft
-#
-#   obj = ft.FlatTransactions()
-#
-#   flatTransactions = obj.getFlatTransactions(fidGidDictMap)
-#   (fidGidDictMap is a list of dictionaries with keys 'FID' and 'GIDs'
-#   FID is subgraph/fragment ID and GIDs are the graph IDs that contain the subgraph)
-#
-#   obj.saveFlatTransactions(oFile)
+"""Subgraphs2FlatTransactions: conversion of subgraph-mining output into flat transactions.
+
+The conversion is implemented by the class :class:`Subgraphs2FlatTransactions`.
+"""
 
 class Subgraphs2FlatTransactions:
 
+    """Conversion of the output of subgraph mining into flat transactions.
+
+    A frequent-subgraph miner such as gSpan reports, for every frequent subgraph (fragment), the identifiers of the graphs
+    that contain it. The class inverts this mapping, so that every graph becomes a transaction whose items are the
+    fragments it contains. These flat transactions can be mined with the itemset miners of PAMI, e.g. to find fragments
+    that co-occur.
+
+    See Also
+    --------
+    PAMI.subgraphMining.basic.gspan.GSpan : Frequent subgraph mining; ``getSubgraphGraphMapping`` returns the input.
+
+    Examples
+    --------
+    >>> from PAMI.extras.convert.Subgraphs2FlatTransactions import Subgraphs2FlatTransactions
+    >>> converter = Subgraphs2FlatTransactions()
+    >>> converter.getFlatTransactions([{"FID": 0, "GIDs": [0, 1]}, {"FID": 1, "GIDs": [1]}])
+    {0: [0], 1: [0, 1]}
+    >>> converter.saveFlatTransactions("flatTransactions.txt")
+    >>> print(open("flatTransactions.txt").read(), end="")
+    0
+    0 1
+    """
     def __init__(self):
         self.flatTransactions = {}
 
     def getFlatTransactions(self, fidGidDictMap):
-        """
-        fidGidMap is a list of dictionaries with keys 'FID' and 'GIDs'
-        An example of this type of output is: getSubgraphGraphMapping in GSpan class
-        from subgraphMining/basic/gspan.py in PAMI
+        """Return, for every graph, the sorted list of the fragments that it contains.
+
+        Parameters
+        ----------
+        fidGidDictMap : list of dict
+            One dictionary per fragment, with the keys ``'FID'`` (the fragment identifier) and ``'GIDs'`` (the identifiers of the graphs that contain it).
+
+        Returns
+        -------
+        dict
+            Maps every graph identifier to the sorted list of distinct fragment identifiers; it is also stored for :meth:`saveFlatTransactions`.
         """
         graphToSubgraphs = {}
 
@@ -40,8 +61,18 @@ class Subgraphs2FlatTransactions:
         return self.flatTransactions
 
     def saveFlatTransactions(self, oFile):
-        """
-        Save the available flat transactions to a file
+        """Write the flat transactions, one line of space-separated fragment identifiers per graph.
+
+        The graph identifiers are not written; the lines follow the order in which the graphs first appear in the input of :meth:`getFlatTransactions`.
+
+        Parameters
+        ----------
+        oFile : str
+            Name of the output file.
+
+        Returns
+        -------
+        None
         """
         with open(oFile, 'w') as f:
             for _, fids in self.flatTransactions.items():

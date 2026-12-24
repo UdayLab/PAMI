@@ -1,19 +1,7 @@
-#This code is used to calculate multiple minimum support of items in the the given database. Output can be stored in file or as as dataframe.
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#             from PAMI.extras.calculateMISValues import usingSD as db
-#
-#             obj = db.usingSD(iFile, 16, "\t")
-#
-#             obj.getPatterns("outputFileName") # To create patterns as dataframes
-#
-#             obj.save(oFile)
-#
+"""usingSD: minimum item supports (MIS) computed from the standard deviation of the item supports.
 
-
-
+The MIS values are computed by the class :class:`usingSD`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -38,30 +26,59 @@ import statistics as _statistics
 from urllib.request import urlopen as _urlopen
 
 class usingSD:
-    """
+    r"""Minimum item supports (MIS) computed from the standard deviation of the item supports.
 
-    :Description: This code is used to calculate multiple minimum support of items in the the given database. Output can be stored in file or as as dataframe.
+    Mining with multiple minimum supports gives every item its own minimum item support (MIS). This class lowers the
+    support of every item by the standard deviation of the supports of all items, and gives the items whose lowered
+    support falls below a user-specified threshold the smallest item support, so that rare items keep a low MIS.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of frequent patterns
-    :param sd: int :
-                   SD of items to mine complete set of frequent patterns.
-    :param  threshold: int :
-                   The user can specify threshold either in count or proportion of database size. If the program detects the data type of threshold is integer, then it treats threshold is expressed in count.
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    Parameters
+    ----------
+    iFile : str or pandas.DataFrame
+        Input transactional database: a data frame with a column ``Transactions`` whose cells are lists of items, or
+        the name or URL of a text file in which every line is a transaction whose items are separated by ``sep``. In the
+        current version a local file raises AttributeError (see the bug list), so use a data frame or a URL.
+    threshold : int or float
+        Threshold, in number of transactions, below which an item receives the smallest item support.
+    sep : str
+        Separator of the items in a line of the file.
 
-    **Importing this algorithm into a python program**
-    --------------------------------------------------------
-    .. code-block:: python
+    See Also
+    --------
+    PAMI.extras.calculateMISValues.usingBeta.usingBeta : MIS values proportional to the item supports.
 
-            from PAMI.extras.calculateMISValues import usingSD as db
+    Notes
+    -----
+    Let :math:`sup(i)` be the number of transactions that contain item :math:`i`, let :math:`\sigma` be the sample
+    standard deviation of :math:`\{sup(i)\}` over all items, and let :math:`sup_{min} = \min_i sup(i)`. The MIS of
+    :math:`i` is
 
-            obj = db.usingSD(iFile, 16, "\t")
+    .. math:: MIS(i) = \begin{cases} sup(i) - \sigma & \text{if } sup(i) - \sigma \geq threshold, \\
+              sup_{min} & \text{otherwise.} \end{cases}
 
-            obj.getPatterns("outputFileName") # To create patterns in dataframe
+    The results are stored in a dictionary that is a class attribute, so it is shared by all instances of the class in a process: a second instance starts with, and adds to, the items of the first.
 
-            obj.save(oFile)
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from PAMI.extras.calculateMISValues.usingSD import usingSD
+    >>> db = pd.DataFrame({"Transactions": [
+    ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
+    ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
+    >>> mis = usingSD(db, threshold=2, sep="\t")
+    >>> mis.calculateMIS()
+    >>> mis.getDataFrame()
+        Items       MIS
+    0   bread  3.292175
+    1    milk  2.292175
+    2  butter  1.000000
+    3     jam  1.000000
+
+    From a terminal:
+
+    .. code-block:: console
+
+       $ python -m PAMI.extras.calculateMISValues.usingSD inputFile threshold sep outputFile
     """
 
     _iFile: str = ' '
@@ -131,6 +148,12 @@ class usingSD:
         return mini, frequentTidData
 
     def calculateMIS(self) -> None:
+        """Read the database and compute the MIS value of every item.
+
+        Returns
+        -------
+        None
+        """
         self._creatingItemSets()
         mini, frequentItems = self._creatingFrequentItems()
         for x, y in frequentItems.items():
@@ -140,10 +163,12 @@ class usingSD:
                 self._finalPatterns[x] = y
 
     def getDataFrame(self) -> _pd.DataFrame:
-        """
-        Storing Items and its respective calculated minimum support values in a dataframe
-        :return: returning Items and its respective calculated minimum support values in a dataframe
-        :rtype: pd.DataFrame
+        """Return the MIS values as a data frame.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Items`` (str) and ``MIS`` (int or float), one row per item in the order of first occurrence.
         """
 
         dataFrame = {}
@@ -154,11 +179,18 @@ class usingSD:
         return dataFrame
 
     def save(self, outFile: str) -> None:
-        """
-        Complete Items and its respective calculated minimum support values will be loaded in to an output file
-        :param outFile: name of the output file
-        :type outFile: csv file
-        :return: None
+        """Write the MIS values, one ``item<TAB>MIS`` line per item.
+
+        Every line ends with a space. The file is not closed explicitly, so it is complete only when the object is deleted or the program ends.
+
+        Parameters
+        ----------
+        outFile : str
+            Name of the output file.
+
+        Returns
+        -------
+        None
         """
         self._oFile = outFile
         writer = open(self._oFile, 'w+')

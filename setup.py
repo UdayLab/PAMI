@@ -33,9 +33,9 @@ setuptools.setup(
         'gpu':  ['cupy', 'pycuda'],
         'spark': ['pyspark'],
         'dev': ['twine', 'setuptools', 'build'],
-        'docs': ['sphinx', 'sphinx-rtd-theme'],  # <--- Put your doc packages here!
+        'docs': ['sphinx', 'pydata-sphinx-theme', 'sphinx-design', 'sphinx-copybutton'],
         'formats': ['pyarrow', 'openpyxl'],  # parquet, feather and Excel input/output files
-        'all': ['cupy', 'pycuda', 'pyspark', 'twine', 'setuptools', 'build', 'sphinx', 'sphinx-rtd-theme', 'pyarrow', 'openpyxl']
+        'all': ['cupy', 'pycuda', 'pyspark', 'twine', 'setuptools', 'build', 'sphinx', 'pydata-sphinx-theme', 'sphinx-design', 'sphinx-copybutton', 'pyarrow', 'openpyxl']
     },
     classifiers=[
         'Development Status :: 5 - Production/Stable',

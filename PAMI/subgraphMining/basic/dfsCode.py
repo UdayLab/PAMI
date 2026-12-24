@@ -1,32 +1,4 @@
-# gSpan is a subgraph mining algorithm that uses DFS and DFS codes to mine subgraphs
-#
-# **Importing this algorithm into a python program**
-#
-#             from PAMI.subgraphMining.basic import gspan as alg
-#
-#             obj = alg.GSpan(iFile, minSupport)
-#
-#             obj.mine()
-#
-#             obj.run()
-#
-#             frequentGraphs = obj.getFrequentSubgraphs()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             obj.save(oFile)
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
-
+"""dfsCode: DFS code of a subgraph, used by :class:`~PAMI.subgraphMining.basic.gspan.GSpan`."""
 
 __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
@@ -47,6 +19,7 @@ __copyright__ = """
 import pickle
 
 class DFSCode:
+    """DFS code of a subgraph: the list of its extended edges in depth-first order, with its rightmost path."""
     def __init__(self):
         """
         Initializes the DFSCode object with default values.

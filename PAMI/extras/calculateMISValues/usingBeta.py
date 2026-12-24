@@ -1,20 +1,7 @@
-# This code is used to calculate multiple minimum support of items in the the given database. Output can be stored in file or as as dataframe.
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#             from PAMI.extras.calculateMISValues import usingBeta as db
-#
-#             obj = db.usingBeta(iFile, 16, "\t")
-#
-#             obj.getPatternsAsDataFrame("outputFileName") # To create patterns as dataframes
-#
-#             obj.save(oFile)
-#
+"""usingBeta: minimum item supports (MIS) computed with the beta method.
 
-
-
-
+The MIS values are computed by the class :class:`usingBeta`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -41,29 +28,65 @@ import validators as _validators
 from urllib.request import urlopen as _urlopen
 
 class usingBeta:
-    """
+    r"""Minimum item supports (MIS) computed with the beta method.
 
-    :Description: This code is used to calculate multiple minimum support of items in the the given database. Output can be stored in file or as as dataframe.
-        
-    :param  iFile: str :
-                   Name of the Input file to get the patterns as DataFrame
-    :param  beta: str :
-                   Name of the output file to store complete set of frequent patterns
-    :param  LS: int :
-                   The user can specify threshold either in count or proportion of database size. If the program detects the data type of threshold is integer, then it treats threshold is expressed in count.
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    A single minimum support (minSup) either misses the patterns of rare items or produces too many patterns of frequent
+    items. Mining with multiple minimum supports gives every item its own minimum item support (MIS), and a pattern is
+    frequent if its support reaches the lowest MIS of its items. This class computes the MIS values with the method of
+    Liu, Hsu and Ma [1]_, which makes the MIS of an item proportional to its frequency and bounds it from below by a
+    least support (LS). The output is the input of the miners in ``PAMI.multipleMinimumSupportBasedFrequentPattern``.
 
-    **Importing this algorithm into a python program**
-    --------------------------------------------------------
-    .. code-block:: python
+    Parameters
+    ----------
+    iFile : str
+        Input transactional database: the name or URL of a text file in which every line is a transaction whose items
+        are separated by ``sep``; empty fields are ignored. A data frame is not supported: its check
+        ``if not iFile`` raises ValueError.
+    beta : int or float
+        Proportionality factor :math:`\beta`, usually in [0, 1].
+    LS : int or float
+        Least support (LS), in number of transactions.
+    sep : str, default='\t'
+        Separator of the items in a line of the file.
 
-    from PAMI.extras.calculateMISValues import usingBeta as db
+    See Also
+    --------
+    PAMI.extras.calculateMISValues.usingSD.usingSD : MIS values from the standard deviation of the item supports.
 
-    obj = db.usingBeta(iFile, 3, 16, "\t")
+    Notes
+    -----
+    Let :math:`sup(i)` be the number of transactions that contain item :math:`i`. The MIS of :math:`i` is
 
-    obj.save(oFile)
+    .. math:: MIS(i) = \max(\beta \cdot sup(i), LS).
 
+    The results are stored in a dictionary that is a class attribute, so it is shared by all instances of the class in a process: a second instance starts with, and adds to, the items of the first.
+
+    References
+    ----------
+    .. [1] B. Liu, W. Hsu and Y. Ma, "Mining association rules with multiple minimum supports," in *Proceedings of the
+       Fifth ACM SIGKDD International Conference on Knowledge Discovery and Data Mining (KDD)*, pp. 337-341, 1999.
+       https://doi.org/10.1145/312129.312274
+
+    Examples
+    --------
+    >>> from PAMI.extras.calculateMISValues.usingBeta import usingBeta
+    >>> _ = open("transactions.txt", "w").write(
+    ...     "bread\tmilk\nbread\tbutter\tmilk\nbread\tbutter\nbread\tmilk\tjam\nbread\tbutter\tmilk\n")
+    >>> mis = usingBeta("transactions.txt", beta=0.5, LS=2)
+    >>> mis.calculateMIS()
+    >>> mis.getMISDataFrame()
+        Items  MIS
+    0   bread  2.5
+    1    milk  2.0
+    2  butter  2.0
+    3     jam  2.0
+    >>> mis.save("MIS.txt")
+
+    From a terminal:
+
+    .. code-block:: console
+
+       $ python -m PAMI.extras.calculateMISValues.usingBeta inputFile outputFile beta LS sep
     """
 
     _iFile: str = ' '
@@ -132,6 +155,12 @@ class usingBeta:
         return frequentTidData
 
     def calculateMIS(self) -> None:
+            """Read the database and compute the MIS value of every item.
+
+            Returns
+            -------
+            None
+            """
             self._creatingItemSets()
             frequentItems = self._creatingFrequentItems()
             for x, y in frequentItems.items():
@@ -142,10 +171,12 @@ class usingBeta:
                     self._finalPatterns[x] = y
 
     def getMISDataFrame(self) -> _pd.DataFrame:
-        """
-        Storing items and its respective minimum support in a dataframe
-        :return: returning items and its respective minimum support in a dataframe
-        :rtype: pd.DataFrame
+        """Return the MIS values as a data frame.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Items`` (str) and ``MIS`` (int or float), one row per item in the order of first occurrence.
         """
 
         dataFrame = {}
@@ -156,11 +187,18 @@ class usingBeta:
         return dataFrame
 
     def save(self, outFile: str) -> None:
-        """
-        Complete set of items and its respective minimum support values will be loaded in to an output file
-        :param outFile: name of the output file
-        :type outFile: csv file
-        :return: None
+        """Write the MIS values, one ``item<TAB>MIS`` line per item.
+
+        The MIS values are truncated to int and every line ends with a space. The file is not closed explicitly, so it is complete only when the object is deleted or the program ends.
+
+        Parameters
+        ----------
+        outFile : str
+            Name of the output file.
+
+        Returns
+        -------
+        None
         """
         self._oFile = outFile
         writer = open(self._oFile, 'w+')

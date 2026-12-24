@@ -1,17 +1,8 @@
-# TransactionalDatabase is a collection of transactions. It only considers the data in  transactions and ignores the metadata.
-#
-#  **Importing this algorithm into a python program**
-#  --------------------------------------------------------
-#     from PAMI.extras.syntheticDataGenerator import TransactionalDatabase as db
-#
-#     obj = db(10, 5, 10)
-#
-#     obj.create()
-#
-#     obj.save('db.txt')
-#
-#     print(obj.getTransactions())
-#
+"""TransactionalDatabase: generator of synthetic transactional databases.
+
+The generator is implemented by the class :class:`TransactionalDatabase`.
+"""
+
 import numpy as np
 import pandas as pd
 import sys, psutil, os, time
@@ -35,83 +26,70 @@ __copyright__ = """
 
 
 class TransactionalDatabase:
+    r"""Generator of a synthetic transactional database.
+
+    The generator creates a database of ``databaseSize`` transactions over the items 1, ..., ``numItems``, whose average
+    transaction length is approximately ``avgItemsPerTransaction``. Such databases are used to test the frequent-pattern
+    miners and to measure how their runtime and memory grow with the size of the database, the number of items and the
+    transaction length.
+
+    Parameters
+    ----------
+    databaseSize : int
+        Number of transactions.
+    avgItemsPerTransaction : int or float
+        Desired average number of items per transaction; the realised average is approximate (see Notes).
+    numItems : int
+        Number of items; the items are the integers 1, ..., ``numItems``.
+    sep : str, default='\t'
+        Separator of the items in a line of the file written by :meth:`save`.
+
+    See Also
+    --------
+    PAMI.extras.syntheticDataGenerator.TemporalDatabase.TemporalDatabase : Transactions with timestamps.
+    PAMI.extras.syntheticDataGenerator.BinaryDatabase.BinaryDatabase : The same lengths as a 0/1 matrix.
+    PAMI.extras.dbStats.TransactionalDatabase.TransactionalDatabase : Statistics of the generated database.
+
+    Notes
+    -----
+    The number of items of every transaction is drawn by a weighting scheme: :math:`n` values
+    :math:`u_1, \ldots, u_n` are drawn uniformly from [0, 1), and transaction :math:`k` receives
+    :math:`\mathrm{round}(u_k \cdot avg \cdot n / \sum_j u_j)` items, where :math:`avg` is ``avgItemsPerTransaction``;
+    a transaction that receives 0 items receives 1 instead. The average length is therefore approximately, not
+    exactly, :math:`avg`, and the lengths vary widely (from 1 to several times :math:`avg`). The items of a transaction are chosen uniformly at random without replacement, so that a
+    transaction never repeats an item. Unlike :class:`~PAMI.extras.syntheticDataGenerator.BinaryDatabase.BinaryDatabase`,
+    the length is not clipped to ``numItems``: a transaction that receives more than ``numItems`` items makes
+    :meth:`create` raise ``ValueError``. The generator uses ``numpy.random``, so that ``numpy.random.seed`` makes the
+    output reproducible.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from PAMI.extras.syntheticDataGenerator.TransactionalDatabase import TransactionalDatabase
+    >>> np.random.seed(0)
+    >>> generator = TransactionalDatabase(5, 3, 8)
+    >>> generator.create()
+    >>> generator.save("transactionalDatabase.txt")
+    >>> print(open("transactionalDatabase.txt").read())
+    2	7	4
+    6	3	4	5
+    3	6	7
+    5	6	2
+    5	3
+    <BLANKLINE>
+    >>> generator.getTransactions().shape
+    (5, 1)
+
+    From a terminal, the program generates the database and, if ``outputFile`` is given, writes it; the optional
+    ``sep`` comes before ``outputFile``:
+
+    .. code-block:: console
+
+       $ python -m PAMI.extras.syntheticDataGenerator.TransactionalDatabase databaseSize avgItemsPerTransaction numItems [sep] [outputFile]
     """
-        :Description: TransactionalDatabase is a collection of transactions. It only considers the data in  transactions and ignores the metadata.
-        :Attributes:
-
-            dataBaseSize: int
-                Number of Transactions in a database
-            avgItemsPerTransaction: int
-                Average number of items per transaction
-            itemsNo: int
-                Total number of items
-            memoryUSS : float
-                To store the total amount of USS memory consumed by the program
-            memoryRSS : float
-                        To store the total amount of RSS memory consumed by the program
-            startTime : float
-                        To record the start time of the mining process
-            endTime : float
-                        To record the completion time of the mining process
-
-        :Methods:
-
-            create:
-                Generate the transactional database
-            save:
-                Save the transactional database to a user-specified file
-            getTransactions:
-                Get the transactional database
-            getMemoryUSS()
-                Total amount of USS memory consumed by the mining process will be retrieved from this function
-            getMemoryRSS()
-                Total amount of RSS memory consumed by the mining process will be retrieved from this function
-            getRuntime()
-                Total amount of runtime taken by the mining process will be retrieved from this function
-
-        **Methods to execute code on terminal**
-        ---------------------------------------------
-
-        .. code-block:: console
-
-          Format:
-
-          (.venv) $ python3 TransactionalDatabase.py <dataBaseSize> <avgItemsPerTransaction> <itemsNo>
-
-          Example Usage:
-
-          (.venv) $ python3 TransactionalDatabase.py 50.0 10.0 100
-
-
-        **Importing this algorithm into a python program**
-        --------------------------------------------------------
-            from PAMI.extras.syntheticDataGenerator import TransactionalDatabase as db
-
-            obj = db.TransactionalDatabase(10, 5, 10)
-
-            obj.create()
-
-            obj.save('db.txt')
-
-            print(obj.getTransactions())
-
-
-        """
 
     def __init__(self, databaseSize, avgItemsPerTransaction, numItems,sep = "\t") -> None:
 
-        """
-        Initialize the transactional database with the given parameters
-
-        :param databaseSize: total number of transactions in the database
-        :type databaseSize: int
-        :param avgItemsPerTransaction: average number of items per transaction
-        :type avgItemsPerTransaction: int
-        :param numItems: total number of items
-        :type numItems: int
-        :param sep: separator to distinguish the items in a transaction
-        :type sep: str
-        """
 
         self.databaseSize = databaseSize
         self.avgItemsPerTransaction = avgItemsPerTransaction
@@ -158,6 +136,14 @@ class TransactionalDatabase:
         return valuesInt
 
     def create(self):
+        """Generate the transactions and append them to :attr:`db`.
+
+        Calling it again appends another ``databaseSize`` transactions.
+
+        Returns
+        -------
+        None
+        """
         self._startTime = time.time()
         noofItemsperTrans = self._generateArray(self.databaseSize, self.avgItemsPerTransaction)
         for i in range(self.databaseSize):
@@ -166,12 +152,30 @@ class TransactionalDatabase:
         self._endTime = time.time()
 
     def save(self, filename):
+        """Write the transactions to a text file, one transaction per line.
+
+        Parameters
+        ----------
+        filename : str
+            Name of the output file; the items of a line are separated by ``sep``.
+
+        Returns
+        -------
+        None
+        """
         with open(filename, 'w') as f:
             for line in self.db:
                 f.write(str(self.sep).join(map(str, line)) + '\n')
 
 
     def getTransactions(self):
+        """Return the transactions as a data frame.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Data frame with one column, ``Transactions``, whose cells are numpy arrays of item numbers.
+        """
         transactions = []
         for line in self.db:
             transactions.append(line)
@@ -182,17 +186,38 @@ class TransactionalDatabase:
 
     def getMemoryUSS(self) -> float:
 
+        """Return the unique set size (USS) of the process.
+
+        Returns
+        -------
+        float
+            USS memory of the current process, in bytes, measured when this method is called.
+        """
         process = psutil.Process(os.getpid())
         self._memoryUSS = process.memory_full_info().uss
         return self._memoryUSS
 
     def getMemoryRSS(self) -> float:
 
+        """Return the resident set size (RSS) of the process.
+
+        Returns
+        -------
+        float
+            RSS memory of the current process, in bytes, measured when this method is called.
+        """
         process = psutil.Process(os.getpid())
         self._memoryRSS = process.memory_info().rss
         return self._memoryRSS
 
     def getRuntime(self) -> float:
+        """Return the time taken by :meth:`create`.
+
+        Returns
+        -------
+        float
+            Wall-clock time of the last call of :meth:`create`, in seconds.
+        """
         return self._endTime - self._startTime
 
 if __name__ == "__main__":

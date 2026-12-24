@@ -1,36 +1,7 @@
-# EPCPGrowth is an algorithm to discover periodic-Correlated patterns in a temporal database.
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#
-#     from PAMI.periodicCorrelatedPattern.basic import EPCPGrowth as alg
-#
-#     obj = alg.EPCPGrowth(iFile, minSup, minAllCOnf, maxPer, maxPerAllConf)
-#
-#     obj.mine()
-#
-#     periodicCorrelatedPatterns = obj.getPatterns()
-#
-#     print("Total number of Periodic Frequent Patterns:", len(periodicCorrelatedPatterns))
-#
-#     obj.save(oFile)
-#
-#     Df = obj.getPatternsAsDataFrame()
-#
-#     memUSS = obj.getMemoryUSS()
-#
-#     print("Total Memory in USS:", memUSS)
-#
-#     memRSS = obj.getMemoryRSS()
-#
-#     print("Total Memory in RSS", memRSS)
-#
-#     run = obj.getRuntime()
-#
-#     print("Total ExecutionTime in seconds:", run)
-#
+"""EPCPGrowth: periodic-correlated pattern mining in temporal databases.
 
+The algorithm is implemented by the class :class:`EPCPGrowth`.
+"""
 
 __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
@@ -337,130 +308,110 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
 class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
-    """
-    :Description:   EPCPGrowth is an algorithm to discover periodic-Correlated patterns in a temporal database.
+    r"""Periodic-correlated pattern mining with the EPCP-growth algorithm.
 
-    :Reference:   http://www.tkl.iis.u-tokyo.ac.jp/new/uploads/publication_file/file/897/Venkatesh2018_Chapter_DiscoveringPeriodic-Correlated.pdf
+    EPCP-growth (Extended Periodic-Correlated Pattern growth) [1]_ discovers the complete set of periodic-correlated
+    patterns in a temporal database: the periodic-frequent patterns whose items are also correlated, both in their
+    occurrences (all-confidence) and in their periodic behaviour (periodic-all-confidence). The two correlation
+    measures remove the patterns that are periodic-frequent only because they contain a frequent item. EPCP-growth
+    compresses the database into a prefix tree and grows the patterns from conditional trees.
 
-    :Attributes:
+    Parameters
+    ----------
+    iFile : str or pandas.DataFrame
+        Input temporal database: the name or URL of a file, or a data frame with the columns ``TS`` (int timestamps)
+        and ``Transactions`` (lists of items). In a text file every line is one transaction,
+        ``timestamp<sep>item<sep>item...``, with an integer timestamp; several lines may share a timestamp. Lines
+        need not be sorted by timestamp. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx)
+        is detected from its extension; any other extension is read as text.
+    minSup : int, float or str
+        Minimum support (minSup). An int is used as it is, and a float is multiplied by the number of transactions
+        (lines) of the database. A str is read as a float if it contains a decimal point and as an int otherwise.
+    minAllConf : float or str
+        Minimum all-confidence (minAllConf), in [0, 1]; it is converted with ``float``.
+    maxPer : int, float or str
+        Maximum periodicity (maxPer), in units of the timestamps. An int is used as it is, and a float is multiplied
+        by the number of transactions (lines) of the database, not by the largest timestamp. A str is read as a
+        float if it contains a decimal point and as an int otherwise.
+    maxPerAllConf : float or str
+        Maximum periodic-all-confidence (maxPerAllConf), at least 1; it is converted with ``float``.
+    sep : str, default='\t'
+        Separator of the timestamp and the items in a line of a text file.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-        iFile : file
-            Name of the Input file or path of the input file
-        oFile : file
-            Name of the output file or path of the output file
-        minSup : int or float or str
-            The user can specify minSup either in count or proportion of database size.
-            If the program detects the data type of minSup is integer, then it treats minSup is expressed in count.
-            Otherwise, it will be treated as float.
-            Example: minSup=10 will be treated as integer, while minSup=10.0 will be treated as float
-        minAllConf : int or float or str
-            The user can specify minAllConf either in count or proportion of database size.
-            If the program detects the data type of minAllConf is integer, then it treats minAllCOnf is expressed in count.
-            Otherwise, it will be treated as float.
-            Example: minAllCOnf=10 will be treated as integer, while minAllConf=10.0 will be treated as float
-        maxPer : int or float or str
-            The user can specify maxPer either in count or proportion of database size.
-            If the program detects the data type of maxPer is integer, then it treats maxPer is expressed in count.
-            Otherwise, it will be treated as float.
-            Example: maxPer=10 will be treated as integer, while maxPer=10.0 will be treated as float
-        maxPerAllConf : int or float or str
-            The user can specify maxPerAllConf either in count or proportion of database size.
-            If the program detects the data type of maaxPerAllConf is integer, then it treats maxPerAllConf is expressed in count.
-            Otherwise, it will be treated as float.
-            Example : maxPerAllConf=10 will be treated as integer, while maxPerAllConf=10.0 will be treated as float
-        sep : str
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
-            However, the users can override their default separator.
-        memoryUSS : float
-            To store the total amount of USS memory consumed by the program
-        memoryRSS : float
-            To store the total amount of RSS memory consumed by the program
-        startTime : float
-            To record the start time of the mining process
-        endTime : float
-            To record the completion time of the mining process
-        Database : list
-            To store the transactions of a database in list
-        mapSupport : Dictionary
-            To maintain the information of item and their frequency
-        lno : int
-            To represent the total no of transaction
-        tree : class
-            To represents the Tree class
-        itemSetCount : int
-            To represents the total no of patterns
-        finalPatterns : dict
-            To store the complete patterns
+    See Also
+    --------
+    PFPGrowth : Periodic-frequent patterns without the correlation measures.
+    CoMine : Correlated patterns in transactional databases.
 
-    :Methods:
+    Notes
+    -----
+    Let :math:`I` be a set of items. A temporal database :math:`TDB` is a list of transactions
+    :math:`t_k = (ts_k, Y_k)`, where :math:`ts_k` is an integer timestamp and :math:`Y_k \subseteq I`; several
+    transactions may share a timestamp. The ts-list :math:`TS^X = (ts^X_1, \ldots, ts^X_m)` of a pattern
+    :math:`X \subseteq I` is the list of the timestamps of the transactions that contain :math:`X`, in increasing
+    order and with repetition, and the support of :math:`X` is :math:`sup(X) = m`.
 
-        mine()
-            Mining process will start from here
-        getPatterns()
-            Complete set of patterns will be retrieved with this function
-        save(oFile)
-            Complete set of periodic-frequent patterns will be loaded in to a output file
-        getPatternsAsDataFrame()
-            Complete set of periodic-frequent patterns will be loaded in to a dataframe
-        getMemoryUSS()
-            Total amount of USS memory consumed by the mining process will be retrieved from this function
-        getMemoryRSS()
-            Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        getRuntime()
-            Total amount of runtime taken by the mining process will be retrieved from this function
-        creatingItemSets(fileName)
-            Scans the dataset and stores in a list format
-        PeriodicFrequentOneItem()
-            Extracts the one-periodic-frequent patterns from database
-        updateDatabases()
-            Update the database by removing aperiodic items and sort the Database by item decreased support
-        buildTree()
-            After updating the Database, remaining items will be added into the tree by setting root node as null
-        convert()
-            to convert the user specified value
+    The periods of :math:`X` are :math:`per_1 = ts^X_1 - ts_{initial}`, :math:`per_k = ts^X_k - ts^X_{k-1}` for
+    :math:`1 < k \leq m`, and :math:`per_{m+1} = ts_{final} - ts^X_m`, where :math:`ts_{initial} = 0` and
+    :math:`ts_{final}` is the largest timestamp of the database; two transactions with the same timestamp give a
+    period of 0. The periodicity of :math:`X` is its largest period, :math:`per(X) = \max_k per_k`. The
+    all-confidence of :math:`X` is :math:`allConf(X) = sup(X) / \max_{i \in X} sup(\{i\})`, and its
+    periodic-all-confidence is :math:`perAllConf(X) = per(X) / \min_{i \in X} per(\{i\})`. :math:`X` is a
+    periodic-correlated pattern if :math:`sup(X) \geq minSup`, :math:`per(X) \leq maxPer`,
+    :math:`allConf(X) \geq minAllConf` and :math:`perAllConf(X) \leq maxPerAllConf`. All four conditions are
+    anti-monotone, so that a pattern that violates one of them is not extended.
 
-    **Executing the code on terminal:**
-    ---------------------------------------
-        Format:
-                    >>> python3 PFPGrowth.py <inputFile> <outputFile> <minSup> <maxPer>
+    Every line is one transaction; repeated items of a line are dropped, and the lines are ordered by timestamp. The
+    periodic-frequent items are inserted into a prefix tree in descending order of support, and a pattern is
+    extended by its conditional tree only if it satisfies all four conditions.
 
-        Examples:
-                    >>> python3 PFPGrowth.py sampleTDB.txt patterns.txt 0.3 0.4
+    The running example of the temporal families is the five transactions of the frequent-pattern miners with the
+    timestamps 1, 2, 3, 5 and 6, so that timestamp 4 is empty. For the pattern {bread, milk}, the support is 4, the
+    periodicity is 3 (from 2 to 5), :math:`allConf = 4 / 5 = 0.8` and :math:`perAllConf = 3 / \min(2, 3) = 1.5`.
 
-    **Sample run of importing the code:**
-    ----------------------------------------
-    .. code-block:: python
+    The complete program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
-        from PAMI.periodicCorrelatedPattern.basic import EPCPGrowth as alg
+    References
+    ----------
+    .. [1] J. N. Venkatesh, R. U. Kiran, P. K. Reddy and M. Kitsuregawa, "Discovering periodic-correlated patterns in
+       temporal databases," in *Transactions on Large-Scale Data- and Knowledge-Centered Systems XXXVIII*, LNCS,
+       vol. 11250, pp. 146-172, 2018. https://doi.org/10.1007/978-3-662-58384-5_6
 
-        obj = alg.EPCPGrowth(iFile, minSup, minAllCOnf, maxPer, maxPerAllConf)
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({"TS": [1, 2, 3, 5, 6], "Transactions": [
+    ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
+    ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
+    >>> from PAMI.periodicCorrelatedPattern.basic.EPCPGrowth import EPCPGrowth
+    >>> miner = EPCPGrowth(db, minSup=3, minAllConf=0.7, maxPer=3, maxPerAllConf=1.5)
+    >>> miner.mine()
+    Correlated Periodic-Frequent patterns were generated successfully using EPCPGrowth algorithm
+    >>> for pattern, (support, per, allConf, perAllConf) in sorted(miner.getPatterns().items()):
+    ...     print(pattern.split(), support, per, allConf, perAllConf)
+    ['bread'] 5 2 1 1
+    ['butter'] 3 3 1 1
+    ['milk'] 4 3 1 1
+    ['milk', 'bread'] 4 3 0.8 1.5
 
-        obj.mine()
+    The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns``,
+    ``Support``, ``Periodicity``, ``allConf`` and ``maxPerAllConf``:
 
-        periodicCorrelatedPatterns = obj.getPatterns()
+    >>> miner.save("periodicCorrelatedPatterns.txt")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (4, 5)
 
-        print("Total number of Periodic Frequent Patterns:", len(periodicCorrelatedPatterns))
+    From a terminal, the program reads ``inputFile``, mines it with the four thresholds and writes the patterns to
+    ``outputFile``; the optional ``sep`` is the separator of a line:
 
-        obj.save(oFile)
+    .. code-block:: console
 
-        Df = obj.getPatternsAsDataFrame()
-
-        memUSS = obj.getMemoryUSS()
-
-        print("Total Memory in USS:", memUSS)
-
-        memRSS = obj.getMemoryRSS()
-
-        print("Total Memory in RSS", memRSS)
-
-        run = obj.getRuntime()
-
-        print("Total ExecutionTime in seconds:", run)
-
-    **Credits:**
-    --------------
-        The complete program was written by P.Likhitha  under the supervision of Professor Rage Uday Kiran.\n
-
+       $ python -m PAMI.periodicCorrelatedPattern.basic.EPCPGrowth inputFile outputFile minSup minAllConf maxPer maxPerAllConf [sep]
     """
     _startTime = float()
     _endTime = float()
@@ -611,14 +562,26 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
         return value
 
     def startMine(self) -> None:
-        """
-        Mining process will start from this function
+        """Mine the complete set of periodic-correlated patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self.mine()
 
     def mine(self) -> None:
-        """
-        Mining process will start from this function
+        """Mine the complete set of periodic-correlated patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
 
         self._resetCandidatePatterns()
@@ -658,42 +621,50 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
         print("Correlated Periodic-Frequent patterns were generated successfully using EPCPGrowth algorithm ")
 
     def getMemoryUSS(self) -> float:
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self) -> float:
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self._memoryRSS
 
     def getRuntime(self) -> float:
-        """
-        Calculating the total amount of runtime taken by the mining process
+        """Return the wall-clock time of the last mining run.
 
-
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self) -> pd.DataFrame:
-        """
-        Storing final periodic-frequent patterns in a dataframe
+        """Return the periodic-correlated patterns as a data frame, one row per pattern.
 
-        :return: returning periodic-frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Support``, ``Periodicity``, ``allConf``, ``maxPerAllConf``:
+
+            * ``Support`` (int) -- number of transactions that contain the pattern
+            * ``Periodicity`` (int) -- largest period of the pattern
+            * ``allConf`` (float) -- all-confidence of the pattern
+            * ``maxPerAllConf`` (float) -- periodic-all-confidence of the pattern
         """
 
         dataFrame = {}
@@ -704,13 +675,14 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
         return dataFrame
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """
-        Complete set of periodic-frequent patterns will be loaded in to an output file
+        """Write the periodic-correlated patterns to a file.
 
-        :param outFile: name of the output file
-        :type outFile: csv file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -722,17 +694,17 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
                 writer.write("%s \n" % s1)
 
     def getPatterns(self) -> dict:
-        """ Function to send the set of periodic-frequent patterns after completion of the mining process
+        """Return the periodic-correlated patterns found by the last call of :meth:`mine`.
 
-        :return: returning periodic-frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern, each followed by a tab) to the list ``[support, periodicity, allConf, perAllConf]`` of the pattern (list).
         """
         return self._finalPatterns
     
     def printResults(self) -> None:
-        """
-        This function is used to print thr results
-        """
+        """Print the number of periodic-correlated patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Correlated Periodic-Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())

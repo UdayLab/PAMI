@@ -1,43 +1,7 @@
-# Local Periodic Patterns, which are patterns (sets of events) that have a periodic behavior in some non predefined
-# time-intervals. A pattern is said to be a local periodic pattern if it appears regularly and continuously in some
-# time-intervals. The maxSoPer (maximal period of spillovers) measure allows detecting time-intervals of variable
-# lengths where a pattern is continuously periodic, while the minDur (minimal duration) measure ensures that those
-# time-intervals have a minimum duration.
-#
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#             from PAMI.localPeriodicPattern.basic import LPPGrowth as alg
-#
-#             obj = alg.LPPGrowth(iFile, maxPer, maxSoPer, minDur)
-#
-#             obj.mine()
-#
-#             localPeriodicPatterns = obj.getPatterns()
-#
-#             print(f'Total number of local periodic patterns: {len(localPeriodicPatterns)}')
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print(f'Total memory in USS: {memUSS}')
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print(f'Total memory in RSS: {memRSS}')
-#
-#             runtime = obj.getRuntime()
-#
-#             print(f'Total execution time in seconds: {runtime})
-#
+"""LPPGrowth: local periodic pattern mining in temporal databases.
 
-
-
-
+The algorithm is implemented by the class :class:`LPPGrowth`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -213,149 +177,118 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
 class LPPGrowth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
-    """
-    :Description:
+    r"""Local periodic pattern mining with the LPP-Growth algorithm.
 
-        Local Periodic Patterns, which are patterns (sets of events) that have a periodic behavior in some non predefined
-        time-intervals. A pattern is said to be a local periodic pattern if it appears regularly and continuously in some
-        time-intervals. The maxSoPer (maximal period of spillovers) measure allows detecting time-intervals of variable
-        lengths where a pattern is continuously periodic, while the minDur (minimal duration) measure ensures that those
-        time-intervals have a minimum duration.
+    LPP-Growth [1]_ discovers the complete set of local periodic patterns in a temporal database: the patterns that
+    are periodic and continuous in some time-intervals of the database whose lengths are not fixed in advance. It
+    compresses the transactions, restricted to the local periodic items, into a prefix tree (the LPP-tree) and grows
+    the patterns from conditional trees, in the manner of FP-growth.
 
-    :Reference:
+    Parameters
+    ----------
+    iFile : str or pandas.DataFrame
+        Input temporal database: the name or URL of a file, or a data frame with the columns ``TS`` (int timestamps)
+        and ``Transactions`` (lists of items). In a text file every line is one transaction,
+        ``timestamp<sep>item<sep>item...``, with an integer timestamp; several lines may share a timestamp. Lines
+        need not be sorted by timestamp. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx)
+        is detected from its extension; any other extension is read as text.
+    maxPer : int, float or str
+        Maximum period (maxPer), in units of the timestamps. An int is used as it is, and a float is multiplied by
+        the number of transactions (lines) of the database, not by the largest timestamp. A str is read as a float
+        if it contains a decimal point and as an int otherwise.
+    maxSoPer : int, float or str
+        Maximum spillover period (maxSoPer), in units of the timestamps. An int is used as it is, and a float is
+        multiplied by the number of transactions (lines) of the database, not by the largest timestamp. A str is
+        read as a float if it contains a decimal point and as an int otherwise.
+    minDur : int, float or str
+        Minimum duration of a periodic time-interval (minDur), in units of the timestamps. An int is used as it is,
+        and a float is multiplied by the number of transactions (lines) of the database, not by the largest
+        timestamp. A str is read as a float if it contains a decimal point and as an int otherwise.
+    sep : str, default='\t'
+        Separator of the timestamp and the items in a line of a text file.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-        Fournier-Viger, P., Yang, P., Kiran, R. U., Ventura, S., Luna, J. M.. (2020). Mining Local Periodic Patterns in
-        a Discrete Sequence. Information Sciences, Elsevier, to appear. [ppt] DOI: 10.1016/j.ins.2020.09.044
+    See Also
+    --------
+    LPPMBreadth : Breadth-first search over bit vectors.
+    LPPMDepth : Depth-first search over bit vectors.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of local periodic pattern's
-    :param  oFile: str :
-                   Name of the output file to store complete set of local periodic patterns
-    :param  minDur: str:
-                   Minimal duration in seconds between consecutive periods of time-intervals where a pattern is continuously periodic.
-    :param  maxPer: float:
-                   Controls the maximum number of transactions in which any two items within a pattern can reappear.
-    :param  maxSoPer: float:
-                   Controls the maximum number of time periods between consecutive periods of time-intervals where a pattern is continuously periodic.
+    Notes
+    -----
+    Let :math:`I` be a set of items. A temporal database :math:`TDB` is a list of transactions
+    :math:`t_k = (ts_k, Y_k)`, where :math:`ts_k` is an integer timestamp and :math:`Y_k \subseteq I`; several
+    transactions may share a timestamp. The ts-list :math:`TS^X = (ts^X_1, \ldots, ts^X_m)` of a pattern
+    :math:`X \subseteq I` is the list of the timestamps of the transactions that contain :math:`X`, in increasing
+    order and with repetition, and the support of :math:`X` is :math:`sup(X) = m`. The period between two
+    consecutive occurrences is :math:`per_k = ts^X_k - ts^X_{k-1}`, and the spillover of :math:`X` grows by the
+    excess of every period over the user-specified maximum period:
+    :math:`soPer_k = \max(0, soPer_{k-1} + per_k - maxPer)`. A periodic time-interval of :math:`X` is a maximal
+    interval :math:`[ts_s, ts_e]` in which the spillover never exceeds the maximum spillover period maxSoPer and
+    whose duration :math:`ts_e - ts_s` is at least minDur. :math:`X` is a local periodic pattern if its list of
+    periodic time-intervals (PTL) is not empty. Unlike the periodic-frequent model, which requires periodicity over
+    the whole database, the local model finds the intervals of variable length in which a pattern is periodic.
 
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    An interval opens at :math:`ts^X_{k-1}` when :math:`per_k \leq maxPer`, and closes at the last occurrence before
+    the period that makes the spillover exceed maxSoPer; the period from the last occurrence to the last timestamp
+    of the database is processed in the same way, and an interval that is still open ends at that last timestamp. As
+    in the earlier PAMI implementations, the spillover is set to maxSoPer (not 0) when an interval opens, so that
+    the spillover a pattern can absorb is built up by periods shorter than maxPer.
 
-    :Attributes:
+    The running example of the temporal families is the five transactions of the frequent-pattern miners with the
+    timestamps 1, 2, 3, 5 and 6, so that timestamp 4 is empty. With maxPer = 2, maxSoPer = 1 and minDur = 3, bread
+    (timestamps 1, 2, 3, 5, 6) is periodic from 1 to 6, and jam (timestamp 5 only) has no periodic time-interval.
 
-            iFile : str
-                Input file name or path of the input file
-            oFile : str
-                Output file name or path of the output file
-            maxPer : float
-                User defined maxPer value.
-            maxSoPer : float
-                User defined maxSoPer value.
-            minDur : float
-                User defined minDur value.
-            tsMin : int / date
-                First time stamp of input data.
-            tsMax : int / date
-                Last time stamp of input data.
-            startTime : float
-                Time when start of execution the algorithm.
-            endTime : float
-                Time when end of execution the algorithm.
-            finalPatterns : dict
-                To store local periodic patterns and its PTL.
-            tsList : dict
-                To store items and its time stamp as bit vector.
-            root : Tree
-                It is root node of transaction tree of whole input data.
-            PTL : dict
-                Storing the item and its PTL.
-            items : list
-                Storing local periodic item list.
-            sep: str
-                separator used to distinguish items from each other. The default separator is tab space.
+    The items that have a periodic time-interval are inserted into the LPP-tree in descending order of support (ties
+    by name); each node keeps the row numbers of the transactions whose path ends at it. The items are processed
+    from the last in this order: the prefix paths of the nodes of an item form its conditional pattern base, from
+    which the items whose extension is local periodic build the conditional tree. Only local periodic patterns are
+    extended, as in [1]_.
 
-    :Methods:
+    The complete program was written by So Nakamura under the supervision of Professor Rage Uday Kiran.
 
-            findSeparator(line)
-                Find the separator of the line which split strings.
-            creteLPPlist()
-                Create the local periodic patterns list from input data.
-            createTSList()
-                Create the tsList as bit vector from input data.
-            generateLPP()
-                Generate 1 length local periodic pattens by tsList and execute depth first search.
-            createLPPTree()
-                Create LPPTree of local periodic item from input data.
-            patternGrowth(tree, prefix, prefixPFList)
-                Execute pattern growth algorithm. It is important function in this program.
-            calculatePTL(tsList)
-                Calculate PTL from input tsList as integer list.
-            calculatePTLbit(tsList)
-                Calculate PTL from input tsList as bit vector.
-            mine()
-                Mining process will start from here.
-            getMemoryUSS()
-                Total amount of USS memory consumed by the mining process will be retrieved from this function.
-            getMemoryRSS()
-                Total amount of RSS memory consumed by the mining process will be retrieved from this function.
-            getRuntime()
-                Total amount of runtime taken by the mining process will be retrieved from this function.
-            getLocalPeriodicPatterns()
-                return local periodic patterns and its PTL
-            save(oFile)
-                Complete set of local periodic patterns will be loaded in to an output file.
-            getPatternsAsDataFrame()
-                Complete set of local periodic patterns will be loaded in to a dataframe.
+    References
+    ----------
+    .. [1] P. Fournier-Viger, P. Yang, R. U. Kiran, S. Ventura and J. M. Luna, "Mining local periodic patterns in a
+       discrete sequence," *Information Sciences*, vol. 544, pp. 519-548, 2021.
+       https://doi.org/10.1016/j.ins.2020.09.044
 
-    **Executing the code on terminal:**
-    ---------------------------------------
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({"TS": [1, 2, 3, 5, 6], "Transactions": [
+    ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
+    ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
+    >>> from PAMI.localPeriodicPattern.basic.LPPGrowth import LPPGrowth
+    >>> miner = LPPGrowth(db, maxPer=2, maxSoPer=1, minDur=3)
+    >>> miner.mine()
+    >>> def items(p):
+    ...     return [p] if isinstance(p, str) else list(p)
+    >>> for pattern, ptl in sorted(miner.getPatterns().items(), key=lambda e: (len(items(e[0])), items(e[0]))):
+    ...     print(" ".join(items(pattern)), sorted(ptl))
+    bread [(1, 6)]
+    butter [(2, 6)]
+    milk [(1, 6)]
+    butter bread [(2, 6)]
+    milk bread [(1, 6)]
+
+    The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns`` and
+    ``PTL``:
+
+    >>> miner.save("localPeriodicPatterns.csv")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (5, 2)
+
+    From a terminal, the program reads ``inputFile``, mines it with ``maxPer``, ``maxSoPer`` and ``minDur`` and
+    writes the patterns to ``outputFile``; the database must be tab-separated, since the command line takes no
+    separator:
 
     .. code-block:: console
 
-      Format:
-
-      (.venv) $ python3 LPPMGrowth.py <inputFile> <outputFile> <maxPer> <minSoPer> <minDur>
-
-      Example Usage:
-
-      (.venv) $ python3 LPPMGrowth.py sampleDB.txt patterns.txt 0.3 0.4 0.5
-
-    .. note: minDur will be considered as time interval between two consecutive periods
-
-
-    **Sample run of importing the code:**
-    ----------------------------------------
-    .. code-block:: python
-
-            from PAMI.localPeriodicPattern.basic import LPPGrowth as alg
-
-            obj = alg.LPPGrowth(iFile, maxPer, maxSoPer, minDur)
-
-            obj.mine()
-
-            localPeriodicPatterns = obj.getPatterns()
-
-            print(f'Total number of local periodic patterns: {len(localPeriodicPatterns)}')
-
-            obj.save(oFile)
-
-            Df = obj.getPatternsAsDataFrame()
-
-            memUSS = obj.getMemoryUSS()
-
-            print(f'Total memory in USS: {memUSS}')
-
-            memRSS = obj.getMemoryRSS()
-
-            print(f'Total memory in RSS: {memRSS}')
-
-            runtime = obj.getRuntime()
-
-            print(f'Total execution time in seconds: {runtime})
-
-    **Credits:**
-    --------------
-        The complete program was written by So Nakamura under the supervision of Professor Rage Uday Kiran.
+       $ python -m PAMI.localPeriodicPattern.basic.LPPGrowth inputFile outputFile maxPer maxSoPer minDur
     """
     _localPeriodicPatterns__iFile = ' '
     _localPeriodicPatterns__oFile = ' '
@@ -530,15 +463,27 @@ class LPPGrowth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
 
     @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
     def startMine(self) -> None:
-        """
-        Mining process start from here.
+        """Mine the complete set of local periodic patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self) -> None:
-        """
-        Mining process start from here.
+        """Mine the complete set of local periodic patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         self._localPeriodicPatterns__startTime = _ab._time.time()
@@ -552,41 +497,47 @@ class LPPGrowth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
         self._localPeriodicPatterns__memoryRSS = process.memory_info().rss
 
     def getMemoryUSS(self) -> float:
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._localPeriodicPatterns__memoryUSS
 
     def getMemoryRSS(self) -> float:
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self._localPeriodicPatterns__memoryRSS
 
     def getRuntime(self) -> float:
-        """
-        Calculating the total amount of runtime taken by the mining process
+        """Return the wall-clock time of the last mining run.
 
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._localPeriodicPatterns__endTime - self._localPeriodicPatterns__startTime
 
     def getPatternsAsDataFrame(self) -> '_ab._pd.DataFrame':
-        """
-        Storing final local periodic patterns in a dataframe
+        """Return the local periodic patterns as a data frame, one row per pattern.
 
-        :return: returning local periodic patterns in a dataframe
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern joined by a space) and ``PTL``:
+
+            * ``PTL`` (set of tuple of int) -- periodic time-intervals ``(start, end)`` of the pattern
         """
 
         dataFrame = {}
@@ -597,14 +548,14 @@ class LPPGrowth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
         return dataFrame
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """
-        Complete set of local periodic patterns will be loaded in to an output file
+        """Write the local periodic patterns to a file.
 
-        :param outFile: name of the output file
-        :type outFile: csv file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
-        :return: None
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -619,18 +570,17 @@ class LPPGrowth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
                 writer.write("%s \n" % patternsAndPTL)
 
     def getPatterns(self) -> Dict:
-        """
-        Function to send the set of local periodic patterns after completion of the mining process
+        """Return the local periodic patterns found by the last call of :meth:`mine`.
 
-        :return: returning frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str or tuple of str, a single item is a str and a longer pattern a tuple of its items) to the set of the periodic time-intervals ``(start, end)`` of the pattern (set of tuple of int).
         """
         return self._localPeriodicPatterns__finalPatterns
 
     def printResults(self) -> None:
-        """
-        This function is used to print the results
-        """
+        """Print the number of local periodic patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Local Periodic Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())

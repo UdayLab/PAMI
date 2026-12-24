@@ -1,41 +1,7 @@
-# GFSP_Miner is one of the fundamental algorithm to discover georeferenced sequential frequent patterns in a transactional database.
-# This program employs Spade property (or downward closure property) to  reduce the search space effectively.
-# This algorithm employs breadth-first search technique when 1-2 length patterns and depth-first search when above 3 length patterns to find the complete set of frequent patterns in a
-# transactional database.
-#
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#
-#             from PAMI.georeferencedFrequentSequencedPattern.basic import GFSP_Miner as alg
-#
-#             obj=alg.GFSP_Miner("input.txt","Neighbours.txt",35)
-#
-#             obj.mine()
-#
-#             Patterns = obj.getPatterns()
-#
-#             print("Total number of Spatial High-Utility Patterns:", len(Patterns))
-#
-#             obj.save("output")
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""GFSP_Miner: geo-referenced frequent sequential pattern mining in sequence databases.
 
-
-
-
+The algorithm is implemented by the class :class:`GFSP_Miner`, an earlier version of :class:`~PAMI.georeferencedFrequentSequencePattern.basic.GFSPminer.GFSPminer`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -68,133 +34,107 @@ from PAMI import _databaseIO as _dbIO
 
 
 class GFSP_Miner(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
-    """
-    :Description:   GFSP_Miner is one of the fundamental algorithm to discover georeferenced sequential frequent patterns in a transactional database.
-                    This program employs Spade property (or downward closure property) to  reduce the search space effectively.
-                    This algorithm employs breadth-first search technique when 1-2 length patterns and depth-first search when above 3 length patterns to find the complete set of frequent patterns in a
-                    transactional database.
+    r"""Geo-referenced frequent sequential pattern mining with an earlier version of the GFSP-Miner algorithm.
 
-    :Reference:   Mohammed J. Zaki. 2001. SPADE: An Efficient Algorithm for Mining Frequent Sequences. Mach. Learn. 42, 1-2 (January 2001), 31-60. DOI=10.1023/A:1007652502315 http://dx.doi.org/10.1023/A:1007652502315
+    GFSP_Miner is an earlier copy of :class:`GFSPminer` that discovers geo-referenced frequent sequential patterns,
+    the sequences of itemsets that occur in at least minSup sequences and whose distinct items are pairwise
+    neighbours, by the vertical joins of SPADE [1]_. Its mining code equals that of :class:`GFSPminer`, except that
+    :meth:`mine` does not print the parsed database.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of Geo-referenced frequent sequence patterns
-    :param  oFile: str :
-                   Name of the output file to store complete set of Geo-referenced frequent sequence patterns
-    :param  minSup: int or float or str :
-                   The user can specify minSup either in count or proportion of database size. If the program detects the data type of minSup is integer, then it treats minSup is expressed in count. Otherwise, it will be treated as float.
-    :param maxPer: float :
-                   The user can specify maxPer in count or proportion of database size. If the program detects the data type of maxPer is integer, then it treats maxPer is expressed in count.
-    :param nFile: str :
-                   Name of the input file to mine complete set of Geo-referenced frequent sequence patterns
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    Parameters
+    ----------
+    iFile : str or os.PathLike
+        Input sequence database: the name of a text file in which every line is a sequence; the itemsets of a
+        sequence are separated by ``-1``, the items of an itemset by white space, and the line ends with ``-2``.
+        Items therefore cannot contain white space or the text ``-1``.
+    nFile : str or os.PathLike
+        Neighbourhood file: the name of a text file in which every line holds an item followed by its neighbours,
+        separated by ``sep``.
+    minSup : int, float or str
+        Minimum support (minSup). An int is a number of sequences, and a float in (0, 1) is a proportion of the
+        number of sequences. A str is read as a float if it contains a decimal point and as an int otherwise.
+    sep : str, default='\t'
+        Separator of the items in a line of the neighbourhood file.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
+    See Also
+    --------
+    GFSPminer : The current version of this algorithm.
+    spatialPrefixSpan : Pattern growth over projected databases.
 
-    :Attributes:
+    Notes
+    -----
+    Let :math:`I` be a set of items (locations), and let a sequence database :math:`SDB` be a list of sequences, each an
+    ordered list of itemsets :math:`\langle s_1, s_2, \dots, s_m \rangle` with :math:`s_j \subseteq I`. A sequence
+    :math:`\alpha = \langle a_1, \dots, a_k \rangle` is contained in :math:`s` if there are indices
+    :math:`j_1 < j_2 < \dots < j_k` with :math:`a_l \subseteq s_{j_l}` for every :math:`l`. The support of
+    :math:`\alpha`, :math:`sup(\alpha)`, is the number of sequences of :math:`SDB` that contain :math:`\alpha`. Given the
+    neighbours :math:`N(i)` of every item, :math:`\alpha` is a geo-referenced frequent sequential pattern if
+    :math:`sup(\alpha) \geq minSup` and its distinct items are pairwise neighbours.
 
-        iFile : str
-            Input file name or path of the input file
-        oFile : str
-            Name of the output file or the path of output file
-        minSup : float or int or str
-            The user can specify minSup either in count or proportion of database size.
-            If the program detects the data type of minSup is integer, then it treats minSup is expressed in count.
-            Otherwise, it will be treated as float.
-            Example: minSup=10 will be treated as integer, while minSup=10.0 will be treated as float
-        sep : str
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
-            However, the users can override their default separator.
-        startTime : float
-            To record the start time of the mining process
-        endTime : float
-            To record the completion time of the mining process
-        finalPatterns : dict
-            Storing the complete set of patterns in a dictionary variable
-        memoryUSS : float
-            To store the total amount of USS memory consumed by the program
-        memoryRSS : float
-            To store the total amount of RSS memory consumed by the program
-        Database : list
-            To store the transactions of a database in list
-        _xLenDatabase : dict
-                o store the datas in different sequence separated by sequence, rownumber, length.
-        _xLenDatabaseSame : dict
-            To store the datas in same sequence separated by sequence, rownumber, length.
-        _NeighboursMap : dict
-            To store the neighbors
+    The algorithm uses the vertical layout of SPADE: every frequent item is stored with, for every sequence, the
+    positions of the itemsets that contain it. The patterns of length one and two are found breadth-first; a
+    2-sequence of two different items, ``(x)(y)`` or ``(x y)``, is generated only if both items have a line in the
+    neighbourhood file and :math:`x \in N(y)`. Longer patterns are found depth-first by joining two patterns of the
+    same prefix whose last items are neighbours; since both joined patterns already satisfy the condition, the
+    distinct items of every pattern are pairwise neighbours. A candidate with a sub-pattern that was found infrequent
+    is pruned without counting. A pattern is stored as the string form of a tuple in which every itemset is followed
+    by ``-1``; for example ``"('a', -1, 'c', 'd', -1)"`` is the sequence ``(a)(c d)``.
 
-    :Methods:
+    The module cannot be imported: the class derives from ``abstract._sequentialSpatialPatterns``,
+    which the abstract module of the package does not define (it defines ``_GeorefarencedFequentialPatterns``).
+    The example is therefore not run; its output is that of :class:`GFSPminer` without the printed database.
 
-        mine()
-            Mining process will start from here
-        getPatterns()
-            Complete set of patterns will be retrieved with this function
-        save(oFile)
-            Complete set of frequent patterns will be loaded in to an output file
-        getPatternsAsDataFrame()
-            Complete set of frequent patterns will be loaded in to a dataframe
-        getMemoryUSS()
-            Total amount of USS memory consumed by the mining process will be retrieved from this function
-        getMemoryRSS()
-            Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        getRuntime()
-            Total amount of runtime taken by the mining process will be retrieved from this function
-        candidateToFrequent(candidateList)
-            Generates frequent patterns from the candidate patterns
-        frequentToCandidate(frequentList, length)
-            Generates candidate patterns from the frequent patterns
+    The complete program was written by Shota Suzuki under the supervision of Professor Rage Uday Kiran.
 
+    References
+    ----------
+    .. [1] M. J. Zaki, "SPADE: an efficient algorithm for mining frequent sequences," *Machine Learning*, vol. 42,
+       no. 1-2, pp. 31-60, 2001. https://doi.org/10.1023/A:1007652502315
 
-    **Executing the code on terminal:**
-    --------------------------------------
+    Examples
+    --------
+    The running example has four sequences over four locations ``a``, ``b``, ``c`` and ``d``; since the items of an
+    itemset are separated by white space, the location names of a sequence file cannot contain spaces, and letters
+    are used instead of ``Point(x y)``. Every itemset is closed by ``-1`` and every sequence by ``-2``. The locations
+    ``b`` and ``d`` are the only pair that are not neighbours, so that ``(b)(d)``, which occurs in two sequences, is
+    not a pattern at minSup = 2.
 
-    .. code-block:: console
+    >>> with open("geoSequences.txt", "w") as f:
+    ...     _ = f.write("a -1 b c -1 d -1 -2\n"
+    ...                 "a b -1 c -1 -2\n"
+    ...                 "a -1 c -1 d -1 -2\n"
+    ...                 "b -1 a c -1 d -1 -2\n")
+    >>> neighbours = {"a": ["b", "c", "d"], "b": ["a", "c"], "c": ["a", "b", "d"], "d": ["a", "c"]}
+    >>> with open("geoSequenceNeighbours.txt", "w") as f:
+    ...     for item, near in neighbours.items():
+    ...         _ = f.write("\t".join([item] + near) + "\n")
+    >>> from PAMI.georeferencedFrequentSequencePattern.basic.GFSP_Miner import GFSP_Miner  # doctest: +SKIP
+    >>> miner = GFSP_Miner("geoSequences.txt", "geoSequenceNeighbours.txt", minSup=2)  # doctest: +SKIP
+    >>> miner.mine()  # doctest: +SKIP
+    Frequent patterns were generated successfully using Apriori algorithm
+    >>> for pattern, support in sorted(miner.getPatterns().items()):  # doctest: +SKIP
+    ...     print(pattern, support)
+    ('a', -1) 4
+    ('a', -1, 'c', -1) 3
+    ('a', -1, 'c', -1, 'd', -1) 2
+    ('a', -1, 'd', -1) 3
+    ('b', -1) 3
+    ('b', -1, 'c', -1) 2
+    ('c', -1) 4
+    ('c', -1, 'd', -1) 3
+    ('d', -1) 3
 
-      Format:
+    The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns``
+    and ``Support``:
 
-      (.venv) $ python3 GFSP_Miner.py <inputFile> <outputFile> <minSup>
-
-      Example Usage:
-
-      (.venv) $ python3 GFSP_Miner.py sampleDB.txt patterns.txt 10.0
-
-    .. note:: minSup will be considered in percentage of database transactions
-
-
-    **Sample run of the importing code:**
-    -----------------------------------------
-    .. code-block:: python
-
-        from PAMI.georeferencedFrequentSequencePattern.basic import GFSP_Miner as alg
-
-        obj = alg.Spade(iFile, minSup)
-
-        obj.mine()
-
-        frequentPatterns = obj.getPatterns()
-
-        print("Total number of Frequent Patterns:", len(frequentPatterns))
-
-        obj.save(oFile)
-
-        Df = obj.getPatternsAsDataFrame()
-
-        memUSS = obj.getMemoryUSS()
-
-        print("Total Memory in USS:", memUSS)
-
-        memRSS = obj.getMemoryRSS()
-
-        print("Total Memory in RSS", memRSS)
-
-        run = obj.getRuntime()
-
-        print("Total ExecutionTime in seconds:", run)
-
-
-    **Credits:**
-    -------------------
-            The complete program was written by Shota Suzuki  under the supervision of Professor Rage Uday Kiran.
+    >>> miner.save("geoSequentialPatterns.csv")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape  # doctest: +SKIP
+    (9, 2)
     """
 
     _minSup = float()
@@ -496,15 +436,16 @@ class GFSP_Miner(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
                     self._xLenDatabase[x + 1] = {}
 
     def makexLenDatabase(self, rowLen, bs, latestWord):
-        """
-        To make "rowLen" length frequent patterns from pattern which the latest word is in same seq  by joining "rowLen"-1 length patterns by depth-first search technique  and update xlenDatabase to sequential database
+        """Grow the patterns of length ``rowLen`` + 1 whose latest item is in a new itemset.
 
-        :param rowLen: row length of patterns.
-        :type rowLen: int
-        :param bs : patterns without the latest one
-        :type bs: int
-        :param latestWord: latest word of patterns
-        :type latestWord: str
+        Parameters
+        ----------
+        rowLen : int
+            Length of the patterns that are joined.
+        bs : tuple
+            The pattern without its latest item.
+        latestWord : str
+            Latest item of the pattern.
         """
         if rowLen + 1 not in self._xLenDatabase:
             self._xLenDatabase[rowLen + 1] = {}
@@ -553,17 +494,18 @@ class GFSP_Miner(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
                         self.makeSame2(rowLen, bs, latestWord, latestWord2)
 
     def makeSame(self, rowLen, bs, latestWord, latestWord2):
-        """
-        To search patterns like a-ab from aa ab
+        """Count a candidate whose two latest items share the last itemset, e.g. a-bc from a-c and a-b.
 
-        :param rowLen: row length of patterns.
-        :type rowLen: int
-        :param bs : patterns without the latest one
-        :type bs: int
-        :param latestWord : latest word of patterns
-        :type latestWord: str
-        :param latestWord2 : latest word of other previous pattern in different sequence
-        :type latestWord2: str
+        Parameters
+        ----------
+        rowLen : int
+            Length of the patterns that are joined.
+        bs : tuple
+            The pattern without its latest item.
+        latestWord : str
+            Latest item of the pattern.
+        latestWord2 : str
+            Latest item of the other pattern of the join.
         """
 
         if len(self._xLenDatabase[rowLen][bs][latestWord].keys()) <= len(
@@ -623,17 +565,18 @@ class GFSP_Miner(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
                 self._failPatterns[str(nextRow)] = len(nextSame)
 
     def makeFaster(self, rowLen, bs, latestWord, latestWord2):
-        """
-        To check the pattern is frequent or not (ex a-b-c from a-c a-b)
+        """Count a candidate whose latest items are in consecutive itemsets, e.g. a-b-c from a-c and a-b.
 
-        :param rowLen: row length of patterns.
-        :type rowLen: int
-        :param bs: patterns without the latest one
-        :type bs: int
-        :param latestWord : latest word of patterns
-        :type latestWord: str
-        :param latestWord2: latest word of other previous pattern in different sequence
-        :type latestWord2: str
+        Parameters
+        ----------
+        rowLen : int
+            Length of the patterns that are joined.
+        bs : tuple
+            The pattern without its latest item.
+        latestWord : str
+            Latest item of the pattern.
+        latestWord2 : str
+            Latest item of the other pattern of the join.
         """
         if len(self._xLenDatabase[rowLen][bs][latestWord].keys()) <= len(
                 self._xLenDatabase[rowLen][bs][latestWord2].keys()):
@@ -691,17 +634,18 @@ class GFSP_Miner(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
                 self._failPatterns[str(nextRow)] = len(_next)
 
     def makeLater(self, rowLen, bs, latestWord, latestWord2):
-        """
-        To search patterns like ab-a from a-a ab
+        """Count a candidate in which the other item precedes the latest one, e.g. ac-b from a-b and ac.
 
-        :param rowLen: row length of patterns.
-        :type rowLen: int
-        :param bs: patterns without the latest one
-        :type bs: int
-        :param latestWord: latest word of patterns
-        :type latestWord: str
-        :param latestWord2: latest word of other previous pattern in different sequence
-        :type latestWord2: str
+        Parameters
+        ----------
+        rowLen : int
+            Length of the patterns that are joined.
+        bs : tuple
+            The pattern without its latest item.
+        latestWord : str
+            Latest item of the pattern.
+        latestWord2 : str
+            Latest item of the other pattern of the join.
         """
         if len(self._xLenDatabase[rowLen][bs][latestWord].keys()) <= len(
                 self._xLenDatabase[rowLen][bs][latestWord2].keys()):
@@ -761,17 +705,18 @@ class GFSP_Miner(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
                 self._failPatterns[str(nextRow)] = len(next2)
 
     def makeSame2(self, rowLen, bs, latestWord, latestWord2):
-        """
-        To search patterns like a-ab from aa ab
+        """Count a candidate that adds an item to the last itemset, e.g. a-bc from a-c and ab.
 
-        :param rowLen: row length of patterns.
-        :type rowLen: int
-        :param bs: patterns without the latest one
-        :type bs: int
-        :param latestWord: latest word of patterns
-        :type latestWord: str
-        :param latestWord2: latest word of other previous pattern in different sequence
-        :type latestWord2: str
+        Parameters
+        ----------
+        rowLen : int
+            Length of the patterns that are joined.
+        bs : tuple
+            The pattern without its latest item.
+        latestWord : str
+            Latest item of the pattern.
+        latestWord2 : str
+            Latest item of the other pattern of the join.
         """
         if len(self._xLenDatabase[rowLen][bs][latestWord].keys()) <= len(
                 self._xLenDatabaseSame[rowLen][bs][latestWord2].keys()):
@@ -828,17 +773,18 @@ class GFSP_Miner(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
                 self._failPatterns[str(nextRow)] = len(_next)
 
     def makeSame3(self, rowLen, bs, latestWord, latestWord2):
-        """
-        To search patterns like abc from ab ac
+        """Count a candidate of a single itemset, e.g. abc from ac and ab.
 
-        :param rowLen: row length of patterns.
-        :type rowLen: int
-        :param bs: patterns without the latest one
-        :type bs: int
-        :param latestWord: latest word of patterns
-        :type latestWord: str
-        :param latestWord2: latest word of other previous pattern in different sequence
-        :type latestWord2: str
+        Parameters
+        ----------
+        rowLen : int
+            Length of the patterns that are joined.
+        bs : tuple
+            The pattern without its latest item.
+        latestWord : str
+            Latest item of the pattern.
+        latestWord2 : str
+            Latest item of the other pattern of the join.
         """
         if len(self._xLenDatabaseSame[rowLen][bs][latestWord].keys()) <= len(
                 self._xLenDatabaseSame[rowLen][bs][latestWord2].keys()):
@@ -895,15 +841,16 @@ class GFSP_Miner(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
                 self._failPatterns[str(nextRow)] = len(_next)
 
     def makexLenDatabaseSame(self, rowLen, bs, latestWord):
-        """
-        To make 3 or more length frequent patterns from pattern which the latest word is in different seq  by depth-first search technique  and update xlenDatabase to sequential database
+        """Grow the patterns of length ``rowLen`` + 1 whose latest item is in the last itemset.
 
-        :param rowLen: row length of patterns.
-        :type rowLen: int
-        :param bs: patterns without the latest one
-        :type bs: int
-        :param latestWord: latest word of patterns
-        :type latestWord: str
+        Parameters
+        ----------
+        rowLen : int
+            Length of the patterns that are joined.
+        bs : tuple
+            The pattern without its latest item.
+        latestWord : str
+            Latest item of the pattern.
         """
         if rowLen + 1 not in self._xLenDatabase:
             self._xLenDatabase[rowLen + 1] = {}
@@ -1019,15 +966,27 @@ class GFSP_Miner(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
 
     @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
     def startMine(self):
-        """
-        Frequent pattern mining process will start from here
+        """Mine the complete set of geo-referenced frequent sequential patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self):
-        """
-        Frequent pattern mining process will start from here
+        """Mine the complete set of geo-referenced frequent sequential patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         self._Database = []
@@ -1047,41 +1006,47 @@ class GFSP_Miner(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
         print("Frequent patterns were generated successfully using Apriori algorithm ")
 
     def getMemoryUSS(self):
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self):
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self._memoryRSS
 
     def getRuntime(self):
-        """
-        Calculating the total amount of runtime taken by the mining process
+        """Return the wall-clock time of the last mining run.
 
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self):
-        """
-        Storing final frequent patterns in a dataframe
+        """Return the geo-referenced frequent sequential patterns as a data frame, one row per pattern.
 
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the key of :meth:`getPatterns`) and ``Support``:
+
+            * ``Support`` (int) -- number of sequences that contain the pattern
         """
 
         dataFrame = {}
@@ -1092,13 +1057,14 @@ class GFSP_Miner(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
         return dataFrame
 
     def save(self, outFile, fileFormat="csv"):
-        """
-        Complete set of frequent patterns will be loaded in to an output file
+        """Write the geo-referenced frequent sequential patterns to a file.
 
-        :param outFile: name of the output file
-        :type outFile: csv file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -1110,18 +1076,17 @@ class GFSP_Miner(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
             writer.write("%s \n" % s1)
 
     def getPatterns(self):
-        """
-        Function to send the set of frequent patterns after completion of the mining process
+        """Return the geo-referenced frequent sequential patterns found by the last call of :meth:`mine`.
 
-        :return: returning frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the string form of a tuple of the items, in which ``-1`` closes each itemset) to the support of the pattern (int).
         """
         return self._finalPatterns
 
     def printResults(self):
-        """
-        This function is used to print the results
-        """
+        """Print the number of geo-referenced frequent sequential patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())

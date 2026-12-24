@@ -1,17 +1,7 @@
-# plotAssociationRuleScatter visualizes association rules as a support vs. measure scatter plot.
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#     from PAMI.extras.graph import plotAssociationRuleScatter as ars
-#
-#     obj = ars.plotAssociationRuleScatter(df)
-#
-#     obj.plot()
-#
-#     obj.save(oFile='ruleScatter.png')
-#
+"""plotAssociationRuleScatter: scatter plot of association rules by support and an interestingness measure.
 
+The plot is drawn by the class :class:`plotAssociationRuleScatter`.
+"""
 
 __copyright__ = """
 Copyright (C)  2026 Rage Uday Kiran
@@ -37,60 +27,68 @@ from typing import Optional
 
 
 class plotAssociationRuleScatter:
-    """
-    Scatter plot of association rules: one point per rule, positioned by support
-    and an interestingness measure, optionally coloured by a third measure.
+    """Scatter plot of association rules by support and an interestingness measure.
 
-    The input is a DataFrame from a PAMI AssociationRules miner. Measure columns
-    are auto-detected when not specified explicitly.
+    Every rule is a point whose x coordinate is its support and whose y coordinate is an interestingness measure
+    (confidence, lift or leverage); a third measure can colour the points. The plot shows at a glance which rules are
+    both frequent and interesting, and how the measures are related.
 
-    :Attributes:
+    Parameters
+    ----------
+    dataFrame : pandas.DataFrame
+        Association rules, one row per rule, e.g. the result of ``getPatternsAsDataFrame()`` of an association-rule
+        miner, with a support column and at least one of the columns ``Confidence``, ``Lift`` and ``Leverage``.
+    xColumn : str, default='Support'
+        Name of the column on the x axis.
+    yColumn : str or None, default=None
+        Name of the column on the y axis; None selects the first of ``Confidence``, ``Lift`` and ``Leverage`` that
+        exists.
+    colorColumn : str or None, default=None
+        Name of the column that colours the points; None selects the next of these measures that exists, and the
+        points have one colour if there is none.
 
-        dataFrame : pandas.DataFrame
-            association rules with a support column and at least one measure column
-        xColumn : str
-            column for the x-axis (default Support)
-        yColumn : str
-            column for the y-axis (auto-detected when omitted)
-        colorColumn : str
-            column mapped to point colour (auto-detected when omitted; uniform if none)
+    Attributes
+    ----------
+    yColumn, colorColumn : str or None
+        The columns used, resolved again from the data frame whenever a plot is drawn.
 
-    :Methods:
+    See Also
+    --------
+    PAMI.extras.graph.plotItemCooccurrenceHeatmap.plotItemCooccurrenceHeatmap : Pairwise co-occurrence of items.
+    PAMI.extras.graph.plotFrequentPatternSetsGraph.plotFrequentPatternSetsGraph : Number of patterns per size.
 
-        plot()
-            display the scatter plot interactively
-        save(oFile)
-            save the scatter plot to a file
-        getStatistics()
-            print rule count and measure ranges
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> rules = pd.DataFrame([
+    ...     {"Antecedent": "milk", "Consequent": "bread", "Support": 0.8, "Confidence": 1.0, "Lift": 1.0},
+    ...     {"Antecedent": "butter", "Consequent": "bread", "Support": 0.6, "Confidence": 1.0, "Lift": 1.0},
+    ...     {"Antecedent": "bread", "Consequent": "milk", "Support": 0.8, "Confidence": 0.8, "Lift": 1.0}])
+    >>> from PAMI.extras.graph.plotAssociationRuleScatter import plotAssociationRuleScatter
+    >>> scatter = plotAssociationRuleScatter(rules)
+    >>> scatter.getStatistics()
+    Statistics:
+      Number of rules: 3
+      Support: min=0.6000  max=0.8000
+      Confidence: min=0.8000  max=1.0000
+      Lift: min=1.0000  max=1.0000
+    >>> scatter.save("rules.png")
+    Association-rule scatter saved as rules.png!
+    >>> scatter
+    plotAssociationRuleScatter(rules=3, x='Support', y='Confidence', color='Lift')
+    >>> scatter.plot()  # doctest: +SKIP
 
-    **Importing this algorithm into a python program**
-    --------------------------------------------------------
-    .. code-block:: python
+    From a terminal, the program saves the plot of a built-in example as ``sampleRuleScatter.png``:
 
-            from PAMI.extras.graph import plotAssociationRuleScatter as ars
+    .. code-block:: console
 
-            obj = ars.plotAssociationRuleScatter(df)
-
-            obj.plot()
-
-            obj.save(oFile='ruleScatter.png')
+       $ python -m PAMI.extras.graph.plotAssociationRuleScatter
     """
 
     _MEASURES = ['Confidence', 'Lift', 'Leverage']
 
     def __init__(self, dataFrame: pd.DataFrame, xColumn: str = 'Support',
                  yColumn: Optional[str] = None, colorColumn: Optional[str] = None) -> None:
-        """
-        :param dataFrame: rules from a PAMI AssociationRules miner
-        :type dataFrame: pandas.DataFrame
-        :param xColumn: column name for the x-axis
-        :type xColumn: str
-        :param yColumn: column name for the y-axis (auto-detected when None)
-        :type yColumn: str or None
-        :param colorColumn: column name for point colour (auto-detected when None)
-        :type colorColumn: str or None
-        """
         self.dataFrame = dataFrame
         self.xColumn = xColumn
         self._userYColumn = yColumn
@@ -168,16 +166,28 @@ class plotAssociationRuleScatter:
         return True
 
     def plot(self) -> None:
-        """Display the scatter plot interactively."""
+        """Draw the scatter plot and show it with matplotlib.
+
+        Nothing is drawn, and a warning is issued, if the data frame is empty or a column is missing.
+
+        Returns
+        -------
+        None
+        """
         if self._renderFigure():
             plt.show()
 
     def save(self, oFile: str = 'ruleScatter.png') -> None:
-        """
-        Save the scatter plot to a file.
+        """Draw the scatter plot and save it to a file.
 
-        :param oFile: output file path
-        :type oFile: str
+        Parameters
+        ----------
+        oFile : str, default='ruleScatter.png'
+            Name of the output file; its extension selects the image format.
+
+        Returns
+        -------
+        None
         """
         if self._renderFigure():
             plt.savefig(oFile)
@@ -185,7 +195,12 @@ class plotAssociationRuleScatter:
             print(f"Association-rule scatter saved as {oFile}!")
 
     def getStatistics(self) -> None:
-        """Print rule count and the range of each available measure."""
+        """Print the number of rules and the minimum and maximum of the support and of every measure.
+
+        Returns
+        -------
+        None
+        """
         df = self.dataFrame
         if df is None or df.empty:
             print("No association rules.")

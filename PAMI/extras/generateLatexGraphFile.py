@@ -1,17 +1,7 @@
-# generateLatexGraphFile is used to convert the given data into LatexGraphFile.
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#     from PAMI.extras.syntheticDataGenerator import generateLatexGraphFile as fuz
-#
-#     obj = fuz.generateLatexGraphFile(idf)
-#
-#     obj.save()
-#
+"""generateLatexGraphFile: pgfplots LaTeX files of the results of experiments, one per measure.
 
-
-
+The files are written by the function :func:`generateLatexCode`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -32,25 +22,80 @@ Copyright (C)  2021 Rage Uday Kiran
 import pandas as pd
 
 class generateLatexGraphFile:
-    """
-    :Description: GenerateLatexGraphFile is used to convert the given data into LatexGraphFile.
+    """Placeholder class of the module; the conversion is done by :func:`generateLatexCode`.
 
-    **Importing this algorithm into a python program**
-    --------------------------------------------------------
-    .. code-block:: python
+    The class defines no methods; use the module-level function :func:`generateLatexCode`.
 
-                from PAMI.extras.syntheticDataGenerator import generateLatexGraphFile as fuz
-
-                obj = fuz.generateLatexGraphFile(idf)
-
-                obj.save()
-
+    See Also
+    --------
+    generateLatexCode : Writes one LaTeX file per measure.
     """
 
 
 
 def generateLatexCode(result: pd.DataFrame) -> None:
 
+    r"""Write a pgfplots LaTeX file for every measure of the results of experiments.
+
+    The data frame must have the columns ``minsup`` (lower case) and ``algorithm``; every other column is a measure,
+    e.g. ``patterns``, ``runtime``, ``memoryRSS`` or ``memoryUSS``. For every measure ``<m>`` the function writes the
+    file ``<m>Latexfile.tex`` in the current directory, with one ``\addplot`` per algorithm of the measure against
+    ``minsup``.
+
+    Parameters
+    ----------
+    result : pandas.DataFrame
+        Results of experiments with the columns ``minsup``, ``algorithm`` and one column per measure.
+
+    Returns
+    -------
+    None
+
+    See Also
+    --------
+    PAMI.extras.graph.DF2Tex.DF2Tex : Code of one measure, with the column names chosen by the user.
+
+    Notes
+    -----
+    At most five algorithms are supported (one colour each: red, blue, green, black, yellow). The option list of the
+    ``axis`` environment is not closed with ``]`` after ``xmax``, so the written files must be corrected by hand
+    before LaTeX accepts them.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> results = pd.DataFrame({
+    ...     "algorithm": ["FPGrowth", "FPGrowth", "ECLAT", "ECLAT"],
+    ...     "minsup": [2, 3, 2, 3],
+    ...     "patterns": [9, 5, 9, 5],
+    ...     "runtime": [0.5, 0.25, 0.75, 0.5]})
+    >>> from PAMI.extras.generateLatexGraphFile import generateLatexCode
+    >>> generateLatexCode(results)
+    Latex files generated successfully
+    >>> print(open("patternsLatexfile.tex").read())
+    \begin{axis}[
+        xlabel={\Huge{minsup}},
+        ylabel={\Huge{patterns}},
+        xmin=2, xmax=3,
+    \addplot+  [red]
+        coordinates {
+    (2,9)
+    (3,5)
+        };   \addlegendentry{FPGrowth}
+    <BLANKLINE>
+    \addplot+  [blue]
+        coordinates {
+    (2,9)
+    (3,5)
+        };   \addlegendentry{ECLAT}
+    \end{axis}
+
+    From a terminal, the program writes the files of a built-in example:
+
+    .. code-block:: console
+
+       $ python -m PAMI.extras.generateLatexGraphFile
+    """
     titles = result.columns.tolist()
     titles.remove("minsup")
     titles.remove("algorithm")

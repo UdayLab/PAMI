@@ -1,19 +1,7 @@
-# generateBinaryDatabase generates a synthetic binary (0/1) transactional database.
-#
-#  **Importing this algorithm into a python program**
-#  --------------------------------------------------------
-#     from PAMI.extras.generateDatabase import generateBinaryDatabase as db
-#     obj = db.generateBinaryDatabase(10, 5, 10)
-#     obj.create()
-#     obj.save('\t', 'binaryDB.txt')
-#     print(obj.getTransactions()) to get the binary database as a pandas dataframe
+"""generateBinaryDatabase: generator of synthetic binary (0/1) transactional databases.
 
-# **Running the code from the command line**
-# --------------------------------------------------------
-#     python generateBinaryDatabase.py 10 5 10 binaryDB.txt
-#     cat binaryDB.txt
-#
-
+The generator is implemented by the class :class:`generateBinaryDatabase`.
+"""
 
 __copyright__ = """
 Copyright (C)  2026 Rage Uday Kiran
@@ -39,36 +27,58 @@ import sys
 
 
 class generateBinaryDatabase:
-    """
-    :Description: Generate a synthetic binary (0/1) transactional database with the given number of lines
-                  (transactions), average number of present items per line, and total number of items. Rows are
-                  transactions and columns are items; a 1 means the item is present in that transaction.
+    """Generator of a synthetic binary transactional database with Poisson lengths.
 
-    :Attributes:
-    numLines: int
-        - number of lines (transactions)
-    avgItemsPerLine: int
-        - average number of present items (1s) per line
-    numItems: int
-        - total number of items (columns)
+    The generator builds a 0/1 matrix in which every row is a transaction and every column an item, for the binary
+    frequent-pattern miners. It differs from
+    :class:`~PAMI.extras.syntheticDataGenerator.BinaryDatabase.BinaryDatabase` in the distribution of the number of
+    items per transaction, which here is Poisson.
 
-    :Methods:
-        create:
-            Generate the binary database
-        save:
-            Save the binary database to a file
-        getTransactions:
-            Get the binary database as a pandas DataFrame
+    Parameters
+    ----------
+    numLines : int
+        Number of transactions (rows).
+    avgItemsPerLine : int or float
+        Rate of the Poisson distribution of the number of 1s per row, i.e. its mean before clipping.
+    numItems : int
+        Number of items (columns).
+
+    See Also
+    --------
+    PAMI.extras.syntheticDataGenerator.BinaryDatabase.BinaryDatabase : Binary generator with weighted lengths.
+
+    Notes
+    -----
+    The number of 1s of a row is drawn from a Poisson distribution with rate ``avgItemsPerLine`` and clipped to
+    [1, ``numItems``]; the columns that hold a 1 are chosen uniformly without replacement. The generator uses
+    ``numpy.random``, so that ``numpy.random.seed`` makes the output reproducible.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from PAMI.extras.generateDatabase.generateBinaryDatabase import generateBinaryDatabase
+    >>> np.random.seed(0)
+    >>> generator = generateBinaryDatabase(4, 3, 6)
+    >>> generator.create()
+    >>> generator.save(",", "binaryDatabase.csv")
+    >>> print(open("binaryDatabase.csv").read())
+    1,1,1,0,1,1
+    1,1,1,1,1,1
+    0,0,1,0,0,1
+    0,0,0,1,0,0
+    <BLANKLINE>
+    >>> generator.getTransactions().shape
+    (4, 6)
+
+    From a terminal, the program writes the database to ``outputFile`` with tab-separated values; without these four
+    arguments it writes a demonstration database to ``binaryDB.txt``:
+
+    .. code-block:: console
+
+       $ python -m PAMI.extras.generateDatabase.generateBinaryDatabase numLines avgItemsPerLine numItems outputFile
     """
 
     def __init__(self, numLines, avgItemsPerLine, numItems) -> None:
-        """
-        Initialize the binary database with the given parameters
-
-        :param numLines: number of lines (transactions)
-        :param avgItemsPerLine: average number of present items per line
-        :param numItems: total number of items
-        """
 
         self.numLines = numLines
         self.avgItemsPerLine = avgItemsPerLine
@@ -76,10 +86,11 @@ class generateBinaryDatabase:
         self.db = None
 
     def create(self) -> None:
-        """
-        Generate the binary database as a (numLines x numItems) 0/1 matrix.
+        """Generate the binary database as a (numLines, numItems) 0/1 matrix.
 
-        :return: None
+        Returns
+        -------
+        None
         """
         # Per-line 1-counts averaging avgItemsPerLine, bounded by [1, numItems].
         counts = np.random.poisson(self.avgItemsPerLine, self.numLines)
@@ -92,25 +103,30 @@ class generateBinaryDatabase:
         self.db = matrix
 
     def save(self, sep, filename) -> None:
-        """
-        Save the binary database to a file, one transaction per line as sep-separated 0/1 values.
+        """Write the binary database to a text file, one row of 0/1 values per line.
 
-        :param sep: separator
-        :type sep: str
-        :param filename: name of the file
-        :type filename: str
-        :return: None
+        Parameters
+        ----------
+        sep : str
+            Separator of the values of a row.
+        filename : str
+            Name of the output file.
+
+        Returns
+        -------
+        None
         """
         with open(filename, 'w') as f:
             for row in self.db:
                 f.write(sep.join(map(str, row.tolist())) + '\n')
 
     def getTransactions(self) -> pd.DataFrame:
-        """
-        Get the binary database as a pandas DataFrame whose columns are item1..itemN.
+        """Return the binary database as a data frame.
 
-        :return: the binary database
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Data frame of shape (numLines, numItems) with the columns ``item1``, ..., ``itemN`` and 0/1 values.
         """
         columns = ["item" + str(j + 1) for j in range(self.numItems)]
         return pd.DataFrame(self.db, columns=columns)

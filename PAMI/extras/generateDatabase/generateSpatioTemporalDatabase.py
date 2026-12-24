@@ -1,23 +1,7 @@
-# generateTemporalDatabase is a code used to convert the database into Temporal database.
-#
-#  **Importing this algorithm into a python program**
-#  --------------------------------------------------------
-#
-#             from PAMI.extras.generateDatabase import generateTemporalDatabase as db
-#
-#             obj = db.generateTemporalDatabase(100, 10, 6, oFile, %, "\t")
-#
-#             obj.save()
-#
-#             obj.getFileName("outputFileName") # to create a file
-#
-#             obj.getDatabaseAsDataFrame("outputFileName") # to convert database into dataframe
-#
-#             obj.createTemporalFile("outputFileName") # to get outputfile
-#
+"""generateSpatioTemporalDatabase: generator of synthetic spatiotemporal databases.
 
-
-
+The generator is implemented by the class :class:`generateTemporalDatabase`, which has the same name as the class of :mod:`PAMI.extras.generateDatabase.generateTemporalDatabase`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -44,101 +28,110 @@ import sys
 import os
 
 class generateTemporalDatabase:
-    """
-    :Description:   generateTemporalDatabase creates a temporal database and outputs a database or a frame depending on input
+    r"""Generator of a synthetic spatiotemporal database whose items are grid points.
 
-    :Attributes:
-        :param numOfTransactions: int
-            number of transactions
-        :param avgLenOfTransactions: int
-            average length of transactions
-        :param numItems: int
-            number of items
-        :param outputFile: str
-            output file name
-        :param percentage: int
-            percentage of coinToss for TID of temporalDatabase
-        :param sep: str
-            seperator for database output file
-        :param typeOfFile: str
-            specify database or dataframe to get corresponding output
+    The generator assigns to every item a random integer point of the rectangle [``x1``, ``x2``) :math:`\times`
+    [``y1``, ``y2``), and creates a temporal database of ``numOfTransactions`` timestamps in which a proportion
+    ``percentage`` of the timestamps holds a transaction of points. Such databases are inputs of the geo-referenced
+    (spatial) periodic and frequent pattern miners.
 
-    :Methods:
-        getFileName():
-            returns filename
-        createTemporalFile():
-            creates temporal database file or dataframe
-        getDatabaseAsDataFrame:
-            returns dataframe
-        performCoinFlip():
-            Perform a coin flip with the given probability
-        tuning():
-            Tune the arrayLength to match avgLenOfTransactions
-        createTemporalFile():
-            create Temporal database or dataframe depending on input
+    Parameters
+    ----------
+    numOfTransactions : int
+        Number of timestamps 1, ..., ``numOfTransactions``.
+    avgLenOfTransactions : int
+        Average length; the lengths of the non-empty transactions sum to ``avgLenOfTransactions * numOfTransactions``.
+    numItems : int
+        Number of items (points).
+    outputFile : str
+        Name of an output file; it is stored and returned by :meth:`getFileName`, but nothing is written to it.
+    x1 : int
+        Smallest x coordinate (inclusive).
+    y1 : int
+        Smallest y coordinate (inclusive).
+    x2 : int
+        Largest x coordinate (exclusive).
+    y2 : int
+        Largest y coordinate (exclusive).
+    percentage : int or float, default=50
+        Probability that a timestamp holds a transaction: a value above 1 is a percentage (divided by 100), a value
+        of at most 1 is a proportion (so that 1 means 100%).
+    sep : str, default='\t'
+        Separator of the points of a transaction in the data frame.
+    typeOfFile : str, default='Database'
+        Stored in lower case but not used.
 
-    **Importing this algorithm into a python program**
-    --------------------------------------------------------
-    .. code-block:: python
+    Raises
+    ------
+    ValueError
+        If ``numItems`` exceeds the number of grid points ``(x2 - x1) * (y2 - y1)``.
 
-            from PAMI.extras.generateDatabase import generateTemporalDatabase as db
+    See Also
+    --------
+    PAMI.extras.generateDatabase.generateSpatioTransactionalDatabase.generateSpatioTransactionalDatabase : Without timestamps.
+    PAMI.extras.generateDatabase.generateTemporalDatabase.generateTemporalDatabase : Items are integers.
 
-            numOfTransactions = 100
-            numItems = 15
-            avgTransactionLength = 6
-            outFileName = 'temporal_ot.txt'
-            sep = '\t'
-            percent = 75
-            frameOrBase = "dataframe" # if you want to get dataframe as output
-            frameOrBase = "database" # if you want to get database/csv/file as output
+    Notes
+    -----
+    The points of the items are drawn uniformly from the grid; the set of used points is never updated, so that two
+    items can share a point. Every timestamp is selected with probability ``percentage``; the lengths of the selected
+    transactions are drawn by :meth:`generateArray` with the sum ``avgLenOfTransactions * numOfTransactions``, so that
+    the average length of a non-empty transaction is about ``avgLenOfTransactions / percentage``, and
+    :meth:`generateArray` does not terminate if this exceeds ``numItems``. A point is written as the string of a Python
+    tuple, e.g. ``(3, 1)``. The generator uses ``numpy.random``, so that ``numpy.random.seed`` makes the output
+    reproducible.
 
-            temporalDB = db.generateTemporalDatabase(numOfTransactions, avgTransactionLength, numItems, outFileName, percent, sep, frameOrBase )
-            temporalDB.createTemporalFile()
-            print(temporalDB.getDatabaseAsDataFrame())
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from PAMI.extras.generateDatabase.generateSpatioTemporalDatabase import generateTemporalDatabase
+    >>> np.random.seed(0)
+    >>> generator = generateTemporalDatabase(6, 2, 4, "spatioTemporal.txt", 0, 0, 5, 5, percentage=100)
+    >>> generator.itemPoint
+    {1: (4, 0), 2: (3, 3), 3: (3, 1), 4: (3, 2)}
+    >>> generator.createTemporalFile()
+       Timestamp            Transactions
+    0          1                  (3, 1)
+    1          2  (4, 0)\t(3, 2)\t(3, 1)
+    2          3          (3, 3)\t(3, 1)
+    3          4          (3, 1)\t(3, 3)
+    4          5  (4, 0)\t(3, 1)\t(3, 3)
+    5          6                  (4, 0)
+    >>> generator.getDatabaseAsDataFrame().shape
+    (6, 2)
 
+    From a terminal, the program runs a demonstration with 100 timestamps and 20 items on the grid [1, 10) x [1, 10):
+
+    .. code-block:: console
+
+       $ python -m PAMI.extras.generateDatabase.generateSpatioTemporalDatabase
     """
 
     def getPoint(self, x1, y1, x2, y2):
+        """Draw a random integer point of the rectangle.
+
+        Parameters
+        ----------
+        x1 : int
+            Smallest x coordinate (inclusive).
+        y1 : int
+            Smallest y coordinate (inclusive).
+        x2 : int
+            Largest x coordinate (exclusive).
+        y2 : int
+            Largest y coordinate (exclusive).
+
+        Returns
+        -------
+        tuple of int
+            The point ``(x, y)``.
+        """
         return (np.random.randint(x1, x2), np.random.randint(y1, y2))
 
     def __init__(self, numOfTransactions: int, avgLenOfTransactions: int, 
                  numItems: int, outputFile: str, x1, y1, x2, y2, percentage: int=50,
                  sep: str='\t', typeOfFile: str="Database") -> None:
         
-        """
-        :Description:   Initialize the generateTemporalDatabase class
-
-        :Attributes:
-            :param numOfTransactions: int
-                number of transactions
-            :param avgLenOfTransactions: int
-                average length of transactions
-            :param numItems: int
-                number of items
-            :param outputFile: str
-                output file name
-            :param percentage: int
-                percentage of coinToss for TID of temporalDatabase
-            :param sep: str
-                seperator for database output file
-            :param typeOfFile: str
-                specify database or dataframe to get corresponding output
-
-        :Methods:
-            getFileName():
-                returns filename
-            createTemporalFile():
-                creates temporal database file or dataframe
-            getDatabaseAsDataFrame:
-                returns dataframe
-            performCoinFlip():
-                Perform a coin flip with the given probability
-            tuning():
-                Tune the arrayLength to match avgLenOfTransactions
-            createTemporalFile():
-                create Temporal database or dataframe depending on input
-        
-        """
 
         self.numOfTransactions = numOfTransactions
         self.avgLenOfTransactions = avgLenOfTransactions
@@ -171,48 +164,58 @@ class generateTemporalDatabase:
             self.itemPoint[i] = point
 
     def getFileName(self) -> str:
-        """
-        return filename
-        :return: filename
-        :rtype: str
+        """Return the name of the output file.
+
+        Returns
+        -------
+        str
+            The ``outputFile`` given to the constructor.
         """
         return self.outputFile
 
     def getDatabaseAsDataFrame(self) -> pd.DataFrame:
-        """
-        return dataframe
-        :return: dataframe
-        :rtype: pd.DataFrame
+        """Return the generated database.
+
+        Returns
+        -------
+        pandas.DataFrame or None
+            Data frame with the columns ``Timestamp`` (1, ..., numOfTransactions) and ``Transactions`` (the points joined by ``sep``, or an empty list for an empty timestamp), or None before :meth:`createTemporalFile`.
         """
         return self.df
     
     def performCoinFlip(self, probability: float) -> bool:
-        """
-        Perform a coin flip with the given probability.
-        :param probability: probability to perform coin flip
-        :type probability: float
-        :return: True if coin flip is performed, False otherwise
-        :rtype: bool
+        """Flip a biased coin.
+
+        Parameters
+        ----------
+        probability : float
+            Probability, in [0, 1], that the coin lands heads.
+
+        Returns
+        -------
+        bool
+            True with probability ``probability``, else False.
         """
         result = np.random.choice([0, 1], p=[1 - probability, probability])
         return result == 1
 
 
     def tuning(self, array, sumRes) -> list:
-        """
-        Tune the array so that the sum of the values is equal to sumRes
+        """Change random entries of ``array`` by one until its sum equals ``sumRes``.
 
-        :param array: list of values
+        A random entry is decreased while the sum is too large and increased while it is too small; no bound is enforced, so that entries may become 0 or negative.
 
-        :type array: list
+        Parameters
+        ----------
+        array : numpy.ndarray of int
+            Values to adjust in place.
+        sumRes : int
+            Required sum.
 
-        :param sumRes: the sum of the values in the array to be tuned
-
-        :type sumRes: int
-
-        :return: list of values with the tuned values and the sum of the values in the array to be tuned and sumRes is equal to sumRes
-
-        :rtype: list
+        Returns
+        -------
+        numpy.ndarray of int
+            ``array``, whose sum is now ``sumRes``.
         """
 
         while np.sum(array) != sumRes:
@@ -229,17 +232,23 @@ class generateTemporalDatabase:
         
 
     def generateArray(self, nums, maxItems, sumRes) -> list:
-        """
-        Generate a random array of length n whose values average to m
+        """Return ``nums`` random integers in [1, ``maxItems``] whose sum is ``sumRes``.
 
-        :param nums: number of values
-        :type nums: int
-        :param maxItems: maximum value
-        :type maxItems: int
-        :param sumRes: Resultant sum
-        :type sumRes: float
-        :return: random array
-        :rtype: list
+        The values are drawn from [1, ``maxItems``), tuned with :meth:`tuning`, and corrected until every value lies in [1, ``maxItems``] and not all values are equal. The loop does not end if no such array exists, i.e. if ``sumRes > nums * maxItems`` or ``sumRes < nums``.
+
+        Parameters
+        ----------
+        nums : int
+            Number of values.
+        maxItems : int
+            Upper bound of the values.
+        sumRes : int
+            Required sum of the values.
+
+        Returns
+        -------
+        numpy.ndarray of int
+            The ``nums`` values.
         """
 
         # generate n random values
@@ -271,9 +280,11 @@ class generateTemporalDatabase:
         return values
 
     def createTemporalFile(self) -> None:
-        """
-        create Temporal database or dataframe depending on input
-        :return: None
+        """Generate the spatiotemporal database, store it in :attr:`df` and print it.
+
+        Returns
+        -------
+        None
         """
 
         lines = [i for i in range(self.numOfTransactions) if self.performCoinFlip(self.percentage)]

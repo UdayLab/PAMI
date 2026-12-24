@@ -1,37 +1,7 @@
-# RSFPGrowth algorithm is used to find all items with relative support from given dataset
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#
-#             from PAMI.relativeFrequentPattern import RSFPGrowth as alg
-#
-#             obj = alg.RSFPGrowth(iFile, minSup, __minRatio)
-#
-#             obj.mine()
-#
-#             frequentPatterns = obj.getPatterns()
-#
-#             print("Total number of Frequent Patterns:", len(frequentPatterns))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""RSFPGrowth: relative frequent pattern mining in transactional databases.
 
-
+The algorithm is implemented by the class :class:`RSFPGrowth`.
+"""
 
 __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
@@ -257,141 +227,111 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
 class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
-    """
-    :Description:   Algorithm to find all items with relative support from given dataset
+    r"""Relative frequent pattern mining with the RSFP-growth algorithm.
 
-    :Reference:   'Towards Efficient Discovery of Frequent Patterns with Relative Support' R. Uday Kiran and
-                   Masaru Kitsuregawa, http://comad.in/comad2012/pdf/kiran.pdf
+    RSFPGrowth discovers the frequent patterns with relative support [1]_ in a transactional database. The relative
+    support of a pattern compares its support with the support of its least frequent item, so that a pattern of
+    rare items whose items nearly always occur together is found without lowering minSup for all items. The
+    algorithm grows the patterns from conditional frequent-pattern trees, as FP-growth does, and uses the minimum
+    relative support to raise the support threshold of the items of each conditional tree.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of Relative frequent pattern's
-    :param  oFile: str :
-                   Name of the output file to store complete set of Relative frequent patterns
-    :param  minSup: str:
-                   Controls the minimum number of transactions in which every item must appear in a database.
-    :param  minRS: float:
-                   Controls the minimum number of transactions in which at least one time within a pattern must appear in a database.
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    Parameters
+    ----------
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input transactional database: the name or URL of a file, or a data frame. A text file holds one transaction
+        per line, the items separated by ``sep``; a data frame holds one transaction per row, as a list of items or
+        as a string of items joined by ``sep``. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl
+        or xlsx) is detected from its extension.
+    minSup : int, float or str
+        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1) is a proportion of the
+        number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
+    minRS : float or str
+        Minimum relative support (minRS), a proportion in [0, 1]; it is converted with ``float``.
+    sep : str, default='\t'
+        Separator of the items in a line of a text file, and of the items of a pattern in the output.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
+    See Also
+    --------
+    CFPGrowth : Frequent patterns under multiple minimum item supports.
+    CoMine : Correlated patterns by all-confidence.
 
-    :Attributes:
+    Notes
+    -----
+    Let :math:`I` be a set of items and let a transactional database :math:`TDB` be a list of transactions, each a
+    subset of :math:`I`. The support of a pattern :math:`X \subseteq I`, :math:`sup(X)`, is the number of transactions
+    that contain :math:`X`. The relative support of :math:`X` is
 
-        iFile : file
-            Name of the Input file to mine complete set of frequent patterns
-        oFile : file
-            Name of the output file to store complete set of frequent patterns
-        memoryUSS : float
-            To store the total amount of USS memory consumed by the program
-        memoryRSS : float
-            To store the total amount of RSS memory consumed by the program
-        startTime:float
-            To record the start time of the mining process
-        endTime : float
-            To record the completion time of the mining process
-        minSup : float
-            The user given minSup
-        minRS : float
-            The user given minRS
-        Database : list
-            To store the transactions of a database in list
-        mapSupport : Dictionary
-            To maintain the information of item and their frequency
-        lno : int
-            it represents the total no of transactions
-        tree : class
-            it represents the Tree class
-        itemSetCount : int
-            it represents the total no of patterns
-        finalPatterns : dict
-            it represents to store the patterns
-        itemSetBuffer : list
-            it represents the store the items in mining
-        maxPatternLength : int
-           it represents the constraint for pattern length
+    .. math::
 
-    :Methods:
+       RS(X) = \frac{sup(X)}{\min_{i \in X} sup(\{i\})},
 
-        mine()
-            Mining process will start from here
-        getFrequentPatterns()
-            Complete set of patterns will be retrieved with this function
-        save(oFile)
-            Complete set of frequent patterns will be loaded in to a output file
-        getPatternsAsDataFrame()
-            Complete set of frequent patterns will be loaded in to a dataframe
-        getMemoryUSS()
-            Total amount of USS memory consumed by the mining process will be retrieved from this function
-        getMemoryRSS()
-            Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        getRuntime()
-            Total amount of runtime taken by the mining process will be retrieved from this function
-        check(line)
-            To check the delimiter used in the user input file
-        creatingItemSets(fileName)
-            Scans the dataset or dataframes and stores in list format
-        frequentOneItem()
-            Extracts the one-frequent patterns from transactions
-        saveAllCombination(tempBuffer,s,position,prefix,prefixLength)
-            Forms all the combinations between prefix and tempBuffer lists with support(s)
-        saveItemSet(pattern,support)
-            Stores all the frequent patterns with their respective support
-        frequentPatternGrowthGenerate(frequentPatternTree,prefix,port)
-            Mining the frequent patterns by forming conditional frequentPatternTrees to particular prefix item.
-            __mapSupport represents the 1-length items with their respective support
+    and :math:`X` is a relative frequent pattern if :math:`sup(X) \geq minSup` and :math:`RS(X) \geq minRS`. A single
+    item has relative support 1.
 
+    The items whose support reaches minSup are inserted into a frequent-pattern tree (FP-tree) in descending order of
+    support. For the conditional tree of a pattern :math:`X`, an item of a prefix path is kept only if its conditional
+    support reaches :math:`\max(minSup, minRS \cdot sup(X))`, which is necessary for any extension to reach minRS. When a
+    conditional tree is a single path, all combinations of its nodes are generated at once. The items of a pattern key
+    appear in the order of the growth, i.e., the suffix item first.
 
-    **Methods to execute code on terminal**
-    ----------------------------------------------
+    .. warning::
+
+       In the single-path case, the current implementation assigns the count of the deepest node of the path to every
+       combination, so that some patterns are reported with a support lower than their true support (in the example
+       below, ``butter bread`` has support 3 but is reported with 2), and patterns may be missed or reported with a wrong
+       relative support.
+
+    .. figure:: /images/transactionalDatabaseExample.png
+       :width: 560px
+       :alt: The five transactions of the running example
+
+       The running example of the transactional miners: five transactions over the items bread, butter, jam and milk.
+
+    The complete program was written by B. Sai Chitra under the supervision of Professor Rage Uday Kiran.
+
+    References
+    ----------
+    .. [1] R. U. Kiran and M. Kitsuregawa, "Towards efficient discovery of frequent patterns with relative support," in
+       *Proc. International Conference on Management of Data (COMAD)*, 2012.
+       http://comad.in/comad2012/pdf/kiran.pdf
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({"Transactions": [
+    ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
+    ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
+    >>> from PAMI.relativeFrequentPattern.basic.RSFPGrowth import RSFPGrowth
+    >>> miner = RSFPGrowth(db, minSup=2, minRS=0.5)
+    >>> miner.mine()
+    Relative support frequent patterns were generated successfully using RSFPGrowth algorithm
+    >>> for pattern, value in sorted(miner.getPatterns().items()):
+    ...     print(repr(pattern), repr(value))
+    'bread\t' '5 : 1.0'
+    'butter\t' '3 : 1.0'
+    'butter\tbread\t' '2 : 0.6666666666666666'
+    'butter\tbread\tmilk\t' '2 : 0.6666666666666666'
+    'butter\tmilk\t' '2 : 0.6666666666666666'
+    'milk\t' '4 : 1.0'
+    'milk\tbread\t' '4 : 1.0'
+
+    Each value is the string ``'<support> : <relative support>'`` (see the warning in Notes about ``butter bread``). The
+    patterns can also be written to a file, or returned as a data frame with the columns ``Patterns`` and ``Support``:
+
+    >>> miner.save("relativeFrequentPatterns.csv")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (7, 2)
+
+    From a terminal, the arguments are read in the following order:
+
     .. code-block:: console
 
-
-       Format:
-
-       (.venv) $python3 RSFPGrowth.py <inputFile> <outputFile> <minSup> <__minRatio>
-
-       Example Usage :
-
-       (.venv) $python3 python3 RSFPGrowth.py sampleDB.txt patterns.txt 0.23 0.2
-
-
-               .. note:: maxPer and minPS will be considered in percentage of database transactions
-
-
-    **Importing this algorithm into a python program**
-    -----------------------------------------------------
-    .. code-block:: python
-
-            from PAMI.relativeFrequentPattern import RSFPGrowth as alg
-
-            obj = alg.RSFPGrowth(iFile, minSup, __minRatio)
-
-            obj.mine()
-
-            frequentPatterns = obj.getPatterns()
-
-            print("Total number of Frequent Patterns:", len(frequentPatterns))
-
-            obj.save(oFile)
-
-            Df = obj.getPatternsAsDataFrame()
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-
-    **Credits:**
-    --------------
-             The complete program was written by   Sai Chitra.B   under the supervision of Professor Rage Uday Kiran.
-
+       $ python -m PAMI.relativeFrequentPattern.basic.RSFPGrowth inputFile outputFile minSup minRS [sep]
     """
 
     __startTime = float()
@@ -607,9 +547,10 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
 
     @deprecated("It is recommended to use mine() instead of mine() for mining process")
     def startMine(self) -> None:
-        """
-        Main program to start the operation
-        :return: None
+        """Mine the complete set of relative frequent patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
 
         self._resetCandidatePatterns()
@@ -649,9 +590,18 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         self.__memoryRSS = process.memory_info().rss
 
     def mine(self) -> None:
-            """
-            Main program to start the operation
-            :return: None
+            """Mine the complete set of relative frequent patterns from the input database.
+
+            The results replace those of any earlier call and are read with :meth:`getPatterns`,
+            :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+            Raises
+            ------
+            TimeoutError
+                If mining runs longer than ``timeout`` seconds.
+            MemoryError
+                If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
             """
 
             self._resetCandidatePatterns()
@@ -692,21 +642,23 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             self.__memoryRSS = process.memory_info().rss
 
     def getMemoryUSS(self) -> float:
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self.__memoryUSS
 
     def getMemoryRSS(self) -> float:
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self.__memoryRSS
@@ -722,22 +674,25 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         return minItem
 
     def getRuntime(self) -> float:
-        """
-        Calculating the total amount of runtime taken by the mining process
+        """Return the wall-clock time of the last mining run.
 
-
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self.__endTime - self.__startTime
 
     def getPatternsAsDataFrame(self) -> pd.DataFrame:
-        """
-        Storing final frequent patterns in a dataframe
+        """Return the relative frequent patterns as a data frame, one row per pattern.
 
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern, each followed by a space) and ``Support``:
+
+            * ``Support`` (str) -- the support and the relative support of the pattern, as ``'<support> : <relative support>'``
         """
 
         dataframe = {}
@@ -751,14 +706,14 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         return dataframe
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """
-        Complete set of frequent patterns will be loaded in to an output file
+        """Write the relative frequent patterns to a file.
 
-        :param outFile: name of the output file.
-        :type outFile: file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
-        :return: None
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -773,11 +728,12 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             writer.write("%s \n" % s1)
 
     def getPatterns(self) -> Dict[str, str]:
-        """
-        Function to send the set of frequent patterns after completion of the mining process
+        """Return the relative frequent patterns found by the last call of :meth:`mine`.
 
-        :return: returning frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern, each followed by a tab) to a string ``'<support> : <relative support>'`` (str).
         """
         res = dict()
         for x, y in self.__finalPatterns.items():
@@ -789,10 +745,7 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         return res
 
     def printResults(self) -> None:
-        """
-        This function is used to print the results
-        :return: None
-        """
+        """Print the number of relative frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Relative Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())

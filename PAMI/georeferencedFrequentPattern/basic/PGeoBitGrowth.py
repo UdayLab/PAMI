@@ -1,16 +1,7 @@
-"""PGeoBit-growth: GeoBit-growth compiled with Numba (LLVM) and parallelised over the local bases.
+"""PGeoBitGrowth: geo-referenced frequent pattern mining in transactional databases.
 
-The algorithm is GeoBit-growth (GFPGrowthLocal.py): every GFP whose last item in the L order is x is mined from the
-local base E_x, which encodes the transactions containing x over the preceding neighbours N<(x) of x only.
-Differences in the implementation, not in the result:
-  * the local base E_x is built per item, either from the transaction-id lists (item-major) or from the transactions
-    that contain x (transaction-major), whichever is cheaper, so that the bases of different items are independent
-    tasks that share only read-only arrays;
-  * codes are arrays of lambda = ceil(|N<(x)|/64) machine words, the search is an explicit-stack depth-first search
-    over a contiguous buffer, and both run as Numba-compiled machine code that releases the GIL;
-  * tasks (items, grouped into chunks in decreasing order of estimated cost) are executed by P threads that take the
-    next chunk when they become idle (dynamic list scheduling).
-The output (patterns and supports) equals that of FSP-growth and GFPGrowthLocal."""
+The algorithm is implemented by the class :class:`PGeoBitGrowth`; :class:`PGeoBitGrowth1` runs it on one thread.
+"""
 import math, os, time  # noqa: E401
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
@@ -317,7 +308,133 @@ def _mine_items(xs, tptr, titems, xptr, xtids, nptr, nbrs, minsup, tab):
 
 
 class PGeoBitGrowth(FSPGrowth):
-    """Constructor as PAMI's FSPGrowth, plus the number of threads (default: environment variable GEOBIT_THREADS or 1)."""
+    r"""Geo-referenced frequent pattern mining with the parallel GeoBit-growth (PGeoBit-growth) algorithm.
+
+    PGeoBit-growth discovers the geo-referenced frequent patterns (GFPs) of FSP-growth [1]_, the sets of pairwise
+    neighbouring items whose support reaches minSup, with the GeoBit-growth algorithm compiled to machine code
+    with Numba (LLVM) and parallelised over the neighbourhood-local bases of the items. The output equals that of
+    :class:`GFPGrowthLocal` and FSP-growth.
+
+    Parameters
+    ----------
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input transactional database: the name or URL of a file, or a data frame. In a file every line is a
+        transaction whose items (e.g. locations such as ``Point(0 0)``) are separated by ``sep``; the format (csv,
+        tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from the extension. A data frame has a column
+        ``Transactions`` (or ``Patterns``) whose rows are lists of items or strings of items joined by ``sep``.
+        Duplicate items of a transaction are removed.
+    nFile : str, os.PathLike or pandas.DataFrame
+        Neighbourhood file: the name or URL of a file in which every line holds an item followed by its neighbours,
+        separated by ``sep``, or a data frame with the columns ``items`` and ``Neighbours`` (a list of the
+        neighbours of the item in every row). An item without a line has no neighbours.
+    minSup : int, float or str
+        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1) is a proportion of the
+        number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
+    sep : str, default='\t'
+        Separator of the items in a line of a text file, and of the items of a pattern in the output.
+    threads : int or None, default=None
+        Number of threads that mine the local bases. None reads the environment variable ``GEOBIT_THREADS``, and one
+        thread is used if it is not set.
+    fastio : bool, default=True
+        If True, the files are read by the compiled reader ``TokenTable`` of the module ``fastio``; if False, they
+        are read by the reader of :class:`FSPGrowth` and the item names are mapped to integers.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+
+    Attributes
+    ----------
+    phases : dict
+        Wall-clock times of the phases ``read``, ``prepare``, ``mine`` and ``output`` of the last call of
+        :meth:`mine`, in seconds, with the numbers of chunks, tasks and threads.
+    chunkTimes : list of float
+        Time spent on every chunk of items in the last call of :meth:`mine`, in seconds.
+
+    See Also
+    --------
+    GeoBitGrowth : The same algorithm in Python.
+    PGeoBitGrowth1 : The same with one thread.
+    GFPBitDFSPlus : Compiled vertical mining over bit vectors.
+
+    Notes
+    -----
+    Let :math:`I` be a set of items (spatial objects such as the locations ``Point(x y)``), let a transactional
+    database :math:`TDB` be a list of transactions, each a subset of :math:`I`, and let :math:`N(i) \subseteq I` be
+    the neighbours of item :math:`i` given by the neighbourhood file. The support of a pattern :math:`X \subseteq I`,
+    :math:`sup(X)`, is the number of transactions that contain :math:`X`. :math:`X` is a geo-referenced frequent
+    pattern (GFP) if :math:`sup(X) \geq minSup` and its items are pairwise neighbours, that is,
+    :math:`j \in N(i)` for every two distinct items :math:`i, j \in X`; a single item is a GFP if it is frequent,
+    whether or not it has neighbours. Since both conditions are anti-monotone, no superset of a pattern that
+    violates either of them is examined.
+
+    PGeoBit-growth mines every GFP whose last item in the order of descending support is :math:`x` from the local base
+    :math:`E_x`, which encodes the transactions that contain :math:`x` over the preceding neighbours
+    :math:`N_<(x)` of :math:`x` only, as GeoBit-growth does. The implementation differs, not the result:
+    (i) :math:`E_x` is built per item, either from the transaction-id lists (item-major) or from the transactions
+    that contain :math:`x` (transaction-major), whichever is cheaper, so that the bases of different items are
+    independent tasks that share only read-only arrays; (ii) the codes are arrays of
+    :math:`\lceil |N_<(x)| / 64 \rceil` machine words, and the depth-first search uses an explicit stack over a
+    contiguous buffer, both compiled with Numba so that they release the global interpreter lock; and (iii) the
+    items, grouped into chunks in decreasing order of estimated cost :math:`sup(x)(|N_<(x)| + 1)`, are executed by
+    ``threads`` threads that take the next chunk when they become idle (dynamic list scheduling). The phase times
+    are stored in ``phases``.
+
+    The class requires the package ``numba``. :meth:`mine` imports ``csr_transpose`` and ``remap`` (and, with
+    ``fastio=True``, ``TokenTable``) from a top-level module ``fastio`` that is not part of PAMI, so that it fails
+    with ModuleNotFoundError unless such a module is on the Python path; for this reason the example is not run.
+    :meth:`mine` neither prints a message nor measures memory.
+
+    The neighbourhood is expected to be symmetric (:math:`j \in N(i)` whenever :math:`i \in N(j)`), as it is when it
+    is derived from a distance threshold. For an asymmetric file the pair :math:`\{i, j\}` is accepted when the item
+    that comes later in the order of descending support (ties broken by name) lists the other, whereas the
+    GeoVert miners (:class:`GFPBitDFS` and its variants) require that each item lists the other.
+
+    References
+    ----------
+    .. [1] R. U. Kiran, S. Shrivastava, P. Fournier-Viger, K. Zettsu, M. Toyoda and M. Kitsuregawa, "Discovering
+       frequent spatial patterns in very large spatiotemporal databases," in *Proc. 28th International
+       Conference on Advances in Geographic Information Systems (SIGSPATIAL)*, 2020, pp. 445-448.
+       https://doi.org/10.1145/3397536.3422206
+
+    Examples
+    --------
+    The running example of the geo-referenced frequent-pattern miners has seven transactions over five locations.
+    Two locations are neighbours when their Euclidean distance is at most 1.5, so that ``Point(0 0)``,
+    ``Point(0 1)`` and ``Point(1 0)`` are pairwise neighbours, ``Point(2 0)`` is a neighbour of ``Point(1 0)`` only, and
+    ``Point(5 5)`` has no neighbour. Although ``{Point(0 0), Point(2 0)}`` occurs in four transactions, it is not a
+    GFP, since its items are not neighbours.
+
+    >>> import pandas as pd
+    >>> A, B, C, F, D = "Point(0 0)", "Point(0 1)", "Point(1 0)", "Point(2 0)", "Point(5 5)"
+    >>> db = pd.DataFrame({"Transactions": [
+    ...     [A, B, C, F], [A, B, C], [A, B, F], [A, C, F, D], [B, C, D], [A, F, D], [A, B, C]]})
+    >>> nb = pd.DataFrame({"items": [A, B, C, F, D],
+    ...                    "Neighbours": [[B, C], [A, C], [A, B, F], [C], []]})
+    >>> from PAMI.georeferencedFrequentPattern.basic.PGeoBitGrowth import PGeoBitGrowth  # doctest: +SKIP
+    >>> miner = PGeoBitGrowth(db, nb, minSup=3, threads=2)  # doctest: +SKIP
+    >>> miner.mine()  # doctest: +SKIP
+    >>> patterns = {tuple(sorted(p.split("\t"))): s for p, s in miner.getPatterns().items()}  # doctest: +SKIP
+    >>> for pattern, support in sorted(patterns.items()):  # doctest: +SKIP
+    ...     print(pattern, support)
+    ('Point(0 0)',) 6
+    ('Point(0 0)', 'Point(0 1)') 4
+    ('Point(0 0)', 'Point(0 1)', 'Point(1 0)') 3
+    ('Point(0 0)', 'Point(1 0)') 4
+    ('Point(0 1)',) 5
+    ('Point(0 1)', 'Point(1 0)') 4
+    ('Point(1 0)',) 5
+    ('Point(2 0)',) 4
+    ('Point(5 5)',) 3
+
+    The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns``
+    and ``Support``:
+
+    >>> miner.save("geoFrequentPatterns.csv")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape  # doctest: +SKIP
+    (9, 2)
+    """
 
     def __init__(self, iFile, nFile, minSup, sep="\t", threads=None, fastio=True):
         super().__init__(iFile, nFile, minSup, sep)
@@ -359,6 +476,19 @@ class PGeoBitGrowth(FSPGrowth):
         return _T(), codes.astype(np.int64), ptr, np.array(nl, dtype=np.int64), np.array(nptr_, dtype=np.int64)
 
     def mine(self):
+        """Mine the complete set of geo-referenced frequent patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
+        """
         self._startTime = _ab._time.time()
         T = time.time
         t0 = T()
@@ -441,5 +571,124 @@ class PGeoBitGrowth(FSPGrowth):
 
 
 class PGeoBitGrowth1(PGeoBitGrowth):
+    r"""Geo-referenced frequent pattern mining with PGeoBit-growth on a single thread.
+
+    PGeoBitGrowth1 is :class:`PGeoBitGrowth` with ``threads=1`` and the default compiled reader. It discovers the
+    geo-referenced frequent patterns (GFPs) of FSP-growth [1]_ and serves as the sequential baseline of the
+    parallel version.
+
+    Parameters
+    ----------
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input transactional database: the name or URL of a file, or a data frame. In a file every line is a
+        transaction whose items (e.g. locations such as ``Point(0 0)``) are separated by ``sep``; the format (csv,
+        tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from the extension. A data frame has a column
+        ``Transactions`` (or ``Patterns``) whose rows are lists of items or strings of items joined by ``sep``.
+        Duplicate items of a transaction are removed.
+    nFile : str, os.PathLike or pandas.DataFrame
+        Neighbourhood file: the name or URL of a file in which every line holds an item followed by its neighbours,
+        separated by ``sep``, or a data frame with the columns ``items`` and ``Neighbours`` (a list of the
+        neighbours of the item in every row). An item without a line has no neighbours.
+    minSup : int, float or str
+        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1) is a proportion of the
+        number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
+    sep : str, default='\t'
+        Separator of the items in a line of a text file, and of the items of a pattern in the output.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+
+    Attributes
+    ----------
+    phases : dict
+        Wall-clock times of the phases ``read``, ``prepare``, ``mine`` and ``output`` of the last call of
+        :meth:`mine`, in seconds, with the numbers of chunks, tasks and threads.
+    chunkTimes : list of float
+        Time spent on every chunk of items in the last call of :meth:`mine`, in seconds.
+
+    See Also
+    --------
+    PGeoBitGrowth : The same with several threads.
+    GeoBitGrowth : The same algorithm in Python.
+
+    Notes
+    -----
+    Let :math:`I` be a set of items (spatial objects such as the locations ``Point(x y)``), let a transactional
+    database :math:`TDB` be a list of transactions, each a subset of :math:`I`, and let :math:`N(i) \subseteq I` be
+    the neighbours of item :math:`i` given by the neighbourhood file. The support of a pattern :math:`X \subseteq I`,
+    :math:`sup(X)`, is the number of transactions that contain :math:`X`. :math:`X` is a geo-referenced frequent
+    pattern (GFP) if :math:`sup(X) \geq minSup` and its items are pairwise neighbours, that is,
+    :math:`j \in N(i)` for every two distinct items :math:`i, j \in X`; a single item is a GFP if it is frequent,
+    whether or not it has neighbours. Since both conditions are anti-monotone, no superset of a pattern that
+    violates either of them is examined.
+
+    PGeoBit-growth mines every GFP whose last item in the order of descending support is :math:`x` from the local base
+    :math:`E_x`, which encodes the transactions that contain :math:`x` over the preceding neighbours
+    :math:`N_<(x)` of :math:`x` only, as GeoBit-growth does. The implementation differs, not the result:
+    (i) :math:`E_x` is built per item, either from the transaction-id lists (item-major) or from the transactions
+    that contain :math:`x` (transaction-major), whichever is cheaper, so that the bases of different items are
+    independent tasks that share only read-only arrays; (ii) the codes are arrays of
+    :math:`\lceil |N_<(x)| / 64 \rceil` machine words, and the depth-first search uses an explicit stack over a
+    contiguous buffer, both compiled with Numba so that they release the global interpreter lock; and (iii) the
+    items, grouped into chunks in decreasing order of estimated cost :math:`sup(x)(|N_<(x)| + 1)`, are executed by
+    ``threads`` threads that take the next chunk when they become idle (dynamic list scheduling). The phase times
+    are stored in ``phases``.
+
+    The class requires the package ``numba``. :meth:`mine` imports ``csr_transpose`` and ``remap`` (and, with
+    ``fastio=True``, ``TokenTable``) from a top-level module ``fastio`` that is not part of PAMI, so that it fails
+    with ModuleNotFoundError unless such a module is on the Python path; for this reason the example is not run.
+    :meth:`mine` neither prints a message nor measures memory.
+
+    The neighbourhood is expected to be symmetric (:math:`j \in N(i)` whenever :math:`i \in N(j)`), as it is when it
+    is derived from a distance threshold. For an asymmetric file the pair :math:`\{i, j\}` is accepted when the item
+    that comes later in the order of descending support (ties broken by name) lists the other, whereas the
+    GeoVert miners (:class:`GFPBitDFS` and its variants) require that each item lists the other.
+
+    References
+    ----------
+    .. [1] R. U. Kiran, S. Shrivastava, P. Fournier-Viger, K. Zettsu, M. Toyoda and M. Kitsuregawa, "Discovering
+       frequent spatial patterns in very large spatiotemporal databases," in *Proc. 28th International
+       Conference on Advances in Geographic Information Systems (SIGSPATIAL)*, 2020, pp. 445-448.
+       https://doi.org/10.1145/3397536.3422206
+
+    Examples
+    --------
+    The running example of the geo-referenced frequent-pattern miners has seven transactions over five locations.
+    Two locations are neighbours when their Euclidean distance is at most 1.5, so that ``Point(0 0)``,
+    ``Point(0 1)`` and ``Point(1 0)`` are pairwise neighbours, ``Point(2 0)`` is a neighbour of ``Point(1 0)`` only, and
+    ``Point(5 5)`` has no neighbour. Although ``{Point(0 0), Point(2 0)}`` occurs in four transactions, it is not a
+    GFP, since its items are not neighbours.
+
+    >>> import pandas as pd
+    >>> A, B, C, F, D = "Point(0 0)", "Point(0 1)", "Point(1 0)", "Point(2 0)", "Point(5 5)"
+    >>> db = pd.DataFrame({"Transactions": [
+    ...     [A, B, C, F], [A, B, C], [A, B, F], [A, C, F, D], [B, C, D], [A, F, D], [A, B, C]]})
+    >>> nb = pd.DataFrame({"items": [A, B, C, F, D],
+    ...                    "Neighbours": [[B, C], [A, C], [A, B, F], [C], []]})
+    >>> from PAMI.georeferencedFrequentPattern.basic.PGeoBitGrowth import PGeoBitGrowth1  # doctest: +SKIP
+    >>> miner = PGeoBitGrowth1(db, nb, minSup=3)  # doctest: +SKIP
+    >>> miner.mine()  # doctest: +SKIP
+    >>> patterns = {tuple(sorted(p.split("\t"))): s for p, s in miner.getPatterns().items()}  # doctest: +SKIP
+    >>> for pattern, support in sorted(patterns.items()):  # doctest: +SKIP
+    ...     print(pattern, support)
+    ('Point(0 0)',) 6
+    ('Point(0 0)', 'Point(0 1)') 4
+    ('Point(0 0)', 'Point(0 1)', 'Point(1 0)') 3
+    ('Point(0 0)', 'Point(1 0)') 4
+    ('Point(0 1)',) 5
+    ('Point(0 1)', 'Point(1 0)') 4
+    ('Point(1 0)',) 5
+    ('Point(2 0)',) 4
+    ('Point(5 5)',) 3
+
+    The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns``
+    and ``Support``:
+
+    >>> miner.save("geoFrequentPatterns.csv")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape  # doctest: +SKIP
+    (9, 2)
+    """
     def __init__(self, iFile, nFile, minSup, sep="\t"):
         super().__init__(iFile, nFile, minSup, sep, threads=1)

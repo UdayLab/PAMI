@@ -1,37 +1,7 @@
-#  ParallelPFPGrowth is one of the fundamental distributed algorithm to discover periodic-frequent patterns in a transactional database. It is based PySpark framework.
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#
-#             from PAMI.periodicFrequentPattern.basic import parallelPFPGrowth as alg
-#
-#             obj = alg.parallelPFPGrowth(iFile, minSup, maxPer, numWorkers, sep='\t')
-#
-#             obj.mine()
-#
-#             periodicFrequentPatterns = obj.getPatterns()
-#
-#             print("Total number of Periodic Frequent Patterns:", len(periodicFrequentPatterns))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""parallelPFPGrowth: periodic-frequent pattern mining in temporal databases with Apache Spark.
 
-
+The algorithm is implemented by the class :class:`parallelPFPGrowth`.
+"""
 
 __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
@@ -67,29 +37,7 @@ _lno = int()
 
 
 class Node(object):
-    """
-    A class used to represent the node of frequentPatternTree
-
-    :Attributes:
-
-        item : int or None
-            Storing item of a node
-        timeStamps : list
-            To maintain the timestamps of a database at the end of the branch
-        parent : node
-            To maintain the parent of every node
-        children : list
-            To maintain the children of a node
-        count : int
-            To maintain the count of every node
-
-    :Methods:
-
-        addChild(itemName)
-            Storing the children to their respective parent nodes
-        toString()
-            To print the node
-    """
+    """Node of a local periodic-frequent pattern tree of parallelPFPGrowth."""
 
     def __init__(self, item, count, children):
         """
@@ -150,34 +98,7 @@ class Node(object):
 
 
 class PFPTree(object):
-    """
-
-    A class used to represent the periodic frequent pattern tree
-
-    :Attributes:
-
-        root : node
-            To maintain the root of the tree
-        summaries : dict
-            To maintain the summary of the tree
-
-    :Methods:
-
-        add(basket, tid, count)
-            To add the basket to the tree
-        getTransactions()
-            To get the transactions of the tree
-        merge(tree)
-            To merge the tree
-        project(itemId)
-            To project the tree
-        satisfyPer(tids, maxPer, numTrans)
-            To satisfy the periodicity constraint
-        extract(minCount, maxPer, numTrans, isResponsible = lambda x:True)
-            To extract the periodic frequent patterns
-
-
-    """
+    """Local periodic-frequent pattern tree built and mined by one Spark partition."""
 
     def __init__(self):
         self.root = Node(None, 0, {})
@@ -316,18 +237,7 @@ class PFPTree(object):
 
 
 class Summary(object):
-    """
-    A class used to represent the summary of the tree
-
-    :Attributes:
-
-        count : int
-            To maintain the count of a node
-        nodes : list
-            To maintain the nodes of a tree
-        tids : set
-            To maintain the timestamps of a database
-    """
+    """Support, nodes and timestamps of one item of a :class:`PFPTree`."""
 
     def __init__(self, count, nodes):
         self.count = count
@@ -339,140 +249,95 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
 class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
-    """
-    :Description:   ParallelPFPGrowth is one of the fundamental distributed algorithm to discover periodic-frequent patterns in a transactional database. It is based PySpark framework.
+    r"""Periodic-frequent pattern mining with a parallel PF-growth algorithm on Apache Spark.
 
-    :Reference:   C. Saideep, R. Uday Kiran, Koji Zettsu, Cheng-Wei Wu, P. Krishna Reddy, Masashi Toyoda, Masaru Kitsuregawa: Parallel Mining of Partial Periodic Itemsets in Big Data. IEA/AIE 2020: 807-819
+    parallelPFPGrowth discovers the complete set of periodic-frequent patterns in a temporal database with Apache
+    Spark, following the parallel pattern growth of [1]_. The periodic-frequent items are found with one
+    map-reduce pass; then every transaction is split into conditional transactions that are sent to the partitions
+    responsible for their items, each partition builds a local PF-tree, and the trees are mined independently.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of periodic frequent pattern's
-    :param  oFile: str :
-                   Name of the output file to store complete set of periodic frequent pattern's
-    :param  minSup: str:
-                   Controls the minimum number of transactions in which every item must appear in a database.
-    :param  maxPer: str:
-                   Controls the maximum number of transactions in which any two items within a pattern can reappear.
-    :param  numWorkers: int :
-                   Number of workers (partitions) used by Spark to mine the patterns in parallel.
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    Parameters
+    ----------
+    iFile : str or os.PathLike
+        Input temporal database: a text file that Spark reads with ``textFile``, on the local disk or on any file
+        system that Hadoop reaches (``hdfs://``, ``s3a://``, ``gs://``, ``abfss://``, ...). Every line is a
+        timestamp followed by the items, all integers separated by ``sep``. A data frame is not accepted.
+    minSup : int, float or str
+        Minimum support (minSup). An int is a number of transactions; a float, or a str with a decimal point, is
+        multiplied by the number of transactions, and a str without a decimal point is read as an int.
+    maxPer : int, float or str
+        Maximum periodicity (maxPer), in the unit of the timestamps. An int is used as it is; a float, or a str with
+        a decimal point, is multiplied by the number of transactions (not by the largest timestamp).
+    numWorkers : int, default=1
+        Minimum number of partitions of the input (``minPartitions`` of ``textFile``), which bounds the degree of
+        parallelism.
+    sep : str, default='\t'
+        Separator of the timestamp and the items in a line of a text file, and of the items of a string in the
+        ``Transactions`` column of a data frame. It does not change the output: the keys of :meth:`getPatterns` are
+        the items joined by a tab.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :Attributes:
+    See Also
+    --------
+    PFPGrowth : The sequential algorithm.
+    PAMI.periodicFrequentPattern.pyspark.parallelPFPGrowth.parallelPFPGrowth : The earlier Spark version, which
+        reports only the support.
 
-        iFile : file
-            Name of the Input file or path of the input file
-        oFile : file
-            Name of the output file or path of the output file
-        minSup : int or float or str
-            The user can specify minSup either in count or proportion of database size.
-            If the program detects the data type of minSup is integer, then it treats minSup is expressed in count.
-            Otherwise, it will be treated as float.
-            Example: minSup=10 will be treated as integer, while minSup=10.0 will be treated as float
-        maxPer : int or float or str
-            The user can specify maxPer either in count or proportion of database size.
-            If the program detects the data type of maxPer is integer, then it treats maxPer is expressed in count.
-            Otherwise, it will be treated as float.
-            Example: maxPer=10 will be treated as integer, while maxPer=10.0 will be treated as float
-        numWorker : int
-            The user can specify the number of worker machines to be employed for finding periodic-frequent patterns.
-        sep : str
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
-            However, the users can override their default separator.
-        memoryUSS : float
-            To store the total amount of USS memory consumed by the program
-        memoryRSS : float
-            To store the total amount of RSS memory consumed by the program
-        startTime : float
-            To record the start time of the mining process
-        endTime : float
-            To record the completion time of the mining process
-        Database : list
-            To store the transactions of a database in list
-        mapSupport : Dictionary
-            To maintain the information of item and their frequency
-        lno : int
-            To represent the total no of transaction
-        tree : class
-            To represents the Tree class
-        itemSetCount : int
-            To represents the total no of patterns
-        finalPatterns : dict
-            To store the complete patterns
+    Notes
+    -----
+    Let :math:`I` be a set of items. A temporal database :math:`TDB` is a list of transactions :math:`(ts, Y)`,
+    in which :math:`ts` is a timestamp and :math:`Y \subseteq I`. Let :math:`TS^X = (ts_1, \ldots, ts_m)` be the ordered
+    timestamps of the transactions that contain a pattern :math:`X \subseteq I`. The support of :math:`X` is
+    :math:`sup(X) = m`. The periods of :math:`X` are :math:`ts_1 - ts_{ini}`, :math:`ts_k - ts_{k-1}` for
+    :math:`1 < k \leq m`, and :math:`ts_{fin} - ts_m`, where :math:`ts_{ini} = 0` and :math:`ts_{fin}` is the largest
+    timestamp of :math:`TDB`; the periodicity :math:`per(X)` is the largest period. :math:`X` is a periodic-frequent
+    pattern if :math:`sup(X) \geq minSup` and :math:`per(X) \leq maxPer`. Since the support cannot increase and the
+    periodicity cannot decrease when a pattern is extended, an infrequent or aperiodic pattern is never extended.
 
-    :Methods:
+    In the running example (the timestamps 1, 2, 3, 4 and 6), :math:`TS^{butter} = (2, 3, 6)` has the periods 2, 1, 3
+    and 0, so that butter is frequent at minSup = 3 but not periodic at maxPer = 2, whereas bread (periodicity 2), milk
+    (periodicity 2) and {bread, milk} (support 4, periodicity 2) are periodic-frequent.
 
-        mine()
-            Mining process will start from here
-        getPatterns()
-            Complete set of patterns will be retrieved with this function
-        save(oFile)
-            Complete set of periodic-frequent patterns will be loaded in to a output file
-        getPatternsAsDataFrame()
-            Complete set of periodic-frequent patterns will be loaded in to a dataframe
-        getMemoryUSS()
-            Total amount of USS memory consumed by the mining process will be retrieved from this function
-        getMemoryRSS()
-            Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        getRuntime()
-            Total amount of runtime taken by the mining process will be retrieved from this function
-        creatingItemSets(fileName)
-            Scans the dataset and stores in a list format
-        PeriodicFrequentOneItem()
-            Extracts the one-periodic-frequent patterns from database
-        updateDatabases()
-            Update the database by removing aperiodic items and sort the Database by item decreased support
-        buildTree()
-            After updating the Database, remaining items will be added into the tree by setting root node as null
-        convert()
-            to convert the user specified value
+    A float threshold is multiplied by the number of lines of the input. The items are ranked by descending support
+    and an item of rank :math:`r` is assigned to partition :math:`r \bmod p`, where :math:`p` is the number of
+    partitions of the input. The keys of :meth:`getPatterns` are the item identifiers (str of int) joined by a tab.
+    The algorithm needs PySpark and Java; when no SparkContext is active, one is started and stopped by
+    :meth:`mine`. The Python workers must be able to import PAMI. The reference describes the parallel mining of
+    partial periodic patterns, on which this implementation is modelled.
 
+    The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
-    **Methods to execute code on terminal**
-    ---------------------------------------------
-     .. code-block:: console
+    References
+    ----------
+    .. [1] C. Saideep, R. U. Kiran, K. Zettsu, C.-W. Wu, P. K. Reddy, M. Toyoda and M. Kitsuregawa, "Parallel
+       mining of partial periodic itemsets in big data," in *Proc. IEA/AIE*, LNCS, 2020, pp. 807-819.
+       https://doi.org/10.1007/978-3-030-55789-8_69
 
+    Examples
+    --------
+    >>> with open("temporalDatabase.txt", "w") as f:
+    ...     _ = f.write("1\t1\t2\n2\t1\t3\t2\n3\t1\t3\n4\t1\t2\t4\n6\t1\t3\t2\n")
+    >>> from PAMI.periodicFrequentPattern.basic.parallelPFPGrowth import parallelPFPGrowth
+    >>> miner = parallelPFPGrowth("temporalDatabase.txt", minSup=3, maxPer=2, numWorkers=1)
+    >>> miner.mine()  # doctest: +SKIP
+    >>> for pattern, value in sorted(miner.getPatterns().items()):  # doctest: +SKIP
+    ...     print(repr(pattern), value)
+    '1' [5, 2]
+    '2' [4, 2]
+    '2\t1' [4, 2]
 
-       Format:
+    The items 1, 2, 3 and 4 stand for bread, milk, butter and jam of the running example. :meth:`mine` prints
+    no message.
 
-       (.venv) $ python3 parallelPFPGrowth.py <inputFile> <outputFile> <minSup> <maxPer> <noWorker>
+    From a terminal (arguments in the order that the ``__main__`` block of the module reads them):
 
-       Example usage:
+    .. code-block:: console
 
-       (.venv) $ python3 parallelPFPGrowth.py sampleTDB.txt patterns.txt 0.3 0.4 5
-
-
-               .. note:: minSup will be considered in percentage of database transactions
-
-    **Importing this algorithm into a python program**
-    ---------------------------------------------------------
-    .. code-block:: python
-
-                from PAMI.periodicFrequentPattern.basic import parallelPFPGrowth as alg
-
-                obj = alg.parallelPFPGrowth(iFile, minSup, maxPer, numWorkers, sep='\t')
-
-                obj.mine()
-
-                periodicFrequentPatterns = obj.getPatterns()
-
-                print("Total number of Periodic Frequent Patterns:", len(periodicFrequentPatterns))
-
-                obj.save(oFile)
-
-                Df = obj.getPatternsAsDataFrame()
-
-                memUSS = obj.getMemoryUSS()
-
-                print("Total Memory in USS:", memUSS)
-
-                memRSS = obj.getMemoryRSS()
-
-                print("Total Memory in RSS", memRSS)
-
-                run = obj.getRuntime()
-
-                print("Total ExecutionTime in seconds:", run)
-
+       $ python -m PAMI.periodicFrequentPattern.basic.parallelPFPGrowth inputFile outputFile minSup maxPer numWorkers [sep]
     """
     __startTime = float()
     __endTime = float()
@@ -500,40 +365,55 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._maxPerInput = maxPer
 
     def func1(self, ps1, tid):
-        """
-        Add the tid to the list
+        """Append a timestamp to a list of timestamps.
 
-        :param ps1: list
-        :param tid: timestamp of a database
-        return: list
+        Parameters
+        ----------
+        ps1 : list of int
+            Timestamps collected so far.
+        tid : int
+            Timestamp to append.
 
+        Returns
+        -------
+        list of int
+            ``ps1`` with ``tid`` appended.
         """
         ps1.append(tid)
         return ps1
 
     def func2(self, ps1, ps2):
-        """
+        """Concatenate two lists of timestamps.
 
-        Concatenation of two lists
+        Parameters
+        ----------
+        ps1, ps2 : list of int
+            Timestamps of two partitions.
 
-        :param ps1: list.
-        :param ps2: list
-        return: list
-
+        Returns
+        -------
+        list of int
+            The concatenation of ``ps1`` and ``ps2``.
         """
 
         ps1 += ps2
         return ps1
 
     def func3(self, tids, endts):
-        """
-        Calculate the periodicity of a transaction
+        """Return the support of a pattern if it is periodic, and -1 otherwise.
 
-        :param tids: timestamps of a database
-        return: periodicity
-        :param endts: last timestamp
-        return: periodicity
+        Parameters
+        ----------
+        tids : iterable of int
+            Timestamps of the transactions that contain the pattern.
+        endts : int
+            Last timestamp of the database.
 
+        Returns
+        -------
+        int
+            The number of timestamps (the support) if every gap, from 0 to the first occurrence, between consecutive
+            occurrences, and from the last occurrence to ``endts``, is at most maxPer; -1 otherwise.
         """
         # print(tids)
         z = sorted(tids)
@@ -646,15 +526,26 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
 
     @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self):
-        """
-        Start the mining process
+        """Mine the complete set of periodic-frequent patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self.mine()
 
     def mine(self):
-        """
-        Start the mining process
+        """Mine the complete set of periodic-frequent patterns from the input database.
 
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         self.__startTime = _ab._time.time()
@@ -694,50 +585,62 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     Mine = mine
 
     def getMemoryUSS(self):
-        """Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self.__memoryUSS
 
     def getMemoryRSS(self):
-        """Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self.__memoryRSS
 
     def getRuntime(self):
-        """Calculating the total amount of runtime taken by the mining process
+        """Return the wall-clock time of the last mining run.
 
-
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self.__endTime - self.__startTime
 
     def getPatternsAsDataFrame(self):
-        """Storing final periodic-frequent patterns in a dataframe
+        """Return the periodic-frequent patterns as a data frame, one row per pattern.
 
-        :return: returning periodic-frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (str, the key of :meth:`getPatterns`) and ``Support``, ``Periodicity``:
+
+            * ``Support`` (int) -- number of transactions that contain the pattern
+            * ``Periodicity`` (int) -- largest period of the pattern
         """
 
         data = [[pattern, values[0], values[1]] for pattern, values in self._finalPatterns.items()]
         return _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
 
     def save(self, outFile, fileFormat="csv"):
-        """Complete set of periodic-frequent patterns will be loaded in to an output file
+        """Write the periodic-frequent patterns to a file.
 
-        :param outFile: name of the output file
-        :type outFile: csv file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if _storage.isRemote(outFile):
             # a file of HDFS or of an object store (s3a://, abfss://, gs://, ...): written here, then moved there
@@ -754,18 +657,17 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                 writer.write("%s \n" % s1)
 
     def getPatterns(self):
-        """ Function to send the set of periodic-frequent patterns after completion of the mining process
+        """Return the periodic-frequent patterns found by the last call of :meth:`mine`.
 
-        :return: returning periodic-frequent patterns
-
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the item identifiers of the pattern joined by a tab) to the list ``[support, periodicity]`` of the pattern (list of int).
         """
         return self._finalPatterns
 
     def printResults(self):
-        """
-        This function is used to print the results
-        """
+        """Print the number of periodic-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Periodic Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())

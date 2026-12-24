@@ -1,40 +1,7 @@
-# ADFPGrowth (Adaptive Distributed Frequent Pattern-growth, ADFP-growth) is a distributed (Apache Spark) implementation
-# of FP-growth that discovers all frequent patterns in a transactional database. It plans the work units (groups of
-# items or parts of the search space of one item) from cost and memory estimates before any tree is built: an
-# output-aware cost model with longest-processing-time-first distribution, heavy-item splitting, a pair scan with
-# pair-pruned records, FP-arrays computed before the conditional trees, memory-aware planning with re-planning of failed
-# units, and an FP-tree stored in three arrays. By default it chooses between two record paths from the record volume and
-# the memory limit of the Python worker: the RDD path, or the Arrow path on which the JVM shuffles and sorts the records
-# and passes them to Python as Arrow batches. Optional features of current Spark: SQL item scan, columnar scans on Arrow batches, adaptive query
-# execution, dynamic allocation, retry rounds on larger executors (stage-level scheduling) and work splitting at run time.
-# Requirements: pyspark, numpy, pandas, psutil, validators; pyarrow for the Arrow path and the columnar scans.
-#
-# **Importing this algorithm into a python program**
-#
-#             import PAMI.frequentPattern.pyspark.ADFPGrowth as alg
-#
-#             obj = alg.ADFPGrowth(iFile, minSup, numWorkers, sep='\t')
-#
-#             obj.mine()
-#
-#             frequentPatterns = obj.getPatterns()
-#
-#             print("Total number of Frequent Patterns:", len(frequentPatterns))
-#
-#             obj.save(oFile)                         # CSV (default)
-#
-#             obj.save(oFile, fileFormat='parquet')   # or tsv, txt, json, orc, avro, arrow, feather, rdd, pickle, xlsx
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             print(obj.getLoadStatistics())        # per-work-unit and per-partition load report
-#
-#             print("Total Memory in USS:", obj.getMemoryUSS())
-#
-#             print("Total Memory in RSS", obj.getMemoryRSS())
-#
-#             print("Total ExecutionTime in seconds:", obj.getRuntime())
-#
+"""ADFPGrowth: frequent pattern mining in transactional databases on Apache Spark.
+
+The algorithm is implemented by the class :class:`ADFPGrowth`.
+"""
 
 __copyright__ = """
 Copyright (C)  2026 Rage Uday Kiran
@@ -2487,148 +2454,247 @@ def _shipPackageModule(sc, moduleName, path):
     sc.addPyFile(archive)
 
 class ADFPGrowth(_frequentPatterns):
-    """
-    :Description:   ADFPGrowth (Adaptive Distributed Frequent Pattern-growth) is a distributed (Apache Spark) version of FP-growth for discovering frequent
-                    patterns in a transactional database, with cost-based load balancing and memory-aware planning.
+    r"""Frequent pattern mining with adaptive distributed FP-growth on Apache Spark (ADFPGrowth).
 
-                    1. Item scan: every partition counts its items; only (item, count) pairs are shuffled.
-                    2. Cost model: the mining cost of every frequent item is estimated from the size of its conditional
-                       pattern base and its pair potential (output-aware cost), optionally from a sample of the
-                       database, and optionally corrected by measured
-                       times (cost feedback from an earlier run, or pilot mining of a sample in the same run).
-                    3. Planning (driver):
-                         - item distribution to groups: 'lpt' (greedy cost balancing, default), 'contiguous'
-                           (cost-balanced rank ranges, fewer replicated records), 'graph' (co-occurrence-aware
-                           hypergraph partitioning) or 'modulo' (rank modulo G, as in parallel FP-growth);
-                         - heavy-item splitting: an item whose cost exceeds heavyFactor times the average group load
-                           gets its own conditional database partitioned again into sub-units;
-                         - scheduling: work units are packed onto Spark partitions with LPT (or plain hashing);
-                         - memory-aware planning: units whose input volume exceeds unitVolumeBudget are refined.
-                    4. Mining: each work unit builds a local FP-tree and mines its patterns by pattern growth. Units
-                       are independent, so no pattern is produced twice and no merge step is needed. Optionally,
-                       identical prefixes are merged with their counts before the shuffle (map-side aggregation), the
-                       patterns are written by the executors (outputDir), and units that run out of memory are
-                       re-planned with finer units without repeating their completed items.
+    ADFPGrowth (Adaptive Distributed Frequent Pattern-growth) discovers the complete set of frequent patterns in
+    a transactional database on an Apache Spark cluster with FP-growth [1]_. Like parallel FP-growth (PFP) [2]_
+    it divides the items into independent work units, each mined with a local FP-tree; unlike PFP, it plans the
+    units before any tree is built from an output-aware cost model and from memory estimates, prunes the records
+    sent to a unit with a scan of item pairs, and re-plans the units that run out of memory. It is a superset of
+    :class:`parallelFPGrowth`, with the optional features of current Spark (SQL item scan, Arrow batches,
+    adaptive execution, stage-level scheduling and work splitting at run time).
 
-    :Reference:     Jiawei Han, Jian Pei, Yiwen Yin: Mining Frequent Patterns without Candidate Generation.
-                    SIGMOD 2000: 1-12.
-                    Haoyuan Li, Yi Wang, Dong Zhang, Ming Zhang, Edward Y. Chang: PFP: Parallel FP-Growth for Query
-                    Recommendation. RecSys 2008: 107-114.
+    Parameters
+    ----------
+    iFile : str, os.PathLike, pandas.DataFrame, pyspark.sql.DataFrame or pyspark.RDD
+        Input transactional database. The format of a file is detected from its extension: text (.csv, .tsv, .txt,
+        .dat, also compressed, or a directory; one transaction per line, items separated by ``sep``), .parquet,
+        .orc, .json, .jsonl, .avro, .arrow / .feather, .xlsx and .rdd / .pickle. Local files, URLs and files of HDFS
+        and object stores (s3a://, abfss://, gs://, ...) are read. A pandas data frame (in the layouts of the other
+        PAMI miners, e.g. a column ``Transactions`` of lists), a Spark data frame or an RDD of transactions is
+        accepted as it is.
+    minSup : int, float or str
+        Minimum support (minSup). An int is a number of transactions, and a float is a proportion of the number of
+        transactions (multiplied by the number of transactions and not rounded). A str is read as a float if it
+        contains a decimal point and as an int otherwise.
+    numWorkers : int, default=1
+        Number of workers (cores): the default of ``numGroups`` and ``numPartitions``, and the number of local cores
+        when no Spark master is configured.
+    sep : str, default='\t'
+        Separator of the items in a line of a text file.
+    distribution : {'lpt', 'contiguous', 'graph', 'modulo'}, default='lpt'
+        Rule that assigns the items to groups: longest-processing-time-first (LPT) packing into groups of equal
+        estimated cost, cost-balanced rank ranges (fewer replicated records), co-occurrence-aware partitioning, or
+        rank modulo the number of groups.
+    numGroups : int or None, default=None
+        Number of item groups; None means ``numWorkers``. A larger value gives smaller work units.
+    heavyFactor : float or None, default=1.0
+        An item is split into sub-units when its estimated cost exceeds ``heavyFactor`` times the average cost of a
+        group; None or 0 turns splitting off.
+    maxSubSplits : int or None, default=None
+        Largest number of sub-units of a split item; None means 4 * ``numWorkers``.
+    costSampleFraction : float, default=1.0
+        Share of the transactions from which the costs of the items are estimated.
+    scheduling : {'lpt', 'hash'}, default='lpt'
+        Placement of the work units on the Spark partitions: LPT by a custom partitioner, or Spark's hash placement.
+    numPartitions : int or None, default=None
+        Number of Spark partitions of the mining stage; None means ``numWorkers``.
+    seed : int, default=42
+        Seed of the samples (cost model, pilot mining, graph distribution).
+    aggregatePrefixes : bool, default=False
+        If True, equal prefixes of a partition are merged into one weighted record before the shuffle.
+    costFeedback : dict, str or None, default=None
+        Measured seconds of the items of an earlier run: the dict returned by ``getItemTimes()``, or the name of the
+        JSON file written by ``saveItemTimes()``; they correct the cost model.
+    pilotFraction : float, default=0.0
+        Share of the transactions that is mined first to measure the items; 0 means no pilot run.
+    pilotBudget : float, default=1.0
+        Seconds that a work unit of the pilot run may use.
+    graphSample : int, default=20000
+        Number of transactions sampled for ``distribution='graph'``.
+    graphBalance : float, default=0.05
+        Share by which a group of ``distribution='graph'`` may exceed the average cost.
+    outputDir : str or None, default=None
+        Directory in which the executors write the patterns (one sub-directory per mining round, lines
+        ``item1<tab>item2:support``) instead of collecting them on the driver; :meth:`getPatterns` then reads them
+        back on request.
+    unitVolumeBudget : int, 'auto' or None, default='auto'
+        Largest input (prefix items plus counts) of a work unit; larger units are refined before mining. 'auto'
+        derives it from the memory limit of a Python worker (``spark.executor.pyspark.memory`` divided by the cores
+        of an executor) divided by ``bytesPerItem``, and means no limit when that setting is absent.
+    maxUnitNodes : int or None, default=None
+        Node budget of one work unit (tree and conditional trees). A unit that exceeds it, or that raises
+        MemoryError, stops; its completed items are kept and the remaining work is re-planned with finer units (at
+        most ``maxRetries`` rounds).
+    maxRetries : int, default=3
+        Largest number of re-planning rounds.
+    maxRefinements : int, default=8
+        Largest number of passes of memory-aware planning.
+    costModel : {'output_aware', 'cpb'}, default='output_aware'
+        Cost of an item: the volume of its conditional pattern base weighted by its pair potential, or the volume
+        only.
+    outputWeight : float, default=0.5
+        Weight of the normalised pair potential in the output-aware cost.
+    pairPruning : bool, default=True
+        Pair scan and pair-pruned work-unit records. One pass counts the supports of the pairs of frequent items
+        (exactly when the number of items squared is at most ``pairBuckets``, in hash buckets otherwise); a
+        transaction then sends to a work unit only the items that may be frequent together with an item of the unit.
+    fpArray : bool, default=True
+        Use FP-arrays in the mining kernel: the supports of the item pairs of a conditional pattern base are counted
+        before its tree is built, so that the tree holds only items with a frequent pair.
+    pairBuckets : int, default=4194304
+        Number of cells (2**22) of the pair scan.
+    maxPairItems : int, default=20000
+        Pair pruning is switched off when there are more frequent items (the neighbour masks need numItems**2 / 16
+        bytes on every executor).
+    arrayFactor : float, default=64.0
+        An FP-array is computed for a conditional pattern base only if its item pairs are at most ``arrayFactor``
+        times its items.
+    arrayMinWork : int, default=2000
+        An FP-array is computed only if the conditional pattern base has at least this many item pairs.
+    arrayMaxItems : int, default=2048
+        An FP-array is computed only if the conditional pattern base has at most this many items.
+    arrayProbe : int, default=256
+        A work unit stops computing FP-arrays once at least ``arrayProbe`` items have entered its arrays and more
+        than ``arrayKeepLimit`` of them remained.
+    arrayKeepLimit : float, default=0.75
+        See ``arrayProbe``.
+    pairPruneGain : float, default=0.2
+        The records are pruned only if pruning removes at least this share of the volume of the conditional pattern
+        bases; otherwise plain prefixes are sent.
+    timeout : float, bool or None, default=2700.0
+        Time limit of :meth:`mine` in seconds. When the run has not finished, its Spark jobs are cancelled and
+        TimeoutError is raised. False, None or 0 disables the limit, and True means 2700 seconds. The environment
+        variable ``PAMI_MINING_TIMEOUT`` is not read.
+    sqlItemScan : bool, default=False
+        Run the item scan in Spark SQL (whole-stage code generation, map-side combine).
+    arrowScans : bool, default=False
+        Columnar pair scan and cost pass on Arrow batches (``mapInArrow``); requires ``pyarrow``.
+    arrowShuffle : bool, default=False
+        Force the Arrow record path: the records are shuffled and sorted by the JVM and mined as Arrow batches; same
+        as ``recordPath='arrow'``.
+    adaptiveExecution : bool or None, default=None
+        Value of ``spark.sql.adaptive.enabled`` for the SQL parts; None keeps Spark's setting.
+    arrowBatchSize : int or None, default=None
+        Rows per Arrow batch (``spark.sql.execution.arrow.maxRecordsPerBatch``); None keeps Spark's.
+    arrowBatchCells : int, default=1048576
+        Largest number of prefix items per record batch sent to the JVM.
+    dynamicAllocation : bool, default=False
+        Dynamic allocation with shuffle tracking (only for a SparkContext that :meth:`mine` starts).
+    retryResources : dict or None, default=None
+        Resource profile of the retry rounds (stage-level scheduling), with the keys ``taskCpus`` and, with dynamic
+        allocation, ``cores``, ``memory``, ``memoryOverhead`` and ``pysparkMemory``; ignored in local mode.
+    escalation : {'stuck', 'first'}, default='stuck'
+        With a retry profile: 'stuck' refines the failed units and repeats them unchanged on larger executors only
+        when one cannot be refined; 'first' repeats them on larger executors first.
+    recordPath : {'auto', 'rdd', 'arrow'}, default='auto'
+        Record path of the mining stage. 'auto' chooses the Arrow path when the record volume per partition exceeds
+        ``arrowVolumeFactor`` times the unit budget, and the RDD path otherwise.
+    bytesPerItem : float, default=190.0
+        Bytes of Python memory per prefix item, used to derive the 'auto' ``unitVolumeBudget``.
+    arrowVolumeFactor : float, default=2.0
+        Threshold of the 'auto' record path, in units of the budget.
+    splitIdle : float or None, default=None
+        Work splitting at run time (None: off). Once this share of the partitions of a round has finished after *s*
+        seconds and others still run after max(``splitMinSeconds``, (1 + ``splitPatience``) * *s*) seconds, the
+        running units hand over their unmined conditional pattern bases, which are balanced with LPT and mined in a
+        further round.
+    splitPatience : float, default=0.25
+        See ``splitIdle``.
+    splitMinSeconds : float, default=1.5
+        See ``splitIdle``.
+    splitInterval : float, default=0.2
+        Seconds between two questions of a running partition to the driver.
+    memoryLimitMB : None
+        Not supported: the class does not derive from the PAMI mining-limit mixin, so that neither the constructor
+        nor :meth:`mine` accepts ``memoryLimitMB``. Bound the memory of the workers with ``maxUnitNodes`` or
+        ``unitVolumeBudget``.
 
-    :param  iFile: str, DataFrame or RDD :
-                   Input file, directory or URL. Its format is detected from the extension:
-                   .csv/.txt/.tsv/.dat (one transaction per line, "item1<sep>item2...", also compressed), .parquet,
-                   .orc, .json/.jsonl, .avro, .arrow/.feather/.ipc, .rdd/.pkl/.pickle (saveAsPickleFile output or a
-                   Python pickle) and .xlsx. Tabular formats hold an items column (a list, or a string of items
-                   separated by sep), an item column with a transaction id (one item per row), or several item
-                   columns. A pandas DataFrame, a Spark DataFrame or a PySpark RDD is also accepted.
-    :param  minSup: int or float or str : minimum support (int -> count, float -> proportion of the database size)
-    :param  numWorkers: int : number of cores/executors (used for local mode and for the default sizes below)
-    :param  sep: str : separator of the input file. Default is tab space.
-    :param  distribution: str : 'lpt' (default), 'contiguous', 'graph' (co-occurrence-aware) or 'modulo'
-    :param  numGroups: int : number of item groups (default numWorkers, i.e. one group per worker; a multiple such as
-                       4 * numWorkers over-decomposes)
-    :param  heavyFactor: float or None : split items whose cost exceeds heavyFactor * average group load
-                         (default 1.0; None disables splitting)
-    :param  maxSubSplits: int : maximum number of sub-units of one heavy item (default 4 * numWorkers)
-    :param  costSampleFraction: float : fraction of transactions used to estimate item costs (default 1.0)
-    :param  scheduling: str : 'lpt' (default) or 'hash' placement of work units onto Spark partitions
-    :param  numPartitions: int : number of Spark partitions for the mining stage (default numWorkers)
-    :param  seed: int : random seed for sampling
-    :param  aggregatePrefixes: bool : merge identical (work unit, prefix) records with their counts on the map side
-                       before the shuffle
-    :param  costFeedback: dict item -> seconds (or path of a JSON file with it), e.g. getItemTimes() of an earlier
-                          run on the same database, possibly with another minSup. The cost of a measured item becomes
-                          max(C(i), s * t(i)), where s rescales seconds to cost units (feedback-driven re-planning).
-    :param  pilotFraction: float : adaptive planning within one run. When > 0, a random sample of this fraction of the
-                          transactions is mined first (minSup scaled to the sample, at most pilotBudget seconds per
-                          work unit); the measured item times correct the costs as above.
-    :param  pilotBudget: float : time budget (seconds) of one pilot work unit
-    :param  graphSample: int : number of sampled transactions used by distribution='graph'
-    :param  graphBalance: float : distribution='graph' keeps every group's estimated load within (1+graphBalance)*C/G
-    :param  outputDir: str : when given, the executors write the patterns to this directory (one sub-directory per
-                       mining round, format item1<tab>item2:support) instead of collecting them on the driver;
-                       getPatterns() then reads them back on request
-    :param  unitVolumeBudget: int : memory-aware planning: units whose input volume (prefix items + counts) exceeds
-                       this budget are split until they fit (or cannot be split further)
-    :param  maxUnitNodes: int : node budget of one work unit (tree and conditional trees). A unit that exceeds it, or
-                       that raises MemoryError (e.g. under spark.executor.pyspark.memory), stops; its completed items
-                       are kept and the remaining work is re-planned with finer units (at most maxRetries rounds)
-    :param  maxRetries: int : maximum number of re-planning rounds after failures
-    :param  maxRefinements: int : maximum number of refinement passes of memory-aware planning
-    :param  costModel: str : 'output_aware' (default: conditional-pattern-base volume weighted by the pair potential)
-                       or 'cpb' (conditional-pattern-base volume only)
-    :param  outputWeight: float : weight of the normalised pair potential in the output-aware cost (default 0.5)
-    :param  pairPruning: bool : pair scan and pair-pruned work-unit records (default True). One pass counts the
-                       supports of the pairs of frequent items (exactly when numItems^2 <= pairBuckets, in pairBuckets
-                       hash buckets otherwise). A transaction then sends to a work unit only the items that may be
-                       frequent together with an item of the unit, the cost model is evaluated on these pruned
-                       prefixes, and all 1-patterns are reported from the item scan.
-    :param  timeout: float or bool : time limit of mine() in seconds (default 2700, i.e., 45 minutes). When the run has
-                       not finished after this time, its Spark jobs are cancelled and TimeoutError is raised.
-                       timeout=False (or None or 0) disables the limit.
-    :param  pairPruneGain: float : the records are pruned only if the pruning removes at least this fraction of the
-                       volume of the conditional pattern bases (default 0.2); otherwise plain prefixes are sent
-    :param  fpArray: bool : FP-arrays in the mining kernel (default True): the supports of the item pairs of a
-                       conditional pattern base are counted before its tree is built, so that the tree is built
-                       only from the items with a frequent pair (or not at all) and the extensions of an item are
-                       read from the array instead of being counted by walking the tree. With pairPruning and exact
-                       cells, the pair scan is the FP-array of the top level of every group unit.
-    :param  pairBuckets: int : number of cells of the pair scan (default 2^22)
-    :param  maxPairItems: int : pair pruning is switched off when there are more frequent items (the neighbour masks
-                       need numItems^2 / 16 bytes on every executor)
-    :param  arrayFactor, arrayMinWork, arrayMaxItems: an FP-array is computed for a conditional pattern base iff
-                       arrayMinWork <= (item pairs of its records) <= arrayFactor * (items of its records) and it
-                       has at most arrayMaxItems items
-    :param  arrayProbe, arrayKeepLimit: a work unit stops computing FP-arrays once at least arrayProbe items have
-                       entered its arrays and more than arrayKeepLimit of them remained (the arrays remove too little)
+    See Also
+    --------
+    parallelFPGrowth : Distributed FP-growth with the DPF-growth planning.
+    parallelECLAT : Distributed ECLAT.
+    PAMI.frequentPattern.basic.FPGrowth.FPGrowth : FP-growth on the CPU.
 
-    Features of current Spark (off by default except the volume-based choice of the record path, recordPath='auto';
-    without a Python memory limit the default run equals DFP-growth+):
-    :param  sqlItemScan: bool : stages 0 and 1 in Spark SQL. A text database is read, split, trimmed and
-                       deduplicated in the JVM, and one aggregation job (whole-stage code generation, map-side
-                       combine) counts the items and the transactions; other inputs are converted to a DataFrame.
-    :param  arrowScans: bool : columnar pair scan and cost pass. The transactions are ranked by a vectorised Arrow
-                       function (one hash lookup and one sort per record batch) and cached as a columnar DataFrame of
-                       rank arrays; the pair scan and the cost pass run with numpy on the buffers of its Arrow
-                       batches (mapInArrow), and their per-partition tables are returned with toArrow.
-    :param  arrowShuffle: bool : Arrow record path of stage 4. The records are produced by mapInArrow as Arrow
-                       batches, shuffled by repartition(P, token) onto exactly the partition of the LPT placement,
-                       sorted by (unit, prefix) by the JVM's external sorter, which spills to disk and delivers every
-                       unit already in the order of the sort-based tree construction, and mined by mapInArrow.
-    :param  adaptiveExecution: None (Spark's setting), True or False : spark.sql.adaptive.enabled for the SQL parts
-    :param  arrowBatchSize: int : rows per Arrow batch (spark.sql.execution.arrow.maxRecordsPerBatch), None: Spark's
-    :param  arrowBatchCells: int : at most this many prefix items per record batch sent to the JVM
-    :param  dynamicAllocation: bool : dynamic allocation with shuffle tracking (new SparkContext only)
-    :param  retryResources: dict or None : ResourceProfile of the retry rounds (stage-level scheduling), with the keys
-                       taskCpus and, with dynamic allocation, cores, memory, memoryOverhead and pysparkMemory of the
-                       new executors, e.g. {'cores': 4, 'taskCpus': 4, 'memory': '2g', 'pysparkMemory': '16g'}.
-                       Spark limits every Python worker to pysparkMemory / cores, even when taskCpus = cores lets
-                       one worker run: for a limit of m per unit, set pysparkMemory to cores * m. Ignored in local mode.
-    :param  escalation: 'stuck' (default) or 'first'. With a retry profile, 'stuck' refines the failed units as
-                       before and repeats them unchanged on the larger executors only when one of them cannot be
-                       refined; 'first' repeats the failed units unchanged on the larger executors first and refines
-                       them only if they fail again.
-    :param  splitIdle, splitPatience, splitMinSeconds, splitInterval: work splitting at run time (splitIdle=None:
-                       off). Once a share splitIdle of the partitions of a mining round has finished after s seconds
-                       and others still run after max(splitMinSeconds, (1 + splitPatience) * s) seconds, the running
-                       units hand over the conditional pattern bases (with more than four extensions) that they have
-                       not yet mined; these are balanced with LPT over all partitions and mined in a further round,
-                       which can split again. A running partition asks the driver every splitInterval seconds.
+    Notes
+    -----
+    Let :math:`I` be a set of items and let a transactional database :math:`TDB` be a list of transactions, each a
+    subset of :math:`I`. The support of a pattern :math:`X \subseteq I`, :math:`sup(X)`, is the number of transactions
+    that contain :math:`X`, and :math:`X` is a frequent pattern if :math:`sup(X) \geq minSup`. Since every subset of a
+    frequent pattern is frequent (the downward-closure property), a pattern with an infrequent subset is never
+    extended.
 
-    The original parallel FP-growth (PFP) behaviour is obtained with
-    distribution='modulo', heavyFactor=None, scheduling='hash'.
+    The run has five stages: (i) every partition counts its items and only (item, count) pairs are shuffled;
+    (ii) the mining cost of every frequent item is estimated from the size of its conditional pattern base and,
+    with ``costModel='output_aware'``, its pair potential, optionally on a sample and corrected by measured
+    times; (iii) the driver distributes the items to groups, splits heavy items into sub-units, places the
+    units on the partitions with LPT and refines the units whose input exceeds the volume budget, following
+    the planning of DPF-growth [3]_; (iv) every work unit builds a local FP-tree, stored in three arrays, and
+    mines its patterns by pattern growth, with FP-arrays that count the item pairs before a conditional tree is
+    built; (v) failed units are re-planned with finer units without repeating their completed items. The units
+    are independent, so that no pattern is produced twice. The behaviour of PFP is obtained with
+    ``distribution='modulo'``, ``heavyFactor=None`` and ``scheduling='hash'``.
 
-    **Execution from the terminal**
+    A float minSup is converted to the smallest integer count that reaches the proportion, computed exactly
+    from its decimal value (0.07 of 100000 transactions gives 7000).
 
-            Format:
-                      (.venv) $ python3 ADFPGrowth.py <inputFile> <outputFile> <minSup> <numWorkers> [sep] [outputFormat]
+    The keys of :meth:`getPatterns` are strings of the items joined by a tab, ordered from the least to the most
+    frequent item, and the values are int supports. The names ``DFPgrowthSparkFeatures`` and
+    ``FPGrowthSpark`` of the module are aliases of the class.
 
-            Example:
-                      (.venv) $ python3 ADFPGrowth.py sampleDB.txt patterns.csv 0.01 4
-                      (.venv) $ python3 ADFPGrowth.py sampleDB.parquet patterns.parquet 0.01 4 parquet
+    The class requires ``pyspark`` (and Java). When no SparkContext is running, :meth:`mine` starts one
+    in local mode, unless a master is configured (for example by ``spark-submit``). The Python of the Spark
+    workers (``PYSPARK_PYTHON``) must have the same version of PAMI installed as the driver; otherwise the
+    workers fail to unpickle the tasks. The SparkContext is not
+    stopped at the end of :meth:`mine`, and the class needs ``pyarrow`` for the Arrow path and the columnar
+    scans.
 
-            The input format is detected from the extension of inputFile; the output format is csv unless given.
+    .. figure:: /images/transactionalDatabaseExample.png
+       :width: 560px
+       :alt: The five transactions of the running example and their frequent patterns at minSup = 3
+
+       The running example of the frequent-pattern miners: five transactions and the frequent patterns at minSup = 3.
+
+    References
+    ----------
+    .. [1] J. Han, J. Pei and Y. Yin, "Mining frequent patterns without candidate generation," in *Proc. ACM
+       SIGMOD*, 2000, pp. 1-12. https://doi.org/10.1145/342009.335372
+    .. [2] H. Li, Y. Wang, D. Zhang, M. Zhang and E. Y. Chang, "PFP: parallel FP-growth for query
+       recommendation," in *Proc. ACM Conference on Recommender Systems (RecSys)*, 2008, pp. 107-114.
+       https://doi.org/10.1145/1454008.1454027
+    .. [3] R. Veena and R. Uday Kiran, "DPF-growth: Load-Balanced and Memory-Aware Distributed Mining of
+       Periodic-Frequent Patterns."
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({"Transactions": [
+    ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
+    ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
+    >>> import os, sys
+    >>> os.environ["PYSPARK_PYTHON"] = sys.executable  # doctest: +SKIP
+    >>> from PAMI.frequentPattern.pyspark.ADFPGrowth import ADFPGrowth  # doctest: +SKIP
+    >>> miner = ADFPGrowth(db, minSup=3, numWorkers=1)  # doctest: +SKIP
+    >>> miner.mine()  # doctest: +SKIP
+    Frequent patterns were generated successfully using ADFPGrowth algorithm
+    >>> for pattern, support in sorted(miner.getPatterns().items()):  # doctest: +SKIP
+    ...     print(tuple(pattern.split("\t")), support)
+    ('bread',) 5
+    ('butter',) 3
+    ('butter', 'bread') 3
+    ('milk',) 4
+    ('milk', 'bread') 4
+    >>> miner.getPatternsAsDataFrame().shape  # doctest: +SKIP
+    (5, 2)
+
+    From a terminal, the program reads ``inputFile``, mines it with ``minSup`` on ``numWorkers`` workers and writes the
+    patterns to ``outputFile``; the optional ``sep`` is the separator of the items and ``outputFormat`` one
+    of csv (default), tsv, txt, json, jsonl, parquet, orc, avro, arrow, feather, rdd, pickle or xlsx. The
+    program can also be started with ``spark-submit``.
+
+    .. code-block:: console
+
+       $ python -m PAMI.frequentPattern.pyspark.ADFPGrowth inputFile outputFile minSup numWorkers [sep] [outputFormat]
     """
 
     def __init__(self, iFile, minSup, numWorkers=1, sep='\t', distribution='lpt', numGroups=None,
@@ -2996,11 +3062,25 @@ class ADFPGrowth(_frequentPatterns):
 
     # ---------------------------------------------------------------- mining
     def startMine(self):
-        """Frequent pattern mining process will start from here"""
+        """Mine the complete set of frequent patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
+        """
         self.mine()
 
     def mine(self):
-        """Frequent pattern mining process will start from here"""
+        """Mine the complete set of frequent patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`. When no SparkContext is running, one is started (in local mode
+        with ``numWorkers`` cores unless a master is configured) and is not stopped afterwards.
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds; the Spark jobs of the run are then cancelled.
+        """
         import uuid as _uuid
         sc = self._getSparkContext()
         group = 'ADFPGrowth-%s' % _uuid.uuid4().hex
@@ -3695,39 +3775,62 @@ class ADFPGrowth(_frequentPatterns):
         return dict(self._itemTimes)
 
     def saveItemTimes(self, path):
+        """Write the measured mining time of every frequent item of the last run to a JSON file.
+
+        The file can be passed as ``costFeedback`` to a later run.
+
+        Parameters
+        ----------
+        path : str or os.PathLike
+            Name of the JSON file.
+        """
         import json as _json
         with open(path, 'w') as fh:
             _json.dump(self._itemTimes, fh)
 
     def getLoadStatistics(self):
-        """
-        :return: (summary dict, DataFrame with one row per work unit). The summary contains the replication factor
-                 (shuffled records / transactions), the partition imbalance (max / mean busy time of the Spark
-                 partitions of the mining stage), the split heavy items and the time of every stage.
+        """Return the load statistics of the last mining run.
+
+        Returns
+        -------
+        tuple of (dict, pandas.DataFrame)
+            A summary with the replication factor (shuffled records divided by transactions), the partition imbalance
+            (maximum divided by mean busy time of the Spark partitions of the mining stage), the split heavy items and
+            the time of every stage, and a data frame with one row per work unit.
         """
         return self._summary, self._unitStats
 
     def getNetworkStatistics(self):
-        """
-        Network load of the last run. Sizes are bytes (1 MB = 1e6 bytes), bandwidths bytes per second:
+        """Return the network load of the last mining run.
 
-          networkBytes               shuffleRemoteBytes + resultBytes + broadcastBytes; results and broadcasts count
-                                     only when executors run on other machines than the driver
-          averageBandwidth           networkBytes / runtime: a mean over the whole run, not the peak
-          shuffleRemoteBytes         shuffle data fetched from another machine
-          shuffleLocalBytes          shuffle data read on the same machine (no network traffic)
-          shuffleWriteBytes          shuffle data written by the map tasks
-          resultBytes                task results sent to the driver
-          broadcastBytes             broadcast variables x executors on other machines (upper estimate)
-          shuffleFetchWaitSeconds    time that the tasks waited for remote shuffle blocks, summed over all tasks
-          phases                     the shuffle and result values per phase, with its seconds and
-                                     averageShuffleBandwidth = shuffleRemoteBytes / seconds
-          driverHostSentBytes,       traffic of the network interfaces of the driver's machine during the run,
-          driverHostReceivedBytes    including that of all other processes; not part of networkBytes
-          executors, hosts, notes    executors and machines that ran tasks, and what could not be measured
+        Sizes are bytes (1 MB = 1e6 bytes) and bandwidths bytes per second. Reading the input file from a shared file
+        system is not counted. The method needs the Spark UI (on by default) and must be called after :meth:`mine` and
+        before the SparkContext is stopped. The keys of the result are::
 
-        Reading the input file from a shared file system is not counted. Needs the Spark UI (on by default). Call it
-        after mine() and before sc.stop().
+            networkBytes               shuffleRemoteBytes + resultBytes + broadcastBytes; results and broadcasts count
+                                       only when executors run on other machines than the driver
+            averageBandwidth           networkBytes / runtime: a mean over the whole run, not the peak
+            shuffleRemoteBytes         shuffle data fetched from another machine
+            shuffleLocalBytes          shuffle data read on the same machine (no network traffic)
+            shuffleWriteBytes          shuffle data written by the map tasks
+            resultBytes                task results sent to the driver
+            broadcastBytes             broadcast variables x executors on other machines (upper estimate)
+            shuffleFetchWaitSeconds    time that the tasks waited for remote shuffle blocks, summed over all tasks
+            phases                     the shuffle and result values per phase, with its seconds and
+                                       averageShuffleBandwidth = shuffleRemoteBytes / seconds
+            driverHostSentBytes,       traffic of the network interfaces of the driver's machine during the run,
+            driverHostReceivedBytes    including that of all other processes; not part of networkBytes
+            executors, hosts, notes    executors and machines that ran tasks, and what could not be measured
+
+        Returns
+        -------
+        dict
+            The statistics described above.
+
+        Raises
+        ------
+        RuntimeError
+            If :meth:`mine` has not been called.
         """
         if getattr(self, '_networkStatistics', None) is None:
             run = getattr(self, '_networkRun', None)
@@ -3738,24 +3841,35 @@ class ADFPGrowth(_frequentPatterns):
         return self._networkStatistics
 
     def getMemoryStatistics(self):
-        """
-        Memory of the whole algorithm in the last run (bytes), not only of the driver's Python process:
+        """Return the memory of the whole algorithm in the last mining run, in bytes.
 
-          driverPythonPeakRSS        peak RSS of the driver's Python process
-          driverProcessTreePeakRSS   peak of the summed RSS of the driver's process tree (its JVM and, in local and
-                                     local-cluster mode, every executor and Python worker), sampled every 100 ms: in
-                                     local mode the simultaneous peak of the whole algorithm
-          executors                  per executor id: peak jvmRSS, pythonRSS (all its Python workers), otherRSS,
-                                     totalRSS, jvmHeap and jvmOffHeap over the stages of this run
-          executorsPeakRSS           sum of the executors' totalRSS
-          driverJVMPeakRSS           peak RSS of the driver JVM when it runs no tasks (cluster modes)
-          totalPeakRSS               driverPythonPeakRSS + executorsPeakRSS (+ driverJVMPeakRSS): the memory of the
-                                     whole algorithm; with several executors an upper bound, since their peaks need
-                                     not coincide
-          stages, notes              number of stage attempts read, and remarks on what could not be measured
+        Unlike :meth:`getMemoryRSS`, the result covers the driver JVM, the executors and their Python workers. The
+        executor values come from Spark's REST API and need the Spark UI and, for the RSS values,
+        ``spark.executor.processTreeMetrics.enabled=true`` (set by default when this class creates the SparkContext).
+        The keys of the result are::
 
-        The executor values come from Spark's REST API and need the Spark UI and, for the RSS values,
-        spark.executor.processTreeMetrics.enabled=true (set by default when this class creates the SparkContext).
+            driverPythonPeakRSS        peak RSS of the driver's Python process
+            driverProcessTreePeakRSS   peak of the summed RSS of the driver's process tree (its JVM and, in local and
+                                       local-cluster mode, every executor and Python worker), sampled every 100 ms: in
+                                       local mode the simultaneous peak of the whole algorithm
+            executors                  per executor id: peak jvmRSS, pythonRSS (all its Python workers), otherRSS,
+                                       totalRSS, jvmHeap and jvmOffHeap over the stages of this run
+            executorsPeakRSS           sum of the executors' totalRSS
+            driverJVMPeakRSS           peak RSS of the driver JVM when it runs no tasks (cluster modes)
+            totalPeakRSS               driverPythonPeakRSS + executorsPeakRSS (+ driverJVMPeakRSS): the memory of the
+                                       whole algorithm; with several executors an upper bound, since their peaks need
+                                       not coincide
+            stages, notes              number of stage attempts read, and remarks on what could not be measured
+
+        Returns
+        -------
+        dict
+            The statistics described above.
+
+        Raises
+        ------
+        RuntimeError
+            If :meth:`mine` has not been called.
         """
         if getattr(self, '_memoryStatistics', None) is None:
             run = getattr(self, '_memoryRun', None)
@@ -3765,22 +3879,45 @@ class ADFPGrowth(_frequentPatterns):
         return self._memoryStatistics
 
     def getMemoryUSS(self):
-        """Total amount of USS memory (bytes) consumed by the driver process"""
+        """Return the unique set size (USS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
+        """
         return self._memoryUSS
 
     def getMemoryRSS(self):
-        """Total amount of RSS memory (bytes) consumed by the driver process"""
+        """Return the resident set size (RSS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
+        """
         return self._memoryRSS
 
     def getRuntime(self):
-        """Total runtime (seconds) of the mining process"""
+        """Return the wall-clock time of the last mining run.
+
+        Returns
+        -------
+        float
+            Runtime in seconds.
+        """
         return self._endTime - self._startTime
 
     def getPatterns(self):
-        """
-        :return: dict {pattern: support}; the items of a pattern are separated by a tab. With outputDir, the patterns
-                 are read back from the files written by the executors (only on request: this brings the whole output
-                 to the driver).
+        """Return the frequent patterns found by the last call of :meth:`mine`.
+
+        With ``outputDir``, the patterns are read back from the files written by the executors on the first call, which
+        brings the whole output to the driver.
+
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern joined by a tab) to the support of the pattern (int).
         """
         if self._outputDir and not self._patternsLoaded:
             sc = self._getSparkContext()
@@ -3792,32 +3929,39 @@ class ADFPGrowth(_frequentPatterns):
         return self._finalPatterns
 
     def getPatternsAsDataFrame(self):
-        """:return: DataFrame with the columns 'Patterns', 'Support'"""
+        """Return the frequent patterns as a data frame, one row per pattern.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern joined by ``sep``) and ``Support``:
+
+            * ``Support`` (int) -- number of transactions that contain the pattern
+        """
         data = [[k.replace('\t', ' '), v] for k, v in self.getPatterns().items()]
         return _pd.DataFrame(data, columns=['Patterns', 'Support'])
 
     def save(self, oFile, fileFormat='csv'):
-        """
-        Saves the patterns in the format chosen by the user (default 'csv'). Every format holds the columns Patterns
-        and Support:
+        """Write the frequent patterns to a file.
 
-          'csv'      comma-separated, with a header; the items of a pattern are separated by a space
-          'tsv'      as 'csv', tab-separated
-          'txt'      PAMI's text format, one pattern per line:  item1<tab>item2:support
-          'json'     JSON lines: {"Patterns": [items], "Support": s}
-          'parquet', 'orc', 'arrow' (Arrow IPC file), 'feather', 'avro'
-                     columnar formats; Patterns is a list of strings
-          'xlsx'     Excel worksheet (at most 1,048,575 patterns)
-          'pickle'   a Python pickle of the dict {pattern: support}
-          'rdd'      a directory written by RDD.saveAsPickleFile, elements ([items], support)
+        Every format holds the columns ``Patterns`` and ``Support``: ``'csv'`` (comma-separated with a header, the items
+        of a pattern separated by a space), ``'tsv'``, ``'txt'`` (one pattern per line, ``item1<tab>item2:support``),
+        ``'json'`` (JSON lines), the columnar formats ``'parquet'``, ``'orc'``, ``'arrow'``, ``'feather'`` and ``'avro'``,
+        ``'xlsx'``, ``'pickle'`` (a pickle of the dict) and ``'rdd'`` (a directory written by ``RDD.saveAsPickleFile``).
+        When the patterns were written to ``outputDir`` and not read back, csv, tsv, txt, json, parquet, orc and rdd are
+        written by the executors as a directory of part files.
 
-        When the patterns are held by the driver, a single file is written. When they were written to outputDir by
-        the executors and not read back, the formats that Spark writes natively (csv, tsv, txt, json, parquet, orc,
-        rdd) are written by the executors as a directory of part files, without collecting the patterns on the
-        driver; the other formats collect them first.
+        Parameters
+        ----------
+        oFile : str or os.PathLike
+            Name of the output file (or directory).
+        fileFormat : str, default='csv'
+            One of the formats above; the aliases jsonl, ndjson, text, ipc, pkl, xls, excel and parq are accepted.
 
-        :param oFile: name of the output file (or directory)
-        :param fileFormat: one of csv, tsv, txt, json, parquet, orc, avro, arrow, feather, rdd, pickle, xlsx
+        Raises
+        ------
+        ValueError
+            If the format is not supported.
         """
         fmt = str(fileFormat).lower().lstrip('.')
         fmt = {'jsonl': 'json', 'ndjson': 'json', 'text': 'txt', 'ipc': 'arrow', 'pkl': 'pickle',
@@ -3918,7 +4062,7 @@ class ADFPGrowth(_frequentPatterns):
             getattr(df.write, fmt)(oFile)
 
     def printResults(self):
-        """Prints the results of the execution"""
+        """Print the number of frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())

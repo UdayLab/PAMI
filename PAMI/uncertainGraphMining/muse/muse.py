@@ -1,10 +1,70 @@
+"""muse: frequent subgraph mining in uncertain graph databases.
 
+The algorithm is implemented by the class :class:`Muse`.
+"""
 
 from PAMI.uncertainGraphMining.muse import abstract as _ab
 from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
 class Muse(CandidatePatternsMixin, _ab._MUSE):
+    r"""Frequent subgraph mining in uncertain graph databases with the MUSE algorithm.
+
+    MUSE [1]_ mines frequent subgraphs from uncertain graphs, whose edges exist only with a probability. Under
+    the possible-world semantics the expected support of a subgraph cannot be computed efficiently, so MUSE
+    computes an interval :math:`[l, u]` around it with a guaranteed relative error :math:`\epsilon` and
+    confidence :math:`1 - \delta`, and reports a subgraph when the interval meets the threshold. Unlike the
+    other PAMI miners, the database is read by the constructor and the thresholds are given to :meth:`mine`.
+
+    Parameters
+    ----------
+    file_path : str or os.PathLike
+        Input uncertain graph database, read by the constructor. Every graph starts with a line ``t # <graph id>``,
+        followed by lines ``v <vertex id> <label>`` and ``e <vertex id> <vertex id> <label> <probability>``; labels
+        are integers and the fields are separated by single spaces.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+
+    See Also
+    --------
+    PAMI.subgraphMining.basic.gspan.GSpan : Frequent subgraphs of certain graphs.
+
+    Notes
+    -----
+    An uncertain graph assigns every edge :math:`e` an existence probability :math:`p(e)`; it implies
+    :math:`2^{|E|}` possible graphs, each with the product of :math:`p(e)` over its edges and of :math:`1 - p(e)` over the
+    missing edges. The expected support of a subgraph :math:`S` is the average, over the uncertain graphs of the
+    database, of the probability that a possible graph contains :math:`S`. MUSE reports :math:`S` if its approximate
+    interval satisfies :math:`l \geq (1 - \epsilon) \cdot minsup` and :math:`u \geq minsup`; for a graph with many
+    embeddings it estimates the probability with a Monte-Carlo method for DNF formulas, otherwise it uses the
+    embedding probabilities directly.
+
+    As implemented, the patterns are the pairs of vertices joined by an edge in the input graphs, identified by vertex
+    ids and returned as frozensets of ``(vertex id, Vertex)`` pairs, the extension step finds no larger pattern, and the
+    estimate is the same for every pattern of a database. The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`. The class has no ``getPatterns``,
+    ``getRuntime`` or memory methods; :meth:`mine` returns the set of patterns.
+
+    References
+    ----------
+    .. [1] Z. Zou, J. Li, H. Gao and S. Zhang, "Mining frequent subgraph patterns from uncertain graph data," *IEEE Transactions on Knowledge
+       and Data Engineering*, vol. 22, no. 9, pp. 1203-1218, 2010. https://doi.org/10.1109/TKDE.2010.80
+
+    Examples
+    --------
+    >>> _ = open("uncertainGraphs.txt", "w").write(
+    ...     "t # 0\nv 0 1\nv 1 2\ne 0 1 1 0.9\n"
+    ...     "t # 1\nv 0 1\nv 1 2\ne 0 1 1 0.8\n"
+    ...     "t # 2\nv 0 1\nv 1 3\ne 0 1 1 0.5\n")
+    >>> from PAMI.uncertainGraphMining.muse.muse import Muse
+    >>> miner = Muse("uncertainGraphs.txt")
+    >>> patterns = miner.mine(minsup=0.3, epsilon=0.1, delta=0.05)
+    >>> sorted(sorted((vertexId, vertex.getLabel()) for vertexId, vertex in pattern) for pattern in patterns)
+    [[(0, 1), (1, 2)], [(1, 2)]]
+    >>> miner.save("uncertainSubgraphs.txt")  # doctest: +SKIP
+    """
     def __init__(self, file_path):
         self.graphCount = None
         self.graphDatabase = self.readGraph(file_path)
@@ -12,6 +72,7 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
 
 
     def readGraph(self, path):
+        """Read an uncertain graph database from a file and return its list of uncertain graphs."""
         with open(path, 'r') as f:
             graphDatabase = []
             vMap = {}
@@ -215,6 +276,27 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
         return superpatterns
 
     def mine(self, minsup, epsilon, delta):
+        """Mine the complete set of frequent subgraphs from the input database.
+
+        Returns the set of patterns, a set of frozensets of ``(vertex id, Vertex)`` pairs, which is also written
+        by :meth:`save`. The patterns of earlier calls are kept.
+
+        Parameters
+        ----------
+        minsup : float
+            Minimum expected support (minsup), a proportion of the graphs.
+        epsilon : float
+            Relative error (epsilon) of the approximate expected support.
+        delta : float
+            Probability (delta) that the approximation exceeds its error bound.
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
+        """
         self._resetCandidatePatterns()
         T = self._generateInitialPatterns()
         while T:
@@ -237,6 +319,7 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
         return self.F
 
     def parseFrozenset(self, fset):
+        """Return the vertices (id to label) and the edges (pairs of ids) of a pattern."""
         vertices = {}
         edges = []
 
@@ -251,6 +334,13 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
 
         return vertices, edges
     def save(self, oFile):
+        """Write the frequent subgraphs to a file.
+
+        Parameters
+        ----------
+        oFile : str or os.PathLike
+            Name of the output file.
+        """
         with open(oFile, 'w') as f:
             for tid, fset in enumerate(self.F):
                 f.write(f"t # {tid}\n")

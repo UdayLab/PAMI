@@ -1,35 +1,7 @@
-# TubeP is one of the fastest algorithm to discover frequent patterns in an uncertain transactional database.
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#     from PAMI.uncertainFrequentPattern.basic import TubeP as alg
-#
-#     obj = alg.TubeP(iFile, minSup)
-#
-#     obj.startMine()
-#
-#     frequentPatterns = obj.getPatterns()
-#
-#     print("Total number of Frequent Patterns:", len(frequentPatterns))
-#
-#     obj.save(oFile)
-#
-#     Df = obj.getPatternsAsDataFrame()
-#
-#     memUSS = obj.getMemoryUSS()
-#
-#     print("Total Memory in USS:", memUSS)
-#
-#     memRSS = obj.getMemoryRSS()
-#
-#     print("Total Memory in RSS", memRSS)
-#
-#     run = obj.getRuntime()
-#
-#     print("Total ExecutionTime in seconds:", run)
-#
-#
+"""TubeP: frequent pattern mining in uncertain transactional databases.
+
+The algorithm is implemented by the class :class:`TubeP`.
+"""
 
 __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
@@ -343,118 +315,124 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
 class TubeP(CandidatePatternsMixin, _fp._frequentPatterns):
+    r"""Frequent pattern mining in uncertain transactional databases with the TubeP algorithm.
+
+    The two algorithms of [1]_, TubeP and TubeS, discover the complete set of frequent patterns in an uncertain
+    transactional database from a PUF-tree whose bounds are tightened for patterns of three or more items, so
+    that fewer candidates are generated than by PUF-growth. TubeP bounds the probability of a long pattern by a power of the largest existential
+    probability recorded at a node.
+
+    Parameters
+    ----------
+    iFile : str or os.PathLike
+        Input uncertain transactional database: the name or URL of a file. In a text file every line is one
+        transaction, ``item<sep>item...:probability<sep>probability...``: the items, a colon, and the existential
+        probabilities of the items in the same order, e.g. ``a\tb:0.9\t0.8``. The format of a file (csv, tsv, txt,
+        parquet, feather, json, jsonl or xlsx) is detected from its extension; any other extension is read as text.
+        A data frame is accepted by the signature but not read correctly by the current code (see Notes), so use a
+        file.
+    minSup : int or float
+        Minimum expected support (minSup). An int is an expected support, and a float is multiplied by the number of
+        transactions, so that a float in (0, 1) is a proportion of the database. A str with a decimal point is not
+        converted correctly by the current code.
+    sep : str, default='\t'
+        Separator of the items, and of the probabilities, in a line of a text file.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+
+    See Also
+    --------
+    TubeS : The same search with a bound from the second-largest probability.
+    PUFGrowth : PUF-tree with the cap bound only.
+
+    Notes
+    -----
+    Let :math:`I` be a set of items. An uncertain transactional database :math:`UDB` is a list of transactions,
+    in which every transaction :math:`t_k` gives each of its items :math:`i` an existential probability
+    :math:`p(i, t_k) \in (0, 1]`. Assuming that items occur independently, the probability that a pattern
+    :math:`X \subseteq I` occurs in :math:`t_k` is :math:`P(X, t_k) = \prod_{i \in X} p(i, t_k)`, and the expected
+    support of :math:`X` is
+
+    .. math::
+
+       expSup(X) = \sum_{t_k \in UDB,\ X \subseteq t_k} P(X, t_k).
+
+    :math:`X` is a frequent pattern if :math:`expSup(X) \geq minSup`. Since :math:`P(X \cup \{i\}, t_k) \leq P(X, t_k)`,
+    the expected support is anti-monotone, so that no superset of an infrequent pattern is frequent.
+
+    The running example of the uncertain miners has six transactions over the items a, b and c:
+
+    ====  ==========================
+     tid   items (probability)
+    ====  ==========================
+     1     a (0.9), b (0.8), c (0.6)
+     2     a (0.8), b (0.9)
+     3     a (0.7), b (0.9), c (0.8)
+     4     a (0.9), c (0.7)
+     5     b (0.8), c (0.9)
+     6     a (1.0), b (0.7)
+    ====  ==========================
+
+    The exact expected supports are :math:`expSup(a) = 4.3`, :math:`expSup(b) = 4.1`, :math:`expSup(c) = 3.0`,
+    :math:`expSup(ab) = 2.77`, :math:`expSup(bc) = 1.92`, :math:`expSup(ac) = 1.73` and :math:`expSup(abc) = 0.936`, so
+    that a, b, c and ab are frequent at minSup = 2.
+
+    The first scan computes the expected support of every item. The items whose expected support reaches minSup
+    are kept, and every transaction with at least two of them is sorted in descending order of expected support and
+    inserted into a prefix tree. A node of the tree accumulates, over the transactions that share its path, the cap
+    :math:`p(i, t_k) \cdot \max_{j < i} p(j, t_k)` of its item (the probability of the item times the largest
+    probability of an earlier item of the path), an upper bound of the probability of every pattern that ends at the
+    node. The patterns are grown from conditional trees as in FP-growth, and an item is extended only if the sum of
+    the bounds of its nodes reaches minSup. Since the bounds overestimate the expected support, every generated pattern
+    is a candidate: a final scan computes its exact expected support and keeps it if it reaches minSup.
+
+    For a pattern of length 1 or 2 the bound is the cap. For a pattern of length three or more, TubeP multiplies
+    :math:`k - 2` times the cap of a node at depth :math:`k` by the largest existential probability of the item
+    of the node, and extends the pattern only if the sum of these products reaches minSup. Node values are
+    rounded to two decimals. The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
+
+    The keys of :meth:`getPatterns` are the items of a pattern, each followed by a tab, in the order of the
+    conditional trees (suffix first). The data-frame and URL branches of the reader do not build the transactions, and a module-level store of candidates is not cleared between two calls of :meth:`mine` (patterns of an earlier database can reappear); these are recorded as known defects.
+
+    The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    References
+    ----------
+    .. [1] C. K.-S. Leung and R. K. MacKinnon, "Fast algorithms for frequent itemset mining from uncertain data," in *Proc. IEEE ICDM*,
+       2014, pp. 893-898. https://doi.org/10.1109/ICDM.2014.146
+
+    Examples
+    --------
+    >>> _ = open("uncertainDB.txt", "w").write(
+    ...     "a\tb\tc:0.9\t0.8\t0.6\na\tb:0.8\t0.9\na\tb\tc:0.7\t0.9\t0.8\n"
+    ...     "a\tc:0.9\t0.7\nb\tc:0.8\t0.9\na\tb:1.0\t0.7\n")
+    >>> from PAMI.uncertainFrequentPattern.basic.TubeP import TubeP
+    >>> miner = TubeP("uncertainDB.txt", minSup=2)
+    >>> miner.mine()
+    Uncertain Frequent patterns were generated successfully using TubeP algorithm
+    >>> for pattern, support in sorted(miner.getPatterns().items()):
+    ...     print(repr(pattern), round(support, 2))
+    'a\t' 4.3
+    'b\t' 4.1
+    'b\ta\t' 2.77
+    'c\t' 3.0
+
+    The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns`` and
+    ``Support``:
+
+    >>> miner.save("uncertainPatterns.txt")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (4, 2)
+
+    From a terminal, the program reads ``inputFile``, mines it with ``minSup`` and writes the patterns to ``outputFile``; the optional ``sep`` is the separator of the items:
+
+    .. code-block:: console
+
+       $ python -m PAMI.uncertainFrequentPattern.basic.TubeP inputFile outputFile minSup [sep]
     """
-    :Description: TubeP is one of the fastest algorithm to discover frequent patterns in a uncertain transactional database.
-
-    :Reference:
-        Carson Kai-Sang Leung and Richard Kyle MacKinnon. 2014. Fast Algorithms for Frequent Itemset Mining from Uncertain Data.
-        In Proceedings of the 2014 IEEE International Conference on Data Mining (ICDM '14). IEEE Computer Society, USA, 893–898. https://doi.org/10.1109/ICDM.2014.146
-
-    :Attributes:
-
-        iFile : file
-            Name of the Input file or path of the input file
-        oFile : file
-            Name of the output file or path of the output file
-        minSup : float or int or str
-            The user can specify minSup either in count or proportion of database size.
-            If the program detects the data type of minSup is integer, then it treats minSup is expressed in count.
-            Otherwise, it will be treated as float.
-            Example: minSup=10 will be treated as integer, while minSup=10.0 will be treated as float
-        sep : str
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
-            However, the users can override their default separator.
-        memoryUSS : float
-            To store the total amount of USS memory consumed by the program
-        memoryRSS : float
-            To store the total amount of RSS memory consumed by the program
-        startTime : float
-            To record the start time of the mining process
-        endTime : float
-            To record the completion time of the mining process
-        Database : list
-            To store the transactions of a database in list
-        mapSupport : Dictionary
-            To maintain the information of item and their frequency
-        lno : int
-            To represent the total no of transaction
-        tree : class
-            To represents the Tree class
-        itemSetCount : int
-            To represents the total no of patterns
-        finalPatterns : dict
-            To store the complete patterns
-    :Methods:
-
-        startMine()
-            Mining process will start from here
-        getPatterns()
-            Complete set of patterns will be retrieved with this function
-        save(oFile)
-            Complete set of frequent patterns will be loaded in to a output file
-        getPatternsAsDataFrame()
-            Complete set of frequent patterns will be loaded in to a dataframe
-        getMemoryUSS()
-            Total amount of USS memory consumed by the mining process will be retrieved from this function
-        getMemoryRSS()
-            Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        getRuntime()
-            Total amount of runtime taken by the mining process will be retrieved from this function
-        creatingItemSets(fileName)
-            Scans the dataset and stores in a list format
-        frequentOneItem()
-            Extracts the one-length frequent patterns from database
-        updateTransactions()
-            Update the transactions by removing non-frequent items and sort the Database by item decreased support
-        buildTree()
-            After updating the Database, remaining items will be added into the tree by setting root node as null
-        convert()
-            to convert the user specified value
-
-    **Methods to execute code on terminal**
-    --------------------------------------------
-            Format:
-                      >>> python3 TubeP.py <inputFile> <outputFile> <minSup>
-
-            Example:
-                      >>>  python3 TubeP.py sampleTDB.txt patterns.txt 3
-
-                    .. note:: minSup  will be considered in support count or frequency
-
-    **Importing this algorithm into a python program**
-    -----------------------------------------------------
-    .. code-block:: python
-
-            from PAMI.uncertainFrequentPattern.basic import TubeP as alg
-
-            obj = alg.TubeP(iFile, minSup)
-
-            obj.startMine()
-
-            frequentPatterns = obj.getPatterns()
-
-            print("Total number of Frequent Patterns:", len(frequentPatterns))
-
-            obj.save(oFile)
-
-            Df = obj.getPatternsAsDataFrame()
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-
-    **Credits:**
-    --------------
-             The complete program was written by  P.Likhitha  under the supervision of Professor Rage Uday Kiran.
-"""
     _startTime = float()
     _endTime = float()
     _minSup = str()
@@ -579,14 +557,7 @@ class TubeP(CandidatePatternsMixin, _fp._frequentPatterns):
         return list1
 
     def _Check(self, i, x) -> int:
-        """
-        To check the presence of item or pattern in transaction
-
-        :param x: it represents the pattern
-        :type x : list
-        :param i : represents the uncertain transactions
-        :type i : list
-        """
+        """To check the presence of item or pattern in transaction."""
         for m in x:
             k = 0
             for n in i:
@@ -646,12 +617,27 @@ class TubeP(CandidatePatternsMixin, _fp._frequentPatterns):
                 self._finalPatterns[sample] = y
 
     def startMine(self) -> None:
+        """Mine the complete set of frequent patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
+        """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self) -> None:
-        """
-        Main method where the patterns are mined by constructing tree and remove the false patterns by counting the original support of a patterns
+        """Mine the complete set of frequent patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         global _minSup
@@ -675,41 +661,47 @@ class TubeP(CandidatePatternsMixin, _fp._frequentPatterns):
         self._memoryRSS = process.memory_info().rss
 
     def getMemoryUSS(self) -> float:
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self) -> float:
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self._memoryRSS
 
     def getRuntime(self) -> float:
-        """
-        Calculating the total amount of runtime taken by the mining process
+        """Return the wall-clock time of the last mining run.
 
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self) -> pd.DataFrame:
-        """
-        Storing final frequent patterns in a dataframe
+        """Return the frequent patterns as a data frame, one row per pattern.
 
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern, each followed by a space) and ``Support``:
+
+            * ``Support`` (float) -- expected support of the pattern
         """
 
         dataframe = {}
@@ -720,13 +712,14 @@ class TubeP(CandidatePatternsMixin, _fp._frequentPatterns):
         return dataframe
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """
-        Complete set of frequent patterns will be loaded in to an output file
+        """Write the frequent patterns to a file.
 
-        :param outFile: name of the output file
-        :type outFile: file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -738,18 +731,17 @@ class TubeP(CandidatePatternsMixin, _fp._frequentPatterns):
             writer.write("%s \n" % s1)
 
     def getPatterns(self) -> dict:
-        """
-        Function to send the set of frequent patterns after completion of the mining process
+        """Return the frequent patterns found by the last call of :meth:`mine`.
 
-        :return: returning frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern, each followed by a tab) to the support of the pattern (float).
         """
         return self._finalPatterns
 
     def printResults(self) -> None:
-        """
-        This Function is used to print the results
-        """
+        """Print the number of frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of  Uncertain Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())

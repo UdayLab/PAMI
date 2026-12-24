@@ -1,38 +1,7 @@
-# CPPG algorithm discovers coverage patterns in a transactional database.
-#
-# **Importing this algorithm into a python program**
-# -------------------------------------------------------
-#
-#
-#             from PAMI.coveragePattern.basic import CPPG as alg
-#
-#             obj = alg.CPPG(iFile, minRF, minCS, maxOR)
-#
-#             obj.mine()
-#
-#             coveragePattern = obj.getPatterns()
-#
-#             print("Total number of coverage Patterns:", len(coveragePattern))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""CPPG: coverage pattern mining in transactional databases.
 
-
-
+The algorithm is implemented by the class :class:`CPPG`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -69,102 +38,104 @@ from PAMI import _databaseIO as _dbIO
 
 
 class CPPG(CandidatePatternsMixin, _ab._coveragePatterns):
-    """
+    r"""Coverage pattern mining with the coverage pattern projected growth (CPPG) algorithm.
 
-    :Description:  CPPG  algorithm discovers coverage patterns in a transactional database.
+    CPPG [1]_ discovers the complete set of coverage patterns in a transactional database by pattern growth. Instead of
+    the level-wise search of CMine, it grows each pattern from its projected database, which holds the transactions
+    that the pattern does not yet cover, restricted to the items ranked after its last item. The number of occurrences
+    of an item in the projected database is the gain in coverage of the extension, so that both the coverage support
+    and the overlap ratio of an extension are obtained without intersecting tid-sets.
 
-    :Reference:     Gowtham Srinivas, P.; Krishna Reddy, P.; Trinath, A. V.; Bhargav, S.; Uday Kiran, R. (2015).
-                    Mining coverage patterns from transactional databases. Journal of Intelligent Information Systems, 45(3), 423–439.
-                    https://link.springer.com/article/10.1007/s10844-014-0318-3
+    Parameters
+    ----------
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input transactional database: the name or URL of a file, or a data frame. The format of a file (csv, tsv,
+        txt, parquet, feather, json, jsonl or xlsx) is detected from its extension; any other extension is read as
+        text.
+    minRF : int, float or str
+        Minimum relative frequency (minRF) of an item: an item is a coverage item if the proportion of transactions
+        that contain it is at least minRF. The value is compared with a proportion in [0, 1] whatever its type, so
+        give a float; a str is converted to a float if it contains a decimal point and to an int otherwise.
+    minCS : int, float or str
+        Minimum coverage support (minCS): a pattern is reported if the proportion of transactions that contain at
+        least one of its items is at least minCS. As for minRF, the value is a proportion in [0, 1].
+    maxOR : int, float or str
+        Maximum overlap ratio (maxOR), a proportion in [0, 1]: a pattern is extended with an item only if at most
+        maxOR of the transactions of the item are already covered by the pattern.
+    sep : str, default='\t'
+        Separator of the items in a line of a text file, and of the items of a pattern in the output.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of coverage patterns
-    :param  oFile: str :
-                   Name of the output file to store complete set of coverage patterns
-    :param  minRF: str:
-                   Controls the minimum number of transactions in which every item must appear in a database.
-    :param  minCS: str:
-                   Controls the minimum number of transactions in which at least one time within a pattern must appear in a database.
-    :param  maxOR: str:
-                   Controls the maximum number of transactions in which any two items within a pattern can reappear.
+    See Also
+    --------
+    CMine : Level-wise search over bit-vector tid-sets.
+    cuCMine : CMine on a CUDA GPU.
 
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    Notes
+    -----
+    Let :math:`I` be a set of items and let a transactional database :math:`TDB` be a list of transactions, each a
+    subset of :math:`I`. Let :math:`T^{i}` be the set of transactions that contain an item :math:`i`. The relative
+    frequency of :math:`i` is :math:`RF(i) = |T^{i}| / |TDB|`, and :math:`i` is a coverage item if
+    :math:`RF(i) \geq minRF`. For a pattern :math:`X = \{i_1, \ldots, i_k\}` whose items are sorted by decreasing
+    :math:`|T^{i}|`, the coverage set is :math:`CSet(X) = T^{i_1} \cup \cdots \cup T^{i_k}`, the coverage support is
+    :math:`CS(X) = |CSet(X)| / |TDB|`, and the overlap ratio is
 
+    .. math::
 
-    :Attributes:
+       OR(X) = \frac{|CSet(\{i_1, \ldots, i_{k-1}\}) \cap T^{i_k}|}{|T^{i_k}|}.
 
-        startTime : float
-          To record the start time of the mining process
+    :math:`X` is a coverage pattern if all its items are coverage items, :math:`CS(X) \geq minCS` and
+    :math:`OR(X) \leq maxOR`. The overlap ratio satisfies the sorted closure property: if a sorted pattern violates
+    maxOR, so does every sorted pattern that extends it, whereas the coverage support only grows with more items.
+    Hence maxOR prunes the search and minCS decides only which visited patterns are reported.
 
-        endTime : float
-          To record the completion time of the mining process
+    The items are ranked by decreasing support and every transaction is reduced to its coverage items in rank order;
+    identical projected transactions are stored once with their number of occurrences. For an extension of a pattern
+    :math:`X` with an item :math:`i`, the gain :math:`g` is the number of transactions of the projected database of
+    :math:`X` that contain :math:`i`, so that :math:`|CSet(X \cup \{i\})| = |CSet(X)| + g` and the overlap is
+    :math:`|T^{i}| - g`. Unlike the other coverage miners, the keys of :meth:`getPatterns` join the items with a
+    space. :meth:`mine` raises an exception if a threshold exceeds the number of transactions.
 
-        finalPatterns : dict
-          Storing the complete set of patterns in a dictionary variable
+    The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
-        memoryUSS : float
-          To store the total amount of USS memory consumed by the program
+    References
+    ----------
+    .. [1] P. G. Srinivas, P. K. Reddy, A. V. Trinath, S. Bhargav and R. U. Kiran, "Mining coverage patterns from transactional
+       databases," *Journal of Intelligent Information Systems*, vol. 45, no. 3, pp. 423-439, 2015.
+       https://doi.org/10.1007/s10844-014-0318-3
 
-        memoryRSS : float
-          To store the total amount of RSS memory consumed by the program
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({"Transactions": [
+    ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
+    ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
+    >>> from PAMI.coveragePattern.basic.CPPG import CPPG
+    >>> miner = CPPG(db, minRF=0.2, minCS=0.8, maxOR=0.5)
+    >>> miner.mine()
+    Coverage patterns were generated successfully using CPPG algorithm
+    >>> for pattern, support in sorted(miner.getPatterns().items()):
+    ...     print(pattern.split(" "), support)
+    ['bread'] 5
+    ['butter', 'jam'] 4
+    ['milk'] 4
 
-        Database : list
-          To store the transactions of a database in list
+    On the running example, bread covers all five transactions; milk and butter overlap too much with each other and
+    with bread, but butter and jam share no transaction, so that {butter, jam} covers four of the five transactions.
 
+    >>> miner.getPatternsAsDataFrame().shape
+    (3, 2)
 
-    **Methods to execute code on terminal**
-    -------------------------------------------
+    From a terminal, the program reads ``inputFile``, mines it with ``minRF``, ``minCS`` and ``maxOR`` and writes the
+    patterns to ``outputFile``; the optional ``sep`` is the separator of the items:
 
     .. code-block:: console
 
-      Format:
-
-      (.venv) $ python3 CPPG.py <inputFile> <outputFile> <minRF> <minCS> <maxOR> <'\t'>
-
-      Example Usage:
-
-      (.venv) $ python3 CPPG.py sampleTDB.txt patterns.txt 0.4 0.7 0.5 ','
-
-    .. note:: minSup will be considered in percentage of database transactions
-
-
-    **Importing this algorithm into a python program**
-    --------------------------------------------------
-
-    .. code-block:: python
-
-            from PAMI.coveragePattern.basic import CPPG as alg
-
-            obj = alg.CPPG(iFile, minRF, minCS, maxOR)
-
-            obj.mine()
-
-            coveragePattern = obj.getPatterns()
-
-            print("Total number of coverage Patterns:", len(coveragePattern))
-
-            obj.save(oFile)
-
-            Df = obj.getPatternsAsDataFrame()
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-
-
-    **Credits:**
-    -------------------------
-             The complete program was written by P.Likhitha  under the supervision of Professor Rage Uday Kiran.
-
+       $ python -m PAMI.coveragePattern.basic.CPPG inputFile outputFile minRF minCS maxOR [sep]
     """
     _startTime = float()
     _endTime = float()
@@ -346,13 +317,27 @@ class CPPG(CandidatePatternsMixin, _ab._coveragePatterns):
 
     @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
     def startMine(self) -> None:
-        """ Mining process will start from this function
+        """Mine the complete set of coverage patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self) -> None:
-        """ Mining process will start from this function
+        """Mine the complete set of coverage patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
 
         #global _minSup, _maxPer, _lno
@@ -400,37 +385,47 @@ class CPPG(CandidatePatternsMixin, _ab._coveragePatterns):
         print("Coverage patterns were generated successfully using CPPG algorithm ")
 
     def getMemoryUSS(self) -> float:
-        """Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self) -> float:
-        """Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self._memoryRSS
 
     def getRuntime(self) -> float:
-        """Calculating the total amount of runtime taken by the mining process
+        """Return the wall-clock time of the last mining run.
 
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self) -> pd.DataFrame:
-        """Storing final periodic-frequent patterns in a dataframe
+        """Return the coverage patterns as a data frame, one row per pattern.
 
-        :return: returning periodic-frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Support``:
+
+            * ``Support`` (int) -- number of transactions that contain at least one item of the pattern
         """
 
         dataFrame = {}
@@ -441,12 +436,14 @@ class CPPG(CandidatePatternsMixin, _ab._coveragePatterns):
         return dataFrame
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """Complete set of periodic-frequent patterns will be loaded in to an output file
+        """Write the coverage patterns to a file.
 
-        :param outFile: name of the outputfile
-        :type outFile: file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -458,17 +455,17 @@ class CPPG(CandidatePatternsMixin, _ab._coveragePatterns):
             writer.write("%s \n" % s1)
 
     def getPatterns(self) -> Dict[str, int]:
-        """ Function to send the set of periodic-frequent patterns after completion of the mining process
+        """Return the coverage patterns found by the last call of :meth:`mine`.
 
-        :return: returning periodic-frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern joined by a space) to the number of transactions covered by the pattern, i.e., :math:`|CSet(X)|` (int).
         """
         return self._finalPatterns
 
     def printResults(self) -> None:
-        """
-           Function used to print the result
-        """
+        """Print the number of coverage patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Coverage Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())

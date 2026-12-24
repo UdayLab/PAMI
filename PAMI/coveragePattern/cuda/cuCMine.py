@@ -1,36 +1,7 @@
-# cuCMine is a GPU accelerated algorithm to discover the coverage patterns in transactional databases.
-#
-# **Importing this algorithm into a python program**
-# ----------------------------------------------------
-#
-#
-#             from PAMI.coveragePattern.cuda import cuCMine as alg
-#
-#             obj = alg.cuCMine(iFile, minRF, minCS, maxOR, seperator)
-#
-#             obj.mine()
-#
-#             coveragePattern = obj.getPatterns()
-#
-#             print("Total number of coverage Patterns:", len(coveragePattern))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""cuCMine: coverage pattern mining in transactional databases.
 
+The algorithm is implemented by the class :class:`cuCMine`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -61,88 +32,102 @@ from PAMI import _databaseIO as _dbIO
 
 
 class cuCMine(CandidatePatternsMixin, _ab._coveragePatterns):
-    """
-    About this algorithm
-    ====================
+    r"""Coverage pattern mining with CMine on a CUDA GPU (cuCMine).
 
-    :Description:  cuCMine is a GPU accelerated version of CMine. Every coverage item is stored as a
-                   bitset over the transactions of the database. The search is carried out level by
-                   level instead of depth first, so that every extension of the current frontier is
-                   evaluated in parallel on the GPU. Each candidate is handled by one thread block
-                   that folds the bitwise AND of a prefix and an item into a population count.
+    cuCMine discovers the coverage patterns of CMine [1]_ in a transactional database on a graphics processing unit.
+    Every coverage item is stored as a row of a bit matrix over the transactions, and the search runs level by level
+    (breadth-first) instead of depth-first, so that all extensions of the current frontier are evaluated in parallel.
+    Each candidate is handled by one thread block that folds the bitwise AND of the coverage set of the prefix and the
+    bit vector of the item into a population count.
 
-                   The union cardinality is never counted directly. Because
+    Parameters
+    ----------
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input transactional database: the name or URL of a file, or a data frame. The format of a file (csv, tsv,
+        txt, parquet, feather, json, jsonl or xlsx) is detected from its extension; any other extension is read as
+        text.
+    minRF : int, float or str
+        Minimum relative frequency (minRF) of an item: an item is a coverage item if the proportion of transactions
+        that contain it is at least minRF. The value is compared with a proportion in [0, 1] whatever its type, so
+        give a float; a str is converted to a float if it contains a decimal point and to an int otherwise.
+    minCS : int, float or str
+        Minimum coverage support (minCS): a pattern is reported if the proportion of transactions that contain at
+        least one of its items is at least minCS. As for minRF, the value is a proportion in [0, 1].
+    maxOR : int, float or str
+        Maximum overlap ratio (maxOR), a proportion in [0, 1]: a pattern is extended with an item only if at most
+        maxOR of the transactions of the item are already covered by the pattern.
+    sep : str, default='\t'
+        Separator of the items in a line of a text file, and of the items of a pattern in the output.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-                        |A union B| = |A| + |B| - |A intersection B|
+    See Also
+    --------
+    CMine : The same search on the CPU, depth-first.
+    CPPG : Pattern growth over projected databases.
 
-                   the coverage support of an extension is obtained from the overlap count that the
-                   pruning test already needs, so one population count per candidate is enough.
+    Notes
+    -----
+    Let :math:`I` be a set of items and let a transactional database :math:`TDB` be a list of transactions, each a
+    subset of :math:`I`. Let :math:`T^{i}` be the set of transactions that contain an item :math:`i`. The relative
+    frequency of :math:`i` is :math:`RF(i) = |T^{i}| / |TDB|`, and :math:`i` is a coverage item if
+    :math:`RF(i) \geq minRF`. For a pattern :math:`X = \{i_1, \ldots, i_k\}` whose items are sorted by decreasing
+    :math:`|T^{i}|`, the coverage set is :math:`CSet(X) = T^{i_1} \cup \cdots \cup T^{i_k}`, the coverage support is
+    :math:`CS(X) = |CSet(X)| / |TDB|`, and the overlap ratio is
 
-    :Reference:    Bhargav Sripada, Polepalli Krishna Reddy, Rage Uday Kiran:
-                   Coverage patterns for efficient banner advertisement placement. WWW (Companion Volume) 2011: 131-132
-                   __https://dl.acm.org/doi/10.1145/1963192.1963259
+    .. math::
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of coverage patterns
-    :param  oFile: str :
-                   Name of the output file to store complete set of coverage patterns
-    :param  minRF: str:
-                   Controls the minimum number of transactions in which every item must appear in a database.
-    :param  minCS: str:
-                   Controls the minimum number of transactions in which at least one time within a pattern must appear in a database.
-    :param  maxOR: str:
-                   Controls the maximum number of transactions in which any two items within a pattern can reappear.
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default separator is tab space.
+       OR(X) = \frac{|CSet(\{i_1, \ldots, i_{k-1}\}) \cap T^{i_k}|}{|T^{i_k}|}.
 
-    :Attributes:
+    :math:`X` is a coverage pattern if all its items are coverage items, :math:`CS(X) \geq minCS` and
+    :math:`OR(X) \leq maxOR`. The overlap ratio satisfies the sorted closure property: if a sorted pattern violates
+    maxOR, so does every sorted pattern that extends it, whereas the coverage support only grows with more items.
+    Hence maxOR prunes the search and minCS decides only which visited patterns are reported.
 
-        memoryUSS : float
-            To store the total amount of USS memory consumed by the program
-        memoryRSS : float
-            To store the total amount of RSS memory consumed by the program
-        startTime : float
-            To record the start time of the mining process
-        endTime : float
-            To record the completion time of the mining process
-        Database : list
-            To store the transactions of a database in list
+    The union is never counted directly: since :math:`|A \cup B| = |A| + |B| - |A \cap B|`, the coverage of an
+    extension follows from the overlap count that the pruning test needs, so one population count per candidate
+    suffices. Candidates are processed in chunks of :math:`2^{20}`. A data frame is read from its ``Transactions``
+    column, whose cells must be lists of items. Unlike CMine, every coverage item is reported as a pattern of length
+    one whatever its coverage support, so the output of the example below contains ``butter`` and ``jam``.
 
-    Execution methods
-    =================
+    The program requires an NVIDIA GPU with CUDA and the package ``cupy``; it compiles its kernels with NVRTC when the
+    module is imported. The output below was derived from the code, not from a run, since the examples are skipped
+    when no GPU is available.
 
-    **Terminal command**
+    The program was written by Mithun Thangaraj under the supervision of Professor Rage Uday Kiran.
+
+    References
+    ----------
+    .. [1] B. Sripada, P. K. Reddy and R. U. Kiran, "Coverage patterns for efficient banner advertisement placement," in *Proc. 20th International Conference Companion on World Wide Web (WWW)*, 2011,
+       pp. 131-132. https://doi.org/10.1145/1963192.1963259
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({"Transactions": [
+    ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
+    ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
+    >>> from PAMI.coveragePattern.cuda.cuCMine import cuCMine  # doctest: +SKIP
+    >>> miner = cuCMine(db, minRF=0.2, minCS=0.8, maxOR=0.5)  # doctest: +SKIP
+    >>> miner.mine()  # doctest: +SKIP
+    Coverage patterns were generated successfully using cuCMine algorithm
+    >>> for pattern, support in sorted(miner.getPatterns().items()):  # doctest: +SKIP
+    ...     print(pattern.split("\t"), support)
+    ['bread'] 5
+    ['butter'] 3
+    ['butter', 'jam'] 4
+    ['jam'] 1
+    ['milk'] 4
+
+    From a terminal, the program reads ``inputFile``, mines it with ``minRF``, ``minCS`` and ``maxOR`` and writes the
+    patterns to ``outputFile``; the optional ``sep`` is the separator of the items:
 
     .. code-block:: console
 
-      Format:
-
-      (.venv) $ python3 cuCMine.py <inputFile> <outputFile> <minRF> <minCS> <maxOR> <separator>
-
-      Example Usage:
-
-      (.venv) $ python3 cuCMine.py sampleTDB.txt patterns.txt 0.4 0.7 0.5 ','
-
-    **Calling from a python program**
-
-    .. code-block:: python
-
-            from PAMI.coveragePattern.cuda import cuCMine as alg
-
-            obj = alg.cuCMine(iFile, minRF, minCS, maxOR, seperator)
-
-            obj.mine()
-
-            coveragePattern = obj.getPatterns()
-
-            print("Total number of coverage Patterns:", len(coveragePattern))
-
-            obj.save(oFile)
-
-    Credits
-    =======
-
-             The complete program was written by Mithun Thangaraj under the supervision of Professor Rage Uday Kiran.
+       $ python -m PAMI.coveragePattern.cuda.cuCMine inputFile outputFile minRF minCS maxOR [sep]
     """
 
     _startTime = float()
@@ -390,12 +375,28 @@ extern "C" __global__ void unionBits(
 
     @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self) -> None:
-        """ Main method to start """
+        """Mine the complete set of coverage patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
+        """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self) -> None:
-        """ Main method to start """
+        """Mine the complete set of coverage patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
+        """
 
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
@@ -445,38 +446,44 @@ extern "C" __global__ void unionBits(
         return value
 
     def getMemoryUSS(self) -> float:
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
         return self._memoryUSS
 
     def getMemoryRSS(self) -> float:
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
         return self._memoryRSS
 
     def getRuntime(self) -> float:
-        """
-        Calculating the total amount of runtime taken by the mining process
+        """Return the wall-clock time of the last mining run.
 
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self) -> _ab._pd.DataFrame:
-        """
-        Storing final coverage patterns in a dataframe
+        """Return the coverage patterns as a data frame, one row per pattern.
 
-        :return: returning coverage patterns in a dataframe
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Support``:
+
+            * ``Support`` (int) -- number of transactions that contain at least one item of the pattern
         """
         dataFrame = {}
         data = []
@@ -486,14 +493,14 @@ extern "C" __global__ void unionBits(
         return dataFrame
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """
-        Complete set of coverage patterns will be loaded in to an output file
+        """Write the coverage patterns to a file.
 
-        :param outFile: name of the output file
-        :type outFile: file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
-        :return: None
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -505,18 +512,17 @@ extern "C" __global__ void unionBits(
             writer.write("%s \n" % patternsAndSupport)
 
     def getPatterns(self) -> Dict[str, int]:
-        """
-        Function to send the set of coverage patterns after completion of the mining process
+        """Return the coverage patterns found by the last call of :meth:`mine`.
 
-        :return: returning coverage patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern joined by a tab character) to the number of transactions covered by the pattern, i.e., :math:`|CSet(X)|` (int).
         """
         return self._finalPatterns
 
     def printResults(self) -> None:
-        """
-        This function is used to print the result
-        """
+        """Print the number of coverage patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Coverage Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())

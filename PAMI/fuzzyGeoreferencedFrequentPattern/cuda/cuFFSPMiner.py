@@ -1,38 +1,7 @@
-# cuFFSPMiner is a fundamental algorithm to discover fuzzy geo-referenced (spatial) frequent patterns in a quantitative transactional database using CUDA. This program employs the downward closure property, restricted to spatial neighbours, to reduce the search space effectively. This algorithm employs breadth-first search technique to find the complete set of fuzzy spatial frequent patterns in a quantitative transactional database.
-#
-#
-# **Importing this algorithm into a python program**
-# ----------------------------------------------------
-#
-#             import PAMI.fuzzyGeoreferencedFrequentPattern.cuda.cuFFSPMiner as alg
-#
-#             obj = alg.cuFFSPMiner(iFile, nFile, minSup)
-#
-#             obj.mine()
-#
-#             fuzzySpatialFrequentPatterns = obj.getPatterns()
-#
-#             print("Total number of fuzzy spatial frequent patterns:", len(fuzzySpatialFrequentPatterns))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""cuFFSPMiner: fuzzy frequent spatial pattern mining in fuzzy geo-referenced databases on a GPU.
 
-
-
+The algorithm is implemented by the class :class:`cuFFSPMiner`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -61,99 +30,117 @@ from PAMI import _databaseIO as _dbIO
 
 
 class cuFFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
-    """
-    :Description: cuFFSPMiner is a fundamental algorithm to discover fuzzy spatial frequent patterns using Cuda in a quantitative transactional database. This program employs the downward closure property, restricted to spatial neighbours, to reduce the search space effectively. This algorithm employs breadth-first search technique to find the complete set of fuzzy spatial frequent patterns in a quantitative transactional database.
+    r"""Fuzzy frequent spatial pattern mining on a GPU with the cuFFSPMiner algorithm.
 
-    :Reference:   P. Veena, B. S. Chithra, R. U. Kiran, S. Agarwal and K. Zettsu, "Discovering Fuzzy Frequent
-                  Spatial Patterns in Large Quantitative Spatiotemporal databases," 2021 IEEE International Conference on Fuzzy Systems
-                  (FUZZ-IEEE), 2021, pp. 1-8, doi: 10.1109/FUZZ45933.2021.9494594.
+    cuFFSPMiner discovers fuzzy frequent spatial patterns [1]_ with a breadth-first (level-wise) search on a GPU. Two
+    patterns of a level are joined only if they differ in one fuzzy item and the new item is a neighbour of all the
+    items of the pattern; the fuzzy supports of the candidates are computed by a CUDA kernel as the sum of the
+    element-wise minimum of two degree vectors.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of fuzzy spatial frequent patterns
-    :param  nFile: str :
-                   Name of the neighbourhood file that contains the spatial neighbours of each item
-    :param  oFile: str :
-                   Name of the output file to store complete set of fuzzy spatial frequent patterns
-    :param  minSup: int or float or str :
-                   The user can specify minSup either in count or proportion of database size. If the program detects the data type of minSup is integer, then it treats minSup is expressed in count. Otherwise, it will be treated as float.
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default separator is tab space. However, the users can override their default separator.
+    Parameters
+    ----------
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input fuzzy geo-referenced transactional database, whose membership degrees are given: the name or URL of a
+        file, or a data frame. Each line of a text file is one transaction, written as ``labels:degrees``: the fuzzy
+        items (labels ``item.region``, such as ``milk.L``) separated by ``sep``, a colon, and their membership
+        degrees in the same order, separated by ``sep``. A data frame has the columns ``Transactions`` (lists of
+        labels) and ``fuzzyValues`` (lists of degrees).
+    nFile : str, os.PathLike or pandas.DataFrame
+        Neighbourhood of the items: the name or URL of a text file, or a data frame. Each line of a file is
+        ``item<sep>neighbour<sep>neighbour...``, where the items are the base items without the region (``a``, not
+        ``a.L``); a data frame has the columns ``items`` and ``Neighbours`` (lists of base items). An item is never
+        its own neighbour.
+    minSup : int, float or str
+        Minimum fuzzy support (minSup), a sum of membership degrees. An int is used as it is, and a float is
+        multiplied by the number of transactions. A str is read as a float (and multiplied) if it contains a decimal
+        point and as an int otherwise.
+    sep : str, default='\t'
+        Separator of the labels and of the degrees in a line of a text file.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :Attributes:
+    See Also
+    --------
+    FFSPMiner : Depth-first CPU version.
+    cuFGPFPMiner : GPU fuzzy geo-referenced periodic-frequent patterns.
 
-        startTime : float
-          To record the start time of the mining process
+    Notes
+    -----
+    Let :math:`I` be a set of items, each of which is described by a set of fuzzy regions (linguistic terms, such as L,
+    M and H for low, middle and high). A fuzzy item :math:`i.R` is an item together with one of its regions. In a fuzzy
+    database :math:`FDB` every transaction :math:`T` assigns a membership degree :math:`\mu_{i.R}(T) \in (0, 1]` to each
+    of its fuzzy items. A pattern :math:`X` is a set of fuzzy items; it occurs in :math:`T` if all its fuzzy items occur
+    in :math:`T`, and its degree in :math:`T` is the minimum of their degrees (the minimum t-norm), :math:`\mu_X(T) =
+    \min_{i.R \in X} \mu_{i.R}(T)`. The fuzzy support of :math:`X` is the sum of its degrees over the transactions in
+    which it occurs,
 
-        endTime : float
-          To record the completion time of the mining process
+    .. math:: fsup(X) = \sum_{T \in FDB,\; X \subseteq T} \mu_X(T).
 
-        finalPatterns : dict
-          Storing the complete set of patterns in a dictionary variable
+    Since :math:`\mu_{X \cup Y}(T) \leq \mu_X(T)`, the fuzzy support is anti-monotone: no superset of a pattern whose
+    fuzzy support is below minSup can reach minSup.
 
-        memoryUSS : float
-          To store the total amount of USS memory consumed by the program
+    Two items are neighbours if one is listed in the neighbourhood of the other. The patterns are grown in the order of
+    the search, and a fuzzy item is appended to a pattern only if its item (the label without the region) is in the
+    neighbourhood of every item already in the pattern; with a symmetric neighbourhood every two items of a pattern are
+    neighbours. Since an item is not its own neighbour, a pattern never contains two regions of one item. Patterns of
+    one fuzzy item need no neighbour. The neighbourhood is looked up with the first character of a label instead of its
+    item (see the bugs report), so that the neighbourhood is applied correctly only when every item name is a single
+    character.
 
-        memoryRSS : float
-          To store the total amount of RSS memory consumed by the program
+    Every label is a fuzzy item of its own (no region is removed). The fuzzy items that reach minSup form the first
+    level; at each level all candidates are evaluated in one kernel launch, and those that reach minSup form the next
+    level. The keys of :meth:`getPatterns` are sorted tuples.
 
-        Database : list
-          To store the transactions of a database in list
+    The class needs an NVIDIA GPU and the package ``cupy``; it uses device 0. Without ``cupy`` the module cannot be
+    imported, so that the example below is not run by the tests. Its output was produced with a CPU stand-in for the
+    CUDA kernels.
 
+    The module imports ``PAMI.fuzzyGeoreferencedFrequentPattern.cuda.abstract``, which does not exist in PAMI, so that
+    it cannot be imported even with ``cupy`` installed; it is documented from its source.
 
+    The program was written by Mithun Thangaraj under the supervision of Professor Rage Uday Kiran.
 
-    **Methods to execute code on terminal**
-    ----------------------------------------------------
+    References
+    ----------
+    .. [1] P. Veena, B. S. Chithra, R. U. Kiran, S. Agarwal and K. Zettsu, "Discovering fuzzy frequent spatial patterns
+       in large quantitative spatiotemporal databases," in *Proc. IEEE International Conference on Fuzzy Systems
+       (FUZZ-IEEE)*, 2021, pp. 1-8. https://doi.org/10.1109/FUZZ45933.2021.9494594
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({
+    ...     "Transactions": [["a.L", "a.M", "b.M", "b.H", "c.L"],
+    ...                      ["a.L", "a.M", "b.M", "b.H", "c.L", "c.M"],
+    ...                      ["a.L", "a.M", "c.L", "c.M"],
+    ...                      ["b.M", "b.H", "c.L"],
+    ...                      ["a.L", "a.M", "b.M", "c.L", "c.M"]],
+    ...     "fuzzyValues": [[0.8, 0.2, 0.6, 0.4, 1.0],
+    ...                     [0.6, 0.4, 0.2, 0.8, 0.4, 0.6],
+    ...                     [0.8, 0.2, 0.6, 0.4],
+    ...                     [0.4, 0.6, 1.0],
+    ...                     [0.4, 0.6, 1.0, 0.8, 0.2]]})
+    >>> neighbours = pd.DataFrame({"items": ["a", "b", "c"],
+    ...                            "Neighbours": [["b"], ["a", "c"], ["b"]]})
+    >>> from PAMI.fuzzyGeoreferencedFrequentPattern.cuda.cuFFSPMiner import cuFFSPMiner  # doctest: +SKIP
+    >>> miner = cuFFSPMiner(db, neighbours, minSup=2)  # doctest: +SKIP
+    >>> miner.mine()  # doctest: +SKIP
+    Fuzzy spatial frequent patterns were generated successfully using cuFFSPMiner algorithm
+    >>> for pattern, support in sorted(miner.getPatterns().items()):  # doctest: +SKIP
+    ...     print(pattern, round(support, 2))
+    ('a.L',) 2.6
+    ('b.M',) 2.2
+    ('b.M', 'c.L') 2.0
+    ('c.L',) 3.8
+
+    From a terminal, the program reads ``inputFile``, mines it and writes the patterns to ``outputFile``:
 
     .. code-block:: console
 
-      Format:
-
-      (.venv) $ python3 cuFFSPMiner.py <inputFile> <outputFile> <neighbourFile> <minSup>
-
-      Example Usage:
-
-      (.venv) $ python3 cuFFSPMiner.py sampleDB.txt patterns.txt neighbours.txt 10.0
-
-    .. note:: minSup will be considered in percentage of database transactions
-
-
-    **Importing this algorithm into a python program**
-    ----------------------------------------------------
-
-    .. code-block:: python
-
-             import PAMI.fuzzyGeoreferencedFrequentPattern.cuda.cuFFSPMiner as alg
-
-             obj = alg.cuFFSPMiner(iFile, nFile, minSup)
-
-             obj.mine()
-
-             fuzzySpatialFrequentPatterns = obj.getPatterns()
-
-             print("Total number of fuzzy spatial frequent patterns:", len(fuzzySpatialFrequentPatterns))
-
-             obj.save(oFile)
-
-             Df = obj.getPatternsAsDataFrame()
-
-             memUSS = obj.getMemoryUSS()
-
-             print("Total Memory in USS:", memUSS)
-
-             memRSS = obj.getMemoryRSS()
-
-             print("Total Memory in RSS", memRSS)
-
-             run = obj.getRuntime()
-
-             print("Total ExecutionTime in seconds:", run)
-
-
-    **Credits:**
-    -------------
-
-             The complete program was written by Mithun Thangaraj under the supervision of Professor Rage Uday Kiran.
-
+       $ python -m PAMI.fuzzyGeoreferencedFrequentPattern.cuda.cuFFSPMiner inputFile outputFile neighbourFile minSup [sep]
     """
 
     _minSup = float()
@@ -309,11 +296,7 @@ class cuFFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         return value
 
     def arraysAndItems(self):
-        """
-        Builds the fuzzy value array of every `item.region` label, computes its support, and
-        returns the arrays of the labels that satisfy minSup together with each label's own
-        spatial neighbourhood (used to restrict candidate joins to spatially co-located items).
-        """
+        """Build the degree vector of every fuzzy item and return those of the items that reach minSup."""
         ArraysAndItems = {}
 
         for i in range(self._dbLen):
@@ -339,15 +322,27 @@ class cuFFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
 
     @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self):
-        """
-        Fuzzy spatial frequent pattern mining process will start from here
+        """Mine the complete set of fuzzy frequent spatial patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self):
-        """
-        Fuzzy spatial frequent pattern mining process will start from here
+        """Mine the complete set of fuzzy frequent spatial patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         _ab._cp.cuda.Device(0).use()
@@ -428,37 +423,47 @@ class cuFFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         print("Fuzzy spatial frequent patterns were generated successfully using cuFFSPMiner algorithm ")
 
     def getMemoryUSS(self):
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        """Return the unique set size (USS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self):
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        """Return the resident set size (RSS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self._memoryRSS
 
     def getRuntime(self):
-        """
-        Calculating the total amount of runtime taken by the mining process
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        """Return the wall-clock time of the last mining run.
+
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self):
-        """
-        Storing final fuzzy spatial frequent patterns in a dataframe
-        :return: returning fuzzy spatial frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+        """Return the fuzzy frequent spatial patterns as a data frame, one row per pattern.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the first characters of the labels of the pattern joined by a tab (see the bugs report)) and ``Support``:
+
+            * ``Support`` (float) -- fuzzy support of the pattern
         """
 
         dataFrame = {}
@@ -469,12 +474,14 @@ class cuFFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         return dataFrame
 
     def save(self, outFile, fileFormat="csv"):
-        """
-        Complete set of fuzzy spatial frequent patterns will be loaded in to an output file
-        :param outFile: name of the output file
-        :type outFile: csvfile
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        """Write the fuzzy frequent spatial patterns to a file.
+
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -486,17 +493,17 @@ class cuFFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
             writer.write("%s \n" % s1)
 
     def getPatterns(self):
-        """
-        Function to send the set of fuzzy spatial frequent patterns after completion of the mining process
-        :return: returning fuzzy spatial frequent patterns
-        :rtype: dict
+        """Return the fuzzy frequent spatial patterns found by the last call of :meth:`mine`.
+
+        Returns
+        -------
+        dict
+            Maps each pattern (tuple of str, the labels of the fuzzy items of the pattern, sorted) to the support of the pattern (float).
         """
         return self._finalPatterns
 
     def printResults(self):
-        """
-        This function is used to print results
-        """
+        """Print the number of fuzzy frequent spatial patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Fuzzy Spatial Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())

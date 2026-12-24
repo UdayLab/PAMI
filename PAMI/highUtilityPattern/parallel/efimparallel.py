@@ -1,37 +1,7 @@
-# EFIM is one of the fastest algorithm to mine High Utility ItemSets from transactional databases.
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#
-#             from PAMI.highUtilityPattern.parallel import efimparallel as alg
-#
-#             obj=alg.efimparallel("input.txt",35)
-#
-#             obj.mine()
-#
-#             highUtilityPattern = obj.getPatterns()
-#
-#             print("Total number of Spatial Frequent Patterns:", len(highUtilityPattern))
-#
-#             obj.save("output")
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""efimParallel: high utility pattern mining in transactional utility databases.
 
-
-
-
+The algorithm is implemented by the class :class:`efimParallel`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -67,70 +37,117 @@ from PAMI import _databaseIO as _dbIO
 
 
 class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
-    """
-    :Description:   EFIM is one of the fastest algorithm to mine High Utility ItemSets from transactional databases.
-    
-    :Reference:     Zida, S., Fournier-Viger, P., Lin, J.CW. et al. EFIM: a fast and memory efficient algorithm for
-                     high-utility itemset mining. Knowl Inf Syst 51, 595–625 (2017). https://doi.org/10.1007/s10115-016-0986-0
+    r"""High utility pattern mining with a parallel, level-wise variant of EFIM.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of High Utility patterns
-    :param  oFile: str :
-                   Name of the output file to store complete set of High Utility patterns
-    :param minUtil: int :
-                   The user given minUtil value.
-    :param maxMemory: int
-                   Maximum memory used by this program for running
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    efimParallel discovers the complete set of high utility itemsets (HUIs) in a transactional utility database
+    with the projections and the upper bounds of EFIM [1]_ (local utility and subtree utility), but explores the
+    search space level by level instead of depth-first. All extensions of one level are independent, so that
+    they can be computed by several worker processes.
 
+    Parameters
+    ----------
+    iFile : str or os.PathLike
+        Input utility database: the name of a file. Each line of a text file is one transaction of the form
+        ``items:transactionUtility:utilities``, in which ``items`` and ``utilities`` are lists separated by ``sep``
+        and ``transactionUtility`` is the sum of the utilities of the transaction, e.g. ``bread milk:5:3 2`` for
+        ``sep=' '``. Files in the parquet, feather, json, jsonl and xlsx formats are converted to lines of this
+        form, and the format is detected from the extension.
+    minUtil : int or float
+        Minimum utility (minUtil), compared with the sum of the utilities of a pattern; it is used as given, so that
+        it must be a number.
+    sep : str, default='\t'
+        Separator of the items and of the utilities in a line of the input files.
+    threads : int, default=1
+        Number of worker processes. With more than one, the projections of every level of the search are computed in
+        parallel with ``joblib``.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :Attributes:
+    See Also
+    --------
+    EFIM : The sequential, depth-first EFIM.
+    GPUEFIM : EFIM on a CUDA GPU.
 
-        inputFile (str):
-            The input file path.
-        minUtil (int):
-            The minimum utility threshold.
-        sep (str):
-            The separator used in the input file.
-        threads (int):
-            The number of threads to use.
-        Patterns (dict):
-            A dictionary containing the discovered patterns.
-        rename (dict):
-            A dictionary containing the mapping between the item IDs and their names.
-        runtime (float):
-            The runtime of the algorithm in seconds.
-        memoryRSS (int):
-            The Resident Set Size (RSS) memory usage of the algorithm in bytes.
-        memoryUSS (int):
-            The Unique Set Size (USS) memory usage of the algorithm in bytes.
+    Notes
+    -----
+    Let :math:`I` be a set of items and let a utility database :math:`UDB` be a list of transactions. Every
+    transaction :math:`T \subseteq I` stores, for each item :math:`i \in T`, a positive utility :math:`u(i, T)`, such as
+    the quantity of the item multiplied by its unit price. The utility of an itemset :math:`X \subseteq T` in :math:`T`
+    is :math:`u(X, T) = \sum_{i \in X} u(i, T)`, and the utility of :math:`X` in the database is
+    :math:`u(X) = \sum_{T \in UDB,\, X \subseteq T} u(X, T)`. The transaction utility of :math:`T` is
+    :math:`tu(T) = \sum_{i \in T} u(i, T)`, and the transaction-weighted utility (TWU) of :math:`X` is
+    :math:`TWU(X) = \sum_{T \in UDB,\, X \subseteq T} tu(T)`. An itemset :math:`X` is a high utility itemset (HUI) if
+    :math:`u(X) \geq minUtil`, where minUtil is the user-specified minimum utility. Utility is neither monotone nor
+    anti-monotone, so that a superset of a low-utility itemset may be a HUI. However,
+    :math:`u(Y) \leq TWU(Y) \leq TWU(X)` for every :math:`Y \supseteq X`, which implies that no superset of an itemset
+    whose TWU is below minUtil is a HUI (the transaction-weighted downward-closure property).
 
-    :Methods:
+    The database is read once to compute the TWU of every item. Items whose TWU is below minUtil are removed, the
+    remaining items are renamed in descending order of TWU, and transactions with the same items are merged by summing
+    their utilities. The search follows EFIM: projecting the database on an itemset :math:`\alpha \cup \{z\}` yields its
+    utility, the local utility of every remaining item (secondary items, kept if at least minUtil) and its subtree
+    utility (primary items, used for the next extensions if at least minUtil). The search is level-wise: all
+    projections of one level are computed before the next level, which allows them to run in parallel. The module
+    requires the package ``joblib``, which is not a declared dependency of PAMI.
 
-        read_file():
-            Read the input file and return the filtered transactions, primary items, and secondary items.
-        binarySearch(arr, item):
-            Perform a binary search on the given array to find the given item.
-        project(beta, file_data, secondary):
-            Project the given beta itemset on the given database.
-        search(collections):
-            Search for high utility itemsets in the given collections.
-        mine():
-            Start the EFIM algorithm.
-        save(outputFile):
-            Save the patterns discovered by the algorithm to an output file.
-        getPatterns():
-            Get the patterns discovered by the algorithm.
-        getRuntime():
-            Get the runtime of the algorithm.
-        getMemoryRSS():
-            Get the Resident Set Size (RSS) memory usage of the algorithm.
-        getMemoryUSS():
-            Get the Unique Set Size (USS) memory usage of the algorithm.
-        printResults():
-            Print the results of the algorithm.
+    In this module :meth:`getPatternsAsDataFrame` and :meth:`save` read an attribute that :meth:`mine` does not fill, so
+    that they return an empty data frame and write an empty file; use :meth:`getPatterns` instead, or the class of
+    :mod:`PAMI.highUtilityPattern.basic.efimParallel`.
 
+    The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
+    whose unit prices are 1, 2, 4 and 5:
+
+    ===  ===================================  =====
+    TID  items with their utilities           tu(T)
+    ===  ===================================  =====
+    1    bread (3), milk (2)                  5
+    2    bread (1), butter (8), milk (4)      13
+    3    bread (2), butter (4)                6
+    4    bread (1), milk (2), jam (10)        13
+    5    bread (2), butter (4), milk (6)      12
+    ===  ===================================  =====
+
+    For example, :math:`u(\{bread, milk\}) = 5 + 5 + 3 + 8 = 21` and
+    :math:`TWU(\{bread, milk\}) = 5 + 13 + 13 + 12 = 43`. At minUtil = 20 the HUIs are {bread, milk} (21),
+    {bread, butter} (21), {butter, milk} (22) and {bread, butter, milk} (25). No single item is a HUI, since the largest
+    utility of an item is :math:`u(\{butter\}) = 16`, which shows that utility is not anti-monotone.
+
+    References
+    ----------
+    .. [1] S. Zida, P. Fournier-Viger, J. C.-W. Lin, C.-W. Wu and V. S. Tseng, "EFIM: a fast and memory efficient
+       algorithm for high-utility itemset mining," *Knowledge and Information Systems*, vol. 51, no. 2,
+       pp. 595-625, 2017. https://doi.org/10.1007/s10115-016-0986-0
+
+    Examples
+    --------
+    >>> rows = ["bread milk:5:3 2", "bread butter milk:13:1 8 4", "bread butter:6:2 4",
+    ...         "bread milk jam:13:1 2 10", "bread butter milk:12:2 4 6"]
+    >>> with open("utilityDatabase.txt", "w") as f:
+    ...     _ = f.write("\n".join(rows) + "\n")
+    >>> from PAMI.highUtilityPattern.parallel.efimparallel import efimParallel
+    >>> miner = efimParallel("utilityDatabase.txt", minUtil=20, sep=" ", threads=1)
+    >>> miner.mine()
+    >>> for pattern, utility in sorted(miner.getPatterns().items()):
+    ...     print(repr(pattern), repr(utility))
+    'butter\tbread' 21
+    'butter\tmilk' 22
+    'butter\tmilk\tbread' 25
+    'milk\tbread' 21
+
+    :meth:`mine` prints no message. The data frame of this module is empty (see Notes):
+
+    >>> miner.getPatternsAsDataFrame().shape
+    (0, 2)
+
+    From a terminal, the program reads ``inputFile``, mines it with the integer ``minUtil`` and writes
+    the patterns to ``outputFile``; the optional ``sep`` is the separator of the items:
+
+    .. code-block:: console
+
+       $ python -m PAMI.highUtilityPattern.parallel.efimparallel inputFile outputFile minUtil [sep]
     """
 
     def __init__(self, iFile, minUtil, sep="\t", threads=1):
@@ -395,16 +412,28 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
 
     @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
     def startMine(self):
-        """
-        Start the EFIM algorithm.
+        """Mine the complete set of high utility patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
 
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self):
-        """
-        Start the EFIM algorithm.
+        """Mine the complete set of high utility patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
 
         self._resetCandidatePatterns()
@@ -425,12 +454,14 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
         self.runtime = end - self.start
 
     def save(self, outFile, fileFormat="csv"):
-        """
-        Complete set of frequent patterns will be loaded in to an output file
-        :param outFile: name of the output file
-        :type outFile: csv file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        """Write the high utility patterns to a file.
+
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -442,10 +473,14 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
             writer.write("%s \n" % patternsAndSupport)
     
     def getPatternsAsDataFrame(self):
-        """
-        Storing final patterns in a dataframe
-        :return: returning patterns in a dataframe
-        :rtype: pd.DataFrame
+        """Return the high utility patterns as a data frame, one row per pattern.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Utility``:
+
+            * ``Utility`` (int) -- utility of the pattern
         """
         dataFrame = {}
         data = []
@@ -456,50 +491,48 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
         return dataFrame
 
     def getPatterns(self):
-        """
-        Get the patterns discovered by the algorithm.
+        """Return the high utility patterns found by the last call of :meth:`mine`.
 
-        :return: A dictionary containing the discovered patterns.
-
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern joined by a tab character) to the utility of the pattern (int).
         """
         return self.Patterns
 
     def getRuntime(self):
-        """
-        Get the runtime of the algorithm.
+        """Return the wall-clock time of the last mining run.
 
-        :return: The runtime in seconds.
-
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
         return self.runtime
 
     def getMemoryRSS(self):
-        """
-        Get the Resident Set Size (RSS) memory usage of the algorithm.
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: The RSS memory usage in bytes.
-
-        :rtype: int
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
         return self.memoryRSS
 
     def getMemoryUSS(self):
-        """
-        Get the Unique Set Size (USS) memory usage of the algorithm.
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: The USS memory usage in bytes.
-
-        :rtype: int
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
         return self.memoryUSS
 
 
     def printResults(self):
-        """
-        This function is used to print the results
-        """
+        """Print the number of high utility patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of High Utility Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
