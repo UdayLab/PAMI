@@ -1,6 +1,6 @@
 import pandas as pd
 from gen import generate_sequentional_dataset
-from PAMI.sequentialPattern.basic.PrefixSpan import PrifixSpan as alg
+from PAMI.sequentialPattern.basic.PrefixSpan import PrefixSpan as alg
 import warnings
 
 warnings.filterwarnings("ignore")
