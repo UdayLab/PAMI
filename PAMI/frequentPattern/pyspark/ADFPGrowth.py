@@ -5,7 +5,7 @@
 # pair-pruned records, FP-arrays computed before the conditional trees, memory-aware planning with re-planning of failed
 # units, and an FP-tree stored in three arrays. By default it chooses between two record paths from the record volume and
 # the memory limit of the Python worker: the RDD path, or the Arrow path on which the JVM shuffles and sorts the records
-# as Arrow batches. Optional features of current Spark: SQL item scan, columnar scans on Arrow batches, adaptive query
+# and passes them to Python as Arrow batches. Optional features of current Spark: SQL item scan, columnar scans on Arrow batches, adaptive query
 # execution, dynamic allocation, retry rounds on larger executors (stage-level scheduling) and work splitting at run time.
 # Requirements: pyspark, numpy, pandas, psutil, validators; pyarrow for the Arrow path and the columnar scans.
 #
@@ -1413,7 +1413,8 @@ def _refinePlan(plan, failures, costs, numPartitions, scheduling, onlyFailed):
 
 
 # ======================================================================================================================
-# Features of current Spark (all switched by constructor parameters, off by default):
+# Features of current Spark (switched by constructor parameters; off by default except the volume-based choice of the
+# record path, recordPath='auto'):
 #   columnar stages 0-2  the database is read, deduplicated and counted in the JVM (Spark SQL), the transactions are
 #                        ranked by a vectorised Arrow function and cached as a columnar DataFrame, and the pair scan and
 #                        the cost pass run with numpy directly on the buffers of Arrow record batches;
@@ -2579,7 +2580,8 @@ class ADFPGrowth(_frequentPatterns):
     :param  arrayProbe, arrayKeepLimit: a work unit stops computing FP-arrays once at least arrayProbe items have
                        entered its arrays and more than arrayKeepLimit of them remained (the arrays remove too little)
 
-    Features of current Spark (all off by default, so that the default run equals DFP-growth+):
+    Features of current Spark (off by default except the volume-based choice of the record path, recordPath='auto';
+    without a Python memory limit the default run equals DFP-growth+):
     :param  sqlItemScan: bool : stages 0 and 1 in Spark SQL. A text database is read, split, trimmed and
                        deduplicated in the JVM, and one aggregation job (whole-stage code generation, map-side
                        combine) counts the items and the transactions; other inputs are converted to a DataFrame.
