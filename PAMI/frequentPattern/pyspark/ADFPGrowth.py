@@ -115,7 +115,7 @@ def _runWithTimeout(sc, group, seconds, name, body):
                 sc.cancelJobGroup(group)
             except Exception:
                 pass
-            done.wait(1.0)
+            done.wait(0.1)                        # re-cancel jobs that started after the last cancellation
 
     watcher = _threading.Thread(target=watch, name='%s-timeout' % name, daemon=True)
     watcher.start()
