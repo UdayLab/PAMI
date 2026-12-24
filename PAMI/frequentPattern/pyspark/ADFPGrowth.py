@@ -56,6 +56,7 @@ Copyright (C)  2026 Rage Uday Kiran
 from abc import ABC as _ABC, abstractmethod as _abstractmethod
 import time as _time
 import math as _math
+from fractions import Fraction as _Fraction
 import heapq as _heapq
 import pandas as _pd
 from collections import defaultdict as _defaultdict
@@ -1349,7 +1350,9 @@ def _refinePlan(plan, failures, costs, numPartitions, scheduling, onlyFailed):
         return True
 
     for key, failedItem, doneItems in failures:
-        done = set(doneItems or ())
+        # completed items of all attempts of the unit: those of this attempt and those that an escalated round
+        # already skipped (a killed worker reports none), so that no completed item is mined again
+        done = set(doneItems or ()) | set(oldSkip.get(key, ()))
         if key[0] == 0:
             items = [r for r, g in enumerate(oldGroupOf) if g == key[1] and r not in oldHeavy and r not in done]
             for r in items:
@@ -2718,13 +2721,18 @@ class ADFPGrowth(_frequentPatterns):
 
     # ---------------------------------------------------------------- helpers
     def _convert(self, value):
-        """Converts minSup to an absolute value based on the database size."""
+        """
+        Converts minSup to an absolute support count. A fraction (float, or str with a decimal point) of the database
+        size is rounded up to the smallest integer count that reaches it, computed exactly from the decimal value, so
+        that a pattern whose support equals the fraction of the transactions is kept and the supports, which are
+        counts, are compared with an integer (e.g. 0.07 of 100000 gives 7000, not 7000.000000000001).
+        """
         if type(value) is int:
             return value
         if type(value) is float:
-            return self._dbSize * value
+            return _math.ceil(_Fraction(repr(value)) * self._dbSize)
         if type(value) is str:
-            return self._dbSize * float(value) if '.' in value else int(value)
+            return _math.ceil(_Fraction(value) * self._dbSize) if '.' in value else int(value)
         raise TypeError("minSup must be int, float or str")
 
     def _readTransactions(self, sc):
