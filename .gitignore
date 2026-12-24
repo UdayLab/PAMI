@@ -5,3 +5,7 @@
 .DS_Store
 .venv
 .idea
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.virtual_documents/
