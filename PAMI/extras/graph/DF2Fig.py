@@ -1,21 +1,7 @@
-# dataFrameInToFigures is used to convert the given dataframe into figures.
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#     from PAMI.extras.graph import DF2Fig as fig
-#
-#     obj = fig.DF2Fig(idf)
-#
-#     obj.plotGraphsFromDataFrame("minSup", "patterns")
-#
-#     obj.plotGraphsFromDataFrame("minSup", "memory")
-#
-#     obj.plotGraphsFromDataFrame("minSup", "runtime")
-#
+"""DF2Fig: interactive line graphs of the results of experiments stored in a data frame.
 
-
-
+The graphs are drawn by the class :class:`DF2Fig`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -40,58 +26,55 @@ import plotly.express as _px
 import pandas as _pd
 
 class DF2Fig:
-    """
+    """Interactive line graphs of the results of experiments stored in a data frame.
 
-    :Description:   DataFrameInToFigures is used to convert the given dataframe into figures.
+    The class draws, with plotly, one line per algorithm of a measure (number of patterns, runtime or memory) against a
+    parameter such as the minimum support (minSup), which is the usual way to compare pattern-mining algorithms.
 
-    :param  dataFrame:
-            Name of the input dataframe
+    Parameters
+    ----------
+    dataFrame : pandas.DataFrame
+        Results of experiments, one row per run, e.g. with the columns ``algorithm``, ``minSup``, ``patterns``,
+        ``runtime``, ``memoryRSS`` and ``memoryUSS``.
 
-    :param algorithm:
-           Specify the column name containing the algorithms
+    See Also
+    --------
+    PAMI.extras.graph.PlotLineGraphs4DataFrame.PlotLineGraphs4DataFrame : The same graphs with matplotlib.
+    PAMI.extras.graph.DF2Tex.DF2Tex : The same graphs as pgfplots LaTeX code.
 
-    :param xcolumn:
-           Specify the name of the X-axis
-
-    :param ycolumn:
-           Specify the name of the Y-axis 
-           
-    **Importing this algorithm into a python program**
-    --------------------------------------------------------
-    .. code-block:: python
-
-            from PAMI.extras.graph import dataframeInToFigures as fig
-
-            obj = fig.dataframeInToFigures(idf)
-
-            obj.plotGraphsFromDataFrame("minSup", "patterns", "algorithms")
-
-            obj.plotGraphsFromDataFrame("minSup", "memory")
-
-            obj.plotGraphsFromDataFrame("minSup", "runtime")
-
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> results = pd.DataFrame({
+    ...     "algorithm": ["FPGrowth", "FPGrowth", "ECLAT", "ECLAT"],
+    ...     "minSup": [2, 3, 2, 3],
+    ...     "patterns": [9, 5, 9, 5],
+    ...     "runtime": [0.5, 0.25, 0.75, 0.5]})
+    >>> from PAMI.extras.graph.DF2Fig import DF2Fig
+    >>> figures = DF2Fig(results)
+    >>> figures.plot("minSup", "runtime", algorithm="algorithm")  # doctest: +SKIP
     """
 
     def __init__(self, dataFrame: _pd.DataFrame) -> None:
         self._dataFrame = dataFrame
 
     def plot(self, xColumn, yColumn, algorithm=None) -> None:
-        """
-        To plot graphs from given dataframe
+        """Show an interactive line graph of one column against another, one line per algorithm.
 
-        :param xColumn: Name of the X-axis of the dataframe
+        The figure is shown with ``plotly.graph_objects.Figure.show``, i.e. in a notebook or a browser.
 
-        :type xColumn: str
+        Parameters
+        ----------
+        xColumn : str
+            Name of the column on the x axis.
+        yColumn : str
+            Name of the column on the y axis.
+        algorithm : str or None, default=None
+            Name of the column whose values distinguish the lines; None uses the first column of the data frame.
 
-        :param yColumn: Name of the Y-axis of the dataframe
-
-        :type yColumn: str
-
-        :param algorithm: Specify the column name containing the algorithms
-
-        :type algorithm: str
-
-        :return: None
+        Returns
+        -------
+        None
         """
         if algorithm is None:
             fig = _px.line(self._dataFrame, x=self._dataFrame[xColumn] , y=self._dataFrame[yColumn], color=self._dataFrame.iloc[:, 0], labels={'x': xColumn, 'y': yColumn})

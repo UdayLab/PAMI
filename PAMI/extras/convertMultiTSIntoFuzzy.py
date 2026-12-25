@@ -1,19 +1,7 @@
-# convertMultiTSIntoFuzzy is a code used to convert the multiple time series into fuzzy
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#     from PAMI.extras.syntheticDataGenerator import convertMultiTSIntoFuzzy as fuz
-#
-#     obj = fuz.convertMultiTSIntoFuzzy(iFile, FuzFile)
-#
-#     obj.save()
-#
-#     obj.mine()
-#
+"""convertMultiTSIntoFuzzy: conversion of a multiple time series database into a fuzzy database.
 
-
-
+The conversion is implemented by the class :class:`convertMultipleTSIntoFuzzy`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -38,26 +26,52 @@ import pandas as pd
 import plotly.express as px
 
 class convertMultipleTSIntoFuzzy:
-    """
-    :Description: Converting multiple time series into fuzzy
+    r"""Conversion of a multiple time series database into a fuzzy multiple time series database.
 
-    :param  iFile: str :
-                Name of the Input file
-    :param  FuzFile: str :
-                Name of the FuzFile to process set of data.
+    A multiple time series database records, in every line, the values of several items (e.g. sensors) at several time
+    points. Fuzzy periodic-pattern miners need, instead of the raw values, the membership of every value in linguistic
+    regions such as low, middle and high. The class maps every value to its memberships in the regions of a fuzzy file
+    and writes every item as the fuzzy items ``item.Label`` whose membership is non-zero.
 
-    **Importing this algorithm into a python program**
-    --------------------------------------------------------
+    Parameters
+    ----------
+    iFile : str
+        Name of the input file. Every line is ``t<TAB>t...:item<TAB>item...:value<TAB>value...``: the time points,
+        the items and the values (float), one of each per observation; empty fields are ignored.
+    FuzFile : str
+        Name of the fuzzy file. Every line has four space-separated fields,
+        ``lowerBound upperBound lowerLabel upperLabel``, with int bounds. Labels are capitalised; a label written in
+        lower case receives the decreasing membership of its region, any other label the increasing one.
+
+    See Also
+    --------
+    PAMI.extras.fuzzyTransformation.temporalToFuzzy.temporalToFuzzy : Fuzzy conversion of a temporal database.
+
+    Notes
+    -----
+    For the regions :math:`[l_1, u_1], \ldots, [l_m, u_m]` of the fuzzy file, a value :math:`q` with
+    :math:`l_1 < q \leq u_1` belongs to the first label and a value :math:`q \geq l_m` to the last label with
+    membership 1. For a middle region with :math:`l_j < q \leq u_j`, the lower-case label has membership
+    :math:`(u_j - q)/(u_j - l_j)` and the other label :math:`(q - l_j)/(u_j - l_j)`. Every output line is
+    ``t<TAB>...:item.Label<TAB>...:membership<TAB>...``, with one time point and one rounded membership per fuzzy item.
+
+    In the current version the module cannot be imported, because it uses the decorator ``deprecated`` without
+    importing it (see the bug list).
+
+    Examples
+    --------
     .. code-block:: python
 
-                from PAMI.extras.syntheticDataGenerator import convertMultiTSIntoFuzzy as fuz
+       from PAMI.extras.convertMultiTSIntoFuzzy import convertMultipleTSIntoFuzzy
 
-                obj = fuz.convertMultiTSIntoFuzzy(iFile, FuzFile)
+       converter = convertMultipleTSIntoFuzzy("multipleTimeSeries.txt", "regions.txt")
+       converter.save("fuzzyMultipleTimeSeries.txt")
 
-                obj.save()
+    From a terminal (the ``__main__`` block only creates the object):
 
-                obj.mine()
+    .. code-block:: console
 
+       $ python -m PAMI.extras.convertMultiTSIntoFuzzy iFile FuzFile
     """
 
 
@@ -143,6 +157,19 @@ class convertMultipleTSIntoFuzzy:
             return
        
     def save(self, outputFile: str) -> None:
+        """Read the input files and write the fuzzy multiple time series database.
+
+        The method calls :meth:`mine` first. The file is not closed explicitly.
+
+        Parameters
+        ----------
+        outputFile : str
+            Name of the output file.
+
+        Returns
+        -------
+        None
+        """
         self.mine()
         writer = open(outputFile, 'w+')
         for line in range(len(self._transactionsDB)):
@@ -172,8 +199,14 @@ class convertMultipleTSIntoFuzzy:
 
     @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
     def startMine(self) -> None:
-        """
-        Frequent pattern mining process will start from here
+        """Read the input database and the fuzzy file.
+
+        .. deprecated:: 2024
+           Use :meth:`mine` instead.
+
+        Returns
+        -------
+        None
         """
         
         self._creatingItemSets()
@@ -181,8 +214,11 @@ class convertMultipleTSIntoFuzzy:
 
 
     def mine(self) -> None:
-        """
-        Frequent pattern mining process will start from here
+        """Read the input database and the fuzzy file.
+
+        Returns
+        -------
+        None
         """
 
         self._creatingItemSets()

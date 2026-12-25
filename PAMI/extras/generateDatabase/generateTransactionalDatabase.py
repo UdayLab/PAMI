@@ -1,21 +1,7 @@
-# generateTransactionalDatabase is a code used to convert the database into Temporal database.
-#
-#  **Importing this algorithm into a python program**
-#  --------------------------------------------------------
-#     from PAMI.extras.generateDatabase import generateTransactionalDatabase as db
-#     obj = db(10, 5, 10)
-#     obj.create()
-#     obj.save('db.txt')
-#     print(obj.getTransactions()) to get the transactional database as a pandas dataframe
+"""generateTransactionalDatabase: generator of synthetic transactional databases.
 
-# **Running the code from the command line**
-# --------------------------------------------------------
-#     python generateDatabase.py 10 5 10 db.txt
-#     cat db.txt
-#
-
-
-
+The generator is implemented by the class :class:`generateTransactionalDatabase`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -41,39 +27,60 @@ import sys
 
 
 class generateTransactionalDatabase:
-    """
-    :Description Generate a transactional database with the given number of lines, average number of items per line, and total number of items
+    """Generator of a synthetic transactional database with an exact average length.
 
-    :Attributes:
-    numLines: int  
-        - number of lines
-    avgItemsPerLine: int 
-        - average number of items per line
-    numItems: int 
-        - total number of items
+    The generator is meant to create ``numLines`` transactions over the items 1, ..., ``numItems`` whose average length
+    is exactly ``avgItemsPerLine``: the lengths are drawn by :meth:`generateArray` so that their sum is
+    ``numLines * avgItemsPerLine``.
 
-    :Methods:
-        create: 
-            Generate the transactional database
-        save: 
-            Save the transactional database to a file
-        getTransactions: 
-            Get the transactional database
+    Parameters
+    ----------
+    numLines : int
+        Number of transactions.
+    avgItemsPerLine : int
+        Average number of items per transaction; the sum of the lengths is ``numLines * avgItemsPerLine``.
+    numItems : int
+        Number of items; the items are the integers 1, ..., ``numItems``.
 
+    Warnings
+    --------
+    :meth:`create` calls the non-existent method ``generate_array`` (the method is named :meth:`generateArray`), so that
+    it raises ``AttributeError`` and no database can be generated with this class; use
+    :class:`~PAMI.extras.syntheticDataGenerator.TransactionalDatabase.TransactionalDatabase` instead.
 
+    See Also
+    --------
+    PAMI.extras.syntheticDataGenerator.TransactionalDatabase.TransactionalDatabase : Working transactional generator.
 
-    
+    Notes
+    -----
+    The lengths are drawn from [1, ``numItems``), tuned by single units until their sum is
+    ``numLines * avgItemsPerLine``, and corrected until all lie in [1, ``numItems``] and are not all equal. The items of
+    a transaction would be chosen uniformly without replacement.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from PAMI.extras.generateDatabase.generateTransactionalDatabase import generateTransactionalDatabase
+    >>> generator = generateTransactionalDatabase(5, 3, 8)
+    >>> generator.create()
+    Traceback (most recent call last):
+        ...
+    AttributeError: 'generateTransactionalDatabase' object has no attribute 'generate_array'
+    >>> np.random.seed(0)
+    >>> lengths = generator.generateArray(5, 3, 8)
+    >>> lengths.tolist(), int(lengths.sum())
+    ([4, 5, 1, 2, 3], 15)
+
+    From a terminal, the program first writes a demonstration database and then generates ``outputFile``; both steps
+    fail with the error above:
+
+    .. code-block:: console
+
+       $ python -m PAMI.extras.generateDatabase.generateTransactionalDatabase numLines avgItemsPerLine numItems outputFile sep
     """
 
     def __init__(self, numLines, avgItemsPerLine, numItems) -> None:
-        """
-        Initialize the transactional database with the given parameters
-
-        Parameters:
-        numLines: int - number of lines
-        avgItemsPerLine: int - average number of items per line
-        numItems: int - total number of items
-        """
 
         self.numLines = numLines
         self.avgItemsPerLine = avgItemsPerLine
@@ -81,20 +88,21 @@ class generateTransactionalDatabase:
         self.db = []
     
     def tuning(self, array, sumRes) -> list:
-        """
-        Tune the array so that the sum of the values is equal to sumRes
+        """Change random entries of ``array`` by one until its sum equals ``sumRes``.
 
-        :param array: list of values
+        A random entry is decreased while the sum is too large and increased while it is too small; no bound is enforced, so that entries may become 0 or negative.
 
-        :type array: list
+        Parameters
+        ----------
+        array : numpy.ndarray of int
+            Values to adjust in place.
+        sumRes : int
+            Required sum.
 
-        :param sumRes: the sum of the values in the array to be tuned
-
-        :type sumRes: int
-
-        :return: list of values with the tuned values and the sum of the values in the array to be tuned and sumRes is equal to sumRes
-
-        :rtype: list
+        Returns
+        -------
+        numpy.ndarray of int
+            ``array``, whose sum is now ``sumRes``.
         """
 
         while np.sum(array) != sumRes:
@@ -111,24 +119,23 @@ class generateTransactionalDatabase:
         
 
     def generateArray(self, nums, avg, maxItems) -> list:
-        """
-        Generate a random array of length n whose values average to m
+        """Return ``nums`` random integers whose average is ``avg``.
 
-        :param nums: number of values
+        The values are drawn from [1, ``maxItems``), tuned to the sum ``nums * avg`` with :meth:`tuning`, and corrected until every value lies in [1, ``maxItems``] and not all values are equal. The loop does not end if no such array exists (e.g. ``avg > maxItems``).
 
-        :type nums: list
+        Parameters
+        ----------
+        nums : int
+            Number of values.
+        avg : int or float
+            Required average; the sum is ``nums * avg``.
+        maxItems : int
+            Upper bound of the values.
 
-        :param avg: average value
-
-        :type avg: float
-
-        :param maxItems: maximum value
-
-        :type maxItems: int
-
-        :return: random array
-
-        :rtype: list
+        Returns
+        -------
+        numpy.ndarray of int
+            The ``nums`` values.
         """
 
         # generate n random values
@@ -160,9 +167,16 @@ class generateTransactionalDatabase:
         return values
 
     def create(self) -> None:
-        """
-        Generate the transactional database
-        :return: None
+        """Generate the transactions; currently raises ``AttributeError``.
+
+        Returns
+        -------
+        None
+
+        Raises
+        ------
+        AttributeError
+            Always, because the method calls the non-existent ``generate_array``.
         """
         #db = set()
 
@@ -173,15 +187,18 @@ class generateTransactionalDatabase:
             self.db.append(line)
 
     def save(self,sep,filename) -> None:
-        """
-        Save the transactional database to a file
+        """Write the transactions to a text file, one transaction per line.
 
-        :param sep: separator
-        :type sep: str
-        :param filename: name of the file
-        :type filename: str
+        Parameters
+        ----------
+        sep : str
+            Separator of the items of a line.
+        filename : str
+            Name of the output file.
 
-        :return: None
+        Returns
+        -------
+        None
         """
 
         with open(filename, 'w') as f:
@@ -189,12 +206,12 @@ class generateTransactionalDatabase:
                 f.write(sep.join(map(str, line)) + '\n')
 
     def getTransactions(self) -> pd.DataFrame:
-        """
-        Get the transactional database
+        """Return the transactions as a data frame.
 
-        :return: the transactional database
-
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Data frame with one row per transaction and one column per item position; shorter transactions are padded with NaN.
         """
         df = pd.DataFrame(self.db)
         return df

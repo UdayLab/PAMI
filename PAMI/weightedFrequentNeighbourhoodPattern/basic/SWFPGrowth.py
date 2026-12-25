@@ -1,38 +1,7 @@
-# SWFPGrowth is an algorithm to mine the weighted spatial frequent patterns in spatiotemporal databases.
-#
-# **Importing this algorithm into a python program**
-#
-#             from PAMI.weightFrequentNeighbourhoodPattern.basic import SWFPGrowth as alg
-#
-#             iFile = 'sampleDB.txt'
-#
-#             minSup = 10  # can also be specified between 0 and 1
-#
-#             obj = alg.SWFPGrowth(iFile, wFile, nFile, minSup, minWeight, sep)
-#
-#             obj.mine()
-#
-#             frequentPatterns = obj.getPatterns()
-#
-#             print("Total number of Frequent Patterns:", len(frequentPatterns))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""SWFPGrowth: spatial weighted frequent pattern mining in weighted transactional databases.
 
+The algorithm is implemented by the class :class:`SWFPGrowth`.
+"""
 
 __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
@@ -197,14 +166,14 @@ class _Tree:
                 currentNode.weight += wei
 
     def addConditionalPattern(self, transaction: List[_WeightedItem], count: int) -> None:
-        """
-        Adding transaction into tree
+        """Insert a path of a conditional pattern base into the tree.
 
-        :param transaction: it represents the one transaction in database
-        :type transaction: list
-        :param count: frequency of item
-        :type count: int
-        :return : None
+        Parameters
+        ----------
+        transaction : list of _Node
+            The nodes of the path, in the order of the tree.
+        count : int
+            Weight of the branch from which the path was taken; every node of the path receives it.
         """
         # This method takes transaction as input and returns the tree
         global _neighbourList, _rank
@@ -330,160 +299,109 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
 class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
-    """
-    About this algorithm
-    ====================
+    r"""Spatial weighted frequent pattern mining with the SWFP-growth algorithm.
 
-    :Description: SWFPGrowth is an algorithm to mine the weighted spatial frequent patterns in spatiotemporal databases.
+    SWFP-growth [1]_ discovers the spatial weighted frequent patterns in a weighted transactional database whose
+    items are spatial objects: the sets of pairwise neighbouring items whose weighted sum, the total weight of the
+    items of the pattern over the transactions that contain it, reaches minWS. Since the weighted sum is not
+    anti-monotone (a superset can weigh more than its subsets), the algorithm prunes with an upper bound, the
+    neighbourhood weighted sum of an item, and grows candidates from an FP-tree whose conditional pattern bases
+    hold only neighbours; the weighted sum of every candidate is then counted in the database.
 
-    :Reference: R. Uday Kiran, P. P. C. Reddy, K. Zettsu, M. Toyoda, M. Kitsuregawa and P. Krishna Reddy,
-                "Discovering Spatial Weighted Frequent Itemsets in Spatiotemporal Databases," 2019 International
-                Conference on Data Mining Workshops (ICDMW), 2019, pp. 987-996, doi: 10.1109/ICDMW.2019.00143.
+    Parameters
+    ----------
+    iFile : str or os.PathLike
+        Input weighted transactional database: the name or URL of a file in which every line holds the items of a
+        transaction separated by ``sep``, a colon, and the integer weights of the items, in the same order and
+        separated by ``sep``, e.g. ``Point(0 0)\tPoint(0 1):3\t2``.
+    nFile : str or os.PathLike
+        Neighbourhood file: the name or URL of a file in which every line holds an item followed by its neighbours,
+        separated by ``sep``.
+    minWS : int, float or str
+        Minimum weighted sum (minWS). An int is a weighted sum, and a float is multiplied by the number of
+        transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
+    sep : str, default='\t'
+        Separator of the items in a line of a text file, and of the items of a pattern in the output.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of weighted Frequent Neighbourhood Patterns.
-    :param  oFile: str :
-                   Name of the output file to store complete set of weighted Frequent Neighbourhood Patterns.
-    :param  minSup: int or str or float:
-                   minimum support thresholds were tuned to find the appropriate ranges in the limited memory
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
-    :param  maxper: floot :
-                   where maxPer represents the maximum periodicity threshold value specified by the user.
+    See Also
+    --------
+    FSPGrowth : Geo-referenced frequent patterns without weights.
 
+    Notes
+    -----
+    Let :math:`I` be a set of items (spatial objects), let a weighted transactional database be a list of transactions
+    in which every item :math:`i` of a transaction :math:`T` has a weight :math:`w(i, T)`, and let :math:`N(i)` be the
+    neighbours of item :math:`i`. The weighted sum of a pattern :math:`X` is
 
-    :Attributes:
+    .. math::
 
-        iFile : file
-            Input file name or path of the input file
+       ws(X) = \sum_{T \supseteq X} \sum_{i \in X} w(i, T),
 
-        minWS: float or int or str
-            The user can specify minWS either in count or proportion of database size.
-            If the program detects the data type of minWS is integer, then it treats minWS is expressed in count.
-            Otherwise, it will be treated as float.
-            Example: minWS=10 will be treated as integer, while minWS=10.0 will be treated as float
+    and :math:`X` is a spatial weighted frequent pattern if :math:`ws(X) \geq minWS` and its items are pairwise
+    neighbours. The neighbourhood weighted sum of an item, :math:`nws(i) = \sum_{T \ni i} \sum_{j \in T,\
+    j \in N(i) \cup \{i\}} w(j, T)`, bounds the weighted sum of every pattern whose items are neighbours of :math:`i`.
 
-        minWeight: float or int or str
-            The user can specify minWeight either in count or proportion of database size.
-            If the program detects the data type of minWeight is integer, then it treats minWeight is expressed in count.
-            Otherwise, it will be treated as float.
-            Example: minWeight=10 will be treated as integer, while minWeight=10.0 will be treated as float
+    The items with :math:`nws(i) \geq minWS` are kept in descending order of :math:`nws` and inserted into an FP-tree,
+    in which every node accumulates the weights of the items on its path. The conditional pattern base of a node
+    keeps only the ancestors that are neighbours of the item of the node, so that every candidate is pairwise
+    neighbouring (the item that comes later in the order must list the earlier ones). The weighted sum of every
+    candidate is finally counted over the transactions that contain all its items, and the candidates that reach
+    minWS are the patterns.
 
-        sep : str
-            This variable is used to distinguish items from one another in a transaction. The default separator is tab space or \t.
-            However, the users can override their default separator.
+    The command-line entry of the module passes more arguments than the constructor accepts and fails with
+    TypeError; the class is therefore documented for use from Python.
 
-        oFile : file
-            Name of the output file or the path of the output file
+    The complete program was written by P.Likhitha under the supervision of Professor Rage Uday Kiran.
 
-        startTime:float
-            To record the start time of the mining process
+    References
+    ----------
+    .. [1] R. U. Kiran, P. P. C. Reddy, K. Zettsu, M. Toyoda, M. Kitsuregawa and P. K. Reddy, "Discovering spatial
+       weighted frequent itemsets in spatiotemporal databases," in *Proc. International Conference on Data Mining
+       Workshops (ICDMW)*, 2019, pp. 987-996. https://doi.org/10.1109/ICDMW.2019.00143
 
-        endTime:float
-            To record the completion time of the mining process
+    Examples
+    --------
+    The running example has seven weighted transactions over five locations. Two locations are neighbours when their
+    Euclidean distance is at most 1.5, so that ``Point(0 0)``, ``Point(0 1)`` and ``Point(1 0)`` are pairwise
+    neighbours, ``Point(2 0)`` is a neighbour of ``Point(1 0)`` only, and ``Point(5 5)`` has no neighbour.
 
-        memoryUSS : float
-            To store the total amount of USS memory consumed by the program
+    >>> A, B, C, F, D = "Point(0 0)", "Point(0 1)", "Point(1 0)", "Point(2 0)", "Point(5 5)"
+    >>> transactions = [([A, B, C, F], [3, 2, 1, 1]), ([A, B, C], [2, 2, 1]), ([A, B, F], [1, 1, 4]),
+    ...                 ([A, C, F, D], [2, 1, 1, 3]), ([B, C, D], [1, 2, 2]), ([A, F, D], [1, 2, 2]),
+    ...                 ([A, B, C], [3, 1, 1])]
+    >>> with open("geoWeightedDB.txt", "w") as f:
+    ...     for items, weights in transactions:
+    ...         _ = f.write("\t".join(items) + ":" + "\t".join(map(str, weights)) + "\n")
+    >>> neighbours = {A: [B, C], B: [A, C], C: [A, B, F], F: [C], D: []}
+    >>> with open("geoNeighbours.txt", "w") as f:
+    ...     for item, near in neighbours.items():
+    ...         _ = f.write("\t".join([item] + near) + "\n")
+    >>> from PAMI.weightedFrequentNeighbourhoodPattern.basic.SWFPGrowth import SWFPGrowth
+    >>> miner = SWFPGrowth("geoWeightedDB.txt", "geoNeighbours.txt", minWS=8)
+    >>> miner.mine()
+    Weighted Frequent patterns were generated successfully using SWFPGrowth algorithm
+    >>> patterns = {tuple(sorted(p.strip("\t").split("\t"))): ws for p, ws in miner.getPatterns().items()}
+    >>> for pattern, weightedSum in sorted(patterns.items()):
+    ...     print(pattern, weightedSum)
+    ('Point(0 0)',) 12
+    ('Point(0 0)', 'Point(0 1)') 15
+    ('Point(0 0)', 'Point(0 1)', 'Point(1 0)') 16
+    ('Point(0 0)', 'Point(1 0)') 14
+    ('Point(0 1)', 'Point(1 0)') 11
+    ('Point(2 0)',) 8
 
-        memoryRSS : float
-            To store the total amount of RSS memory consumed by the program
+    ``Point(0 1)`` alone weighs 7 and is not a pattern, whereas ``{Point(0 0), Point(0 1)}`` weighs 15; and
+    ``{Point(0 0), Point(2 0)}``, which weighs 15, is not a pattern, since its items are not neighbours. The patterns
+    can also be written to a file, or returned as a data frame with the columns ``Patterns`` and ``Support``:
 
-        Database : list
-            To store the transactions of a database in list
-
-        mapSupport : Dictionary
-            To maintain the information of item and their frequency
-
-        lno : int
-            it represents the total no of transactions
-
-        tree : class
-            it represents the Tree class
-
-        finalPatterns : dict
-            it represents to store the patterns
-
-    :Methods :
-
-        mine()
-            Mining process will start from here
-        getPatterns()
-            Complete set of patterns will be retrieved with this function
-        save(oFile)
-            Complete set of frequent patterns will be loaded in to an output file
-        getPatternsAsDataFrame()
-            Complete set of frequent patterns will be loaded in to a dataframe
-        getMemoryUSS()
-            Total amount of USS memory consumed by the mining process will be retrieved from this function
-        getMemoryRSS()
-            Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        getRuntime()
-            Total amount of runtime taken by the mining process will be retrieved from this function
-        creatingItemSets()
-            Scans the dataset or dataframes and stores in list format
-        frequentOneItem()
-            Extracts the one-frequent patterns from transactions
-
-    Execution methods
-    =================
-
-
-    **Terminal command**
-
-
-    .. code-block:: console
-
-       Format:
-
-       (.venv) $ python3 SWFPGrowth.py <inputFile> <weightFile> <outputFile> <minSup> <minWeight>
-
-       Example usage :
-
-       (.venv) $ python3 SWFPGrowth.py sampleDB.txt weightFile.txt patterns.txt 10  2
-
-    .. note:: minSup will be considered in support count or frequency
-
-
-    **Calling from a python program**
-
-    .. code-block:: python
-
-            from PAMI.weightFrequentNeighbourhoodPattern.basic import SWFPGrowth as alg
-
-            obj = alg.SWFPGrowth(iFile, wFile, nFile, minSup, minWeight, seperator)
-
-            iFile = 'sampleDB.txt'
-
-            minSup = 10  # can also be specified between 0 and 1
-
-            obj.mine()
-
-            frequentPatterns = obj.getPatterns()
-
-            print("Total number of Frequent Patterns:", len(frequentPatterns))
-
-            obj.save(oFile)
-
-            Df = obj.getPatternsAsDataFrame()
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-
-    Credits
-    =======
-
-
-            The complete program was written by P.Likhitha  under the supervision of Professor Rage Uday Kiran.
-
+    >>> miner.save("geoWeightedPatterns.csv")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (6, 2)
     """
 
     __startTime = float()
@@ -681,15 +599,27 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
     @deprecated(
          "It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
     def startMine(self) -> None:
-        """
-        Frequent pattern mining process will start from here
+        """Mine the complete set of spatial weighted frequent patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self) -> None:
-        """
-        Frequent pattern mining process will start from here
+        """Mine the complete set of spatial weighted frequent patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         global _minWS, _neighbourList, _rank
@@ -749,45 +679,47 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
         self.__memoryRSS = process.memory_info().rss
 
     def getMemoryUSS(self) -> float:
-        """
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
-
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self.__memoryUSS
 
     def getMemoryRSS(self) -> float:
-        """
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
-
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self.__memoryRSS
 
     def getRuntime(self) -> float:
-        """
+        """Return the wall-clock time of the last mining run.
 
-        Calculating the total amount of runtime taken by the mining process
-
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self.__endTime - self.__startTime
 
     def getPatternsAsDataFrame(self) -> _fp._pd.DataFrame:
-        """
+        """Return the spatial weighted frequent patterns as a data frame, one row per pattern.
 
-        Storing final frequent patterns in a dataframe
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern, each followed by a space) and ``Support``:
 
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+            * ``Support`` (int) -- weighted sum of the pattern
         """
 
         dataframe = {}
@@ -798,15 +730,14 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
         return dataframe
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """
+        """Write the spatial weighted frequent patterns to a file.
 
-        Complete set of frequent patterns will be loaded in to an output file
-
-        :param outFile: name of the output file
-        :type outFile: csv file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
-        :return: None
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -818,19 +749,17 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
             writer.write("%s \n" % s1)
 
     def getPatterns(self) -> Dict[str, float]:
-        """
+        """Return the spatial weighted frequent patterns found by the last call of :meth:`mine`.
 
-        Function to send the set of frequent patterns after completion of the mining process
-
-        :return: returning frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern, each followed by a tab) to the support of the pattern (int).
         """
         return self.__finalPatterns
 
     def printResults(self) -> None:
-        """
-        This function is used to print the results
-        """
+        """Print the number of spatial weighted frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of  Weighted Spatial Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())

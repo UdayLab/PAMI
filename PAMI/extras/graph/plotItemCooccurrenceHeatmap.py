@@ -1,17 +1,7 @@
-# plotItemCooccurrenceHeatmap visualizes how often pairs of items occur together.
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#     from PAMI.extras.graph import plotItemCooccurrenceHeatmap as ch
-#
-#     obj = ch.plotItemCooccurrenceHeatmap(patterns, maxItems=20)
-#
-#     obj.plot()
-#
-#     obj.save(oFile='cooccurrence.png')
-#
+"""plotItemCooccurrenceHeatmap: heat map of the pairwise co-occurrence of the most frequent items.
 
+The heat map is drawn by the class :class:`plotItemCooccurrenceHeatmap`.
+"""
 
 __copyright__ = """
 Copyright (C)  2026 Rage Uday Kiran
@@ -40,55 +30,74 @@ from typing import Dict, List, Tuple
 
 
 class plotItemCooccurrenceHeatmap:
-    """
-    Renders an item-by-item heatmap shaded by pairwise co-occurrence support.
+    r"""Heat map of the pairwise co-occurrence of the most frequent items.
 
-    The input may be either a patterns dict (from any miner's getPatterns()) or
-    a transactional database file/URL. Items are coerced to strings internally
-    so that integer and string item-IDs are handled uniformly.
+    The heat map is a symmetric item-by-item matrix whose cell :math:`(a, b)` is the support of the pair
+    :math:`\{a, b\}` and whose diagonal cell :math:`(a, a)` is the support of the item :math:`a`. It is computed
+    either from the patterns of a miner or directly from a transactional database, and it shows which items are
+    bought (or occur) together.
 
-    :Attributes:
+    Parameters
+    ----------
+    iFile : dict or str
+        Either patterns, e.g. the result of ``getPatterns()`` of a frequent-pattern miner, whose keys are tuples of
+        items and whose values are supports (only the patterns of one and two items are used); or the name or URL of
+        a transactional database in which every line is a transaction whose items are separated by ``sep``.
+    sep : str, default='\t'
+        Separator of the items in a line of a database file.
+    maxItems : int, default=20
+        Number of the most frequent items shown; must be at least 1.
 
-        iFile : dict or str
-            patterns dict {tuple-of-items: support}, or path/URL of a transactional database
-        sep : str
-            item separator when reading a database file (default tab)
-        maxItems : int
-            keep only this many of the most frequent items (default 20)
+    See Also
+    --------
+    PAMI.extras.graph.plotAssociationRuleScatter.plotAssociationRuleScatter : Association rules by support and
+        measure.
+    PAMI.extras.graph.plotFrequentPatternSetsGraph.plotFrequentPatternSetsGraph : Number of patterns per size.
 
-    :Methods:
+    Notes
+    -----
+    From a database, the support of a pair is the number of transactions that contain both items. From patterns, a
+    pair that is missing from the dictionary (because it is infrequent) has the value 0, and if the dictionary has no
+    pattern of one item, the items are ranked by the number of pairs that contain them and the diagonal is 0. Items are
+    compared as strings. The values are written in the cells when at most 15 items are shown.
 
-        plot()
-            display the heatmap interactively
-        save(oFile)
-            save the heatmap to a file
-        getMatrix()
-            return (items, matrix) pair, computing if necessary
-        getStatistics()
-            print the strongest co-occurring pair among displayed items
+    Examples
+    --------
+    >>> patterns = {("bread",): 5, ("milk",): 4, ("butter",): 3,
+    ...             ("bread", "milk"): 4, ("bread", "butter"): 3}
+    >>> from PAMI.extras.graph.plotItemCooccurrenceHeatmap import plotItemCooccurrenceHeatmap
+    >>> heatmap = plotItemCooccurrenceHeatmap(patterns)
+    >>> items, matrix = heatmap.getMatrix()
+    >>> items
+    ['bread', 'milk', 'butter']
+    >>> matrix
+    array([[5., 4., 3.],
+           [4., 4., 0.],
+           [3., 0., 3.]])
+    >>> heatmap.getStatistics()
+    Statistics:
+      Items shown: 3
+      Strongest pair: bread & milk (support 4)
+    >>> heatmap.save("cooccurrence.png")
+    Co-occurrence heatmap saved as cooccurrence.png!
 
-    **Importing this algorithm into a python program**
-    --------------------------------------------------------
-    .. code-block:: python
+    From a transactional database, the pair milk and butter, which is infrequent above, is counted as well:
 
-            from PAMI.extras.graph import plotItemCooccurrenceHeatmap as ch
+    >>> _ = open("transactions.txt", "w").write(
+    ...     "bread\tmilk\nbread\tbutter\tmilk\nbread\tbutter\nbread\tmilk\tjam\nbread\tbutter\tmilk\n")
+    >>> plotItemCooccurrenceHeatmap("transactions.txt", maxItems=3).getMatrix()[1]
+    array([[5., 4., 3.],
+           [4., 4., 2.],
+           [3., 2., 3.]])
 
-            obj = ch.plotItemCooccurrenceHeatmap(patterns, maxItems=20)
+    From a terminal, the program saves the heat map of a built-in example as ``sampleCooccurrence.png``:
 
-            obj.plot()
+    .. code-block:: console
 
-            obj.save(oFile='cooccurrence.png')
+       $ python -m PAMI.extras.graph.plotItemCooccurrenceHeatmap
     """
 
     def __init__(self, iFile, sep: str = '\t', maxItems: int = 20) -> None:
-        """
-        :param iFile: patterns dict or path/URL to a transactional database
-        :type iFile: dict or str
-        :param sep: column separator for database files
-        :type sep: str
-        :param maxItems: number of top-frequency items to keep
-        :type maxItems: int
-        """
         if maxItems < 1:
             raise ValueError(f"maxItems must be >= 1, got {maxItems}")
         self._iFile = iFile
@@ -205,16 +214,26 @@ class plotItemCooccurrenceHeatmap:
         return True
 
     def plot(self) -> None:
-        """Display the heatmap interactively."""
+        """Draw the heat map and show it with matplotlib.
+
+        Returns
+        -------
+        None
+        """
         if self._renderFigure():
             plt.show()
 
     def save(self, oFile: str = 'cooccurrence.png') -> None:
-        """
-        Save the heatmap to a file.
+        """Draw the heat map and save it to a file.
 
-        :param oFile: output file path
-        :type oFile: str
+        Parameters
+        ----------
+        oFile : str, default='cooccurrence.png'
+            Name of the output file; its extension selects the image format.
+
+        Returns
+        -------
+        None
         """
         if self._renderFigure():
             plt.savefig(oFile)
@@ -222,12 +241,23 @@ class plotItemCooccurrenceHeatmap:
             print(f"Co-occurrence heatmap saved as {oFile}!")
 
     def getMatrix(self) -> Tuple[List[str], "np.ndarray"]:
-        """Return the (items, matrix) pair, computing it if necessary."""
+        """Return the items shown and the co-occurrence matrix, computing them on the first call.
+
+        Returns
+        -------
+        tuple of (list of str, numpy.ndarray or None)
+            The items in decreasing order of support, and the symmetric matrix of shape (n, n) of float; None if there are no items.
+        """
         self._ensureMatrix()
         return self._items, self._matrix
 
     def getStatistics(self) -> None:
-        """Print the strongest co-occurring pair among the displayed items."""
+        """Print the number of items shown and the pair of distinct items with the largest support.
+
+        Returns
+        -------
+        None
+        """
         items, matrix = self.getMatrix()
         if matrix is None or len(items) == 0:
             print("No items.")

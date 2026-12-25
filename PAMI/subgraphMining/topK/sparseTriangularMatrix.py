@@ -1,3 +1,5 @@
+"""sparseTriangularMatrix: sparse triangular matrix of the supports of vertex-label pairs, used by TKG."""
+
 class SparseTriangularMatrix:
     """
     Represents a sparse triangular matrix structure for storing counts or support values.

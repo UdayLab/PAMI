@@ -1,7 +1,7 @@
 # The engine shared by the Apache Spark algorithms of this folder (parallelFPGrowth and parallelECLAT).
 #
-# It applies the techniques of DPF-growth (R. Veena and R. Uday Kiran, "DPF-growth: Load-Balanced and Memory-Aware
-# Distributed Mining of Periodic-Frequent Patterns") to frequent pattern mining. A frequent pattern has a support
+# It applies the load-balanced, memory-aware planning of the distributed periodic-frequent miner DPF-growth to
+# frequent pattern mining. A frequent pattern has a support
 # and no periodicity, so the timestamps of DPF-growth become counts:
 #
 #   Stage 1  item scan        every partition counts its items; one number per item and partition is shuffled.
@@ -1888,31 +1888,30 @@ class _DistributedFrequentPatternMiner(CandidatePatternsMixin):
         return spark.createDataFrame(rows.map(lambda r: (r[0], conv(r[1]))), schema)
 
     def save(self, outFile, fileFormat='csv'):
-        """
-        Saves the patterns in the format chosen by the user (default 'csv'):
+        """Write the frequent patterns to a file or a directory.
 
-          'csv', 'tsv', 'txt'   PAMI's text format, one pattern per line:  item1<tab>item2:support
-          'json'                an array of objects {"Patterns": [items], "Support": s}
-          'jsonl'               JSON lines, one such object per line
-          'parquet', 'feather', 'orc', 'arrow' (Arrow IPC file), 'avro'
-                                columnar formats with the columns Patterns (a list of strings) and Support
-          'xlsx'                Excel worksheet (at most 1,048,575 patterns)
-          'pickle'              a Python pickle of the dict {pattern: support}
-          'rdd'                 a directory written by RDD.saveAsPickleFile, elements ([items], support)
+        When the patterns are held by the driver, a single file is written. When the executors wrote them to ``outputDir``
+        and they were not read back, the formats that Spark writes natively (csv, tsv, txt, json, jsonl, parquet, orc and
+        rdd) are written by the executors as a directory of part files, without collecting the patterns on the driver; the
+        other formats collect them first. ``outFile`` may also be a path on HDFS or an object store (``hdfs://``,
+        ``s3a://``, ``abfss://``, ``gs://``); a single file is then written on the driver and moved there through Hadoop's
+        FileSystem.
 
-        When the patterns are held by the driver, a single file is written. When they were written to outputDir by
-        the executors and not read back, the formats that Spark writes natively (csv, tsv, txt, json, jsonl, parquet,
-        orc, rdd) are written by the executors as a directory of part files, without collecting the patterns on the
-        driver; the other formats collect them first.
+        Parameters
+        ----------
+        outFile : str
+            Name of the output file or directory.
+        fileFormat : str, default='csv'
+            Format of the output:
 
-        outFile may be a path of HDFS or of an object store (hdfs://, s3a://, abfss://, gs://, ...), in every format. A single file
-        is then written on the driver and moved there through Hadoop's FileSystem.
-
-        :param outFile: name of the output file (or directory)
-        :type outFile: str
-        :param fileFormat: one of csv, tsv, txt, json, jsonl, parquet, feather, orc, arrow, avro, xlsx, pickle, rdd.
-                           The default is csv.
-        :type fileFormat: str
+            * ``'csv'``, ``'tsv'``, ``'txt'`` -- PAMI's text format, one pattern per line (``item1<tab>item2:support``);
+            * ``'json'`` -- an array of objects ``{"Patterns": [items], "Support": s}``; ``'jsonl'`` -- one such object per
+              line;
+            * ``'parquet'``, ``'feather'``, ``'orc'``, ``'arrow'`` (Arrow IPC), ``'avro'`` -- columns ``Patterns`` (list of
+              str) and ``Support``;
+            * ``'xlsx'`` -- an Excel worksheet (at most 1,048,575 patterns);
+            * ``'pickle'`` -- a pickle of the dict ``{pattern: support}``;
+            * ``'rdd'`` -- a directory written by ``RDD.saveAsPickleFile`` with elements ``([items], support)``.
         """
         fmt = str(fileFormat).lower().lstrip('.')
         fmt = _OUTPUT_ALIASES.get(fmt, fmt)

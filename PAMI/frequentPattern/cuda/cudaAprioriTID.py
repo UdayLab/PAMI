@@ -1,39 +1,7 @@
-# cudaAprioriTID is one of the fundamental algorithm to discover frequent patterns in a transactional database. This program employs apriori property (or downward closure property) to  reduce the search space effectively. This algorithm employs breadth-first search technique to find the complete set of frequent patterns in a transactional database.
-#
-#
-# **Importing this algorithm into a python program**
-# ----------------------------------------------------
-#
-#             import PAMI.frequentPattern.cuda.cuAprioriBit as alg
-#
-#             obj = alg.cuAprioriBit(iFile, minSup)
-#
-#             obj.mine()
-#
-#             frequentPatterns = obj.getPatterns()
-#
-#             print("Total number of Frequent Patterns:", len(frequentPatterns))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""cudaAprioriTID: frequent pattern mining in transactional databases on a CUDA GPU.
 
-
-
-
+The algorithm is implemented by the class :class:`cudaAprioriTID`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -98,96 +66,92 @@ from PAMI import _databaseIO as _dbIO
 
 
 class cudaAprioriTID(CandidatePatternsMixin):
-    """
-    :Description: Apriori is one of the fundamental algorithm to discover frequent patterns in a transactional database. This program employs apriori property (or downward closure property) to  reduce the search space effectively. This algorithm employs breadth-first search technique to find the complete set of frequent patterns in a transactional database.
+    r"""Frequent pattern mining with Apriori over tid-lists on a CUDA GPU (cudaAprioriTID).
 
-    :Reference:  Agrawal, R., Imieli ́nski, T., Swami, A.: Mining association rules between sets of items in large databases.
-            In: SIGMOD. pp. 207–216 (1993), https://doi.org/10.1145/170035.170072
+    cudaAprioriTID discovers the complete set of frequent patterns in a transactional database by the level-wise
+    search of Apriori [1]_, with every pattern stored as its tid-list (the numbers of the transactions that
+    contain it, starting from 1). The tid-lists of a level are padded with zeros to a common length, and a
+    CUDA kernel written with ``pycuda`` intersects all pairs of tid-lists in one launch. Unlike
+    :class:`cudaAprioriGCT`, the tid-list of a frequent pattern is kept for the next level.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of frequent patterns
-    :param  oFile: str :
-                   Name of the output file to store complete set of frequent patterns
-    :param  minSup: int :
-                   The user can specify minSup either in count or proportion of database size. If the program detects the data type of minSup is integer, then it treats minSup is expressed in count. Otherwise, it will be treated as float.
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    Parameters
+    ----------
+    iFile : str or pandas.DataFrame
+        Input transactional database: the name or URL of a text file with one transaction per line and the items
+        separated by ``sep``, or a data frame with a column ``Transactions`` whose rows are lists of items. The
+        items must be integers.
+    minSup : int, float or str
+        Minimum support (minSup). An int is a number of transactions, and a float is a proportion of the number of
+        transactions (multiplied by the number of transactions and not rounded). A str is read as a float if it
+        contains a decimal point and as an int otherwise.
+    sep : str, default='\t'
+        Separator of the items in a line of a text file, and of the items of a pattern in the output.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :Attributes:
+    See Also
+    --------
+    cudaAprioriGCT : GPU Apriori over a vertical bit matrix.
+    cuApriori : GPU Apriori over tid-lists with cupy.
 
-        startTime : float
-          To record the start time of the mining process
+    Notes
+    -----
+    Let :math:`I` be a set of items and let a transactional database :math:`TDB` be a list of transactions, each a
+    subset of :math:`I`. The support of a pattern :math:`X \subseteq I`, :math:`sup(X)`, is the number of transactions
+    that contain :math:`X`, and :math:`X` is a frequent pattern if :math:`sup(X) \geq minSup`. Since every subset of a
+    frequent pattern is frequent (the downward-closure property), a pattern with an infrequent subset is never
+    extended.
 
-        endTime : float
-          To record the completion time of the mining process
+    At every level the patterns are sorted by decreasing support, every pair of patterns is a candidate, and
+    the kernel writes the common transaction numbers of each pair. A frequent union is kept only if it was not
+    found before. Every frequent pattern of length *k* + 1 is the union of two of its frequent subsets of length
+    *k*, so that the result is complete. Patterns of two or more items are formed with ``int()`` of the items,
+    so that the items must be integers.
 
-        finalPatterns : dict
-          Storing the complete set of patterns in a dictionary variable
+    The key of a single item in :meth:`getPatterns` is the item as it was read (a str from a file); the key of a
+    longer pattern is the string of its integer items in ascending numeric order separated by a space.
+    :meth:`mine` prints no message. The class requires an NVIDIA GPU with CUDA and the package ``pycuda`` (``pycuda.autoinit`` is imported
+    with the module, so that the module cannot be imported without a GPU).
 
-        memoryUSS : float
-          To store the total amount of USS memory consumed by the program
+    The program was written by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
 
-        memoryRSS : float
-          To store the total amount of RSS memory consumed by the program
+    .. figure:: /images/transactionalDatabaseExample.png
+       :width: 560px
+       :alt: The five transactions of the running example and their frequent patterns at minSup = 3
 
-        Database : list
-          To store the transactions of a database in list
+       The running example of the frequent-pattern miners: five transactions and the frequent patterns at minSup = 3.
 
+    References
+    ----------
+    .. [1] R. Agrawal, T. Imieliński and A. Swami, "Mining association rules between sets of items in large
+       databases," in *Proc. ACM SIGMOD*, 1993, pp. 207-216. https://doi.org/10.1145/170035.170072
 
+    Examples
+    --------
+    The running example is coded with integers (bread = 1, milk = 2, butter = 3, jam = 4):
 
-    **Methods to execute code on terminal**
-    ----------------------------------------------------
+    >>> _ = open("frequentIntegerExample.txt", "w").write(
+    ...     "1\t2\n1\t3\t2\n1\t3\n1\t2\t4\n1\t3\t2\n")
+    >>> from PAMI.frequentPattern.cuda.cudaAprioriTID import cudaAprioriTID  # doctest: +SKIP
+    >>> miner = cudaAprioriTID("frequentIntegerExample.txt", 3)  # doctest: +SKIP
+    >>> miner.mine()  # doctest: +SKIP
+    >>> for pattern, support in sorted(miner.getPatterns().items()):  # doctest: +SKIP
+    ...     print(pattern, int(support))
+    1 5
+    1 2 4
+    1 3 3
+    2 4
+    3 3
+
+    From a terminal, the program reads ``inputFile``, mines it with ``minSup`` and writes the patterns to
+    ``outputFile``; the optional ``sep`` is the separator of the items.
 
     .. code-block:: console
 
-      Format:
-
-      (.venv) $ python3 cudaAprioriTID.py <inputFile> <outputFile> <minSup>
-
-      Example Usage:
-
-      (.venv) $ python3 cudaAprioriTID.py sampleDB.txt patterns.txt 10.0
-
-    .. note:: minSup will be considered in percentage of database transactions
-
-
-    **Importing this algorithm into a python program**
-    ----------------------------------------------------
-
-    .. code-block:: python
-
-             import PAMI.frequentPattern.cuda.cudaAprioriTID as alg
-
-             obj = alg.cudaAprioriTID(iFile, minSup)
-
-             obj.mine()
-
-             frequentPatterns = obj.getPatterns()
-
-             print("Total number of Frequent Patterns:", len(frequentPatterns))
-
-             obj.save(oFile)
-
-             Df = obj.getPatternsAsDataFrame()
-
-             memUSS = obj.getMemoryUSS()
-
-             print("Total Memory in USS:", memUSS)
-
-             memRSS = obj.getMemoryRSS()
-
-             print("Total Memory in RSS", memRSS)
-
-             run = obj.getRuntime()
-
-             print("Total ExecutionTime in seconds:", run)
-
-
-    **Credits:**
-    -------------
-
-             The complete program was written by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
-
+       $ python -m PAMI.frequentPattern.cuda.cudaAprioriTID inputFile outputFile minSup [sep]
     """
 
     __time = 0
@@ -296,27 +260,33 @@ class cudaAprioriTID(CandidatePatternsMixin):
         return dictionary, lineNumber
         """
     def getRuntime(self):
-        """
-        Calculating the total amount of time taken by the mining process
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        """Return the wall-clock time of the last mining run.
+
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self.__time
 
     def getMemoryRSS(self):
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        """Return the resident set size (RSS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
         return self.__memRSS
 
     def getMemoryUSS(self):
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        """Return the unique set size (USS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
         return self.__memUSS
 
@@ -330,35 +300,41 @@ class cudaAprioriTID(CandidatePatternsMixin):
         return self.__GPU_MEM
 
     def getPatterns(self):
-        """
-        Function to send the set of frequent patterns after completion of the mining process
-        :return: returning frequent patterns
-        :rtype: dict
+        """Return the frequent patterns found by the last call of :meth:`mine`.
+
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the item for a single item, and the integer items in ascending order separated by a space for a longer pattern) to the support of the pattern (int).
         """
         return self.Patterns
 
     def get_numberOfPatterns(self):
+        """Return the number of frequent patterns found by the last call of :meth:`mine`."""
         return len(self.Patterns)
 
     def getPatternsAsDataFrame(self):
-        """
-        Storing final frequent patterns in a dataframe
+        """Return the frequent patterns as a data frame, one row per pattern.
 
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern joined by ``sep``) and ``Support``:
+
+            * ``Support`` (int) -- number of transactions that contain the pattern
         """
         data = [[pattern, int(support)] for pattern, support in self.Patterns.items()]
         return _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
 
     def save(self, outFile, fileFormat="csv"):
-        """
-        Complete set of frequent patterns will be loaded in to an output file.
-        Each line holds the tab-separated items of a pattern, followed by ':support'.
+        """Write the frequent patterns to a file.
 
-        :param outFile: name of the output file
-        :type outFile: csvfile
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -369,15 +345,27 @@ class cudaAprioriTID(CandidatePatternsMixin):
 
     @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
     def startMine(self):
-        """
-        Frequent pattern mining process will start from here
+        """Mine the complete set of frequent patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self):
-        """
-        Frequent pattern mining process will start from here
+        """Mine the complete set of frequent patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         dev_Intersection = deviceIntersection.get_function("intersection")

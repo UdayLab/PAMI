@@ -1,17 +1,7 @@
-# scatterPlotSpatialPoints is used to convert the given data and plot the points.
-#
-#   **Importing this algorithm into a python program**
-#   --------------------------------------------------------
-#
-#   from PAMI.extras.syntheticDataGenerator import scatterPlotSpatialPoints as plt
-#
-#   obj = plt.scatterPlotSpatialPoints(iFile, "\t")
-#
-#   obj.save()
-#
+"""scatterPlotSpatialPoints: scatter plot of two-dimensional points.
 
-
-
+The plot is drawn by the class :class:`scatterPlotSpatialPoints`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -37,23 +27,36 @@ from typing import Dict, List
 
 
 class scatterPlotSpatialPoints:
-    """
+    r"""Scatter plot of two-dimensional points read from a file or a data frame.
 
-    :Description:   scatterPlotSpatialPoints is used to convert the given data and plot the points.
+    The class reads points, e.g. the locations of the items of a spatial database, and shows them as a scatter plot
+    with matplotlib.
 
-    :param  iFile: str :  Name of the Input file
-    :param  sep: str :   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    Parameters
+    ----------
+    iFile : str or pandas.DataFrame
+        Points: the name or URL of a text file in which every line is ``<x><sep><y>``, or a data frame with the
+        columns ``x`` and ``y``.
+    sep : str, default='\t'
+        Separator of the coordinates in a line of a text file.
 
-    **Importing this algorithm into a python program**
-    --------------------------------------------------------
-    .. code-block:: python
+    See Also
+    --------
+    PAMI.extras.plotPointOnMap.plotPointOnMap : Points of spatial patterns on a map.
 
-                from PAMI.extras.syntheticDataGenerator import scatterPlotSpatialPoints as plt
+    Notes
+    -----
+    The points are stored in a dictionary keyed by x, so of several points with the same x only the last is plotted.
+    The coordinates read from a file are strings, which matplotlib places as categories in the order of the file,
+    not as numbers. A file that cannot be opened prints ``File Not Found`` and ends the program.
 
-                obj = plt.scatterPlotSpatialPoints(iFile, "\t" )
-
-                obj.save(oFile)
-
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from PAMI.extras.scatterPlotSpatialPoints import scatterPlotSpatialPoints
+    >>> points = pd.DataFrame({"x": [1.0, 2.0, 3.0], "y": [2.5, 1.5, 3.0]})
+    >>> scatterPlotSpatialPoints(points).scatterPlotSpatialPoints()  # doctest: +SKIP
+    Scatter Plot is generated
     """
 
     def __init__(self, iFile: str, sep: str = '\t') ->None:
@@ -99,6 +102,12 @@ class scatterPlotSpatialPoints:
         return points
 
     def scatterPlotSpatialPoints(self) -> None:
+        """Read the points and show their scatter plot with matplotlib.
+
+        Returns
+        -------
+        None
+        """
         points = self._scanningPoints()
         keys = [i for i in points.keys()]
         values = [i for i in points.values()]

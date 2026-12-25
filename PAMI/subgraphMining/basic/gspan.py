@@ -1,31 +1,7 @@
-# gSpan is a subgraph mining algorithm that uses DFS and DFS codes to mine subgraphs
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#             from PAMI.subgraphMining.basic import gspan as alg
-#
-#             obj = alg.GSpan(iFile, minSupport)
-#
-#             obj.mine()
-#
-#             frequentGraphs = obj.getFrequentSubgraphs()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             obj.save(oFile)
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""gspan: frequent subgraph mining in graph databases.
 
-
+The algorithm is implemented by the class :class:`GSpan`.
+"""
 
 from PAMI.subgraphMining.basic import abstract as _ab
 
@@ -34,6 +10,97 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 
 class GSpan(CandidatePatternsMixin, _ab._gSpan):
 
+    r"""Frequent subgraph mining in graph databases with the gSpan algorithm.
+
+    gSpan (graph-based Substructure pattern mining) [1]_ discovers the complete set of frequent subgraphs of a
+    database of labelled graphs. It maps every subgraph to a minimum DFS code, orders the codes
+    lexicographically and grows them depth-first by rightmost path extensions, so that every subgraph is
+    generated once and no candidate subgraphs have to be tested for isomorphism with each other.
+
+    Parameters
+    ----------
+    iFile : str or os.PathLike
+        Input graph database: the name of a text file. In the text file every graph starts with a line ``t # <graph
+        id>``, followed by one line ``v <vertex id> <label>`` per vertex and one line ``e <vertex id> <vertex id>
+        <label>`` per undirected edge; the fields are separated by single spaces. Vertex and edge labels that are
+        not digits are mapped to integers; :meth:`save` maps them back.
+    minSupport : float
+        Minimum support (minSup) as a proportion of the graphs: :meth:`mine` uses ``ceil(minSupport * number of
+        graphs)``. An int is multiplied in the same way, so 2 means twice the number of graphs.
+    outputSingleVertices : bool, default=True
+        If True, frequent single vertices are reported as subgraphs.
+    maxNumberOfEdges : int or float, default=inf
+        Maximum number of edges of a subgraph; if it is at most 0, :meth:`mine` returns at once.
+    outputGraphIds : bool, default=False
+        If True, :meth:`save` writes, after every subgraph, a line ``x <graph id> ...`` with the graphs that contain
+        it.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+
+    See Also
+    --------
+    TKG : The k most frequent subgraphs, without a minimum support.
+    PAMI.uncertainGraphMining.muse.muse.Muse : Frequent subgraphs of uncertain graphs.
+
+    Notes
+    -----
+    A graph database :math:`GDB` is a list of labelled undirected graphs. A graph :math:`S` is a subgraph of
+    :math:`G` if there is an injective mapping of the vertices of :math:`S` to vertices of :math:`G` that preserves the
+    vertex labels, the edges and the edge labels (a subgraph isomorphism). The support of :math:`S`, :math:`sup(S)`, is
+    the number of graphs of :math:`GDB` that contain :math:`S`. :math:`S` is a frequent subgraph if :math:`sup(S) \geq \lceil minSupport \cdot |GDB| \rceil`.
+
+    The running example of the graph miners has three graphs: graph 0 is the path 1 -(1)- 2 -(2)- 3, graph 1 the edge
+    1 -(1)- 2, and graph 2 the vertex 1 joined to 2 by an edge with label 1 and to 3 by an edge with label 2 (vertex
+    labels outside, edge labels in parentheses). The vertices 1 and 2 and the edge 1 -(1)- 2 occur in all three graphs,
+    and the vertex 3 in two of them.
+
+    The search follows gSpan: every subgraph is encoded by its minimum DFS code, the sequence of edges visited by
+    a depth-first search; a code is extended only along its rightmost path (rightmost path extension), and a code that
+    is not the minimum code of its graph is pruned (canonical check), so that every subgraph is generated once. Before
+    the search, infrequent vertex labels, infrequent vertex-label pairs and infrequent edge labels are removed from the
+    graphs. The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
+
+    The results are read with :meth:`getFrequentSubgraphs` (text), :meth:`getSubgraphGraphMapping` (the graphs
+    that contain each subgraph) and :meth:`save`; there is no ``getPatterns``. :meth:`mine` overwrites
+    ``minSup`` with the count, so a second call of :meth:`mine` multiplies it again and finds no subgraph.
+
+    References
+    ----------
+    .. [1] X. Yan and J. Han, "gSpan: graph-based substructure pattern mining," in *Proc. IEEE ICDM*, 2002, pp. 721-724.
+       https://doi.org/10.1109/ICDM.2002.1184038
+
+    Examples
+    --------
+    >>> _ = open("graphs.txt", "w").write(
+    ...     "t # 0\nv 0 1\nv 1 2\nv 2 3\ne 0 1 1\ne 1 2 2\n"
+    ...     "t # 1\nv 0 1\nv 1 2\ne 0 1 1\n"
+    ...     "t # 2\nv 0 1\nv 1 2\nv 2 3\ne 0 1 1\ne 0 2 2\n")
+    >>> from PAMI.subgraphMining.basic.gspan import GSpan
+    >>> miner = GSpan("graphs.txt", minSupport=0.6)
+    >>> miner.mine()
+    >>> print(miner.getFrequentSubgraphs())
+    t # 0 * 3
+    v 0 1
+    t # 1 * 3
+    v 0 2
+    t # 2 * 2
+    v 0 3
+    t # 3 * 3
+    v 0 1
+    v 1 2
+    e 0 1 1
+
+    Every block is one frequent subgraph: ``t # <id> * <support>``, then its vertices and edges. The minimum support
+    is :math:`\lceil 0.6 \cdot 3 \rceil = 2` graphs, so the vertex 3 (in two graphs) is frequent and the edges with
+    label 2 (in one graph each) are not.
+
+    >>> [m["GIDs"] for m in miner.getSubgraphGraphMapping()]
+    [[0, 1, 2], [0, 1, 2], [0, 2], [0, 1, 2]]
+    >>> miner.save("frequentSubgraphs.txt")  # doctest: +SKIP
+    """
     eliminate_infrequent_vertices = True
     eliminate_infrequent_vertex_pairs = True
     eliminate_infrequent_edge_labels = True
@@ -73,6 +140,19 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
 
     def mine(self):
 
+        """Mine the complete set of frequent subgraphs from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
+        """
         self._resetCandidatePatterns()
         if self.maxNumberOfEdges <= 0:
             return
@@ -115,13 +195,12 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
 
 
     def save(self, oFile):
-        """
-        The `save` function writes information about frequent subgraphs to a specified
-        output file in a specific format.
-        
-        :param oFile: The `save` method is used to write the results of frequent
-        subgraphs to a file specified by the `outputPath` parameter. The method iterates over each
-        frequent subgraph in `self.frequentSubgraphs` and writes the subgraph information to the file
+        """Write the frequent subgraphs to a file.
+
+        Parameters
+        ----------
+        oFile : str or os.PathLike
+            Name of the output file.
         """
         reverse_label_mapping = {v: k for k, v in self.label_mapping.items()}
         reverse_edge_label_mapping = {v: k for k, v in self.edge_label_mapping.items()}
@@ -158,15 +237,17 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
                 i += 1
 
     def readGraphs(self, path):
-        """
-        The `readGraphs` function reads graph data from a file and constructs a list of graphs with vertices
-        and edges.
-        
-        :param path: The `path` parameter in the `readGraphs` method is the file path to the text file
-        containing the graph data that needs to be read and processed.
-        :return: The `readGraphs` method reads graph data from a file specified by the `path` parameter. It
-        parses the data to create a list of graph objects and returns this list. Each graph object contains
-        information about vertices and edges within the graph.
+        """The ``readGraphs`` function reads graph data from a file and constructs a list of graphs with vertices and edges.
+
+        Parameters
+        ----------
+        path
+            The ``path`` parameter in the ``readGraphs`` method is the file path to the text file containing the graph data that needs to be read and processed.
+
+        Returns
+        -------
+        object
+            The ``readGraphs`` method reads graph data from a file specified by the ``path`` parameter. It parses the data to create a list of graph objects and returns this list. Each graph object contains information about vertices and edges within the graph.
         """
         with open(path, 'r') as br:
             graphDatabase = []
@@ -213,31 +294,33 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
         return graphDatabase
 
     def get_label(self, label_char):
+        """Return the integer code of a vertex label, assigning the next free code to a new label."""
         if label_char not in self.label_mapping:
             self.label_mapping[label_char] = self.current_label
             self.current_label += 1
         return self.label_mapping[label_char]
 
     def get_edge_label(self, label_char):
+        """Return the integer code of an edge label, assigning the next free code to a new label."""
         if label_char not in self.edge_label_mapping:
             self.edge_label_mapping[label_char] = self.current_edge_label
             self.current_edge_label += 1
         return self.edge_label_mapping[label_char]
 
     def subgraphIsomorphisms(self, c: _ab.DFSCode, g: _ab.Graph):
-        """
-        The function `subgraphIsomorphisms` takes a DFS code and a graph as input, and finds all subgraph
-        isomorphisms between the DFS code and the graph.
-        
-        :param c: The parameter `c` in the `subgraphIsomorphisms` function is of type `_ab.DFSCode`, which
-        seems to represent a Depth-First Search code.
-        :param g: The parameter `g` in the `subgraphIsomorphisms` function represents a graph object. The
-        function is trying to find subgraph isomorphisms between a given DFS code `c` and the graph `g`. It
-        iterates through the vertices of the graph starting with a specific
-        :return: The function `subgraphIsomorphisms` returns a list of dictionaries, where each dictionary
-        represents a subgraph isomorphism mapping between the input DFS code `c` and the input graph `g`.
-        Each dictionary in the list maps vertex IDs from the DFS code to corresponding vertex IDs in the
-        graph, indicating a valid subgraph isomorphism.
+        """The function ``subgraphIsomorphisms`` takes a DFS code and a graph as input, and finds all subgraph isomorphisms between the DFS code and the graph.
+
+        Parameters
+        ----------
+        c
+            The parameter ``c`` in the ``subgraphIsomorphisms`` function is of type ``_ab.DFSCode``, which seems to represent a Depth-First Search code.
+        g
+            The parameter ``g`` in the ``subgraphIsomorphisms`` function represents a graph object. The function is trying to find subgraph isomorphisms between a given DFS code ``c`` and the graph ``g``. It iterates through the vertices of the graph starting with a specific.
+
+        Returns
+        -------
+        object
+            The function ``subgraphIsomorphisms`` returns a list of dictionaries, where each dictionary represents a subgraph isomorphism mapping between the input DFS code ``c`` and the input graph ``g``. Each dictionary in the list maps vertex IDs from the DFS code to corresponding vertex IDs in the graph, indicating a valid subgraph isomorphism.
         """
         isoms = []    
         startLabel = c.getEeList()[0].getVLabel1()
@@ -279,19 +362,19 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
 
     
     def rightMostPathExtensionsFromSingle(self, c: _ab.DFSCode, g: _ab.Graph):
-        """
-        The function `rightMostPathExtensionsFromSingle` generates extensions for a given DFS code and
-        graph, focusing on the rightmost path.
-        
-        :param c: The parameter `c` is of type `_ab.DFSCode`, which seems to represent a Depth-First Search
-        code. It is used in the `rightMostPathExtensionsFromSingle` method to perform operations related to
-        DFS codes
-        :param g: The parameter `g` in the provided code snippet represents a graph object. It seems to be
-        an instance of a graph data structure that contains vertices and edges. The code is designed to
-        find and return extensions from a given DFS code `c` based on the provided graph `g`. The function
-        `
-        :return: The function `rightMostPathExtensionsFromSingle` returns a dictionary `extensions`
-        containing extended edges as keys and sets of graph IDs as values.
+        """Return the rightmost path extensions of a DFS code in one graph.
+
+        Parameters
+        ----------
+        c : DFSCode
+            The DFS code to extend.
+        g : Graph
+            The graph in which the extensions are searched.
+
+        Returns
+        -------
+        dict
+            The extended edges (keys) with the set of graph ids that contain each of them (values).
         """
         # Get the unique identifier for the given graph
         gid = g.getId()
@@ -343,23 +426,21 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
 
 
     def rightMostPathExtensions(self, c: _ab.DFSCode, graphDb, graphIds):
-        """
-        The function `rightMostPathExtensions` generates extensions for a given DFS code by considering
-        rightmost paths in a graph database.
-        
-        :param c: The parameter `c` in the `rightMostPathExtensions` method is of type `_ab.DFSCode`. It
-        seems to represent a Depth-First Search code used in graph algorithms. The method is responsible
-        for generating extensions based on the rightmost path in a graph
-        :param graphDb: The `graphDb` parameter in the `rightMostPathExtensions` method is a
-        database that stores graph data. It is used to retrieve graph objects based on
-        their IDs, which are provided in the `graphIds` parameter. The method then performs operations on
-        these graph objects to generate
-        :param graphIds: The `graphIds` parameter in the `rightMostPathExtensions` function represents a
-        list of graph identifiers. These identifiers are used to retrieve specific graphs from the
-        `graphDb` database in order to perform operations on them within the function. Each ID in the
-        `graphIds` list corresponds to an identifier.
-        :return: The function `rightMostPathExtensions` returns a dictionary `extensions` containing
-        extended edges as keys and sets of graph IDs as values.
+        """The function ``rightMostPathExtensions`` generates extensions for a given DFS code by considering rightmost paths in a graph database.
+
+        Parameters
+        ----------
+        c
+            The parameter ``c`` in the ``rightMostPathExtensions`` method is of type ``_ab.DFSCode``. It seems to represent a Depth-First Search code used in graph algorithms. The method is responsible for generating extensions based on the rightmost path in a graph.
+        graphDb
+            The ``graphDb`` parameter in the ``rightMostPathExtensions`` method is a database that stores graph data. It is used to retrieve graph objects based on their IDs, which are provided in the ``graphIds`` parameter. The method then performs operations on these graph objects to generate.
+        graphIds
+            The ``graphIds`` parameter in the ``rightMostPathExtensions`` function represents a list of graph identifiers. These identifiers are used to retrieve specific graphs from the ``graphDb`` database in order to perform operations on them within the function. Each ID in the ``graphIds`` list corresponds to an identifier.
+
+        Returns
+        -------
+        object
+            The function ``rightMostPathExtensions`` returns a dictionary ``extensions`` containing extended edges as keys and sets of graph IDs as values.
         """
         extensions = {}
         if c.isEmpty():
@@ -427,21 +508,21 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
 
 
     def gspanDFS(self, c: _ab.DFSCode, graphDb, subgraphId):
-        """
-        The `gspanDFS` function recursively explores graph patterns using the gSpan algorithm to find
-        frequent subgraphs in a graph database.
-        
-        :param c: In the provided code snippet, the parameter `c` is an instance of the `_ab.DFSCode` class.
-        It is used as an input to the `gspanDFS` method for performing Depth-First Search (DFS) traversal in
-        a graph mining algorithm. The `c` parameter represents
-        :type c: _ab.DFSCode
-        :param graphDb: The `graphDb` parameter  refers to a graph database that the algorithm is 
-        operating on.
-        :param subgraphId: The `subgraphId` parameter in the `gspanDFS` method refers to an
-        ID represents a specific subgraph within the graph database `graphDb`. 
-        :return: The `gspanDFS` method is a recursive function that is called within itself to explore the graph 
-        structure and find frequent subgraphs. The function does not have a return value, but it modifies 
-        the `self.frequentSubgraphs` list by appending new frequent subgraphs found during the DFS traversal.
+        """The ``gspanDFS`` function recursively explores graph patterns using the gSpan algorithm to find frequent subgraphs in a graph database.
+
+        Parameters
+        ----------
+        c : _ab.DFSCode
+            In the provided code snippet, the parameter ``c`` is an instance of the ``_ab.DFSCode`` class. It is used as an input to the ``gspanDFS`` method for performing Depth-First Search (DFS) traversal in a graph mining algorithm. The ``c`` parameter represents.
+        graphDb
+            The ``graphDb`` parameter refers to a graph database that the algorithm is operating on.
+        subgraphId
+            The ``subgraphId`` parameter in the ``gspanDFS`` method refers to an ID represents a specific subgraph within the graph database ``graphDb``.
+
+        Returns
+        -------
+        object
+            The ``gspanDFS`` method is a recursive function that is called within itself to explore the graph structure and find frequent subgraphs. The function does not have a return value, but it modifies the ``self.frequentSubgraphs`` list by appending new frequent subgraphs found during the DFS traversal.
         """
 
         if c.size == self.maxNumberOfEdges - 1:
@@ -465,14 +546,17 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
 
 
     def isCanonical(self, c: _ab.DFSCode):
-        """
-        The function `isCanonical` checks if a given DFS code is canonical by comparing it with its
-        rightmost path extensions.
-        
-        :param c: The parameter `c` is an instance of the `_ab.DFSCode` class
-        :type c: _ab.DFSCode
-        :return: a boolean value. It returns True if the input DFSCode `c` is canonical, and False if it is
-        not canonical.
+        """The function ``isCanonical`` checks if a given DFS code is canonical by comparing it with its rightmost path extensions.
+
+        Parameters
+        ----------
+        c : _ab.DFSCode
+            The parameter ``c`` is an instance of the ``_ab.DFSCode`` class.
+
+        Returns
+        -------
+        object
+            A boolean value. It returns True if the input DFSCode ``c`` is canonical, and False if it is not canonical.
         """
         canC = _ab.DFSCode()
         for i in range(c.size):
@@ -491,14 +575,14 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
     
 
     def gSpan(self, graphDb, outputSingleVertices):
-        """
-        The gSpan function in Python processes a graph database by precalculating vertex lists, removing
-        infrequent vertex pairs, and performing a depth-first search algorithm.
-        
-        :param graphDb: The `graphDb` parameter  refers to a graph database that the algorithm is 
-        operating on.
-        :param outputSingleVertices: The `outputFrequentVertices` parameter is a boolean flag that
-        determines whether single vertices should be output or not.
+        """The gSpan function in Python processes a graph database by precalculating vertex lists, removing infrequent vertex pairs, and performing a depth-first search algorithm.
+
+        Parameters
+        ----------
+        graphDb
+            The ``graphDb`` parameter refers to a graph database that the algorithm is operating on.
+        outputSingleVertices
+            The ``outputFrequentVertices`` parameter is a boolean flag that determines whether single vertices should be output or not.
         """
         if outputSingleVertices or GSpan.eliminate_infrequent_vertices:
             self.findAllOnlyOneVertex(graphDb, outputSingleVertices)
@@ -544,15 +628,14 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
 
 
     def findAllOnlyOneVertex(self, graphDb, outputFrequentVertices):
-        """
-        The function `findAllOnlyOneVertex` iterates through a graph database to find frequent vertices
-        based on a minimum support threshold, storing the results and optionally removing infrequent
-        vertices.
-        
-        :param graphDb: The `graphDb` parameter  refers to a graph database that the algorithm is 
-        operating on.
-        :param outputFrequentVertices: The `outputFrequentVertices` parameter is a boolean flag that
-        determines whether single vertices should be included in the output or not.
+        """The function ``findAllOnlyOneVertex`` iterates through a graph database to find frequent vertices based on a minimum support threshold, storing the results and optionally removing infrequent vertices.
+
+        Parameters
+        ----------
+        graphDb
+            The ``graphDb`` parameter refers to a graph database that the algorithm is operating on.
+        outputFrequentVertices
+            The ``outputFrequentVertices`` parameter is a boolean flag that determines whether single vertices should be included in the output or not.
         """
         self.frequentVertexLabels = []
         labelM = {} 
@@ -579,12 +662,12 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
 
 
     def removeInfrequentVertexPairs(self, graphDb):
-        """
-        The function `removeInfrequentVertexPairs` processes a graph database by removing infrequent vertex
-        pairs and edge labels based on specified support thresholds.
-        
-        :param graphDb: The `graphDb` parameter  refers to a graph database that the algorithm is 
-        operating on.
+        """The function ``removeInfrequentVertexPairs`` processes a graph database by removing infrequent vertex pairs and edge labels based on specified support thresholds.
+
+        Parameters
+        ----------
+        graphDb
+            The ``graphDb`` parameter refers to a graph database that the algorithm is operating on.
         """
         alreadySeenPair = None
         matrix = None
@@ -657,15 +740,44 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
     
 
     def getMemoryRSS(self):
+        """Return the resident set size (RSS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
+        """
         return self._memoryRSS
 
     def getMemoryUSS(self):
+        """Return the unique set size (USS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
+        """
         return self._memoryUSS
 
     def getRuntime(self):
+        """Return the wall-clock time of the last mining run.
+
+        Returns
+        -------
+        float
+            Runtime in seconds.
+        """
         return self._runtime
     
     def getFrequentSubgraphs(self):
+        """Return the frequent subgraphs found by the last call of :meth:`mine` as text.
+
+        Returns
+        -------
+        str
+            One block per subgraph, ``t # <id> * <support>`` followed by ``v <vertex> <label>`` and
+            ``e <vertex> <vertex> <label>`` lines; the labels are the integer codes used internally.
+        """
         sb = []  
         for i, subgraph in enumerate(self.frequentSubgraphs):  
             dfsCode = subgraph.dfsCode

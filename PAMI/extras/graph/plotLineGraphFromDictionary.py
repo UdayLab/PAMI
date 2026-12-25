@@ -1,17 +1,7 @@
-# plotLineGraphFromDictionary is used to convert the given dictionary into plotLineGraph.
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#     from PAMI.extras.graph import plotLineGraphFromDictionary as plt
-#
-#     obj = plt.plotLineGraphFromDictionary(idict, 100, 0, " ")
-#
-#     obj.save()
-#
+"""plotLineGraphFromDictionary: line graph of a dictionary.
 
-
-
+The graph is drawn by the class :class:`plotLineGraphFromDictionary`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -37,51 +27,72 @@ import matplotlib.pyplot as plt
 
 
 class plotLineGraphFromDictionary:
-    """
-    Plot a dictionary as a line graph.
+    """Line graph of a dictionary, drawn with matplotlib or as an interactive plotly graph.
 
-    The x-axis uses the dictionary keys when they are numbers (for example,
-    the output of ``getTransanctionalLengthDistribution()``); the points are
-    sorted by key. When the keys are not numbers (for example, item labels from
-    ``getSortedListOfItemFrequencies()``), the dictionary order is kept and the
-    x-axis shows each entry's rank, starting at 1.
+    The class plots the statistics that :mod:`PAMI.extras.dbStats` returns as dictionaries, such as the
+    transaction-length distribution or the item frequencies. When all keys are numbers, they are the x coordinates
+    and the points are sorted by key; otherwise (e.g. item names) the dictionary order is kept and the x coordinate is
+    the rank of the entry, starting at 1. The graph is created by the constructor and is not shown until it is
+    displayed or saved.
 
-    ``start`` and ``end`` select a percentage range of the entries
-    (0 <= start < end <= 100).
+    Parameters
+    ----------
+    data : dict
+        The values to plot: keys are the x values (or labels), values the y values.
+    end : int, default=100
+        End of the plotted part of the entries, as a percentage of their number.
+    start : int, default=0
+        Start of the plotted part of the entries, as a percentage; ``0 <= start < end <= 100``.
+    title : str, default=''
+        Title of the graph.
+    xlabel : str, default=''
+        Label of the x axis; ``'rank'`` if empty and the keys are not numbers.
+    ylabel : str, default=''
+        Label of the y axis.
+    interactive : bool, default=False
+        If True, draw a plotly graph with hover and zoom, which is displayed directly in a Jupyter notebook.
+    allTicks : bool, default=False
+        If True, every x value is a tick of the x axis.
+    minSup : int, float or None, default=None
+        In interactive mode, a mining threshold shown in the hover text.
+    patternCount : int or None, default=None
+        In interactive mode, the number of patterns found with ``minSup``, shown in the hover text.
 
-    **Importing this algorithm into a python program**
-    --------------------------------------------------------
-    .. code-block:: python
+    Attributes
+    ----------
+    x, y : list
+        The coordinates of the plotted points.
+    figure : matplotlib.figure.Figure or plotly.graph_objects.Figure
+        The graph.
 
-            from PAMI.extras.graph import plotLineGraphFromDictionary as plt
+    See Also
+    --------
+    PAMI.extras.dbStats.TransactionalDatabase.TransactionalDatabase : Statistics returned as dictionaries.
+    PAMI.extras.graph.PlotLineGraphs4DataFrame.PlotLineGraphs4DataFrame : Line graphs of a data frame.
 
-            obj = plt.plotLineGraphFromDictionary(idict, 100, 0, "title")
+    Examples
+    --------
+    >>> from PAMI.extras.graph.plotLineGraphFromDictionary import plotLineGraphFromDictionary
+    >>> graph = plotLineGraphFromDictionary({3: 3, 2: 2, 4: 1}, xlabel="Transaction length",
+    ...                                     ylabel="Number of transactions")
+    >>> graph.x, graph.y
+    ([2, 3, 4], [2, 3, 1])
+    >>> graph.save("lengths.png")
 
-            obj.save("graph.png")
+    With item names as keys, the x axis is the rank, and ``end=50`` keeps the first half of the entries:
+
+    >>> graph = plotLineGraphFromDictionary({"bread": 5, "milk": 4, "butter": 3, "jam": 1}, end=50)
+    >>> graph.x, graph.y
+    ([1, 2], [5, 4])
+
+    An interactive graph is saved as HTML:
+
+    >>> graph = plotLineGraphFromDictionary({"bread": 5, "milk": 4}, interactive=True)
+    >>> graph.save("frequencies.html")
     """
 
     def __init__(self, data: dict, end: int = 100, start: int = 0, title: str = '', xlabel: str = '',
                  ylabel: str = '', *, interactive: bool = False, allTicks: bool = False, minSup=None, patternCount=None) -> None:
-        """
-        :param data: dictionary to plot; keys are x, values are y
-        :type data: dict
-        :param end: end of the plotted range, as a percentage of the entries
-        :type end: int
-        :param start: start of the plotted range, as a percentage of the entries
-        :type start: int
-        :param title: title of graph
-        :type title: str
-        :param xlabel: xlabel of graph
-        :type xlabel: str
-        :param ylabel: ylabel of graph
-        :type ylabel: str
-        :param interactive: Display a graph with hover and zoom in notebooks.
-            Use ``obj.save("graph.html")`` to share the interactive graph.
-        :param minSup: Optional mining threshold to display in the interactive tooltip.
-        :param patternCount: Optional number of patterns found in the same mining run.
-        :param allTicks: Label every x value.
-        :return: None
-        """
         if not isinstance(data, dict):
             raise TypeError("data must be a dict, got " + type(data).__name__)
         if not 0 <= start < end <= 100:
@@ -155,12 +166,16 @@ class plotLineGraphFromDictionary:
                      f'srcdoc="{escape(chart)}"></iframe>'))
 
     def save(self, oFile: str) -> None:
-        """
-        Save the graph to a file; the format follows the file extension.
+        """Save the graph to a file.
 
-        :param oFile: output file name
-        :type oFile: str
-        :return: None
+        Parameters
+        ----------
+        oFile : str
+            Name of the output file. Its extension selects the image format of a matplotlib graph; an interactive graph must be saved as ``.html`` or ``.htm``, otherwise ``ValueError`` is raised.
+
+        Returns
+        -------
+        None
         """
         if self.interactive:
             if not str(oFile).lower().endswith(('.html', '.htm')):

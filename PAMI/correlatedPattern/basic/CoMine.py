@@ -1,40 +1,7 @@
-# CoMine is one of the fundamental algorithm to discover correlated patterns in a transactional database.
-#
-# **Importing this algorithm into a python program**
-#
-#             from PAMI.correlatedPattern.basic import CoMine as alg
-#
-#             iFile = 'sampleTDB.txt'
-#
-#             minSup = 0.25 # can be specified between 0 and 1
-#
-#             minAllConf = 0.2 # can  be specified between 0 and 1
-#
-#             obj = alg.CoMine(iFile, minSup, minAllConf, sep)
-#
-#             obj.mine()
-#
-#             Rules = obj.getPatterns()
-#
-#             print("Total number of  Patterns:", len(Patterns))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""CoMine: correlated pattern mining in transactional databases.
 
+The algorithm is implemented by the class :class:`CoMine`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -118,90 +85,109 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
 class CoMine(CandidatePatternsMixin, _ab._correlatedPatterns):
-    """
-    **About this algorithm**
+    r"""Correlated pattern mining with the CoMine algorithm.
 
-    :**Description**: CoMine is one of the fundamental algorithm to discover correlated  patterns in a transactional database. It is based on the traditional FP-Growth algorithm. This algorithm uses depth-first search technique to find all correlated patterns in a transactional database.
+    CoMine [1]_ discovers the complete set of correlated patterns in a transactional database, i.e., the frequent
+    patterns whose items occur together often relative to their individual supports, as measured by
+    all-confidence [2]_. It extends the pattern growth of FP-growth: the database is compressed into a
+    frequent-pattern tree (FP-tree) and the patterns are grown from conditional FP-trees, where both the minimum
+    support and the minimum all-confidence prune the search, since both measures are anti-monotone.
 
-    :**Reference**: Lee, Y.K., Kim, W.Y., Cao, D., Han, J. (2003). CoMine: efficient mining of correlated patterns. In ICDM (pp. 581–584).
+    Parameters
+    ----------
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input transactional database: the name or URL of a file, or a data frame. A text file holds one transaction
+        per line, the items separated by ``sep``; a data frame holds one transaction per row, as a list of items or
+        as a string of items joined by ``sep``. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl
+        or xlsx) is detected from its extension.
+    minSup : int, float or str
+        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1) is a proportion of the
+        number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
+    minAllConf : float
+        Minimum all-confidence (minAllConf), a proportion in [0, 1]. A pattern is reported only if its all-
+        confidence is at least minAllConf.
+    sep : str, default='\t'
+        Separator of the items in a line of a text file, and of the items of a pattern in the output.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :**parameters**:    - **iFile** (*str*) -- *Name of the Input file to mine complete set of correlated patterns*
-                        - **oFile** (*str*) -- *Name of the output file to store complete set of correlated patterns*
-                        - **minSup** (*int or float or str*) -- *The user can specify minSup either in count or proportion of database size. If the program detects the data type of minSup is integer, then it treats minSup is expressed in count.*
-                        - **minAllConf** (*float*) -- *The user can specify minAllConf values within the range (0, 1).*
-                        - **sep** (*str*) -- *This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.*
+    See Also
+    --------
+    CoMinePlus : CoMine with an additional bound on the items of the first conditional trees.
+    CorrelatedECLAT : Depth-first search over tid-sets.
 
-    :**Attributes**:    - **memoryUSS** (*float*) -- *To store the total amount of USS memory consumed by the program.*
-                        - **memoryRSS** (*float*) -- *To store the total amount of RSS memory consumed by the program.*
-                        - **startTime** (*float*) -- *To record the start time of the mining process.*
-                        - **endTime** (*float*) -- *To record the completion time of the mining process.*
-                        - **minSup** (*int*) -- *The user given minSup.*
-                        - **minAllConf** (*float*) -- *The user given minimum all confidence Ratio(should be in range of 0 to 1).*
-                        - **Database** (*list*) -- *To store the transactions of a database in list.*
-                        - **mapSupport** (*Dictionary*) -- *To maintain the information of item and their frequency.*
-                        - **lno** (*int*) -- *it represents the total no of transactions.*
-                        - **tree** (*class*) -- *it represents the Tree class.*
-                        - **itemSetCount** (*int*) -- *it represents the total no of patterns.*
-                        - **finalPatterns** (*dict*) -- *it represents to store the patterns.*
-                        - **itemSetBuffer** (*list*) -- *it represents the store the items in mining.*
-                        - **maxPatternLength** (*int*) -- *it represents the constraint for pattern length.*
+    Notes
+    -----
+    Let :math:`I` be a set of items and let a transactional database :math:`TDB` be a list of transactions, each a
+    subset of :math:`I`. The support of a pattern :math:`X \subseteq I`, :math:`sup(X)`, is the number of transactions
+    that contain :math:`X`. The all-confidence [2]_ of :math:`X` is
 
-    **Execution methods**
+    .. math::
 
-    **Terminal command**
+       allConf(X) = \frac{sup(X)}{\max_{i \in X} sup(\{i\})},
+
+    and :math:`X` is a correlated pattern if :math:`sup(X) \geq minSup` and :math:`allConf(X) \geq minAllConf`. A
+    single item has all-confidence 1. Both measures are anti-monotone (no superset of a pattern has a larger value), so a
+    pattern that fails either threshold is never extended.
+
+    The first scan counts the support of every item; the items with support below minSup are removed and the remaining
+    items of each transaction are inserted into the FP-tree in descending order of support. For every item, the
+    conditional FP-tree is built from the prefix paths of its nodes, and an extension is recorded and grown further only
+    if its support reaches minSup and its all-confidence reaches minAllConf. The items of a pattern key appear in the
+    order of the growth, i.e., the suffix item first.
+
+    .. figure:: /images/transactionalDatabaseExample.png
+       :width: 560px
+       :alt: The five transactions of the running example
+
+       The running example of the transactional miners: five transactions over the items bread, butter, jam and milk.
+
+    The complete program was written by B. Sai Chitra and revised by Tarun Sreepada under the supervision of
+    Professor Rage Uday Kiran.
+
+    References
+    ----------
+    .. [1] Y.-K. Lee, W.-Y. Kim, D. Cai and J. Han, "CoMine: efficient mining of correlated patterns," in
+       *Proc. IEEE International Conference on Data Mining (ICDM)*, 2003, pp. 581-584.
+       https://doi.org/10.1109/ICDM.2003.1250982
+    .. [2] E. R. Omiecinski, "Alternative interest measures for mining associations in databases," *IEEE
+       Transactions on Knowledge and Data Engineering*, vol. 15, no. 1, pp. 57-69, 2003.
+       https://doi.org/10.1109/TKDE.2003.1161582
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({"Transactions": [
+    ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
+    ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
+    >>> from PAMI.correlatedPattern.basic.CoMine import CoMine
+    >>> miner = CoMine(db, minSup=2, minAllConf=0.5)
+    >>> miner.mine()
+    Correlated patterns were generated successfully using CoMine algorithm
+    >>> for pattern, (support, allConf) in sorted(miner.getPatterns().items()):
+    ...     print(pattern, support, round(allConf, 2))
+    ('bread',) 5 1
+    ('butter',) 3 1
+    ('butter', 'bread') 3 0.6
+    ('butter', 'milk') 2 0.5
+    ('milk',) 4 1
+    ('milk', 'bread') 4 0.8
+
+    Each value is the list ``[support, allConfidence]``. The patterns can also be written to a file, or returned as a
+    data frame with the columns ``Patterns``, ``Support`` and ``Confidence``:
+
+    >>> miner.save("correlatedPatterns.csv")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (6, 3)
+
+    From a terminal, the arguments are read in the following order:
 
     .. code-block:: console
 
-      Format:
-
-      (.venv) $ python3 CoMine.py <inputFile> <outputFile> <minSup> <minAllConf> <sep>
-
-      Example Usage:
-
-      (.venv) $ python3 CoMine.py sampleTDB.txt output.txt 0.25 0.2
-
-    .. note:: minSup can be specified in support count or a value between 0 and 1.
-
-    **Calling from a python program**
-
-    .. code-block:: python
-
-            from PAMI.correlatedPattern.basic import CoMine as alg
-
-            iFile = 'sampleTDB.txt'
-
-            minSup = 0.25 # can be specified between 0 and 1
-
-            minAllConf = 0.2 # can  be specified between 0 and 1
-
-            obj = alg.CoMine(iFile, minSup, minAllConf,sep)
-
-            obj.mine()
-
-            patterns = obj.getPatterns()
-
-            print("Total number of  Patterns:", len(patterns))
-
-            obj.save(oFile)
-
-            df = obj.getPatternsAsDataFrame()
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-
-    **Credits**
-
-    The complete program was written by B.Sai Chitra and revised by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
-
+       $ python -m PAMI.correlatedPattern.basic.CoMine inputFile outputFile minSup minAllConf [sep]
     """
 
     _startTime = float()
@@ -288,8 +274,10 @@ class CoMine(CandidatePatternsMixin, _ab._correlatedPatterns):
 
     @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
     def startMine(self) -> None:
-        """
-        main method to start
+        """Mine the complete set of correlated patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
@@ -375,8 +363,18 @@ class CoMine(CandidatePatternsMixin, _ab._correlatedPatterns):
                 self.recursive(item, itemNodes[item][0], newRoot)
 
     def mine(self) -> None:
-        """
-        main method to start
+        """Mine the complete set of correlated patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
@@ -420,41 +418,48 @@ class CoMine(CandidatePatternsMixin, _ab._correlatedPatterns):
         self._memoryRSS = process.memory_info().rss
 
     def getMemoryUSS(self) -> float:
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self) -> float:
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self._memoryRSS
 
     def getRuntime(self) -> float:
-        """
-        Calculating the total amount of runtime taken by the mining process
+        """Return the wall-clock time of the last mining run.
 
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self) -> _pd.DataFrame:
-        """
-        Storing final correlated patterns in a dataframe
+        """Return the correlated patterns as a data frame, one row per pattern.
 
-        :return: returning correlated patterns in a dataframe
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern, each preceded and followed by a space) and ``Support``, ``Confidence``:
+
+            * ``Support`` (int) -- number of transactions that contain the pattern
+            * ``Confidence`` (float) -- all-confidence of the pattern
         """
 
         dataframe = {}
@@ -468,14 +473,14 @@ class CoMine(CandidatePatternsMixin, _ab._correlatedPatterns):
         return dataframe
 
     def save(self, outFile, fileFormat="csv") -> None:
-        """
-        Complete set of correlated patterns will be saved into an output file
+        """Write the correlated patterns to a file.
 
-        :param outFile: name of the outputfile
-        :type outFile: file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
-        :return: None
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -490,20 +495,17 @@ class CoMine(CandidatePatternsMixin, _ab._correlatedPatterns):
             writer.write("%s \n" % patternsAndSupport)
 
     def getPatterns(self) -> Dict[Tuple[int], List[Union[int, float]]]:
-        """
-        Function to send the set of correlated patterns after completion of the mining process
+        """Return the correlated patterns found by the last call of :meth:`mine`.
 
-        :return: returning correlated patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (tuple of str, the items of the pattern) to the list ``[support, allConfidence]`` of the pattern (list of an int and a float).
         """
         return self._finalPatterns
 
     def printResults(self) -> None:
-        """
-        function to print the result after completing the process
-
-        :return: None
-        """
+        """Print the number of correlated patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Correlated Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())

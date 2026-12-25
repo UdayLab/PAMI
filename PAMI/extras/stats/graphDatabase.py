@@ -1,9 +1,67 @@
+"""graphDatabase: statistics of a database of labelled graphs.
+
+The statistics are computed by the class :class:`graphDatabase`.
+"""
+
 import networkx as nx
 import matplotlib.pyplot as plt
 
 class graphDatabase:
 
 
+    r"""Statistics of a database of labelled graphs.
+
+    A graph database is a collection of small graphs whose vertices and edges carry labels, as used by frequent subgraph
+    miners such as gSpan. The constructor reads the database; the methods print the number of vertices and edges and the
+    label sets of every graph, summarise them over the database and plot their distributions.
+
+    Parameters
+    ----------
+    iFile : str
+        Name of the input text file in the gSpan format: a line ``t # <id>`` starts a new graph, a line ``v <vertexId>
+        <label>`` adds a vertex and a line ``e <vertexId1> <vertexId2> <label>`` adds an edge; vertex identifiers and
+        labels are integers and other lines are ignored.
+
+    Attributes
+    ----------
+    graphs : list of dict
+        One dictionary per graph with the keys ``'vertices'``, a list of ``(vertexId, label)`` tuples, and ``'edges'``,
+        a list of ``(vertexId1, vertexId2, label)`` tuples.
+    nodes_per_graph, edges_per_graph : list of int or None
+        The numbers of vertices and edges of every graph; set by :meth:`printGraphDatabaseStatistics`.
+
+    See Also
+    --------
+    PAMI.extras.graph.graphTransactionExtras : Utilities for graph transactions.
+
+    Examples
+    --------
+    >>> from PAMI.extras.stats.graphDatabase import graphDatabase
+    >>> _ = open("graphs.txt", "w").write(
+    ...     "t # 0\nv 0 1\nv 1 2\nv 2 1\ne 0 1 5\ne 1 2 5\nt # 1\nv 0 1\nv 1 3\ne 0 1 6\n")
+    >>> stats = graphDatabase("graphs.txt")
+    >>> stats.printGraphDatabaseStatistics()
+    average_nodes: 2.5
+    average_edges: 1.5
+    max_nodes: 3
+    min_nodes: 2
+    max_edges: 2
+    min_edges: 1
+    total_unique_vertex_labels: 3
+    total_unique_edge_labels: 2
+    >>> stats.printIndividualGraphStats()
+    Graph 0:
+      Number of vertices: 3
+      Number of edges: 2
+      Unique vertex labels: {1, 2}
+      Unique edge labels: {5}
+    Graph 1:
+      Number of vertices: 2
+      Number of edges: 1
+      Unique vertex labels: {1, 3}
+      Unique edge labels: {6}
+    >>> stats.plotNodeDistribution()  # doctest: +SKIP
+    """
     def __init__(self, iFile):
         self.graphs = []
         current_graph = {'vertices': [], 'edges': []}
@@ -27,6 +85,12 @@ class graphDatabase:
             self.graphs.append(current_graph)
 
     def printIndividualGraphStats(self):
+        """Print the numbers of vertices and edges and the label sets of every graph.
+
+        Returns
+        -------
+        None
+        """
         for i, graph in enumerate(self.graphs):
             print(f"Graph {i}:")
             num_vertices = len(graph['vertices'])
@@ -40,6 +104,15 @@ class graphDatabase:
             print(f"  Unique edge labels: {edge_labels}")
 
     def printGraphDatabaseStatistics(self):
+        """Print the average, maximum and minimum numbers of vertices and edges of a graph and the numbers of distinct
+        vertex and edge labels.
+
+        The method also sets :attr:`nodes_per_graph` and :attr:`edges_per_graph`.
+
+        Returns
+        -------
+        None
+        """
         total_nodes = 0
         total_edges = 0
         vertex_labels = set()
@@ -77,6 +150,19 @@ class graphDatabase:
         print(f'total_unique_edge_labels: {total_unique_edge_labels}')
 
     def plotNodeDistribution(self, *, interactive=False):
+        """Plot the histogram of the number of vertices per graph.
+
+        Call :meth:`printGraphDatabaseStatistics` first, which computes the counts.
+
+        Parameters
+        ----------
+        interactive : bool, default=False
+            If True, draw a plotly histogram with hover and zoom; otherwise a matplotlib histogram.
+
+        Returns
+        -------
+        None
+        """
         if interactive:
             import plotly.express as px
 
@@ -95,6 +181,19 @@ class graphDatabase:
         plt.show()
 
     def plotEdgeDistribution(self, *, interactive=False):
+        """Plot the histogram of the number of edges per graph.
+
+        Call :meth:`printGraphDatabaseStatistics` first, which computes the counts.
+
+        Parameters
+        ----------
+        interactive : bool, default=False
+            If True, draw a plotly histogram with hover and zoom; otherwise a matplotlib histogram.
+
+        Returns
+        -------
+        None
+        """
         if interactive:
             import plotly.express as px
 

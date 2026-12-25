@@ -1,17 +1,7 @@
-# utilityToFuzzy is a code used to convert the utility database into Fuzzy transactional database.
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#             from PAMI.extras.FuzzyTransformation import utilityToFuzzy as db
-#
-#             obj = db.utilityToFuzzy(iFile, FuzFile, oFile, "\t" )
-#
-#             obj.startConvert()
-#
+"""utilityToFuzzy: conversion of a utility database into a fuzzy database.
 
-
-
+The conversion is implemented by the class :class:`utilityToFuzzy`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -33,31 +23,67 @@ Copyright (C)  2021 Rage Uday Kiran
 from PAMI.extras.fuzzyTransformation import abstract as _ab
 
 class utilityToFuzzy(_ab._convert):
-    """
+    r"""Conversion of a utility database with quantities into a fuzzy utility database.
 
-    :Description:
-            utilityToFuzzy is a code used to convert the utility database into Fuzzy transactional database.
+    Fuzzy pattern miners do not use raw quantities; they use the membership of every quantity in linguistic regions such
+    as low (L), middle (M) and high (H). The class reads a utility database whose items carry quantities, maps every
+    quantity to its memberships in the regions defined by a fuzzy file, and writes a fuzzy utility database in which every
+    item is replaced by ``item.label`` fuzzy items with their membership values. The output has no utility; it is the fuzzy transactional database of the quantities.
 
-    :param  iFile: str :
-            Name of the Input file
-    :param  oFile: str :
-            Name of the output file
-    :param  fuzFile: str :
-           Name of the FuzFile to process set of data.
-    :param  sep: str :
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    Parameters
+    ----------
+    iFile : str
+        Input utility database: the name or URL of a text file. Every line is ``item<sep>item...:transactionUtility:q<sep>q...``. The current code drops the first item of every line and pairs the remaining items with the first quantities, so the output is shifted by one item.
+    fuzFile : str
+        Name of the file of fuzzy regions. Every line is ``lowerBound<sep>upperBound<sep>lowerLabel<sep>upperLabel`` with int bounds; the lines are ordered by bound, and a label is known only if it is the ``upperLabel`` of some line (e.g. the first line ``0<TAB>2<TAB>L<TAB>L``).
+    oFile : str
+        Name of the output fuzzy database.
+    sep : str, default='\t'
+        Separator of the items and of the quantities in the input file and of the bounds in the fuzzy file.
 
+    See Also
+    --------
+    PAMI.extras.fuzzyTransformation.transactionalToFuzzy.transactionalToFuzzy : Transactional databases.
+    PAMI.extras.fuzzyTransformation.temporalToFuzzy.temporalToFuzzy : Temporal databases.
+    PAMI.extras.fuzzyTransformation.utilityToFuzzy.utilityToFuzzy : Utility databases.
 
+    Notes
+    -----
+    Let the fuzzy file define the regions :math:`[l_1, u_1], \ldots, [l_m, u_m]` with the labels
+    :math:`(a_j, b_j)`. The membership of a quantity :math:`q` is computed as follows:
 
-    **Importing this algorithm into a python program**
-    --------------------------------------------------------
-    .. code-block:: python
+    * if :math:`l_1 < q \leq u_1`, the first label has membership 1;
+    * otherwise, if :math:`q \geq l_m`, the last label has membership 1;
+    * otherwise, for every middle region :math:`j` (:math:`1 < j < m`) with :math:`l_j \leq q \leq u_j`,
 
-            from PAMI.extras.FuzzyTransformation import utilityToFuzzy as db
+      .. math:: \mu_{a_j}(q) = \frac{u_j - q}{u_j - l_j}, \qquad \mu_{b_j}(q) = \frac{q - l_j}{u_j - l_j},
 
-            obj = db.utilityToFuzzy(iFile, FuzFile, oFile, "\t" )
+      a triangular (linear) membership between the two labels; a later region overwrites an earlier one at a shared
+      bound.
 
-            obj.startConvert()
+    Every item :math:`i` with quantity :math:`q` is replaced by the fuzzy items ``i.label`` whose membership is non-zero,
+    and the memberships, rounded to two decimals, are written after the colon. When two labels of an item have equal
+    memberships (e.g. 0.5 and 0.5), the current code writes the first label twice. Every output line ends with
+    ``<TAB><SPACE>``. The output file is not closed explicitly, so it is complete only when the object is deleted or the
+    program ends.
+
+    Examples
+    --------
+    >>> _ = open("regions.txt", "w").write("0\t2\tL\tL\n2\t6\tL\tM\n6\t10\tM\tH\n10\t100\tH\tH\n")
+    >>> _ = open("utility.txt", "w").write("a\tb:10:3\t7\nb\tc:13:12\t1\n")
+    >>> from PAMI.extras.fuzzyTransformation.utilityToFuzzy import utilityToFuzzy
+    >>> converter = utilityToFuzzy("utility.txt", "regions.txt", "fuzzyUtility.txt")
+    >>> converter.startConvert()
+    >>> del converter
+    >>> print(open("fuzzyUtility.txt").read(), end="")
+    b.L	b.M:0.75	0.25
+    c.H:1
+
+    From a terminal:
+
+    .. code-block:: console
+
+       $ python -m PAMI.extras.fuzzyTransformation.utilityToFuzzy iFile fuzFile oFile [sep]
     """
 
     _iFile: str = ' '
@@ -170,8 +196,11 @@ class utilityToFuzzy(_ab._convert):
             return
 
     def startConvert(self) -> None:
-        """
-        Main method to convert the temporal database into fuzzy database.
+        """Read the input and the fuzzy file and write the fuzzy database to ``oFile``.
+
+        Returns
+        -------
+        None
         """
         _writer = open(self._oFile, 'w+')
         self._creatingItemSets()

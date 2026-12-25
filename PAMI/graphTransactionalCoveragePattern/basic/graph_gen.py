@@ -1,3 +1,5 @@
+"""graph_gen: generator of random graph databases in the format of gSpan, for testing GTCP."""
+
 import random
 def generate_random_graph(n, m, max_label,f):
     vertices = [(f"v {i}", random.randint(1, max_label)) for i in range(n)]

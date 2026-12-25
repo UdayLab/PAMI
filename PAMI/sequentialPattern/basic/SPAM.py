@@ -1,38 +1,7 @@
-# SPAM is one of the fundamental algorithm to discover sequential frequent patterns in a transactional database.
-# This program employs SPAM property (or downward closure property) to  reduce the search space effectively.
-#  This algorithm employs breadth-first search technique  to find the complete set of frequent patterns in a sequential database.
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#
-#             import PAMI.sequentialPattern.basic.SPAM as alg
-#
-#             obj = alg.SPAM(iFile, minSup)
-#
-#             obj.mine()
-#
-#             sequentialPatternMining = obj.getPatterns()
-#
-#             print("Total number of Frequent Patterns:", len(frequentPatterns))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""SPAM: sequential pattern mining in sequence databases.
 
-
+The algorithm is implemented by the class :class:`SPAM`.
+"""
 
 __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
@@ -65,135 +34,112 @@ from PAMI import _databaseIO as _dbIO
 
 
 class SPAM(CandidatePatternsMixin, _ab._sequentialPatterns):
-    """
-    :Description:    SPAM is one of the fundamental algorithm to discover sequential frequent patterns in a transactional database.
-                     This program employs SPAM property (or downward closure property) to  reduce the search space effectively.
-                     This algorithm employs breadth-first search technique  to find the complete set of frequent patterns in a sequential database.
+    r"""Sequential pattern mining with the SPAM algorithm.
 
-    :Reference:   J. Ayres, J. Gehrke, T.Yiu, and J. Flannick. Sequential Pattern Mining Using Bitmaps. In Proceedings of the Eighth ACM SIGKDD International Conference on Knowledge Discovery and Data Mining. Edmonton, Alberta, Canada, July 2002.
+    SPAM (Sequential PAttern Mining) [1]_ discovers the complete set of sequential patterns of a sequence
+    database by a depth-first search of the lexicographic sequence tree. Each pattern is represented by one
+    bitmap per sequence, with one bit per itemset, and supports are counted by bitwise operations: the
+    S-step transforms the bitmap of the prefix (every bit after the first set bit becomes 1) and ANDs it with
+    the bitmap of the new item, and the I-step ANDs the two bitmaps directly.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of  Sequential frequent patterns
-    :param  oFile: str :
-                   Name of the output file to store complete set of  Sequential frequent patterns
-    :param  minSup: float or int or str :
-                    minSup measure constraints the minimum number of transactions in a database where a pattern must appear
-                    Example: minSup=10 will be treated as integer, while minSup=10.0 will be treated as float
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    Parameters
+    ----------
+    iFile : str or os.PathLike
+        Input sequence database: the name or URL of a file. In a text file every line is one sequence; its itemsets
+        are separated by ``sepSeq`` (default ``'-1'``), and the items of an itemset by white space (spaces or tabs),
+        e.g. ``a b -1 c -1 d`` for the sequence <(a b) c d>. Do not end a line with the SPMF end marker ``-2``,
+        which would be read as an item. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx)
+        is detected from its extension; any other extension is read as text. The data-frame branch of the reader
+        does not build sequences correctly, so use a file.
+    minSup : int, float or str
+        Minimum support (minSup). An int is a number of sequences, and a float in (0, 1) is a proportion of the
+        number of sequences. A str is read as a float if it contains a decimal point and as an int otherwise.
+    sep : str, default='\t'
+        Passed to the reader of non-text formats; the items of an itemset in a text file are always split on white
+        space.
+    sepSeq : str, default='-1'
+        Separator of the itemsets of a sequence in a line of a text file.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :Attributes:
+    See Also
+    --------
+    SPADE : Vertical search over id-lists.
+    bitSPADE : SPADE over bit vectors.
 
-            iFile : str
-                Input file name or path of the input file
-            oFile : str
-                Name of the output file or the path of output file
-            minSup : float or int or str
-                The user can specify minSup either in count or proportion of database size.
-                If the program detects the data type of minSup is integer, then it treats minSup is expressed in count.
-                Otherwise, it will be treated as float.
-                Example: minSup=10 will be treated as integer, while minSup=10.0 will be treated as float
-            sep : str
-                This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
-                However, the users can override their default separator.
-            startTime : float
-                To record the start time of the mining process
-            endTime : float
-                To record the completion time of the mining process
-            finalPatterns : dict
-                Storing the complete set of patterns in a dictionary variable
-            memoryUSS : float
-                To store the total amount of USS memory consumed by the program
-            memoryRSS : float
-                To store the total amount of RSS memory consumed by the program
-            Database : list
-                To store the sequences of a database in list
-            _idDatabase : dict
-                To store the sequences of a database by bit map
-            _maxSeqLen:
-                the maximum length of subsequence in sequence.
-            _seqSep   :str
-                separator to separate each itemset
+    Notes
+    -----
+    Let :math:`I` be a set of items. A sequence :math:`s = \langle e_1 e_2 \ldots e_n \rangle` is an ordered list of
+    itemsets (elements) :math:`e_j \subseteq I`, and a sequence database :math:`SDB` is a list of sequences. A sequence
+    :math:`\alpha = \langle a_1 \ldots a_m \rangle` is contained in :math:`s` if there are indices
+    :math:`j_1 < \ldots < j_m` with :math:`a_k \subseteq e_{j_k}` for every :math:`k`. The support of :math:`\alpha`,
+    :math:`sup(\alpha)`, is the number of sequences of :math:`SDB` that contain it, and :math:`\alpha` is a sequential
+    pattern if :math:`sup(\alpha) \geq minSup`. Every subsequence of a sequential pattern is a sequential pattern (the
+    Apriori property), which bounds the search.
 
-    :Methods:
+    The running example of the sequential miners has four sequences:
 
-            _creatingItemSets():
-                Storing the complete sequences of the database/input file in a database variable
-            _convert(value):
-                To convert the user specified minSup value
-            make2BitDatabase():
-                To make 1 length frequent patterns by breadth-first search technique   and update Database to sequential database
-            DfsPruning(items,sStep,iStep):
-                the main algorithm of spam. This can search sstep and istep items and find next patterns, its sstep, and its istep. And call this function again by using them. Recursion until there are no more items available for exploration.
-            Sstep(s):
-                To convert bit to ssteo bit.The first time you get 1, you set it to 0 and subsequent ones to 1.(like 010101=>001111, 00001001=>00000111)
-            mine()
-                Mining process will start from here
-            getPatterns()
-                Complete set of patterns will be retrieved with this function
-            save(oFile)
-                Complete set of frequent patterns will be loaded in to a output file
-            getPatternsAsDataFrame()
-                Complete set of frequent patterns will be loaded in to a dataframe
-            getMemoryUSS()
-                Total amount of USS memory consumed by the mining process will be retrieved from this function
-            getMemoryRSS()
-                Total amount of RSS memory consumed by the mining process will be retrieved from this function
-            getRuntime()
-                Total amount of runtime taken by the mining process will be retrieved from this function
-            candidateToFrequent(candidateList)
-                Generates frequent patterns from the candidate patterns
-            frequentToCandidate(frequentList, length)
-                Generates candidate patterns from the frequent patterns
+    ====  ==========================
+     sid   sequence
+    ====  ==========================
+     1     :math:`\langle (a b)\, c\, d \rangle`
+     2     :math:`\langle a\, c\, d \rangle`
+     3     :math:`\langle (a b)\, c \rangle`
+     4     :math:`\langle b\, c\, d \rangle`
+    ====  ==========================
 
+    At minSup = 2 it has 13 sequential patterns: :math:`a` (3), :math:`b` (3), :math:`c` (4), :math:`d` (3),
+    :math:`(a b)` (2), :math:`\langle a c \rangle` (3), :math:`\langle a d \rangle` (2), :math:`\langle b c \rangle` (3),
+    :math:`\langle b d \rangle` (2), :math:`\langle c d \rangle` (3), :math:`\langle (a b) c \rangle` (2),
+    :math:`\langle a c d \rangle` (2) and :math:`\langle b c d \rangle` (2).
 
-    **Executing the code on terminal**:
-    ----------------------------------------
+    Only the items that are frequent and, for each node, only the S-step and I-step items that were frequent
+    for its parent are tried, which is the pruning of [1]_. The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
+
+    The keys of :meth:`getPatterns` are str: the items and the ``sepSeq`` markers of the pattern joined by
+    ``sep`` and ended by ``-2``, e.g. ``'a\tb\t-1\tc\t-1\t-2'`` for <(a b) c>.
+
+    The program was written by Suzuki Shota under the supervision of Professor Rage Uday Kiran.
+
+    References
+    ----------
+    .. [1] J. Ayres, J. Flannick, J. Gehrke and T. Yiu, "Sequential pattern mining using a bitmap representation," in *Proc. ACM SIGKDD*,
+       2002, pp. 429-435. https://doi.org/10.1145/775047.775109
+
+    Examples
+    --------
+    >>> _ = open("sequences.txt", "w").write("a b -1 c -1 d\na -1 c -1 d\na b -1 c\nb -1 c -1 d\n")
+    >>> from PAMI.sequentialPattern.basic.SPAM import SPAM
+    >>> miner = SPAM("sequences.txt", minSup=2)
+    >>> miner.mine()
+    Frequent patterns were generated successfully using SPAM algorithm 
+    >>> for pattern, support in sorted(miner.getPatterns().items(), key=str):
+    ...     print(repr(pattern), support)
+    'a\t-1\tc\t-1\t-2' 3
+    'a\t-1\tc\t-1\td\t-1\t-2' 2
+    'a\t-1\td\t-1\t-2' 2
+    'a\t-2' 3
+    'a\tb\t-1\t-2' 2
+    'a\tb\t-1\tc\t-1\t-2' 2
+    'b\t-1\tc\t-1\t-2' 3
+    'b\t-1\tc\t-1\td\t-1\t-2' 2
+    'b\t-1\td\t-1\t-2' 2
+    'b\t-2' 3
+    'c\t-1\td\t-1\t-2' 3
+    'c\t-2' 4
+    'd\t-2' 3
+
+    >>> miner.getPatternsAsDataFrame().shape
+    (13, 2)
+
+    From a terminal, the program reads ``inputFile``, mines it with ``minSup`` and writes the patterns to ``outputFile``:
+
     .. code-block:: console
 
-
-       Format:
-
-       (.venv) $ python3 SPAM.py <inputFile> <outputFile> <minSup> (<separator>)
-
-       Examples usage:
-
-       (.venv) $ python3 SPAM.py sampleDB.txt patterns.txt 10.0
-
-
-               .. note:: minSup will be considered in times of minSup and count of database transactions
-
-    **Sample run of the importing code**:
-    -------------------------------------
-            import PAMI.sequentialPattern.basic.SPAM as alg
-
-            obj = alg.SPAM(iFile, minSup)
-
-            obj.mine()
-
-            sequentialPatternMining = obj.getPatterns()
-
-            print("Total number of Frequent Patterns:", len(frequentPatterns))
-
-            obj.save(oFile)
-
-            Df = obj.getPatternsAsDataFrame()
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-
-    **Credits**:
-    ------------
-            The complete program was written by Shota Suzuki  under the supervision of Professor Rage Uday Kiran.
+       $ python -m PAMI.sequentialPattern.basic.SPAM inputFile outputFile minSup [sep]
     """
 
     _minSup = float()
@@ -374,15 +320,17 @@ class SPAM(CandidatePatternsMixin, _ab._sequentialPatterns):
             self.DfsPruning(key,Snext,[k for k in Inext if self._Database.index(i)<self._Database.index(k)])
 
     def Sstep(self,s):
-        """
-        To convert bit to Sstep bit.The first time you get 1, you set it to 0 and subsequent ones to 1.(like 010101=>001111, 00001001=>00000111)
+        """To convert bit to Sstep bit.The first time you get 1, you set it to 0 and subsequent ones to 1.(like 010101=>001111, 00001001=>00000111)
 
+        Parameters
+        ----------
+        s : list
+            To store each bit sequence.
 
-        :param s:list
-            to store each bit sequence
-        :return:
-            nextS:list to store the bit sequence converted by sstep
-
+        Returns
+        -------
+        object
+            NextS:list to store the bit sequence converted by sstep.
         """
         nextS=[]
         for bins in s:
@@ -405,13 +353,17 @@ class SPAM(CandidatePatternsMixin, _ab._sequentialPatterns):
         return nextS
 
     def countSup(self,n):
-        """
-        count support
+        """Count support.
 
-        :param n:list
-                to store each bit sequence
-        :return:
-            count: int support of this list
+        Parameters
+        ----------
+        n : list
+            To store each bit sequence.
+
+        Returns
+        -------
+        object
+            Count: int support of this list.
         """
         count=0
         for i in n:
@@ -420,12 +372,27 @@ class SPAM(CandidatePatternsMixin, _ab._sequentialPatterns):
         return count
 
     def startMine(self) -> None:
+        """Mine the complete set of sequential patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
+        """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self):
-        """
-        Frequent pattern mining process will start from here
+        """Mine the complete set of sequential patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         self._Database = []
@@ -450,33 +417,47 @@ class SPAM(CandidatePatternsMixin, _ab._sequentialPatterns):
         print("Frequent patterns were generated successfully using SPAM algorithm ")
 
     def getMemoryUSS(self):
-        """Total amount of USS memory consumed by the mining process will be retrieved from this function
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        """Return the unique set size (USS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self):
-        """Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        """Return the resident set size (RSS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self._memoryRSS
 
     def getRuntime(self):
-        """Calculating the total amount of runtime taken by the mining process
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        """Return the wall-clock time of the last mining run.
+
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self):
-        """Storing final frequent patterns in a dataframe
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+        """Return the sequential patterns as a data frame, one row per pattern.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the key of :meth:`getPatterns`) and ``Support``:
+
+            * ``Support`` (int) -- number of sequences that contain the pattern
         """
 
         dataFrame = {}
@@ -487,11 +468,14 @@ class SPAM(CandidatePatternsMixin, _ab._sequentialPatterns):
         return dataFrame
 
     def save(self, outFile, fileFormat="csv"):
-        """Complete set of frequent patterns will be loaded in to an output file
-        :param outFile: name of the output file
-        :type outFile: file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        """Write the sequential patterns to a file.
+
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -503,16 +487,17 @@ class SPAM(CandidatePatternsMixin, _ab._sequentialPatterns):
             writer.write("%s \n" % s1)
 
     def getPatterns(self):
-        """ Function to send the set of frequent patterns after completion of the mining process
-        :return: returning frequent patterns
-        :rtype: dict
+        """Return the sequential patterns found by the last call of :meth:`mine`.
+
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items and ``sepSeq`` markers joined by ``sep``, ended by ``-2``) to the support of the pattern (int).
         """
         return self._finalPatterns
 
     def printResults(self):
-        """
-        This function is used to print the results
-        """
+        """Print the number of sequential patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())

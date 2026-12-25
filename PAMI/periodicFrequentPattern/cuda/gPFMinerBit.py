@@ -1,25 +1,7 @@
+"""gPFMinerBit: periodic-frequent pattern mining in temporal databases on a GPU.
 
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#
-#             from cudaAlgorithms import gPFMinerBit
-#
-#             obj = gPFMinerBit.gPFMinerBit("data.txt", 2, 3)
-#
-#             obj.mine()
-#
-#             print(obj.getPatterns())
-#
-#             print(obj.getRuntime())
-#
-#             print(obj.getMemoryRSS())
-#
-#             print(obj.getMemoryUSS())
-#
-#             print(obj.getGPUMemory())
-#
-
+The algorithm is implemented by the class :class:`gPFMinerBit`.
+"""
 
 __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
@@ -138,100 +120,86 @@ from PAMI import _databaseIO as _dbIO
 
 class gPFMinerBit(CandidatePatternsMixin):
 
-    """
-    :Description:   ECLAT is one of the fundamental algorithm to discover frequent patterns in a transactional database.
-                    This algorithm applies ECLAT as well as calculates periodicity to find patterns in a temporal database.
-                    This program employs downward closure property to  reduce the search space effectively.
-                    This algorithm employs depth-first search technique to find the complete set of frequent patterns in a
-                    temporal database.
+    r"""Periodic-frequent pattern mining on a GPU with gPFMinerBit (ECLAT over bit vectors).
 
-    :Reference:   Penugonda Ravikumar 1,2,† , Palla Likhitha 2,† , Bathala Venus Vikranth Raj 2,† , Rage Uday Kiran 1,3,* ,† , Yutaka Watanobe 1 and Koji Zettsu 3. "Efficient Discovery of Periodic-Frequent Patterns in Columnar Temporal Databases.https://www.mdpi.com/2079-9292/10/12/1478
+    gPFMinerBit discovers the periodic-frequent patterns of a temporal database with an ECLAT-style level-wise
+    search whose support and periodicity are computed on an NVIDIA GPU with PyCUDA [1]_. The timestamps of every
+    periodic-frequent item are stored as a bit vector of 64-bit words, and a CUDA kernel computes the support and
+    periodicity of all candidates of a level in parallel from the bitwise AND of their vectors.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of periodic frequent pattern's
-    :param  oFile: str :
-                   Name of the output file to store complete set of periodic frequent pattern's
-    :param  minSup: str:
-                   Controls the minimum number of transactions in which every item must appear in a database.
-    :param  maxPer: str:
-                   Controls the maximum number of transactions in which any two items within a pattern can reappear.
+    Parameters
+    ----------
+    filePath : str, os.PathLike or pandas.DataFrame
+        Input temporal database, read through ``PAMI._databaseIO.openDatabase`` (a text file of any supported
+        format, or a data frame with the columns ``TS`` and ``Transactions``). Every transaction is a positive
+        integer timestamp followed by its items; the transactions must be in ascending order of timestamp, since the
+        last one gives the largest timestamp.
+    minSup : int
+        Minimum support (minSup), a number of transactions; it is not converted.
+    maxPeriod : int
+        Maximum periodicity (maxPer), in the unit of the timestamps; it is not converted.
+    sep : str, default='\t'
+        Separator of the timestamp and the items in a line of a text file.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    See Also
+    --------
+    PFECLAT : The same search on the CPU.
+    cuGPFMiner : GPU miner based on CuPy.
 
+    Notes
+    -----
+    Let :math:`I` be a set of items. A temporal database :math:`TDB` is a list of transactions :math:`(ts, Y)`,
+    in which :math:`ts` is a timestamp and :math:`Y \subseteq I`. Let :math:`TS^X = (ts_1, \ldots, ts_m)` be the ordered
+    timestamps of the transactions that contain a pattern :math:`X \subseteq I`. The support of :math:`X` is
+    :math:`sup(X) = m`. The periods of :math:`X` are :math:`ts_1 - ts_{ini}`, :math:`ts_k - ts_{k-1}` for
+    :math:`1 < k \leq m`, and :math:`ts_{fin} - ts_m`, where :math:`ts_{ini} = 0` and :math:`ts_{fin}` is the largest
+    timestamp of :math:`TDB`; the periodicity :math:`per(X)` is the largest period. :math:`X` is a periodic-frequent
+    pattern if :math:`sup(X) \geq minSup` and :math:`per(X) \leq maxPer`. Since the support cannot increase and the
+    periodicity cannot decrease when a pattern is extended, an infrequent or aperiodic pattern is never extended.
 
-    :Attributes:
+    In the running example (the timestamps 1, 2, 3, 4 and 6), :math:`TS^{butter} = (2, 3, 6)` has the periods 2, 1, 3
+    and 0, so that butter is frequent at minSup = 3 but not periodic at maxPer = 2, whereas bread (periodicity 2), milk
+    (periodicity 2) and {bread, milk} (support 4, periodicity 2) are periodic-frequent.
 
-        filePath : str
-             path of the file
+    Bit :math:`t - 1` of the vector of an item is set if the item occurs at timestamp :math:`t`. The candidates of a
+    level are the pairs of patterns that share all items but the last; one CUDA thread computes the support and the
+    periodicity of one candidate. The class needs an NVIDIA GPU, the CUDA toolkit and PyCUDA (``pycuda``); its
+    module cannot be imported without them. :meth:`getGPUMemory` returns the device memory used, and :meth:`mine`
+    also prints the number of candidates of every level. The example below was not run on a GPU; it shows the
+    calls only.
 
-        minSup : int
-             minimum support
+    The program was written by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
 
-        maxPeriod : (int)
-             maximum period
+    References
+    ----------
+    .. [1] P. Ravikumar, P. Likhitha, B. Venus Vikranth Raj, R. U. Kiran, Y. Watanobe and K. Zettsu, "Efficient
+       discovery of periodic-frequent patterns in columnar temporal databases," *Electronics*, vol. 10,
+       no. 12, 1478, 2021. https://doi.org/10.3390/electronics10121478
 
-        sep : str, optional
-         separator
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({"TS": [1, 2, 3, 4, 6], "Transactions": [
+    ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
+    ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
+    >>> from PAMI.periodicFrequentPattern.cuda.gPFMinerBit import gPFMinerBit  # doctest: +SKIP
+    >>> miner = gPFMinerBit(db, minSup=3, maxPeriod=2)  # doctest: +SKIP
+    >>> miner.mine()  # doctest: +SKIP
+    >>> patterns = miner.getPatterns()  # doctest: +SKIP
 
-        Patterns : dict, optional
-            dictionary of the patterns. Defaults to {}.
+    By the definition, the result on the running example is {bread} (support 5, periodicity 2), {milk} (4, 2) and
+    {bread, milk} (4, 2), with tuple keys such as ``('bread', 'milk')``.
 
-        maxTimeStamp : int, optional
-           maximum timestamp. Defaults to 0.
+    From a terminal (arguments in the order that the ``__main__`` block of the module reads them):
 
-        __time : int, optional
-           time taken to execute the algorithm. Defaults to 0.
+    .. code-block:: console
 
-        __memRSS : int, optional
-           memory used by the program. Defaults to 0.
-
-        __memUSS : int, optional
-           memory used by the program. Defaults to 0.
-
-        __GPU_MEM : int, optional
-           GPU memory used by the program. Defaults to 0.
-
-        __baseGPUMem : int, optional
-           base GPU memory used by the program. Defaults to 0.
-
-
-    **Importing this algorithm into a python program**
-    ------------------------------------------------------------
-    .. code-block:: python
-
-         from cudaAlgorithms import gPFMinerBit
-
-         obj = gPFMinerBit.gPFMinerBit("data.txt", 2, 3)
-
-         obj.mine()
-
-         print(obj.getPatterns())
-
-         print(obj.getRuntime())
-
-         print(obj.getMemoryRSS())
-
-         print(obj.getMemoryUSS())
-
-         print(obj.getGPUMemory())
-
-    **Running from the command line:**
-    ---------------------------------------
-   .. code-block:: console
-
-
-       Format:
-
-       (.venv) $ python3 gPFMinerBit.py data.txt 2 3 output.txt
-
-
-               .. note:: minSup will be considered in percentage of database transactions
-
-    **Credits:**
-    ---------------
-        This program is created by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
-        
+       $ python -m PAMI.periodicFrequentPattern.cuda.gPFMinerBit inputFile minSup maxPeriod sep outputFile
     """
 
     # supportAndPeriod = supportAndPeriod.get_function("supportAndPeriod")
@@ -362,14 +330,26 @@ class gPFMinerBit(CandidatePatternsMixin):
 
     @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self):
-        """
-        Start the mining process
+        """Mine the complete set of periodic-frequent patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self.mine()
 
     def mine(self):
-        """
-        Start the mining process
+        """Mine the complete set of periodic-frequent patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         startTime = time.time()
@@ -486,40 +466,79 @@ class gPFMinerBit(CandidatePatternsMixin):
                 self.__eclat(bitValues, keys, index2id)
 
     def getRuntime(self):
+        """Return the wall-clock time of the last mining run.
+
+        Returns
+        -------
+        float
+            Runtime in seconds.
+        """
         return self.__time
 
     def getMemoryRSS(self):
+        """Return the resident set size (RSS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
+        """
         return self.__memRSS
 
     def getMemoryUSS(self):
+        """Return the unique set size (USS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
+        """
         return self.__memUSS
 
     def getGPUMemory(self):
+        """Return the GPU memory used by the last mining run.
+
+        Returns
+        -------
+        int
+            Device memory in bytes.
+        """
         return self.__GPU_MEM
 
     def getPatterns(self):
+        """Return the periodic-frequent patterns found by the last call of :meth:`mine`.
+
+        Returns
+        -------
+        dict
+            Maps each pattern (tuple of str, the items of the pattern) to the list ``[support, periodicity]`` of the pattern (list of int; numpy.uint64 for patterns of two or more items).
+        """
         return self.Patterns
     
     def getPatternsAsDataFrame(self):
-        """
-        Storing final periodic-frequent patterns in a dataframe
+        """Return the periodic-frequent patterns as a data frame, one row per pattern.
 
-        :return: returning periodic-frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (str, the items joined by a space) and ``Support``, ``Periodicity``:
+
+            * ``Support`` (int) -- number of transactions that contain the pattern
+            * ``Periodicity`` (int) -- largest period of the pattern
         """
         data = [[" ".join(str(item) for item in pattern), values[0], values[1]]
                 for pattern, values in self.Patterns.items()]
         return pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
 
     def save(self, outFile, fileFormat="csv"):
-        """
-        Complete set of periodic-frequent patterns will be loaded in to an output file.
-        Each line holds the tab-separated items of a pattern, followed by ':support:periodicity'.
+        """Write the periodic-frequent patterns to a file.
 
-        :param outFile: name of the output file
-        :type outFile: csv file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -530,6 +549,14 @@ class gPFMinerBit(CandidatePatternsMixin):
                 writer.write("%s:%s:%s\n" % (items, values[0], values[1]))
 
     def savePatterns(self, fileName):
+        """Write the patterns to a text file, one line per pattern: the key tuple, the support and the
+        periodicity, separated by tabs.
+
+        Parameters
+        ----------
+        fileName : str
+            Name of the output file.
+        """
         with open(fileName, "w") as f:
             for key in self.Patterns:
                 f.write(str(key) + "\t" + str(self.Patterns[key][0]) + "\t" + str(self.Patterns[key][1]) + "\n")

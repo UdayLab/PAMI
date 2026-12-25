@@ -1,25 +1,22 @@
+"""extendedEdge: edge of a DFS code, used by TKG."""
+
 class ExtendedEdge:
+    """Edge of a DFS code: the DFS indices of its two vertices, their labels and the edge label."""
     def __init__(self, v1, v2, vLabel1, vLabel2, edgeLabel):
-        """
+        """Represents an extended edge in a graph with vertices v1 and v2, vertex labels vLabel1 and vLabel2, and a specified edge label.
 
-        Represents an extended edge in a graph with vertices v1 and v2, vertex labels vLabel1 and vLabel2,
-    and a specified edge label.
-
-    Args:
-        v1 (int): The index of the first vertex.
-        v2 (int): The index of the second vertex.
-        vLabel1 (str): The label of the first vertex.
-        vLabel2 (str): The label of the second vertex.
-        edgeLabel (str): The label of the edge.
-
-    Attributes:
-        v1 (int): The index of the first vertex.
-        v2 (int): The index of the second vertex.
-        vLabel1 (str): The label of the first vertex.
-        vLabel2 (str): The label of the second vertex.
-        edgeLabel (str): The label of the edge.
-        hashCode (int): A hash code generated based on the vertices, vertex labels, and edge label.
-
+        Parameters
+        ----------
+        v1
+            The index of the first vertex.
+        v2
+            The index of the second vertex.
+        vLabel1
+            The label of the first vertex.
+        vLabel2
+            The label of the second vertex.
+        edgeLabel
+            The label of the edge.
         """
         self.v1 = v1
         self.v2 = v2

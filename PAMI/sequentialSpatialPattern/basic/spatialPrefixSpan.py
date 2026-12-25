@@ -1,18 +1,16 @@
+"""spatialPrefixSpan: geo-referenced frequent sequential pattern mining in sequence databases.
 
-#  Copyright (C)  2021 Rage Uday Kiran
-#
-#      This program is free software: you can redistribute it and/or modify
-#      it under the terms of the GNU General Public License as published by
-#      the Free Software Foundation, either version 3 of the License, or
-#      (at your option) any later version.
-#
-#      This program is distributed in the hope that it will be useful,
-#      but WITHOUT ANY WARRANTY; without even the implied warranty of
-#      MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-#      GNU General Public License for more details.
-#
-#      You should have received a copy of the GNU General Public License
-#      along with this program.  If not, see <https://www.gnu.org/licenses/>.
+The algorithm is implemented by the class :class:`spatialPrefixSpan`.
+
+Copyright (C)  2021 Rage Uday Kiran
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General
+Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+option) any later version. This program is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+General Public License for more details. You should have received a copy of the GNU General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.
+"""
 
 import PAMI.sequentialSpatialPattern.basic.abstract as _ab
 import sys
@@ -24,108 +22,123 @@ from PAMI import _databaseIO as _dbIO
 
 
 class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
-    """
-        Prifix Span is one of the fundamental algorithm to discover sequential frequent patterns in a transactional database.
-        This program employs Prifix Span property (or downward closure property) to  reduce the search space effectively.
-        This algorithm employs depth-first search technique to find the complete set of frequent patterns in a
-        transactional database.
-        Reference:
-        ----------
-           J. Pei, J. Han, B. Mortazavi-Asl, J. Wang, H. Pinto, Q. Chen, U. Dayal, M. Hsu: Mining Sequential Patterns by Pattern-Growth: The PrefixSpan Approach. IEEE Trans. Knowl. Data Eng. 16(11): 1424-1440 (2004)
-        ----------
-            iFile : str
-                Input file name or path of the input file
-            oFile : str
-                Name of the output file or the path of output file
-            minSup: float or int or str
-                The user can specify minSup either in count or proportion of database size.
-                If the program detects the data type of minSup is integer, then it treats minSup is expressed in count.
-                Otherwise, it will be treated as float.
-                Example: minSup=10 will be treated as integer, while minSup=10.0 will be treated as float
-            sep : str
-                This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
-                However, the users can override their default separator.
-            startTime:float
-                To record the start time of the mining process
-            endTime:float
-                To record the completion time of the mining process
-            finalPatterns: dict
-                Storing the complete set of patterns in a dictionary variable
-            memoryUSS : float
-                To store the total amount of USS memory consumed by the program
-            memoryRSS : float
-                To store the total amount of RSS memory consumed by the program
-            Database : list
-                To store the transactions of a database in list
-            maxLength:int
-                to store the maximum length of sequence pattern
-            maxGap   :int
-                to store the maximum gap of sequence pattern
-                gap means the length of interval between two itemsets
-            NeighboursMap:dict
-                to store the neighbor map(which place is neighbor)
-        Methods:
-        -------
-            mine()
-                Mining process will start from here
-            getPatterns()
-                Complete set of patterns will be retrieved with this function
-            save(oFile)
-                Complete set of frequent patterns will be loaded in to a output file
-            getPatternsAsDataFrame()
-                Complete set of frequent patterns will be loaded in to a dataframe
-            getMemoryUSS()
-                Total amount of USS memory consumed by the mining process will be retrieved from this function
-            getMemoryRSS()
-                Total amount of RSS memory consumed by the mining process will be retrieved from this function
-            getRuntime()
-                Total amount of runtime taken by the mining process will be retrieved from this function
-            candidateToFrequent(candidateList)
-                Generates frequent patterns from the candidate patterns
-            frequentToCandidate(frequentList, length)
-                Generates candidate patterns from the frequent patterns
-            mapNeighbours()
-                read the neighbor file and make neighbor map.
+    r"""Geo-referenced frequent sequential pattern mining with the spatial PrefixSpan algorithm.
 
-        Executing the code on terminal:
-        -------------------------------
-            Format:
-            ------
-             basic:
-                python3 PrefixSpan.py <inputFile> <outputFile> <neighborFile> <minSup>
-             length:
-                python3 PrefixSpan.py <inputFile> <outputFile> <neighborFile> <minSup> "<sep(default="\t")>" <maxLength>
-             gap:
-                python3 PrefixSpan.py <inputFile> <outputFile> <neighborFile> <minSup> <sep(default="\t")> <maxLength(default=float("inf"))> <maxGap>
-            Examples:
-            ---------
-            basic
-                python3 PrefixSpan.py sampleDB.txt output.txt neighbor.txt 10.0   (minSup will be considered in times of minSup and count of database transactions)
-                python3 PrefixSpan.py sampleDB.txt output.txt neighbor.txt 10     (minSup will be considered in support count or frequency)
-            length
-                python3 PrefixSpan.py sampleDB.txt output.txt neighbor.txt 10 "\t" 2 (find the pattern that have two or less itemsets and ten or more support)
-            gap
-                python3 PrefixSpan.py sampleDB.txt output.txt neighbor.txt 10 "\t" float("inf") 3
-            length and gap
-                python3 PrefixSpan.py sampleDB.txt output.txt neighbor.txt 10 "\t" 2 3
-        Sample run of the importing code:
-        ---------------------------------
-            import PAMI.frequentPattern.basic.PrefixSpan as alg
-            obj = alg.PrefixSpan(iFile, nFile,minSup)
-            obj.mine()
-            frequentPatterns = obj.getPatterns()
-            print("Total number of Frequent Patterns:", len(frequentPatterns))
-            obj.save(oFile)
-            Df = obj.getPatternsAsDataFrame()
-            memUSS = obj.getMemoryUSS()
-            print("Total Memory in USS:", memUSS)
-            memRSS = obj.getMemoryRSS()
-            print("Total Memory in RSS", memRSS)
-            run = obj.getRuntime()
-            print("Total ExecutionTime in seconds:", run)
-        Credits:
-        --------
-            The complete program was written by Suzuki Shota under the supervision of Professor Rage Uday Kiran.
+    Spatial PrefixSpan discovers the complete set of geo-referenced frequent sequential patterns in a sequence
+    database whose items are locations: the sequences of itemsets that occur in at least minSup sequences and whose
+    distinct items are pairwise neighbours. It extends PrefixSpan [1]_, which grows the patterns from projected
+    databases without generating candidates, by extending a prefix only with an item that is a neighbour of every
+    item of the prefix. Optional constraints bound the number of itemsets of a pattern and the gap between them.
+
+    Parameters
+    ----------
+    iFile : str or os.PathLike
+        Input sequence database: the name of a text file in which every line is a sequence; the itemsets of a
+        sequence are separated by ``-1``, the items of an itemset by white space, and the line ends with ``-2``.
+        Items therefore cannot contain white space or the text ``-1``.
+    nFile : str or os.PathLike
+        Neighbourhood file: the name of a text file in which every line holds an item followed by its neighbours,
+        separated by ``sep``.
+    minSup : int or float
+        Minimum support (minSup). An int is a number of sequences, and a float in (0, 1) is a proportion of the
+        number of sequences. The infrequent items are removed with the value before it is converted, so that a str
+        raises TypeError and a float removes no item at that step.
+    sep : str, default='\t'
+        Separator of the items in a line of the neighbourhood file.
+    maxlen : int or float, default=inf
+        Maximum number of itemsets of a pattern.
+    maxGap : int or float, default=inf
+        Maximum gap: an itemset of a pattern must occur within the next ``maxGap - 1`` itemsets after the itemset
+        matched by its predecessor, so that ``maxGap=1`` admits no extension by a new itemset.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+
+    See Also
+    --------
+    GFSPminer : Vertical joins in the manner of SPADE.
+    FSPGrowth : Geo-referenced frequent patterns.
+
+    Notes
+    -----
+    Let :math:`I` be a set of items (locations), and let a sequence database :math:`SDB` be a list of sequences, each an
+    ordered list of itemsets :math:`\langle s_1, s_2, \dots, s_m \rangle` with :math:`s_j \subseteq I`. A sequence
+    :math:`\alpha = \langle a_1, \dots, a_k \rangle` is contained in :math:`s` if there are indices
+    :math:`j_1 < j_2 < \dots < j_k` with :math:`a_l \subseteq s_{j_l}` for every :math:`l`. The support of
+    :math:`\alpha`, :math:`sup(\alpha)`, is the number of sequences of :math:`SDB` that contain :math:`\alpha`. Given the
+    neighbours :math:`N(i)` of every item, :math:`\alpha` is a geo-referenced frequent sequential pattern if
+    :math:`sup(\alpha) \geq minSup` and its distinct items are pairwise neighbours.
+
+    The infrequent items are first removed from the database. Every frequent item that has a line in the
+    neighbourhood file is a pattern of length one, and its projected database holds the suffixes of the sequences
+    after its first occurrence. A prefix :math:`P` is extended by an item :math:`h`, either in a new itemset or in the
+    last itemset of :math:`P`, only if :math:`h` has a line in the neighbourhood file, its support in the projected
+    database reaches minSup, and every item of :math:`P` belongs to :math:`N(h)`; the distinct items of every pattern are
+    therefore pairwise neighbours. An item without a line in the neighbourhood file is never reported, not even
+    alone. A pattern is stored as the string form of a list in which every itemset is followed by ``-1``; for example
+    ``"['a', -1, 'c', 'd', -1]"`` is the sequence ``(a)(c d)``.
+
+    The command-line entry of the module passes ``minSup`` as a str, which raises TypeError, and its forms with six or
+    seven arguments index past the end of the argument list; the class is therefore documented for use from Python.
+
+    The complete program was written by Suzuki Shota under the supervision of Professor Rage Uday Kiran.
+
+    References
+    ----------
+    .. [1] J. Pei, J. Han, B. Mortazavi-Asl, J. Wang, H. Pinto, Q. Chen, U. Dayal and M.-C. Hsu, "Mining sequential
+       patterns by pattern-growth: the PrefixSpan approach," *IEEE Transactions on Knowledge and Data
+       Engineering*, vol. 16, no. 11, pp. 1424-1440, 2004. https://doi.org/10.1109/TKDE.2004.77
+
+    Examples
+    --------
+    The running example has four sequences over four locations ``a``, ``b``, ``c`` and ``d``; since the items of an
+    itemset are separated by white space, the location names of a sequence file cannot contain spaces, and letters
+    are used instead of ``Point(x y)``. Every itemset is closed by ``-1`` and every sequence by ``-2``. The locations
+    ``b`` and ``d`` are the only pair that are not neighbours, so that ``(b)(d)``, which occurs in two sequences, is
+    not a pattern at minSup = 2.
+
+    >>> with open("geoSequences.txt", "w") as f:
+    ...     _ = f.write("a -1 b c -1 d -1 -2\n"
+    ...                 "a b -1 c -1 -2\n"
+    ...                 "a -1 c -1 d -1 -2\n"
+    ...                 "b -1 a c -1 d -1 -2\n")
+    >>> neighbours = {"a": ["b", "c", "d"], "b": ["a", "c"], "c": ["a", "b", "d"], "d": ["a", "c"]}
+    >>> with open("geoSequenceNeighbours.txt", "w") as f:
+    ...     for item, near in neighbours.items():
+    ...         _ = f.write("\t".join([item] + near) + "\n")
+    >>> from PAMI.sequentialSpatialPattern.basic.spatialPrefixSpan import spatialPrefixSpan
+    >>> miner = spatialPrefixSpan("geoSequences.txt", "geoSequenceNeighbours.txt", minSup=2)
+    >>> miner.mine()
+    Frequent patterns were generated successfully using spatialPrefixSpan algorithm
+    >>> for pattern, support in sorted(miner.getPatterns().items()):
+    ...     print(pattern, support)
+    ['a', -1, 'c', -1, 'd', -1] 2
+    ['a', -1, 'c', -1] 3
+    ['a', -1, 'd', -1] 3
+    ['a', -1] 4
+    ['b', -1, 'c', -1] 2
+    ['b', -1] 3
+    ['c', -1, 'd', -1] 3
+    ['c', -1] 4
+    ['d', -1] 3
+
+    With ``maxGap=2`` the next itemset of a pattern must immediately follow the previous one, which removes
+    ``(a)(d)``:
+
+    >>> miner = spatialPrefixSpan("geoSequences.txt", "geoSequenceNeighbours.txt", minSup=2, maxGap=2)
+    >>> miner.mine()
+    Frequent patterns were generated successfully using spatialPrefixSpan algorithm
+    >>> sorted(miner.getPatterns())
+    ["['a', -1, 'c', -1, 'd', -1]", "['a', -1, 'c', -1]", "['a', -1]", "['b', -1, 'c', -1]", "['b', -1]", "['c', -1, 'd', -1]", "['c', -1]", "['d', -1]"]
+
+    The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns`` and
+    ``Support``:
+
+    >>> miner.save("geoSequentialPatterns.csv")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (8, 2)
     """
     def __init__(self,iFile,nFile, minSup, sep="\t",maxlen=float("inf"),maxGap=float("inf")):
         super().__init__( iFile,nFile, minSup, sep)
@@ -248,12 +261,14 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
                 value = int(value)
         return value
     def makeNext(self,sepDatabase,startrow):
-        """
-         To get next pattern by adding head word to next sequence of startrow
-        :param sepDatabase: dict
-            what words and rows startrow have to add it
-        :param startrow:
-            the patterns get before
+        """Extend the prefix ``startrow`` by every frequent neighbouring item in a new itemset.
+
+        Parameters
+        ----------
+        sepDatabase : dict
+            Maps every candidate item to the projected lines that contain it.
+        startrow : list
+            The prefix, with ``-1`` after every itemset.
         """
         for head in sepDatabase.keys():
             if head not in self._NeighboursMap.keys():
@@ -282,14 +297,19 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
 
 
     def makeSupDatabase(self,database,head):
-        """
-         To delete not frequent words without words in latest sequence
-        :param database: list
-            database of lines have same startrow and head word
-        :param head:list
-         words in latest sequence
-        :return: changed database
+        """Remove the infrequent items from a projected database.
 
+        Parameters
+        ----------
+        database : list
+            The projected lines.
+        head : list or str
+            Items that are kept whatever their support (the items of the last itemset of the prefix).
+
+        Returns
+        -------
+        list
+            The projected lines without the infrequent items.
         """
 
         supDatabase={}
@@ -320,12 +340,14 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
         return newDatabase
 
     def makeNextSame(self,sepDatabase,startrow):
-        """
-         To get next pattern by adding head word to latest sequence of startrow
-        :param sepDatabase: dict
-            what words and rows startrow have to add it
-        :param startrow:
-            the patterns get before
+        """Extend the prefix ``startrow`` by every frequent neighbouring item in its last itemset.
+
+        Parameters
+        ----------
+        sepDatabase : dict
+            Maps every candidate item to the projected lines that contain it.
+        startrow : list
+            The prefix, with ``-1`` after every itemset.
         """
         for head in sepDatabase.keys():
             if head not in self._NeighboursMap.keys():
@@ -365,10 +387,12 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
 
 
     def makeSeqDatabaseFirst(self,database):
-        """
-        To make 1 length sequence dataset list which start from same word. It was stored only 1 from 1 line.
-        :param database:
-                To store the transactions of a database in list
+        """Build the projected database of every item and mine the patterns that start with it.
+
+        Parameters
+        ----------
+        database : list
+            The sequences, with ``-1`` after every itemset.
         """
         startrow=[]
         seqDatabase={}
@@ -389,15 +413,21 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
             self.makeNext(seqDatabase,startrow)
 
     def serchSame(self,database,startrow,give):
-        """
-         To get 2 or more length patterns in same sequence.
-        :param database: list
-            To store the transactions of a database in list which have same startrow and head word
-        :param startrow: list
-            the patterns get before
-        :param give: list
-            the word in latest sequence of startrow
-        :return:
+        """Collect the projections of a prefix extended in its last itemset.
+
+        Parameters
+        ----------
+        database : list
+            The projected lines of the prefix.
+        startrow : list
+            The last item of the prefix followed by the candidate item.
+        give : list
+            The items of the last itemset of the prefix.
+
+        Returns
+        -------
+        list
+            The projected lines that contain the extended last itemset.
         """
         sepDatabaseSame= {startrow[-1]: []}
         for line in database:
@@ -433,11 +463,17 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
         return sepDatabaseSame[startrow[-2]]
 
     def getSameSeq(self,startrow):
-        """
-         To get words in latest sequence
-        :param startrow:
-         the patterns get before
-        :return:
+        """Return the items of the last itemset of a prefix.
+
+        Parameters
+        ----------
+        startrow : list
+            The prefix, with ``-1`` after every itemset.
+
+        Returns
+        -------
+        list
+            The items after the last ``-1``.
         """
         give = []
         newrow = startrow.copy()
@@ -448,16 +484,15 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
 
 
     def makeSeqDatabaseSame(self,database,startrow):
+        """Build the projected databases of the extensions of a prefix and mine them.
+
+        Parameters
+        ----------
+        database : list
+            The projected lines of the prefix.
+        startrow : list
+            The prefix, with ``-1`` after every itemset.
         """
-            To make sequence dataset list which start from same word(head). It was stored only 1 from 1 line.
-            And it separated by having head in latest sequence of startrow or not.
-
-            :param database:
-                    To store the transactions of a database in list
-            :param startrow: list
-                    the patterns get before
-
-            """
         seqDatabase={}
         seqDatabaseSame={}
         seqLength=startrow.count(-1)+1
@@ -509,12 +544,27 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
             self.makeNextSame(seqDatabaseSame,startrow)
 
     def startMine(self) -> None:
+        """Mine the complete set of geo-referenced frequent sequential patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
+        """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self):
-        """
-            Frequent pattern mining process will start from here
+        """Mine the complete set of geo-referenced frequent sequential patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         self._Database = []
@@ -533,33 +583,47 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
         print("Frequent patterns were generated successfully using spatialPrefixSpan algorithm ")
 
     def getMemoryUSS(self):
-        """Total amount of USS memory consumed by the mining process will be retrieved from this function
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        """Return the unique set size (USS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self):
-        """Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        """Return the resident set size (RSS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self._memoryRSS
 
     def getRuntime(self):
-        """Calculating the total amount of runtime taken by the mining process
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        """Return the wall-clock time of the last mining run.
+
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self):
-        """Storing final frequent patterns in a dataframe
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+        """Return the geo-referenced frequent sequential patterns as a data frame, one row per pattern.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the key of :meth:`getPatterns`) and ``Support``:
+
+            * ``Support`` (int) -- number of sequences that contain the pattern
         """
 
         dataFrame = {}
@@ -570,11 +634,14 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
         return dataFrame
 
     def save(self, outFile, fileFormat="csv"):
-        """Complete set of frequent patterns will be loaded in to a output file
-        :param outFile: name of the output file
-        :type outFile: file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        """Write the geo-referenced frequent sequential patterns to a file.
+
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -586,13 +653,17 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
             writer.write("%s \n" % s1)
 
     def getPatterns(self):
-        """ Function to send the set of frequent patterns after completion of the mining process
-        :return: returning frequent patterns
-        :rtype: dict
+        """Return the geo-referenced frequent sequential patterns found by the last call of :meth:`mine`.
+
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the string form of a list of the items, in which ``-1`` closes each itemset) to the support of the pattern (int).
         """
         return self._finalPatterns
 
     def printResults(self):
+        """Print the number of geo-referenced frequent sequential patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())

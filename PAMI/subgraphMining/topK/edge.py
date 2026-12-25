@@ -1,4 +1,7 @@
+"""edge: labelled undirected edge of a graph, used by TKG."""
+
 class Edge:
+    """Undirected edge between two vertex ids, with an edge label."""
     def __init__(self, v1, v2, edgeLabel):
         """
         Represents an edge in a graph with vertices v1 and v2 and a specified edge label.

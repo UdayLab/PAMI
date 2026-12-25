@@ -1,39 +1,7 @@
-# SPADE is one of the fundamental algorithm to discover sequential frequent patterns in a transactional database.
-# This program employs SPADE property (or downward closure property) to  reduce the search space effectively.
-# This algorithm employs breadth-first search technique when 1-2 length patterns and depth-first search when above 3 length patterns to find the complete set of frequent patterns in a transactional database.
-#SPADEPlus has two additional number MAXgap(the maximum distance of sequence between pattern item) and maxLength(the maximum length of patterns) 
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#
-#             import PAMI.sequentialPattern.basic.SPADEPlus as alg
-#
-#             obj = alg.SPADEPlus(iFile, minSup,maxGap=**,maxLen=**)
-#
-#             obj.mine()
-#
-#             sequentialPatternMining = obj.getPatterns()
-#
-#             print("Total number of Frequent Patterns:", len(frequentPatterns))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
+"""SPADEPlus: constrained sequential pattern mining in sequence databases.
 
-
-
+The algorithm is implemented by the class :class:`SPADEPlus`.
+"""
 
 __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
@@ -67,135 +35,122 @@ from PAMI import _databaseIO as _dbIO
 
 
 class SPADEPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
-    """
-    :Description:
+    r"""Sequential pattern mining with SPADE under maximum length and gap constraints.
 
-        * SPADE is one of the fundamental algorithm to discover sequential frequent patterns in a transactional database.
-        * This program employs SPADE property (or downward closure property) to  reduce the search space effectively.
-        * This algorithm employs breadth-first search technique when 1-2 length patterns and depth-first serch when above 3 length patterns to find the complete set of frequent patterns in a transactional database.
+    SPADEPlus discovers the sequential patterns of a sequence database with the vertical search of SPADE [1]_,
+    restricted by two user-specified constraints: the maximum number of itemsets of a pattern (maxlen) and
+    the maximum gap between the itemsets of a pattern in a sequence (maxGap). The constraints are applied
+    during the temporal joins, so that patterns that violate them are never extended.
 
-    :Reference:   Mohammed J. Zaki. 2001. SPADE: An Efficient Algorithm for Mining Frequent Sequences. Mach. Learn. 42, 1-2 (January 2001), 31-60. DOI=10.1023/A:1007652502315 http://dx.doi.org/10.1023/A:1007652502315
+    Parameters
+    ----------
+    iFile : str or os.PathLike
+        Input sequence database: the name or URL of a file. In a text file every line is one sequence; its itemsets
+        are separated by ``sepSeq`` (default ``'-1'``), and the items of an itemset by white space (spaces or tabs),
+        e.g. ``a b -1 c -1 d`` for the sequence <(a b) c d>. Do not end a line with the SPMF end marker ``-2``,
+        which would be read as an item. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx)
+        is detected from its extension; any other extension is read as text. The data-frame branch of the reader
+        does not build sequences correctly, so use a file.
+    minSup : int, float or str
+        Minimum support (minSup). An int is a number of sequences, and a float in (0, 1) is a proportion of the
+        number of sequences. A str is read as a float if it contains a decimal point and as an int otherwise.
+    sep : str, default='\t'
+        Passed to the reader of non-text formats; the items of an itemset in a text file are always split on white
+        space.
+    maxlen : int or float, default=inf
+        Maximum number of itemsets of a pattern (maxlen).
+    maxGap : int or float, default=inf
+        Maximum gap (maxGap) between two consecutive itemsets of a pattern, counted in itemsets of the sequence:
+        with maxGap = 1 the itemsets of a pattern must match consecutive itemsets.
+    sepSeq : str, default='-1'
+        Separator of the itemsets of a sequence in a line of a text file.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of  Sequential frequent patterns
-    :param  oFile: str :
-                   Name of the output file to store complete set of  Sequential frequent patterns
-    :param  minSup: float or int or str :
-                    minSup measure constraints the minimum number of transactions in a database where a pattern must appear
-                    Example: minSup=10 will be treated as integer, while minSup=10.0 will be treated as float
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    See Also
+    --------
+    SPADE : The same search without constraints.
+    PrefixSpanPlus : Pattern growth with the same constraints.
 
-    :Attributes:
+    Notes
+    -----
+    Let :math:`I` be a set of items. A sequence :math:`s = \langle e_1 e_2 \ldots e_n \rangle` is an ordered list of
+    itemsets (elements) :math:`e_j \subseteq I`, and a sequence database :math:`SDB` is a list of sequences. A sequence
+    :math:`\alpha = \langle a_1 \ldots a_m \rangle` is contained in :math:`s` if there are indices
+    :math:`j_1 < \ldots < j_m` with :math:`a_k \subseteq e_{j_k}` for every :math:`k`. The support of :math:`\alpha`,
+    :math:`sup(\alpha)`, is the number of sequences of :math:`SDB` that contain it, and :math:`\alpha` is a sequential
+    pattern if :math:`sup(\alpha) \geq minSup`. Every subsequence of a sequential pattern is a sequential pattern (the
+    Apriori property), which bounds the search.
 
-            iFile : str
-                Input file name or path of the input file
-            oFile : str
-                Name of the output file or the path of output file
-            minSup: float or int or str
-                The user can specify minSup either in count or proportion of database size.
-                If the program detects the data type of minSup is integer, then it treats minSup is expressed in count.
-                Otherwise, it will be treated as float.
-                Example: minSup=10 will be treated as integer, while minSup=10.0 will be treated as float
-            sep : str
-                This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
-                However, the users can override their default separator.
-            startTime:float
-                To record the start time of the mining process
-            endTime:float
-                To record the completion time of the mining process
-            finalPatterns: dict
-                Storing the complete set of patterns in a dictionary variable
-            memoryUSS : float
-                To store the total amount of USS memory consumed by the program
-            memoryRSS : float
-                To store the total amount of RSS memory consumed by the program
-            Database : list
-                To store the transactions of a database in list
-            _xLenDatabase: dict
-                To store the datas in different sequence separated by sequence, rownumber, length.
-            _xLenDatabaseSame : dict
-                To store the datas in same sequence separated by sequence, rownumber, length.
-            _seqSep   :str
-                separator to separate each itemset
-            _maxLen:int
-                to store the maximum length of sequence pattern
-            _maxGap   :int
-                to store the maximum gap of sequence pattern
-                gap means the length of interval between two itemsets
+    The running example of the sequential miners has four sequences:
 
-    :Methods:
+    ====  ==========================
+     sid   sequence
+    ====  ==========================
+     1     :math:`\langle (a b)\, c\, d \rangle`
+     2     :math:`\langle a\, c\, d \rangle`
+     3     :math:`\langle (a b)\, c \rangle`
+     4     :math:`\langle b\, c\, d \rangle`
+    ====  ==========================
 
-            mine()
-                Mining process will start from here
-            getPatterns()
-                Complete set of patterns will be retrieved with this function
-            save(oFile)
-                Complete set of frequent patterns will be loaded in to an output file
-            getPatternsAsDataFrame()
-                Complete set of frequent patterns will be loaded in to a dataframe
-            getMemoryUSS()
-                Total amount of USS memory consumed by the mining process will be retrieved from this function
-            getMemoryRSS()
-                Total amount of RSS memory consumed by the mining process will be retrieved from this function
-            getRuntime()
-                Total amount of runtime taken by the mining process will be retrieved from this function
-            candidateToFrequent(candidateList)
-                Generates frequent patterns from the candidate patterns
-            frequentToCandidate(frequentList, length)
-                Generates candidate patterns from the frequent patterns
+    At minSup = 2 it has 13 sequential patterns: :math:`a` (3), :math:`b` (3), :math:`c` (4), :math:`d` (3),
+    :math:`(a b)` (2), :math:`\langle a c \rangle` (3), :math:`\langle a d \rangle` (2), :math:`\langle b c \rangle` (3),
+    :math:`\langle b d \rangle` (2), :math:`\langle c d \rangle` (3), :math:`\langle (a b) c \rangle` (2),
+    :math:`\langle a c d \rangle` (2) and :math:`\langle b c d \rangle` (2).
 
-    **Methods to execute code on terminal**
-    -------------------------------------------
+    SPADE represents the database vertically: every item is stored with its id-list, the pairs (sequence id,
+    itemset id) of its occurrences. The id-list of an extension is obtained by a temporal join of two id-lists, either
+    an S-step (the new item occurs in a later itemset) or an I-step (the new item occurs in the same itemset), so that
+    supports are counted without rescanning the database; the 1- and 2-sequences are computed first, and longer
+    patterns are grown depth-first within the classes that share a prefix.
+
+    In an S-step, an occurrence of the new itemset is kept only if it lies at most maxGap itemsets after the
+    occurrence of the prefix, and a pattern is extended only while it has fewer than maxlen itemsets. As
+    implemented, maxlen = 1 does not prevent patterns of two itemsets, which are generated unconditionally. The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
+
+    The keys of :meth:`getPatterns` are str: a pattern of one item is the item itself, and a longer pattern is the ``str`` of a tuple in which every itemset is followed by ``'-1'``, e.g. ``"('a', 'b', '-1', 'c', '-1')"`` for <(a b) c>.
+
+    The program was written by Suzuki Shota under the supervision of Professor Rage Uday Kiran.
+
+    References
+    ----------
+    .. [1] M. J. Zaki, "SPADE: an efficient algorithm for mining frequent sequences," *Machine Learning*, vol. 42, no. 1-2, pp. 31-60, 2001.
+       https://doi.org/10.1023/A:1007652502315
+
+    Examples
+    --------
+    >>> _ = open("sequences.txt", "w").write("a b -1 c -1 d\na -1 c -1 d\na b -1 c\nb -1 c -1 d\n")
+    >>> from PAMI.sequentialPattern.basic.SPADEPlus import SPADEPlus
+    >>> miner = SPADEPlus("sequences.txt", minSup=2, maxlen=2)
+    >>> miner.mine()
+    Sequential Frequent patterns were generated successfully using SPADE algorithm 
+    >>> for pattern, support in sorted(miner.getPatterns().items(), key=str):
+    ...     print(repr(pattern), support)
+    "('a', '-1', 'c', '-1')" 3
+    "('a', '-1', 'd', '-1')" 2
+    "('a', 'b', '-1')" 2
+    "('a', 'b', '-1', 'c', '-1')" 2
+    "('b', '-1', 'c', '-1')" 3
+    "('b', '-1', 'd', '-1')" 2
+    "('c', '-1', 'd', '-1')" 3
+    'a' 3
+    'b' 3
+    'c' 4
+    'd' 3
+
+    With maxlen = 2 the two patterns of three itemsets, <a c d> and <b c d>, are not reported.
+
+    >>> miner.getPatternsAsDataFrame().shape
+    (11, 2)
+
+    From a terminal, the program reads ``inputFile``, mines it with ``minSup`` and writes the patterns to ``outputFile``:
+
     .. code-block:: console
 
-
-       Format:
-
-       (.venv) $ python3 SPADE.py <inputFile> <outputFile> <minSup>
-
-       Example usage:
-
-       (.venv) $ python3 SPADE.py sampleDB.txt patterns.txt 10.0
-
-
-               .. note:: minSup will be considered in times of minSup and count of database transactions
-
-    **Importing this algorithm into a python program**
-    ----------------------------------------------------
-    .. code-block:: python
-
-            import PAMI.sequentialPatternMining.basic.SPADE as alg
-
-            obj = alg.SPADE(iFile, minSup)
-
-            obj.mine()
-
-            sequentialPatternMining = obj.getPatterns()
-
-            print("Total number of Frequent Patterns:", len(frequentPatterns))
-
-            obj.save(oFile)
-
-            Df = obj.getPatternsAsDataFrame()
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-
-    **Credits:**
-    ---------------
-
-              The complete program was written by Suzuki Shota under the supervision of Professor Rage  Uday Kiran.
-
+       $ python -m PAMI.sequentialPattern.basic.SPADEPlus inputFile outputFile minSup [sep [maxlen [maxGap]]]
     """
 
     def __init__(self,iFile, minSup, sep="\t",maxlen=float("inf"),maxGap=float("inf"),sepSeq="-1"):
@@ -431,11 +386,18 @@ class SPADEPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
 
     def makexLenDatabase(self, rowLen, bs, latestWord):
             """
-            To make "rowLen" length frequent patterns from pattern which the latest word is in same seq  by joining "rowLen"self._sepSeq length patterns by depth-first search technique  and update xlenDatabase to sequential database
+            Join the pattern ``bs`` + ``latestWord``, whose last item is in a new itemset, with every other pattern
+            of length rowLen with the prefix ``bs``, record the frequent joins of length rowLen + 1 and extend them
+            recursively.
 
-            :param rowLen: row length of patterns.
-            :param bs : patterns without the latest one
-            :param latestWord : latest word of patterns
+            Parameters
+            ----------
+            rowLen : int
+                Length of the patterns that are joined.
+            bs : tuple
+                The pattern without its last item.
+            latestWord : str
+                The last item of the pattern.
             """
             if rowLen+1 not in self._xLenDatabase:
                 self._xLenDatabase[rowLen+1]={}
@@ -596,12 +558,16 @@ class SPADEPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
                                     self.makexLenDatabase(rowLen + 1, nextbs,latestWord)
 
     def makexLenDatabaseSame(self, rowLen, bs, latestWord):
-        """
-        To make 3 or more length frequent patterns from pattern which the latest word is in different seq  by depth-first search technique  and update xlenDatabase to sequential database
+        """To make 3 or more length frequent patterns from pattern which the latest word is in different seq by depth-first search technique and update xlenDatabase to sequential database.
 
-        :param rowLen: row length of previous patterns.
-        :param bs : previous patterns without the latest one
-        :param latestWord : latest word of previous patterns
+        Parameters
+        ----------
+        rowLen
+            Row length of previous patterns.
+        bs
+            Previous patterns without the latest one.
+        latestWord
+            Latest word of previous patterns.
         """
         if rowLen + 1 not in self._xLenDatabase:
             self._xLenDatabase[rowLen + 1] = {}
@@ -778,8 +744,10 @@ class SPADEPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
         return  bs2,bs,x2
 
     def startMine(self):
-        """
-        Frequent pattern mining process will start from here
+        """Mine the complete set of sequential patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self._Database = []
@@ -798,8 +766,18 @@ class SPADEPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
         print("Sequential Frequent patterns were generated successfully using SPADE algorithm ")
 
     def mine(self):
-        """
-        Frequent pattern mining process will start from here
+        """Mine the complete set of sequential patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         self._Database = []
@@ -818,41 +796,47 @@ class SPADEPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
         print("Sequential Frequent patterns were generated successfully using SPADE algorithm ")
 
     def getMemoryUSS(self):
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self):
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self._memoryRSS
 
     def getRuntime(self):
-        """
-        Calculating the total amount of runtime taken by the mining process
+        """Return the wall-clock time of the last mining run.
 
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self):
-        """
-        Storing final frequent patterns in a dataframe
+        """Return the sequential patterns as a data frame, one row per pattern.
 
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern joined by ``sep``) and ``Support``:
+
+            * ``Support`` (int) -- number of sequences that contain the pattern
         """
 
         dataFrame = {}
@@ -863,13 +847,14 @@ class SPADEPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
         return dataFrame
 
     def save(self, outFile, fileFormat="csv"):
-        """
-        Complete set of frequent patterns will be loaded in to an output file
+        """Write the sequential patterns to a file.
 
-        :param outFile: name of the output file
-        :type outFile: csv file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -881,18 +866,17 @@ class SPADEPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
             writer.write("%s \n" % s1)
 
     def getPatterns(self):
-        """
-        Function to send the set of frequent patterns after completion of the mining process
+        """Return the sequential patterns found by the last call of :meth:`mine`.
 
-        :return: returning frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str, a single item, or the ``str`` of a tuple of items and ``'-1'`` separators) to the support of the pattern (int).
         """
         return self._finalPatterns
 
     def printResults(self):
-        """
-        This function is used to prnt the results
-        """
+        """Print the number of sequential patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())

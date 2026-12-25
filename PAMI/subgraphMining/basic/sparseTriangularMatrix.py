@@ -1,34 +1,4 @@
-# The `SparseTriangularMatrix` class represents a matrix with sparse triangular structure and provides
-# methods for incrementing counts, getting support for items, setting support values, and removing
-# infrequent entries based on a minimum support threshold.
-#
-# **Importing this algorithm into a python program**
-#
-#             from PAMI.subgraphMining.basic import gspan as alg
-#
-#             obj = alg.GSpan(iFile, minSupport)
-#
-#             obj.mine()
-#
-#             obj.run()
-#
-#             frequentGraphs = obj.getFrequentSubgraphs()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             obj.save(oFile)
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
-
+"""sparseTriangularMatrix: sparse triangular matrix of the supports of vertex-label pairs, used by gSpan."""
 
 __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
@@ -47,6 +17,7 @@ __copyright__ = """
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 class SparseTriangularMatrix:
+    """Sparse upper-triangular matrix that counts the support of every pair of vertex labels."""
     def __init__(self):
         self.matrix = {}  
 

@@ -1,17 +1,7 @@
-# temporalToFuzzy is used to convert the transactional database into Fuzzy transactional database.
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#             from PAMI.extras.FuzzyTransformation import temporalToFuzzy as db
-#
-#             obj = db.temporalToFuzzy(iFile, FuzFile, oFile, "\t" )
-#
-#             obj.startConvert()
-#
+"""temporalToFuzzy: conversion of a temporal database into a fuzzy database.
 
-
-
+The conversion is implemented by the class :class:`temporalToFuzzy`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -34,31 +24,69 @@ from PAMI.extras.fuzzyTransformation import abstract as _ab
 
 
 class temporalToFuzzy(_ab._convert):
-    """
+    r"""Conversion of a temporal database with quantities into a fuzzy temporal database.
 
-    :Description:
-            temporalToFuzzy is used to convert the temporal database into Fuzzy temporal database.
+    Fuzzy pattern miners do not use raw quantities; they use the membership of every quantity in linguistic regions such
+    as low (L), middle (M) and high (H). The class reads a temporal database whose items carry quantities, maps every
+    quantity to its memberships in the regions defined by a fuzzy file, and writes a fuzzy temporal database in which every
+    item is replaced by ``item.label`` fuzzy items with their membership values.
 
+    Parameters
+    ----------
+    iFile : str
+        Input temporal database: the name or URL of a text file. Every line is ``ts<sep>item<sep>item...:q<sep>q...``: an int timestamp, the items, a colon and one int quantity per item.
+    fuzFile : str
+        Name of the file of fuzzy regions. Every line is ``lowerBound<sep>upperBound<sep>lowerLabel<sep>upperLabel`` with int bounds; the lines are ordered by bound, and a label is known only if it is the ``upperLabel`` of some line (e.g. the first line ``0<TAB>2<TAB>L<TAB>L``).
+    oFile : str
+        Name of the output fuzzy database.
+    sep : str, default='\t'
+        Separator of the items and of the quantities in the input file and of the bounds in the fuzzy file.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of frequent patterns
-    :param  oFile: str :
-                   Name of the output file to store complete set of frequent patterns
-    :param  fuzFile: str :
-                   Name of the Fuzzy File to process set of data.
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    See Also
+    --------
+    PAMI.extras.fuzzyTransformation.transactionalToFuzzy.transactionalToFuzzy : Transactional databases.
+    PAMI.extras.fuzzyTransformation.temporalToFuzzy.temporalToFuzzy : Temporal databases.
+    PAMI.extras.fuzzyTransformation.utilityToFuzzy.utilityToFuzzy : Utility databases.
 
-    **Importing this algorithm into a python program**
-    --------------------------------------------------------
-    .. code-block:: python
+    Notes
+    -----
+    Let the fuzzy file define the regions :math:`[l_1, u_1], \ldots, [l_m, u_m]` with the labels
+    :math:`(a_j, b_j)`. The membership of a quantity :math:`q` is computed as follows:
 
-            from PAMI.extras.FuzzyTransformation import temporalToFuzzy as db
+    * if :math:`l_1 < q \leq u_1`, the first label has membership 1;
+    * otherwise, if :math:`q \geq l_m`, the last label has membership 1;
+    * otherwise, for every middle region :math:`j` (:math:`1 < j < m`) with :math:`l_j \leq q \leq u_j`,
 
-            obj = db.temporalToFuzzy(iFile, FuzFile, oFile, "\t" )
+      .. math:: \mu_{a_j}(q) = \frac{u_j - q}{u_j - l_j}, \qquad \mu_{b_j}(q) = \frac{q - l_j}{u_j - l_j},
 
-            obj.startConvert()
+      a triangular (linear) membership between the two labels; a later region overwrites an earlier one at a shared
+      bound.
 
+    Every item :math:`i` with quantity :math:`q` is replaced by the fuzzy items ``i.label`` whose membership is non-zero,
+    and the memberships, rounded to two decimals, are written after the colon. When two labels of an item have equal
+    memberships (e.g. 0.5 and 0.5), the current code writes the first label twice. Every output line ends with
+    ``<TAB><SPACE>``. The output file is not closed explicitly, so it is complete only when the object is deleted or the
+    program ends.
+
+    Examples
+    --------
+    >>> _ = open("regions.txt", "w").write("0\t2\tL\tL\n2\t6\tL\tM\n6\t10\tM\tH\n10\t100\tH\tH\n")
+    >>> _ = open("temporal.txt", "w").write("1\ta\tb:3\t7\n2\tb\tc:12\t1\n")
+    >>> from PAMI.extras.fuzzyTransformation.temporalToFuzzy import temporalToFuzzy
+    >>> converter = temporalToFuzzy("temporal.txt", "regions.txt", "fuzzyTemporal.txt")
+    >>> converter.startConvert()
+    >>> del converter
+    >>> print(open("fuzzyTemporal.txt").read(), end="")
+    1a.L	a.M	b.M	b.H:0.75	0.25	0.75	0.25
+    2b.H	c.L:1	1
+
+    The timestamp is written directly before the first fuzzy item, without a separator (see the bug list).
+
+    From a terminal:
+
+    .. code-block:: console
+
+       $ python -m PAMI.extras.fuzzyTransformation.temporalToFuzzy iFile fuzFile oFile [sep]
     """
 
     _iFile: str = ' '
@@ -174,8 +202,11 @@ class temporalToFuzzy(_ab._convert):
             return
 
     def startConvert(self) -> None:
-        """
-        Main method to convert the temporal database into fuzzy database.
+        """Read the input and the fuzzy file and write the fuzzy database to ``oFile``.
+
+        Returns
+        -------
+        None
         """
         _writer = open(self._oFile, 'w+')
         self._creatingItemSets()

@@ -1,39 +1,7 @@
-# GFPGrowth algorithm is used to discover geo-referenced frequent patterns in a uncertain transactional database using GFP-Tree.
-#
-# **Importing this algorithm into a python program**
-#
-#             from PAMI.uncertainGeoreferencedFrequentPattern.basic import GFPGrowth as alg
-#
-#             iFile = 'sampleDB.txt'
-#
-#             minSup = 10  # can also be specified between 0 and 1
-#
-#             obj = alg.GFPGrowth(iFile, nFile, minSup,sep, oFile)
-#
-#             obj.mine()
-#
-#             Patterns = obj.getPatterns()
-#
-#             print("Total number of  Patterns:", len(Patterns))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""GFPGrowth: geo-referenced frequent pattern mining in uncertain transactional databases.
 
-
+The algorithm is implemented by the class :class:`GFPGrowth`.
+"""
 
 __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
@@ -333,163 +301,102 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
 class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
-    """
-    About this algorithm
-    ====================
+    r"""Geo-referenced frequent pattern mining in uncertain transactional databases with the GFP-growth algorithm.
 
-    :Description: GFPGrowth algorithm is used to discover geo-referenced frequent patterns in a uncertain transactional database using GFP-Tree.
+    GFP-growth [1]_ discovers the frequent patterns of an uncertain geo-referenced transactional database whose
+    items are spatial objects and whose patterns consist of neighbouring objects. The neighbourhood is read
+    from a second file. The patterns are grown from a prefix-capped tree, as in PUF-growth, but a conditional
+    pattern base keeps only the items that are neighbours of the item of the conditional tree, so that
+    patterns of distant objects are never generated.
 
-    :Reference:  Palla Likhitha,Pamalla Veena, Rage, Uday Kiran, Koji Zettsu (2023).
-                 "Discovering Geo-referenced Frequent Patterns in Uncertain Geo-referenced
-                 Transactional Databases".  PAKDD 2023.
-                 https://doi.org/10.1007/978-3-031-33380-4_3
+    Parameters
+    ----------
+    iFile : str or os.PathLike
+        Input uncertain transactional database: the name or URL of a file. In a text file every line is one
+        transaction, ``item<sep>item...:probability<sep>probability...``: the items, a colon, and the existential
+        probabilities of the items in the same order, e.g. ``a\tb:0.9\t0.8``. The format of a file (csv, tsv, txt,
+        parquet, feather, json, jsonl or xlsx) is detected from its extension; any other extension is read as text.
+        A data frame is accepted by the signature but not read correctly by the current code (see Notes), so use a
+        file.
+    nFile : str or os.PathLike
+        Neighbourhood file. Every line is ``item<sep>neighbour<sep>neighbour...``: an item followed by the items
+        that are its neighbours. An item without a line has no neighbours.
+    minSup : int or float
+        Minimum expected support (minSup), used as it is: the conversion of a proportion is disabled in the current
+        code, so a float is an absolute expected support and a str makes :meth:`mine` fail.
+    sep : str, default='\t'
+        Separator of the items and probabilities in a line of the database, and of the items in a line of the
+        neighbourhood file.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
+    See Also
+    --------
+    PUFGrowth : The same tree without a neighbourhood constraint.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of uncertain Geo referenced Frequent Patterns
-    :param  oFile: str :
-                   Name of the output file to store complete set of Uncertain Geo referenced frequent patterns
-    :param  minSup: str:
-                   minimum support thresholds were tuned to find the appropriate ranges in the limited memory
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    Notes
+    -----
+    Let :math:`I` be a set of items. An uncertain transactional database :math:`UDB` is a list of transactions,
+    in which every transaction :math:`t_k` gives each of its items :math:`i` an existential probability
+    :math:`p(i, t_k) \in (0, 1]`. Assuming that items occur independently, the probability that a pattern
+    :math:`X \subseteq I` occurs in :math:`t_k` is :math:`P(X, t_k) = \prod_{i \in X} p(i, t_k)`, and the expected
+    support of :math:`X` is
 
-    :Attributes:
+    .. math::
 
-        iFile : file
-            Name of the Input file or path of the input file
+       expSup(X) = \sum_{t_k \in UDB,\ X \subseteq t_k} P(X, t_k).
 
-        oFile : file
-            Name of the output file or path of the output file
+    :math:`X` is a frequent pattern if :math:`expSup(X) \geq minSup`. Since :math:`P(X \cup \{i\}, t_k) \leq P(X, t_k)`,
+    the expected support is anti-monotone, so that no superset of an infrequent pattern is frequent.
 
-        minSup: float or int or str
-            The user can specify minSup either in count or proportion of database size.
-            If the program detects the data type of minSup is integer, then it treats minSup is expressed in count.
-            Otherwise, it will be treated as float.
-            Example: minSup=10 will be treated as integer, while minSup=10.0 will be treated as float
+    Let :math:`N(i) \subseteq I` be the neighbours of item :math:`i`. A geo-referenced frequent pattern is a
+    frequent pattern whose items are neighbours. As implemented, the neighbourhood is checked between the item
+    of each conditional tree and the items of its prefix paths, and the cap of a node uses only the earlier
+    items of the path that are neighbours of its item. The candidates are verified by an exact count of their
+    expected support. The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
 
-        sep : str
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
-            However, the users can override their default separator.
+    The keys of :meth:`getPatterns` are the items of a pattern, each followed by a tab, suffix first; the
+    :meth:`getPatternsAsDataFrame` keeps these tabs. :meth:`printResults` also writes the patterns to
+    ``patterns.txt`` in the current directory. The data-frame and URL branches of the reader do not build the transactions, and a module-level store of candidates is not cleared between two calls of :meth:`mine` (patterns of an earlier database can reappear); these are recorded as known defects.
 
-        memoryUSS : float
-            To store the total amount of USS memory consumed by the program
+    The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
-        memoryRSS : float
-            To store the total amount of RSS memory consumed by the program
+    References
+    ----------
+    .. [1] P. Likhitha, P. Veena, R. U. Kiran and K. Zettsu, "Discovering geo-referenced frequent patterns in uncertain geo-referenced transactional
+       databases," in *Proc. PAKDD*, LNCS 13937, 2023, pp. 29-41. https://doi.org/10.1007/978-3-031-33380-4_3
 
-        startTime:float
-            To record the start time of the mining process
+    Examples
+    --------
+    >>> _ = open("uncertainDB.txt", "w").write(
+    ...     "a\tb\tc:0.9\t0.8\t0.6\na\tb:0.8\t0.9\na\tb\tc:0.7\t0.9\t0.8\n"
+    ...     "a\tc:0.9\t0.7\nb\tc:0.8\t0.9\na\tb:1.0\t0.7\n")
+    >>> _ = open("neighbours.txt", "w").write("a\tb\nb\ta\tc\nc\tb\n")
+    >>> from PAMI.uncertainGeoreferencedFrequentPattern.basic.GFPGrowth import GFPGrowth
+    >>> miner = GFPGrowth("uncertainDB.txt", "neighbours.txt", minSup=1.5)
+    >>> miner.mine()
+    Geo-Referenced Frequent patterns were generated from uncertain databases successfully using GFP algorithm
+    >>> for pattern, support in sorted(miner.getPatterns().items()):
+    ...     print(repr(pattern), round(support, 2))
+    'a\t' 4.3
+    'b\t' 4.1
+    'b\ta\t' 2.77
+    'c\t' 3.0
+    'c\tb\t' 1.92
 
-        endTime:float
-            To record the completion time of the mining process
+    The pattern ``ac`` has expected support 1.73 but is not reported, since a and c are not neighbours.
 
-        Database : list
-            To store the transactions of a database in list
+    >>> miner.getPatternsAsDataFrame().shape
+    (5, 2)
 
-        mapSupport : Dictionary
-            To maintain the information of item and their frequency
-
-        lno : int
-            To represent the total no of transaction
-
-        tree : class
-            To represents the Tree class
-
-        itemSetCount : int
-            To represents the total no of patterns
-
-        finalPatterns : dict
-            To store the complete patterns
-
-    :Methods:
-
-        mine()
-            Mining process will start from here
-        getPatterns()
-            Complete set of patterns will be retrieved with this function
-        save(oFile)
-            Complete set of frequent patterns will be loaded in to a output file
-        getPatternsAsDataFrame()
-            Complete set of frequent patterns will be loaded in to a dataframe
-        getMemoryUSS()
-            Total amount of USS memory consumed by the mining process will be retrieved from this function
-        getMemoryRSS()
-            Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        getRuntime()
-            Total amount of runtime taken by the mining process will be retrieved from this function
-        creatingItemSets(fileName)
-            Scans the dataset and stores in a list format
-        frequentOneItem()
-            Extracts the one-length frequent patterns from database
-        updateTransactions()
-            Update the transactions by removing non-frequent items and sort the Database by item decreased support
-        buildTree()
-            After updating the Database, remaining items will be added into the tree by setting root node as null
-        convert()
-            to convert the user specified value
-        mine()
-            Mining process will start from this function
-
-    Execution methods
-    =================
-
-
-    **Terminal command**
-
+    From a terminal, the program reads ``inputFile`` and ``neighbourFile``, mines them with ``minSup`` and writes the patterns to ``outputFile``:
 
     .. code-block:: console
 
-       Format:
-
-       (.venv) $ python3 GFPGrowth.py <inputFile> <neighborFile> <outputFile> <minSup>
-
-       Examples usage:
-
-       (.venv) $ python3 GFPGrowth.py sampleTDB.txt sampleNeighbor.txt patterns.txt 3
-
-    .. note:: minSup  will be considered in support count or frequency
-    
-    **Calling from a python program**:
-
-     .. code-block:: python
-
-            from PAMI.uncertainGeoreferencedFrequentPattern.basic import GFPGrowth as alg
-
-            iFile = 'sampleDB.txt'
-
-            minSup = 10  # can also be specified between 0 and 1
-
-            obj = alg.GFPGrowth(iFile, nFile, minSup)
-
-            obj.mine()
-
-            Patterns = obj.getPatterns()
-
-            print("Total number of  Patterns:", len(Patterns))
-
-            obj.save(oFile)
-
-            Df = obj.getPatternsAsDataFrame()
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-        
-    Credits
-    =======
-
-
-            The complete program was written by P.Likhitha  under the supervision of Professor Rage Uday Kiran.\n
-
+       $ python -m PAMI.uncertainGeoreferencedFrequentPattern.basic.GFPGrowth inputFile outputFile neighbourFile minSup [sep]
     """
 
 
@@ -676,14 +583,7 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
 
     @staticmethod
     def _check(i, x):
-        """
-        To check the presence of item or pattern in transaction
-
-        :param x: it represents the pattern
-        :type x : list
-        :param i : represents the uncertain self.Database
-        :type i : list
-        """
+        """To check the presence of item or pattern in transaction."""
 
         # This method taken a transaction as input and returns the tree
         for m in x:
@@ -747,15 +647,27 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
     @deprecated(
         "It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
     def startMine(self):
-        """
-        Main method where the patterns are mined by constructing tree and remove the false patterns by counting the original support of a patterns
+        """Mine the complete set of geo-referenced frequent patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self):
-        """
-        Main method where the patterns are mined by constructing tree and remove the false patterns by counting the original support of a patterns
+        """Mine the complete set of geo-referenced frequent patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         global minSup
@@ -780,45 +692,47 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         self.memoryRSS = process.memory_info().rss
 
     def getMemoryUSS(self):
-        """
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
-
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self):
-        """
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
-
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self.memoryRSS
 
     def getRuntime(self):
-        """
+        """Return the wall-clock time of the last mining run.
 
-        Calculating the total amount of runtime taken by the mining process
-
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self):
-        """
+        """Return the geo-referenced frequent patterns as a data frame, one row per pattern.
 
-        Storing final frequent patterns in a dataframe
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the key of :meth:`getPatterns`, with its tabs) and ``Support``:
 
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+            * ``Support`` (float) -- expected support of the pattern
         """
 
         dataframe = {}
@@ -829,14 +743,14 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         return dataframe
 
     def save(self, outFile, fileFormat="csv"):
-        """
+        """Write the geo-referenced frequent patterns to a file.
 
-        Complete set of frequent patterns will be loaded in to an output file
-
-        :param outFile: name of the output file
-        :type outFile: csv file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -848,19 +762,17 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             writer.write("%s \n" % s1)
 
     def getPatterns(self):
-        """
+        """Return the geo-referenced frequent patterns found by the last call of :meth:`mine`.
 
-        Function to send the set of frequent patterns after completion of the mining process
-
-        :return: returning frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern, each followed by a tab) to the support of the pattern (float).
         """
         return self._finalPatterns
     
     def printResults(self):
-        """
-        This function is used to print the result
-        """
+        """Print the number of geo-referenced frequent patterns, the memory (USS and RSS) and the runtime of the last mining run, and write the patterns to ``patterns.txt``."""
         print("Total number of Patterns:", len(self.getPatterns()))
         self.save("patterns.txt")
         memUSS = self.getMemoryUSS()

@@ -1,38 +1,7 @@
-# WUFIM is one of the algorithm to discover weighted frequent patterns in an uncertain transactional database using PUF-Tree.
-#
-# **Importing this algorithm into a python program**
-#
-#             from PAMI.weightedUncertainFrequentPattern.basic import basic as alg
-#
-#             iFile = 'sampleDB.txt'
-#
-#             minSup = 10
-#
-#             obj = alg.basic(iFile, wFile, minSup, sep)
-#
-#             obj.mine()
-#
-#             Patterns = obj.getPatterns()
-#
-#             print("Total number of  Patterns:", len(Patterns))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""WUFIM: weighted frequent pattern mining in uncertain transactional databases.
 
+The algorithm is implemented by the class :class:`WUFIM`.
+"""
 
 __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
@@ -324,161 +293,105 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
 class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
-    """
-    About this algorithm
-    ====================
+    r"""Weighted frequent pattern mining in uncertain transactional databases with the WUFIM algorithm.
 
-    :Description: It is one of the algorithm to discover weighted frequent patterns in a uncertain transactional database using PUF-Tree.
+    WUFIM [1]_ discovers the weighted frequent patterns of an uncertain transactional database, in which every
+    item has a weight that expresses its importance in addition to its existential probabilities. A pattern
+    must reach both a minimum expected support and a minimum weighted expected support. The patterns are
+    grown from a prefix-capped tree, as in PUF-growth, and the candidates are verified by an exact count.
 
-    :Reference: Efficient Mining of Weighted Frequent Itemsets in Uncertain Databases.
-           In : Machine Learning and Data Mining in Pattern Recognition book Chun-Wei Jerry Lin, Wensheng Gan, Philippe Fournier Viger, Tzung-Pei Hong
+    Parameters
+    ----------
+    iFile : str or os.PathLike
+        Input uncertain transactional database: the name or URL of a file. In a text file every line is one
+        transaction, ``item<sep>item...:probability<sep>probability...``: the items, a colon, and the existential
+        probabilities of the items in the same order, e.g. ``a\tb:0.9\t0.8``. The format of a file (csv, tsv, txt,
+        parquet, feather, json, jsonl or xlsx) is detected from its extension; any other extension is read as text.
+        A data frame is accepted by the signature but not read correctly by the current code (see Notes), so use a
+        file.
+    wFile : str, os.PathLike or pandas.DataFrame
+        Weights of the items: the name or URL of a file in which every line is ``item<sep>weight``, or a data frame
+        with the columns ``items`` and ``weights``. Every item of the database must have a weight (see Notes).
+    expSup : int, float or str
+        Minimum expected support (expSup), converted with ``float()`` and used as an absolute value.
+    expWSup : int, float or str
+        Minimum weighted expected support (expWSup), converted with ``float()`` and used as an absolute value.
+    sep : str, default='\t'
+        Separator of the items, and of the probabilities, in a line of a text file.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of Weighted Uncertain Periodic Frequent Patterns
-    :param  oFile: str :
-                   Name of the output file to store complete set of Weighted  Uncertain Periodic Frequent Patterns
-    :param  minSup: str:
-                   minimum support thresholds were tuned to find the appropriate ranges in the limited memory
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
-    :param  wFile: str :
-                    This is a weighted file.
+    See Also
+    --------
+    PUFGrowth : Uncertain frequent patterns without weights.
 
+    Notes
+    -----
+    Let :math:`I` be a set of items. An uncertain transactional database :math:`UDB` is a list of transactions,
+    in which every transaction :math:`t_k` gives each of its items :math:`i` an existential probability
+    :math:`p(i, t_k) \in (0, 1]`. Assuming that items occur independently, the probability that a pattern
+    :math:`X \subseteq I` occurs in :math:`t_k` is :math:`P(X, t_k) = \prod_{i \in X} p(i, t_k)`, and the expected
+    support of :math:`X` is
 
-    :Attributes:
+    .. math::
 
-        iFile : file
-          Name of the Input file or path of the input file
+       expSup(X) = \sum_{t_k \in UDB,\ X \subseteq t_k} P(X, t_k).
 
-        wFile : file
-          Name of the Input file or path of the input file
+    :math:`X` is a frequent pattern if :math:`expSup(X) \geq minSup`. Since :math:`P(X \cup \{i\}, t_k) \leq P(X, t_k)`,
+    the expected support is anti-monotone, so that no superset of an infrequent pattern is frequent.
 
-        oFile : file
-          Name of the output file or path of the output file
+    The weight of a pattern is the average weight of its items, :math:`w(X) = \frac{1}{|X|}\sum_{i \in X} w(i)`,
+    and its weighted expected support is :math:`wExpSup(X) = w(X) \cdot expSup(X)`. :math:`X` is a weighted frequent
+    pattern if :math:`expSup(X) \geq expSup` and :math:`wExpSup(X) \geq expWSup`.
 
-        minSup : float or int or str
-          The user can specify minSup either in count or proportion of database size.
-          If the program detects the data type of minSup is integer, then it treats minSup is expressed in count.
-          Otherwise, it will be treated as float.
-          Example: minSup=10 will be treated as integer, while minSup=10.0 will be treated as float
+    The items that satisfy both thresholds are inserted into a prefix-capped tree, and a pattern is extended if the
+    expected support and the weighted expected support of its conditional item reach the thresholds. A final scan
+    computes the exact expected support; as implemented, a pattern is then kept if its weighted expected support
+    reaches expWSup (expSup is not checked again). The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
 
-        sep : str
-          This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
-          However, the users can override their default separator.
+    An item that occurs more than once without a weight raises a ``KeyError``. The keys of :meth:`getPatterns` are the
+    items of a pattern, each followed by a tab, suffix first; :meth:`getPatternsAsDataFrame` inserts a space after every
+    character of the key. The data-frame and URL branches of the reader do not build the transactions, and a module-level store of candidates is not cleared between two calls of :meth:`mine` (patterns of an earlier database can reappear); these are recorded as known defects.
 
-        memoryUSS : float
-          To store the total amount of USS memory consumed by the program
+    The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
-        memoryRSS : float
-          To store the total amount of RSS memory consumed by the program
+    References
+    ----------
+    .. [1] J. C.-W. Lin, W. Gan, P. Fournier-Viger and T.-P. Hong, "Efficient mining of weighted frequent itemsets in uncertain databases," in
+       *Proc. MLDM*, LNCS 9729, 2016, pp. 236-250. https://doi.org/10.1007/978-3-319-41920-6_18
 
-        startTime:float
-          To record the start time of the mining process
+    Examples
+    --------
+    >>> _ = open("uncertainDB.txt", "w").write(
+    ...     "a\tb\tc:0.9\t0.8\t0.6\na\tb:0.8\t0.9\na\tb\tc:0.7\t0.9\t0.8\n"
+    ...     "a\tc:0.9\t0.7\nb\tc:0.8\t0.9\na\tb:1.0\t0.7\n")
+    >>> _ = open("weights.txt", "w").write("a\t0.5\nb\t0.8\nc\t0.6\n")
+    >>> from PAMI.weightedUncertainFrequentPattern.basic.WUFIM import WUFIM
+    >>> miner = WUFIM("uncertainDB.txt", "weights.txt", expSup=2, expWSup=1.5)
+    >>> miner.mine()
+    Weighted Frequent patterns were generated  successfully using basic algorithm
+    >>> for pattern, support in sorted(miner.getPatterns().items()):
+    ...     print(repr(pattern), round(support, 2))
+    'a\t' 4.3
+    'b\t' 4.1
+    'b\ta\t' 2.77
+    'c\t' 3.0
 
-        endTime:float
-          To record the completion time of the mining process
+    The weighted expected support of ``ab`` is :math:`0.65 \cdot 2.77 = 1.80`, and that of ``c`` is
+    :math:`0.6 \cdot 3.0 = 1.80`.
 
-        Database : list
-          To store the transactions of a database in list
+    >>> miner.getPatternsAsDataFrame().shape
+    (4, 2)
 
-        mapSupport : Dictionary
-          To maintain the information of item and their frequency
-
-        lno : int
-          To represent the total no of transaction
-
-        tree : class
-          To represents the Tree class
-
-        itemSetCount : int
-          To represents the total no of patterns
-
-        finalPatterns : dict
-          To store the complete patterns
-
-    :Methods:
-
-        mine()
-            Mining process will start from here
-        getPatterns()
-            Complete set of patterns will be retrieved with this function
-        save(oFile)
-            Complete set of frequent patterns will be loaded in to a output file
-        getPatternsAsDataFrame()
-            Complete set of frequent patterns will be loaded in to a dataframe
-        getMemoryUSS()
-            Total amount of USS memory consumed by the mining process will be retrieved from this function
-        getMemoryRSS()
-            Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        getRuntime()
-            Total amount of runtime taken by the mining process will be retrieved from this function
-        creatingItemSets(fileName)
-            Scans the dataset and stores in a list format
-        frequentOneItem()
-            Extracts the one-length frequent patterns from database
-        updateTransactions()
-            Update the transactions by removing non-frequent items and sort the Database by item decreased support
-        buildTree()
-            After updating the Database, remaining items will be added into the tree by setting root node as null
-        convert()
-            to convert the user specified value
-        mine()
-            Mining process will start from this function
-
-    Execution methods
-    =================
-
-
-    **Terminal command**
-
+    From a terminal, the program reads ``inputFile`` and ``weightFile``, mines them and writes the patterns to ``outputFile``:
 
     .. code-block:: console
 
-      Format:
-
-      (.venv) $ python3 basic.py <inputFile> <outputFile> <minSup>
-
-      Example Usage:
-
-      (.venv) $ python3 basic.py sampleTDB.txt patterns.txt 3
-
-    .. note:: minSup  will be considered in support count or frequency
-
-    **Calling from a python program**
-
-    .. code-block:: python
-
-            from PAMI.weightedUncertainFrequentPattern.basic import basic as alg
-
-            iFile = 'sampleDB.txt'
-
-            minSup = 10  # can also be specified between 0 and 1
-
-            obj = alg.basic(iFile, wFile, expSup, expWSup)
-
-            obj.mine()
-
-            Patterns = obj.getPatterns()
-
-            print("Total number of  Patterns:", len(Patterns))
-
-            obj.save(oFile)
-
-            Df = obj.getPatternsAsDataFrame()
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-
-   """
+       $ python -m PAMI.weightedUncertainFrequentPattern.basic.WUFIM inputFile outputFile weightFile expSup expWSup [sep]
+    """
     _startTime = float()
     _endTime = float()
     _minSup = str()
@@ -662,15 +575,7 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
 
     @staticmethod
     def _check(i, x) -> int:
-        """
-        To check the presence of item or pattern in transaction
-
-        :param x: it represents the pattern
-        :type x : list
-        :param i : represents the uncertain self.Database
-        :type i : list
-        :return: integer number
-        """
+        """To check the presence of item or pattern in transaction."""
 
         # This method taken a transaction as input and returns the tree
         for m in x:
@@ -739,16 +644,28 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
     @deprecated(
         "It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
     def startMine(self) -> None:
-        """
-        mine() method where the patterns are mined by constructing tree and remove the false patterns by counting the original support of a patterns.
+        """Mine the complete set of weighted frequent patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
 
 
     def mine(self) -> None:
-        """
-        mine() method where the patterns are mined by constructing tree and remove the false patterns by counting the original support of a patternS
+        """Mine the complete set of weighted frequent patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         global _expSup, _expWSup, _weights, _finalPatterns
@@ -777,44 +694,46 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
         self.memoryRSS = process.memory_info().rss
 
     def getMemoryUSS(self) -> float:
-        """
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
-
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self) -> float:
-        """
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
-
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
         return self.memoryRSS
 
     def getRuntime(self) -> float:
-        """
+        """Return the wall-clock time of the last mining run.
 
-        Calculating the total amount of runtime taken by the mining process
-
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self) -> pd.DataFrame:
-        """
+        """Return the weighted frequent patterns as a data frame, one row per pattern.
 
-        Storing final frequent patterns in a dataframe
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (every character of the key followed by a space) and ``Support``:
 
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+            * ``Support`` (float) -- expected support of the pattern
         """
         dataframe = {}
         data = []
@@ -827,14 +746,14 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
         return dataframe
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """
-        Complete set of frequent patterns will be loaded in to an output file
+        """Write the weighted frequent patterns to a file.
 
-        :param outFile: Specify name of the output file
-        :type outFile: csv file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
-        :return: None
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -849,19 +768,17 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
             writer.write("%s \n" % s1)
 
     def getPatterns(self) -> dict:
-        """
+        """Return the weighted frequent patterns found by the last call of :meth:`mine`.
 
-        Function to send the set of frequent patterns after completion of the mining process
-
-        :return: returning frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern, each followed by a tab) to the support of the pattern (float).
         """
         return self._finalPatterns
 
     def printResults(self) -> None:
-        """
-        This function is used to print the results
-        """
+        """Print the number of weighted frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of  Weighted Uncertain Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())

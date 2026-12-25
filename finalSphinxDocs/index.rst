@@ -1,63 +1,81 @@
-.. PAMI documentation master file, created by
-   sphinx-quickstart on Tue Feb 13 15:34:28 2024.
-   You can adapt this file completely to your liking, but it should at least
-   contain the root `toctree` directive.
+:html_theme.sidebar_secondary.remove:
 
-Welcome to PAMI's documentation!
-================================
+.. raw:: html
+
+   <div class="pami-hero">
+
+PAMI: Pattern Mining in Python
+==============================
+
+.. rst-class:: lead
+
+   PAMI is a Python library that discovers interesting patterns in large databases. It provides more than 150
+   algorithms behind one interface, from frequent and periodic patterns to high-utility, fuzzy, uncertain,
+   georeferenced, sequential and graph patterns.
+
+.. raw:: html
+
+   </div>
+
+.. code-block:: console
+
+   $ pip install pami
+
+.. code-block:: python
+
+   from PAMI.frequentPattern.basic.FPGrowth import FPGrowth
+
+   miner = FPGrowth("transactions.csv", minSup=0.01)   # a file, a URL or a pandas.DataFrame
+   miner.mine()
+   patterns = miner.getPatternsAsDataFrame()          # one row per pattern, with its support
+
+.. grid:: 1 2 2 2
+   :gutter: 3
+
+   .. grid-item-card:: Getting started
+      :link: getting_started/index
+      :link-type: doc
+
+      Install PAMI and mine your first patterns in five minutes.
+
+   .. grid-item-card:: User guide
+      :link: user_guide/index
+      :link-type: doc
+
+      The pattern models, the formats of the databases, and how to choose an algorithm.
+
+   .. grid-item-card:: API reference
+      :link: api/index
+      :link-type: doc
+
+      Every algorithm, with its parameters, definitions, references and a runnable example.
+
+   .. grid-item-card:: Contributing
+      :link: contributing/index
+      :link-type: doc
+
+      Add an algorithm, and document it with the PAMI docstring template.
+
+.. figure:: images/pamiTaxonomy.png
+   :width: 100%
+   :alt: The pattern families of PAMI, grouped by the kind of database they mine
+
+   The pattern families of PAMI, grouped by the kind of database they mine.
+
+Citing PAMI
+-----------
+
+If PAMI helps your research, please cite:
+
+   R. Uday Kiran, V. Pamalla, M. Toyoda and M. Kitsuregawa, "PAMI: an open-source Python library for pattern
+   mining," *Journal of Machine Learning Research*, vol. 25, no. 209, pp. 1-6, 2024.
+   https://jmlr.org/papers/v25/22-1026.html
 
 .. toctree::
+   :hidden:
    :maxdepth: 2
 
-   transactionalPatternMining
-
-.. toctree::
-   :maxdepth: 2
-
-   temporalPatternMining
-
-.. toctree::
-   :maxdepth: 2
-
-   geoReferencedPatternMining
-
-.. toctree::
-   :maxdepth: 2
-
-   utilityPatternMining
-
-.. toctree::
-   :maxdepth: 2
-
-   fuzzyPatternMining
-
-.. toctree::
-   :maxdepth: 2
-
-   uncertainPatternMining
-
-
-.. toctree::
-   :maxdepth: 2
-
-   sequentialPatternMining
-
-.. toctree::
-   :maxdepth: 2
-
-   multipleTimeseriesPatternMining
-
-.. toctree::
-   :maxdepth: 2
-
-   contiguousPatternMining
-
-
-Indices and tables
-==================
-
-* :ref:`genindex`
-* :ref:`modindex`
-* :ref:`search`
-
-
+   getting_started/index
+   user_guide/index
+   api/index
+   contributing/index

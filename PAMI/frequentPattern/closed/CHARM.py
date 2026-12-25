@@ -1,38 +1,7 @@
-# CHARM is an algorithm to discover closed frequent patterns in a transactional database. Closed frequent patterns are patterns if there exists no superset that has the same support count as this original itemset . This algorithm employs depth-first search technique to find the complete set of closed frequent patterns in a transactional database.
-#
-# **Importing this algorithm into a python program**
-#
-#             from PAMI.frequentPattern.closed import CHARM as alg
-#
-#             iFile = 'sampleDB.txt'
-#
-#             minSup = 10  # can also be specified between 0 and 1
-#
-#             obj = alg.CHARM(iFile, minSup)
-#
-#             obj.mine()
-#
-#             frequentPatterns = obj.getPatterns()
-#
-#             print("Total number of Closed Frequent Patterns:", len(frequentPatterns))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""CHARM: closed frequent pattern mining in transactional databases.
 
+The algorithm is implemented by the class :class:`CHARM`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -62,88 +31,102 @@ from PAMI.frequentPattern import _tidsets
 
 
 class CHARM(CandidatePatternsMixin, _ab._frequentPatterns):
-    """
-    **About this algorithm**
+    r"""Closed frequent pattern mining with the CHARM algorithm.
 
-    :**Description**: CHARM is an algorithm to discover closed frequent patterns in a transactional database. Closed frequent patterns are patterns if there exists no superset that has the same support count as this original itemset. This algorithm employs depth-first search technique to find the complete set of closed frequent patterns in a transactional database.
+    CHARM (Closed Association Rule Mining) [1]_ discovers the complete set of closed frequent patterns in a
+    transactional database, the frequent patterns that have no proper superset with the same support. It searches
+    the itemset-tidset tree depth first, as ECLAT does, but joins two nodes whose tid-sets are equal or nested
+    into one node instead of enumerating their combinations, so that most non-closed patterns are never generated.
 
-    :**Reference**:  Mohammed J. Zaki and Ching-Jui Hsiao, CHARM: An Efficient Algorithm for Closed Itemset Mining,
-                     Proceedings of the 2002 SIAM, SDM. 2002, 457-473, https://doi.org/10.1137/1.9781611972726.27
+    Parameters
+    ----------
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input transactional database: the name or URL of a file, or a data frame with a column ``Transactions``
+        whose values are lists of items (or strings of items separated by ``sep``). A text file holds one
+        transaction per line, its items separated by ``sep``. The format of a file (csv, tsv, txt, parquet, feather,
+        json, jsonl or xlsx) is detected from its extension; any other extension is read as text.
+    minSup : int, float or str
+        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1) is a proportion of the
+        number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
+    sep : str, default='\t'
+        Separator of the items in a line of a text file. The items of a pattern in :meth:`getPatterns` are always
+        separated by a tab, and by a space in :meth:`getPatternsAsDataFrame`.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :**Parameters**:    - **iFile** (*str or URL or dataFrame*) -- *Name of the Input file to mine complete set of frequent patterns.*
-                        - **oFile** (*str*) -- *Name of the output file to store complete set of frequent patterns.*
-                        - **minSup** (*int or float or str*) -- *The user can specify minSup either in count or proportion of database size. If the program detects the data type of minSup is integer, then it treats minSup is expressed in count. Otherwise, it will be treated as float.*
-                        - **sep** (*str*) -- *This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.*
+    See Also
+    --------
+    MaxFPGrowth : Maximal frequent patterns, a smaller summary without the supports of the subsets.
+    ECLAT : All frequent patterns by depth-first search over tid-sets.
 
-    :**Attributes**:    - **startTime** (*float*) -- *To record the start time of the mining process.*
-                        - **endTime** (*float*) -- *To record the completion time of the mining process.*
-                        - **finalPatterns** (*dict*) -- *Storing the complete set of patterns in a dictionary variable.*
-                        - **memoryUSS** (*float*) -- *To store the total amount of USS memory consumed by the program.*
-                        - **memoryRSS** (*float*) -- *To store the total amount of RSS memory consumed by the program.*
-                        - **Database** (*list*) -- *To store the transactions of a database in list.*
-                        - **mapSupport** (*Dictionary*) -- *To maintain the information of item and their frequency.*
-                        - **tree** (*class*) -- *It represents the Tree class.*
-                        - **itemSetCount** (*int*) -- *It represents the total no of patterns.*
-                        - **tidList** (*dict*) -- *Stores the transactions of every frequent item, as sets or as bitsets.*
-                        - **hashing** (*dict*) -- *Stores the patterns with their support to check for the closed property.*
+    Notes
+    -----
+    Let :math:`I` be a set of items and let a transactional database :math:`TDB` be a list of transactions, each a
+    subset of :math:`I`. The support of a pattern :math:`X \subseteq I`, :math:`sup(X)`, is the number of transactions
+    that contain :math:`X`, and :math:`X` is a frequent pattern if :math:`sup(X) \geq minSup`. Since every subset of a
+    frequent pattern is frequent (the downward-closure property), a pattern with an infrequent subset is never
+    extended. A frequent pattern :math:`X` is closed if no proper superset :math:`Y \supset X` has
+    :math:`sup(Y) = sup(X)`. The closed frequent patterns and their supports determine the support of every frequent
+    pattern, since :math:`sup(X)` is the largest support of a closed pattern that contains :math:`X`.
 
+    The database is scanned once to build the tid-set of every frequent item, stored as a set or as a bitset,
+    whichever is expected to be faster for the database. The nodes of an equivalence class are kept in increasing order of
+    support, and node :math:`X` is combined with each later node :math:`Y`:
 
-    **Execution methods**
+    * if :math:`t(X) = t(Y)`, item :math:`Y` joins the pattern of :math:`X` and node :math:`Y` is removed;
+    * if :math:`t(X) \subset t(Y)`, item :math:`Y` joins the pattern of :math:`X`;
+    * otherwise, :math:`X \cup Y` becomes a node of the equivalence class of :math:`X` if it is frequent.
 
-    **Terminal command**
+    After its class has been mined, the pattern of :math:`X` is saved unless a pattern saved earlier with the same support
+    contains it; the patterns are hashed on the sum (or the hash) of their tid-sets so that this test compares only
+    patterns with equal tid-sets.
+
+    .. figure:: /images/transactionalDatabaseExample.png
+       :width: 560px
+       :alt: The five transactions of the running example and their frequent patterns at minSup = 3
+
+       The running example of the frequent-pattern miners: five transactions and the frequent patterns at minSup = 3.
+
+    The program was written by P. Likhitha and revised by Tarun Sreepada under the supervision of Professor
+    Rage Uday Kiran.
+
+    References
+    ----------
+    .. [1] M. J. Zaki and C.-J. Hsiao, "CHARM: An efficient algorithm for closed itemset mining," in *Proc. SIAM
+       International Conference on Data Mining (SDM)*, 2002, pp. 457-473.
+       https://doi.org/10.1137/1.9781611972726.27
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({"Transactions": [
+    ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
+    ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
+    >>> from PAMI.frequentPattern.closed.CHARM import CHARM
+    >>> miner = CHARM(db, minSup=3)
+    >>> miner.mine()
+    Closed Frequent patterns were generated successfully using CHARM algorithm
+    >>> sorted(miner.getPatterns().items())
+    [('bread\t', 5), ('bread\tbutter\t', 3), ('bread\tmilk\t', 4)]
+
+    The frequent pattern ``butter`` is not closed, since ``bread butter`` has the same support.
+
+    The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns``
+    and ``Support``:
+
+    >>> miner.save("patterns.txt")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (3, 2)
+
+    From a terminal, the program reads ``inputFile``, mines it with ``minSup`` and writes the
+    closed frequent patterns to ``outputFile``; the optional ``sep`` is the separator of the items:
 
     .. code-block:: console
 
-      Format:
-
-      (.venv) $ python3 CHARM.py <inputFile> <outputFile> <minSup>
-
-      Example Usage:
-
-      (.venv) $ python3 CHARM.py sampleDB.txt patterns.txt 10.0
-
-    .. note:: minSup can be specified  in support count or a value between 0 and 1.
-
-
-    **Calling from a python program**
-
-    .. code-block:: python
-
-            from PAMI.frequentPattern.closed import CHARM as alg
-
-            iFile = 'sampleDB.txt'
-
-            minSup = 10  # can also be specified between 0 and 1
-
-            obj = alg.CHARM(iFile, minSup)
-
-            obj.mine()
-
-            frequentPatterns = obj.getPatterns()
-
-            print("Total number of Closed Frequent Patterns:", len(frequentPatterns))
-
-            obj.save(oFile)
-
-            Df = obj.getPatternsAsDataFrame()
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-
-
-    **Credits:**
-
-    The complete program was written by P.Likhitha and revised by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
-
+       $ python -m PAMI.frequentPattern.closed.CHARM inputFile outputFile minSup [sep]
     """
 
     _startTime = float()
@@ -320,17 +303,27 @@ class CHARM(CandidatePatternsMixin, _ab._frequentPatterns):
 
     @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
     def startMine(self):
-        """
-        Mining process will start from here by extracting the frequent patterns from the database. It performs prefix
-        equivalence to generate the combinations and closed frequent patterns.
+        """Mine the complete set of closed frequent patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self):
-        """
-        Mining process will start from here by extracting the frequent patterns from the database. It performs prefix
-        equivalence to generate the combinations and closed frequent patterns.
+        """Mine the complete set of closed frequent patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
@@ -350,45 +343,47 @@ class CHARM(CandidatePatternsMixin, _ab._frequentPatterns):
         self._memoryRSS = _process.memory_info().rss
 
     def getMemoryUSS(self):
-        """
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
-
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self):
-        """
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
-
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self._memoryRSS
 
     def getRuntime(self):
-        """
+        """Return the wall-clock time of the last mining run.
 
-        Calculating the total amount of runtime taken by the mining process
-
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self):
-        """
+        """Return the closed frequent patterns as a data frame, one row per pattern.
 
-        Storing final frequent patterns in a dataframe
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern separated by spaces followed by a space) and ``Support``:
 
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+            * ``Support`` (int) -- number of transactions that contain the pattern
         """
 
         # dataframe = {}
@@ -402,14 +397,14 @@ class CHARM(CandidatePatternsMixin, _ab._frequentPatterns):
         return dataframe
 
     def save(self, outFile, fileFormat="csv"):
-        """
+        """Write the closed frequent patterns to a file.
 
-        Complete set of frequent patterns will be loaded in to an output file
-
-        :param outFile: name of the output file
-        :type outFile: csvfile
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -421,20 +416,18 @@ class CHARM(CandidatePatternsMixin, _ab._frequentPatterns):
             writer.write("%s \n" % s1)
 
     def getPatterns(self):
-        """
+        """Return the closed frequent patterns found by the last call of :meth:`mine`.
 
-        Function to send the set of frequent patterns after completion of the mining process
-
-        :return: returning frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern in lexicographic order, each followed by a tab) to the support of the pattern (int).
         """
 
         return self._finalPatterns
 
     def printResults(self):
-        """
-        This function is used to print the results
-        """
+        """Print the number of closed frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Closed Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())

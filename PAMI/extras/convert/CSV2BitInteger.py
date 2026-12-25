@@ -1,19 +1,7 @@
-# csvToBitInteger is a code used to convert the csv into Bit Integer.
-#
-# **Importing this algorithm into a python program**
-#  --------------------------------------------------------
-#
-#             from PAMI.extras.csvParquet import csvToBitInteger as cp
-#
-#             obj = cp.csvToBitInteger(iFile, "\t ")
-#
-#             obj.save()
-#
-#             obj.csvToBitInteger("FileName") # To generate file in form of BitInteger.
-#
+"""CSV2BitInteger: conversion of a temporal database into a binary item-by-timestamp Parquet file.
 
-
-
+The conversion is implemented by the class :class:`csvToBitInteger`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -36,29 +24,43 @@ import numpy as np
 import pandas as pd
 
 class csvToBitInteger:
-    """
+    r"""Conversion of a temporal database into a binary item-by-timestamp matrix stored as Parquet.
 
-    :Description:   csvToBitInteger is a code used to convert the csv into Bit Integer
+    Bit-vector (vertical) representations let a miner compute the support of a pattern by intersecting the occurrence
+    vectors of its items. The method :meth:`csvToBitInteger` reads a temporal database and writes, for every item, a row
+    of 0/1 values (``uint32``), one per timestamp from 0 to the largest timestamp, so that the cell of timestamp
+    :math:`ts` is 1 if the item occurs at :math:`ts`.
 
-    :param  iFile: str :
-            Name of the Input file
-    :param  sep: str :
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    Parameters
+    ----------
+    iFile : str
+        Name of the input file. Stored but not used: :meth:`csvToBitInteger` takes the file as an argument.
+    sep : str, default='\t'
+        Separator of the input file. Stored but not used.
 
+    See Also
+    --------
+    PAMI.extras.convert.CSV2Integer.csvToBitInteger : Packs 32 timestamps into one integer.
 
+    Notes
+    -----
+    The items are renamed to the integers 0, 1, 2, ... in the order of their first occurrence; the rows of the Parquet
+    file are labelled by these integers (index ``index``), in increasing order of the number of occurrences of the item,
+    and its columns are the strings ``'0'``, ``'1'``, ... (the timestamps). The mapping from items to integers is not
+    saved.
 
-    **Importing this algorithm into a python program**
-    --------------------------------------------------------
-    .. code-block:: python
-
-            from PAMI.extras.csvParquet import csvToBitInteger as cp
-
-            obj = cp.csvToBitInteger(File, "\t")
-
-            obj.save()
-
-            obj.csvToBitInteger("FileName") # To generate file in form of BitInteger.
-
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from PAMI.extras.convert.CSV2BitInteger import csvToBitInteger
+    >>> _ = open("temporal.txt", "w").write("1\ta\tb\n2\tb\n4\ta\tc\n")
+    >>> csvToBitInteger("temporal.txt").csvToBitInteger("temporal.txt", "bits.parquet", "\t")
+    >>> pd.read_parquet("bits.parquet")
+           0  1  2  3  4
+    index
+    2      0  0  0  0  1
+    0      0  1  0  0  1
+    1      0  1  1  0  0
     """
 
     def __init__(self, iFile: str, sep: str = '\t'):
@@ -68,6 +70,21 @@ class csvToBitInteger:
 
     def csvToBitInteger(self, file, output, sep = "\t"):
 
+        r"""Read a temporal database and write its binary item-by-timestamp matrix as a Parquet file.
+
+        Parameters
+        ----------
+        file : str
+            A temporal database in which every line is ``ts<sep>item<sep>item...`` and the timestamp ``ts`` is a non-negative int.
+        output : str
+            Name of the output Parquet file.
+        sep : str, default='\t'
+            Separator of the input file.
+
+        Returns
+        -------
+        None
+        """
         fileData = {}
         rename = {}
         counter = 0

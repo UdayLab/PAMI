@@ -1,28 +1,7 @@
-# DenseFormatDF in this code the dense dataframe is converting databases into different transactional, temporal, utility types.
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#             from PAMI.extras.convert import denseDF2DB as db
-#
-#             obj = db.denseDF2DB(idf)
-#
-#             obj.save(oFile)
-#
-#             obj.convert2TransactionalDatabase("outputFileName", ">=", 16) # To create transactional database
-#
-#             obj.convert2TemporalDatabase("outputFileName", ">=", 16) # To create temporal database
-#
-#             obj.convert2MultipleTimeSeries("outputFileName", ">=", 16) # To create Mutliple TimeSeries database
-#
-#             obj.convert2UtilityDatabase("outputFileName", ">=", 16) # To create utility database
-#
-#             obj.getFileName() # To get file name of the database
-#
+"""denseDF2DB: conversion of a dense data frame into a PAMI database.
 
-
-
-
+The conversion is implemented by the class :class:`denseDF2DB`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -55,36 +34,42 @@ condition_operator = {
 
 
 class denseDF2DB:
-    """
-    :Description: This class create Data Base from DataFrame.
+    r"""Conversion of a dense data frame into a PAMI database.
 
-    :Attributes:
+    In a dense data frame every row is a transaction (or an observation) and every column an item, and every cell holds
+    the value of the item in that row. The class writes the items whose value satisfies a user-specified condition as a
+    transactional, temporal, multiple time series or uncertain transactional database, and the non-missing cells as a
+    utility database. :class:`~PAMI.extras.convert.DF2DB.DF2DB` wraps it.
 
-        :param inputDF: dataframe :
-            It is dense DataFrame
-        :param condition: str :
-            It is condition to judge the value in dataframe
-        :param thresholdValue: int or float :
-            User defined value.
+    Parameters
+    ----------
+    inputDF : pandas.DataFrame
+        Dense data frame: the index holds the row identifiers and every column is an item.
 
+    See Also
+    --------
+    PAMI.extras.convert.DF2DB.DF2DB : Front end for dense and sparse data frames.
+    PAMI.extras.convert.sparseDF2DB.sparseDF2DB : Conversion of a sparse (tid, item, value) data frame.
 
-    **Importing this algorithm into a python program**
-    --------------------------------------------------------
-    .. code-block:: python
+    Notes
+    -----
+    The transaction of a row :math:`r` is :math:`t_r = \{ i \mid D[r, i] \; \theta \; v \}` for the condition
+    :math:`\theta` and the threshold value :math:`v`; empty transactions are not written. The output formats are those
+    described in :class:`~PAMI.extras.convert.DF2DB.DF2DB`.
 
-            from PAMI.extras.convert import denseDF2DB as db
-
-            obj = db.denseDF2DB(iDdf )
-
-            obj.convert2TransactionalDatabase("outputFileName", ">=", 16) # To create transactional database
-
-            obj.convert2TemporalDatabase("outputFileName", ">=", 16) # To create temporal database
-
-            obj.convert2MultipleTimeSeries("outputFileName", ">=", 16) # To create Multiple TimeSeries database
-
-            obj.convert2UtilityDatabase("outputFileName") # To create utility database
-
-            obj.getFileName("outputFileName") # To get file name of the database
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from PAMI.extras.convert.denseDF2DB import denseDF2DB
+    >>> df = pd.DataFrame({"a": [3, 0, 5], "b": [0, 4, 1], "c": [2, 2, 0]})
+    >>> converter = denseDF2DB(df)
+    >>> converter.convert2TransactionalDatabase("transactional.txt", ">=", 2)
+    >>> print(open("transactional.txt").read(), end="")
+    a	c
+    b	c
+    a
+    >>> converter.getFileName()
+    'transactional.txt'
     """
 
     def __init__(self, inputDF) -> None:
@@ -96,22 +81,22 @@ class denseDF2DB:
         self.tids = list(self.inputDF.index)
 
     def convert2TransactionalDatabase(self, outputFile: str, condition: str, thresholdValue: Union[int, float]) -> None:
-        """
-        :Description: Create transactional data base
+        """Write a transactional database.
 
-        :Attributes:
+        Every row with at least one item satisfying the condition becomes one line of tab-separated items.
 
-             :param outputFile: Write transactional database into outputFile
+        Parameters
+        ----------
+        outputFile : str
+            Name of the output file.
+        condition : str
+            Comparison of a cell value with ``thresholdValue`` that keeps an item: ``'<'``, ``'>'``, ``'<='``, ``'>='``, ``'=='`` or ``'!='``. Any other string prints ``Condition error`` and leaves the output file empty.
+        thresholdValue : int or float
+            Value with which every cell is compared.
 
-             :type outputFile: str
-
-             :param condition: It is condition to judge the value in dataframe
-
-             :type condition: str
-
-             :param thresholdValue: User defined value.
-
-             :type thresholdValue: Union[int, float]
+        Returns
+        -------
+        None
         """
 
 
@@ -134,20 +119,22 @@ class denseDF2DB:
                     f.write('\n')
 
     def convert2TemporalDatabase(self, outputFile: str, condition: str, thresholdValue: Union[int, float]) -> None:
-        """
-        :Description: Create temporal database
+        """Write a temporal database.
 
-        :param outputFile: Write temporal database into outputFile
+        Every row with at least one item satisfying the condition becomes one line ``ts<TAB>items``, whose timestamp is the row label plus one.
 
-        :type outputFile: str
+        Parameters
+        ----------
+        outputFile : str
+            Name of the output file.
+        condition : str
+            Comparison of a cell value with ``thresholdValue`` that keeps an item: ``'<'``, ``'>'``, ``'<='``, ``'>='``, ``'=='`` or ``'!='``. Any other string prints ``Condition error`` and leaves the output file empty.
+        thresholdValue : int or float
+            Value with which every cell is compared.
 
-        :param condition: It is condition to judge the value in dataframe
-
-        :type condition: str
-
-        :param thresholdValue: User defined value.
-
-        :type thresholdValue: Union
+        Returns
+        -------
+        None
         """
 
         self.outputFile = outputFile
@@ -171,22 +158,24 @@ class denseDF2DB:
 
     def convert2MultipleTimeSeries(self, outputFile: str, condition: str,
                                    thresholdValue: Union[int, float], interval: int) -> None:
-        """
-        :Description: Create the multiple time series database.
+        """Write a multiple time series database.
 
-        :param outputFile:  Write multiple time series database into outputFile.
+        The rows are taken in windows of ``interval`` rows. For every window, one line ``positions:items:values`` is written, where every item satisfying the condition contributes its position in the window (1 to ``interval``), its name and its value; every field is followed by a tab. Column names must be strings. The rows of an incomplete last window are not written, the condition is not validated, and the file is not closed explicitly.
 
-        :type outputFile:  str
+        Parameters
+        ----------
+        outputFile : str
+            Name of the output file.
+        condition : str
+            Comparison of a cell value with ``thresholdValue`` that keeps an item: ``'<'``, ``'>'``, ``'<='``, ``'>='``, ``'=='`` or ``'!='``. Any other string prints ``Condition error`` and leaves the output file empty.
+        thresholdValue : int or float
+            Value with which every cell is compared.
+        interval : int
+            Number of consecutive rows that form one line (window).
 
-        :param interval: Breaks the given timeseries into intervals.
-
-        :type interval: int
-
-        :param condition: It is condition to judge the value in dataframe
-
-        :param thresholdValue: User defined value.
-
-        :type thresholdValue: int or float
+        Returns
+        -------
+        None
         """
         self.outputFile = outputFile
         writer = open(self.outputFile, 'w+')
@@ -221,6 +210,23 @@ class denseDF2DB:
 
     def convert2UncertainTransactional(self, outputFile: str, condition: str,
                                        thresholdValue: Union[int, float]) -> None:
+        r"""Write an uncertain transactional database.
+
+        Every item satisfying the condition receives the existential probability :math:`round(0.1 + 0.036 \, |25 - x|, 2)` of its value :math:`x`. A line with several items is written as ``i1<TAB>i2:<TAB>p1<TAB>p2`` (with a tab after the colon), and a line with one item as ``i1:p1``.
+
+        Parameters
+        ----------
+        outputFile : str
+            Name of the output file.
+        condition : str
+            Comparison of a cell value with ``thresholdValue`` that keeps an item: ``'<'``, ``'>'``, ``'<='``, ``'>='``, ``'=='`` or ``'!='``. Any other string prints ``Condition error`` and leaves the output file empty.
+        thresholdValue : int or float
+            Value with which every cell is compared.
+
+        Returns
+        -------
+        None
+        """
         self.outputFile = outputFile
         with open(outputFile, 'w') as f:
             if condition not in condition_operator:
@@ -250,14 +256,18 @@ class denseDF2DB:
                     f.write('\n')
 
     def convert2UtilityDatabase(self, outputFile: str) -> None:
-        """
-        :Description: Create the utility database.
+        """Write a utility database.
 
-        :param outputFile: Write utility database into outputFile
+        Every row becomes one line ``items:transaction utility:utilities``; the items are the columns with a non-missing value (zeros included), and the transaction utility is the row sum.
 
-        :type outputFile: str
+        Parameters
+        ----------
+        outputFile : str
+            Name of the output file.
 
-        :return: None
+        Returns
+        -------
+        None
         """
 
         self.outputFile = outputFile
@@ -275,9 +285,12 @@ class denseDF2DB:
                 f.write('\n')
 
     def getFileName(self) -> str:
-        """
-        :return: outputFile name
-        :rtype: str
+        """Return the name of the last output file.
+
+        Returns
+        -------
+        str
+            Name of the file written by the last conversion, or ``' '`` before the first one.
         """
 
         return self.outputFile

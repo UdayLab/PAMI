@@ -1,37 +1,7 @@
-# EFIM is one of the fastest algorithm to mine High Utility ItemSets from transactional databases.
-#
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#             from PAMI.highUtilityPattern.basic import EFIM as alg
-#
-#             obj=alg.EFIM("input.txt",35)
-#
-#             obj.mine()
-#
-#             Patterns = obj.getPatterns()
-#
-#             print("Total number of high utility Patterns:", len(Patterns))
-#
-#             obj.save("output")
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""EFIM: high utility pattern mining in transactional utility databases.
 
-
-
-
+The algorithm is implemented by the class :class:`EFIM`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -313,141 +283,119 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
 class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
-    """
-    :Description:   EFIM is one of the fastest algorithm to mine High Utility ItemSets from transactional databases.
-    
-    :Reference:      Zida, S., Fournier-Viger, P., Lin, J.CW. et al. EFIM: a fast and memory efficient algorithm for
-                    high-utility itemset mining. Knowl Inf Syst 51, 595–625 (2017). https://doi.org/10.1007/s10115-016-0986-0
+    r"""High utility pattern mining with the EFIM algorithm.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of High Utility patterns
-    :param  oFile: str :
-                   Name of the output file to store complete set of High Utility patterns
-    :param minUtil: int :
-                   The user given minUtil value.
-    :param candidateCount: int
-                   Number of candidates specified by user
-    :param maxMemory: int
-                   Maximum memory used by this program for running
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    EFIM (EFficient high-utility Itemset Mining) [1]_ discovers the complete set of high utility itemsets (HUIs) in a
+    transactional utility database by a depth-first search over projected databases. It bounds the search with two
+    upper bounds that are tighter than the transaction-weighted utility (TWU), namely the local utility and the
+    subtree utility, computes both in linear time with utility-bin arrays, and merges identical projected
+    transactions, which reduces the size of the projected databases.
 
+    Parameters
+    ----------
+    iFile : str or os.PathLike
+        Input utility database: the name or URL of a file. Each line of a text file is one transaction of the form
+        ``items:transactionUtility:utilities``, in which ``items`` and ``utilities`` are lists separated by ``sep``
+        and ``transactionUtility`` is the sum of the utilities of the transaction, e.g. ``bread milk:5:3 2`` for
+        ``sep=' '``. Files in the parquet, feather, json, jsonl and xlsx formats are converted to lines of this
+        form, and the format is detected from the extension.
+    minUtil : int
+        Minimum utility (minUtil), compared with the sum of the utilities of a pattern. The value is converted with
+        ``int``.
+    sep : str, default='\t'
+        Separator of the items and of the utilities in a line of the input files.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :Attributes:
+    See Also
+    --------
+    HMiner : Compact utility lists with transaction merging.
+    UPGrowth : Two-phase mining over the UP-tree.
+    efimParallel : EFIM with a level-wise search that can run in parallel.
 
-        iFile : file
-            Name of the input file to mine complete set of high utility patterns
-        oFile : file
-            Name of the output file to store complete set of high utility patterns
-        memoryRSS : float
-            To store the total amount of RSS memory consumed by the program
-        startTime:float
-            To record the start time of the mining process
-        endTime:float
-            To record the completion time of the mining process
-        minUtil : int
-            The user given minUtil value
-        highUtilityitemSets: map
-            set of high utility itemSets
-        candidateCount: int
-             Number of candidates 
-        utilityBinArrayLU: list
-             A map to hold the local utility values of the items in database
-        utilityBinArraySU: list
-            A map to hold the subtree utility values of the items is database
-        oldNamesToNewNames: list
-            A map which contains old names, new names of items as key value pairs
-        newNamesToOldNames: list
-            A map which contains new names, old names of items as key value pairs
-        maxMemory: float
-            Maximum memory used by this program for running
-        patternCount: int
-            Number of HUI's
-        itemsToKeep: list
-            keep only the promising items ie items having local utility values greater than or equal to minUtil
-        itemsToExplore: list
-            list of items that have subtreeUtility value greater than or equal to minUtil
+    Notes
+    -----
+    Let :math:`I` be a set of items and let a utility database :math:`UDB` be a list of transactions. Every
+    transaction :math:`T \subseteq I` stores, for each item :math:`i \in T`, a positive utility :math:`u(i, T)`, such as
+    the quantity of the item multiplied by its unit price. The utility of an itemset :math:`X \subseteq T` in :math:`T`
+    is :math:`u(X, T) = \sum_{i \in X} u(i, T)`, and the utility of :math:`X` in the database is
+    :math:`u(X) = \sum_{T \in UDB,\, X \subseteq T} u(X, T)`. The transaction utility of :math:`T` is
+    :math:`tu(T) = \sum_{i \in T} u(i, T)`, and the transaction-weighted utility (TWU) of :math:`X` is
+    :math:`TWU(X) = \sum_{T \in UDB,\, X \subseteq T} tu(T)`. An itemset :math:`X` is a high utility itemset (HUI) if
+    :math:`u(X) \geq minUtil`, where minUtil is the user-specified minimum utility. Utility is neither monotone nor
+    anti-monotone, so that a superset of a low-utility itemset may be a HUI. However,
+    :math:`u(Y) \leq TWU(Y) \leq TWU(X)` for every :math:`Y \supseteq X`, which implies that no superset of an itemset
+    whose TWU is below minUtil is a HUI (the transaction-weighted downward-closure property).
 
-    :Methods :
+    The local utility of an item :math:`z` with respect to an itemset :math:`\alpha` is
+    :math:`lu(\alpha, z) = \sum_{T \ni \alpha \cup \{z\}} [u(\alpha, T) + re(\alpha, T)]`, where :math:`re(\alpha, T)` is
+    the utility of the items that follow :math:`\alpha` in the processing order of :math:`T`. The subtree utility
+    :math:`su(\alpha, z)` sums :math:`u(\alpha, T) + u(z, T)` and the utilities of the items after :math:`z` in the
+    transactions that contain :math:`\alpha \cup \{z\}`. An item with :math:`su(\alpha, z) \geq minUtil` is a primary item
+    and is used to extend :math:`\alpha`; an item with :math:`lu(\alpha, z) \geq minUtil` is a secondary item and is kept
+    in the projected database. Items whose TWU is below minUtil are removed first, the remaining items are renamed in
+    ascending order of TWU, and the transactions are sorted so that identical projected transactions are adjacent and
+    are merged.
 
-        mine()
-                Mining process will start from here
-        getPatterns()
-                Complete set of patterns will be retrieved with this function
-        save(oFile)
-                Complete set of patterns will be loaded in to a output file
-        getPatternsAsDataFrame()
-                Complete set of patterns will be loaded in to a dataframe
-        getMemoryUSS()
-                Total amount of USS memory consumed by the mining process will be retrieved from this function
-        getMemoryRSS()
-                Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        getRuntime()
-               Total amount of runtime taken by the mining process will be retrieved from this function
-        backTrackingEFIM(transactionsOfP, itemsToKeep, itemsToExplore, prefixLength)
-               A method to mine the HUIs Recursively
-        useUtilityBinArraysToCalculateUpperBounds(transactionsPe, j, itemsToKeep)
-               A method to calculate the sub-tree utility and local utility of all items that can extend itemSet P and e
-        output(tempPosition, utility)
-               A method to output a high-utility itemSet to file or memory depending on what the user chose
-        is_equal(transaction1, transaction2)
-               A method to Check if two transaction are identical
-        useUtilityBinArrayToCalculateSubtreeUtilityFirstTime(dataset)
-              A method to calculate the sub tree utility values for single items
-        sortDatabase(self, transactions)
-              A Method to sort transaction
-        sort_transaction(self, trans1, trans2)
-              A Method to sort transaction
-        useUtilityBinArrayToCalculateLocalUtilityFirstTime(self, dataset)
-             A method to calculate local utility values for single itemsets
+    The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
+    whose unit prices are 1, 2, 4 and 5:
 
-    **Executing the code on terminal:**
-    ------------------------------------------
+    ===  ===================================  =====
+    TID  items with their utilities           tu(T)
+    ===  ===================================  =====
+    1    bread (3), milk (2)                  5
+    2    bread (1), butter (8), milk (4)      13
+    3    bread (2), butter (4)                6
+    4    bread (1), milk (2), jam (10)        13
+    5    bread (2), butter (4), milk (6)      12
+    ===  ===================================  =====
+
+    For example, :math:`u(\{bread, milk\}) = 5 + 5 + 3 + 8 = 21` and
+    :math:`TWU(\{bread, milk\}) = 5 + 13 + 13 + 12 = 43`. At minUtil = 20 the HUIs are {bread, milk} (21),
+    {bread, butter} (21), {butter, milk} (22) and {bread, butter, milk} (25). No single item is a HUI, since the largest
+    utility of an item is :math:`u(\{butter\}) = 16`, which shows that utility is not anti-monotone.
+
+    The complete program was written by Pradeep Pallikila under the supervision of Professor Rage Uday Kiran.
+
+    References
+    ----------
+    .. [1] S. Zida, P. Fournier-Viger, J. C.-W. Lin, C.-W. Wu and V. S. Tseng, "EFIM: a fast and memory efficient
+       algorithm for high-utility itemset mining," *Knowledge and Information Systems*, vol. 51, no. 2,
+       pp. 595-625, 2017. https://doi.org/10.1007/s10115-016-0986-0
+
+    Examples
+    --------
+    >>> rows = ["bread milk:5:3 2", "bread butter milk:13:1 8 4", "bread butter:6:2 4",
+    ...         "bread milk jam:13:1 2 10", "bread butter milk:12:2 4 6"]
+    >>> with open("utilityDatabase.txt", "w") as f:
+    ...     _ = f.write("\n".join(rows) + "\n")
+    >>> from PAMI.highUtilityPattern.basic.EFIM import EFIM
+    >>> miner = EFIM("utilityDatabase.txt", minUtil=20, sep=" ")
+    >>> miner.mine()
+    High Utility patterns were generated successfully using EFIM algorithm
+    >>> for pattern, utility in sorted(miner.getPatterns().items()):
+    ...     print(repr(pattern), repr(utility))
+    'butter\tbread' '21'
+    'butter\tmilk' '22'
+    'butter\tmilk\tbread' '25'
+    'milk\tbread' '21'
+
+    The keys of :meth:`getPatterns` are the items joined by a tab, and the utilities are strings. The patterns can also
+    be written to a file, or returned as a data frame with the columns ``Patterns`` and ``Utility``:
+
+    >>> miner.save("highUtilityPatterns.txt", fileFormat="txt")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (4, 2)
+
+    From a terminal, the program reads ``inputFile``, mines it with the integer ``minUtil`` and writes the
+    patterns to ``outputFile``; the optional ``sep`` is the separator of the items:
 
     .. code-block:: console
 
-      Format:
-
-      (.venv) $ python3 EFIM.py <inputFile> <outputFile> <minUtil> <sep>
-
-      Example Usage:
-
-      (.venv) $ python3 EFIM sampleTDB.txt output.txt 35
-
-    .. note:: maxMemory will be considered as Maximum memory used by this program for running
-
-    Sample run of importing the code:
-    -------------------------------------
-    .. code-block:: python
-        
-            from PAMI.highUtilityPattern.basic import EFIM as alg
-
-            obj=alg.EFIM("input.txt",35)
-
-            obj.mine()
-
-            Patterns = obj.getPatterns()
-
-            print("Total number of high utility Patterns:", len(Patterns))
-
-            obj.save("output")
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-   
-    **Credits:**
-    -------------------
-        The complete program was written by pradeep pallikila under the supervision of Professor Rage Uday Kiran.
-     
+       $ python -m PAMI.highUtilityPattern.basic.EFIM inputFile outputFile minUtil [sep]
     """
 
     _highUtilityitemSets = []
@@ -499,17 +447,27 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
 
     @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
     def startMine(self) -> None:
-        """
-        Start the EFIM algorithm.
-        :return: None
+        """Mine the complete set of high utility patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self) -> None:
-        """
-        Start the EFIM algorithm.
-        :return: None
+        """Mine the complete set of high utility patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
@@ -779,10 +737,14 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
                     self._utilityBinArrayLU[item] = transaction.transactionUtility
 
     def getPatternsAsDataFrame(self) -> '_pd.DataFrame':
-        """
-        Storing final patterns in a dataframe
-        :return: returning patterns in a dataframe
-        :rtype: pd.DataFrame
+        """Return the high utility patterns as a data frame, one row per pattern.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Utility``:
+
+            * ``Utility`` (str) -- utility of the pattern
         """
         dataFrame = {}
         data = []
@@ -793,21 +755,24 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
         return dataFrame
     
     def getPatterns(self) -> dict:
-        """
-        Function to send the set of patterns after completion of the mining process
-        :return: returning patterns
-        :rtype: dict
+        """Return the high utility patterns found by the last call of :meth:`mine`.
+
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern joined by a tab character) to the utility of the pattern (str).
         """
         return self._finalPatterns
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """
-        Complete set of frequent patterns will be loaded in to an output file
-        :param outFile: name of the output file
-        :type outFile: csv file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
-        :return: None
+        """Write the high utility patterns to a file.
+
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -819,34 +784,38 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
             writer.write("%s \n" % patternsAndSupport)
 
     def getMemoryUSS(self) -> float:
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        """Return the unique set size (USS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self) -> float:
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        """Return the resident set size (RSS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
         return self._memoryRSS
 
     def getRuntime(self) -> float:
-        """
-        Calculating the total amount of runtime taken by the mining process
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        """Return the wall-clock time of the last mining run.
+
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
         return self._endTime-self._startTime
 
     def printResults(self) -> None:
-        """
-        This function is used to print the results
-        """
+        """Print the number of high utility patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of High Utility Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())

@@ -1,35 +1,7 @@
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#
-#             from PAMI.contiguousFrequentPattern.basic import PositionMining as alg
-#
-#             obj =alg.PositionMining(minsup=5,data="Data.csv")
-#
-#             obj.mine()
-#
-#             Patterns = obj.getPatterns()
-#
-#             print("Total number of high utility frequent Patterns:", len(Patterns))
-#
-#             obj.save("output")
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""PositionMining: contiguous frequent pattern mining in DNA sequences.
 
-
-
-
+The algorithm is implemented by the class :class:`PositionMining`.
+"""
 
 import pandas as pd
 #import numpy as np
@@ -40,6 +12,7 @@ from PAMI import _databaseIO as _dbIO
 
 
 class Node:
+    """Node of a trie over 26 symbols; it is not used by :class:`PositionMining`."""
     def __init__(self,symbol,leaf=False):
         self._val=symbol
         self.children=[None for _ in range(26)]
@@ -55,32 +28,82 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
 class PositionMining(CandidatePatternsMixin):
-    """
-    About this algorithm
-    ====================
+    r"""Contiguous frequent pattern mining in DNA sequences with position lists.
 
-    :Description:  describe the algorithm
+    PositionMining discovers the contiguous frequent patterns of a set of DNA sequences, the substrings over the
+    alphabet A, C, G, T whose number of occurrences reaches a minimum support. Every pattern is stored with the
+    set of its start positions in the concatenated sequences, and a pattern of length *k* + 1 is obtained by
+    joining two patterns of length *k* that overlap in *k* - 1 symbols and intersecting their shifted position
+    sets, so that the sequences are scanned only once. Unlike the sequential miners, a pattern must occur
+    without gaps.
 
-    :Reference: provide the reference of the algorithm with URL of the paper, if possible
+    Parameters
+    ----------
+    minsup : int
+        Minimum support (minsup): the minimum number of start positions of a pattern, counted over all sequences. No
+        proportion is accepted.
+    datapath : str or os.PathLike
+        Input file read by :func:`pandas.read_csv` (or by the reader of its extension): a table with a header row
+        whose second column holds one DNA sequence per row, e.g. the columns ``id,seq``. Only the symbols A, C, G
+        and T are accepted.
+    maxlength : int, default=20
+        Patterns are generated up to length maxlength - 1.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :param  parameter: parameterType :
-                    description of the parameters. Parameters are the variables used in problem definition of the model.
+    See Also
+    --------
+    PAMI.sequentialPattern.basic.PrefixSpan.PrefixSpan : Sequential patterns with gaps.
 
-    :Attributes:
+    Notes
+    -----
+    Let :math:`S = \{s_1, \ldots, s_n\}` be a set of strings over :math:`\Sigma = \{A, C, G, T\}`. A pattern
+    :math:`p \in \Sigma^+` occurs at position :math:`j` of :math:`s_i` if :math:`s_i[j..j+|p|-1] = p`. The positions of
+    all sequences are numbered consecutively, with one unused position between two sequences so that no occurrence
+    crosses a sequence boundary. The support of :math:`p` is its number of occurrences (start positions), and :math:`p`
+    is a contiguous frequent pattern if its support is at least minsup.
 
-        min_IG: float
-                minimum threshold for information gain
-            
-        min_conf: float
-                minimum threshold for confidence
+    The position set of every symbol is computed in one scan. Two frequent patterns :math:`u` and :math:`v` of length
+    :math:`k` with :math:`u[2..k] = v[1..k-1]` are joined into :math:`u \cdot v[k]`, whose position set is
+    :math:`P(u) \cap \{j - 1 : j \in P(v)\}`; the join is kept if this set has at least minsup positions. The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
 
-        datapath: .csv file consisting of two id,seq fields respectively in order
-    
+    As implemented, a pattern is never joined with itself, so that patterns such as ``AA`` or ``ACAC`` built from two
+    copies of one pattern are not found, and an occurrence counted twice in one sequence counts twice. The keys of
+    :meth:`getPatterns` are the patterns (str), and the values their supports (int). :meth:`mine` prints no message.
 
-    Credits
-    =======
-             The complete program was written by Shiridi kumar under the supervision of Professor uday rage.
+    The program was written by Shiridi Kumar under the supervision of Professor Rage Uday Kiran.
 
+    References
+    ----------
+    No publication is cited for this implementation.
+
+    Examples
+    --------
+    >>> _ = open("dna.csv", "w").write("id,seq\n1,ACGTA\n2,CGTAA\n3,ACGAC\n")
+    >>> from PAMI.contiguousFrequentPattern.basic.PositionMining import PositionMining
+    >>> miner = PositionMining(minsup=2, datapath="dna.csv")
+    >>> miner.mine()
+    >>> for pattern, support in sorted(miner.getPatterns().items()):
+    ...     print(pattern, support)
+    A 6
+    AC 3
+    ACG 2
+    C 4
+    CG 3
+    CGT 2
+    CGTA 2
+    G 3
+    GT 2
+    GTA 2
+    T 2
+    TA 2
+    >>> sorted(miner.getPattern_positions("CGT"))
+    [1, 6]
+    >>> miner.getPatternsAsDataFrame().shape
+    (12, 2)
     """
 
     def __init__(self,minsup,datapath,maxlength=20):
@@ -101,6 +124,7 @@ class PositionMining(CandidatePatternsMixin):
     
 
     def readData(self):
+        """Read the input table into :attr:`data`, one row per sequence."""
         df=_dbIO.readDataFrame(self.datapath)
         vals=df.values
         self.seq_prefixes = {}
@@ -138,22 +162,26 @@ class PositionMining(CandidatePatternsMixin):
     
 
     def getPatterns(self):
-        """
-        Function to send the set of frequent patterns after completion of the mining process
+        """Return the contiguous frequent patterns found by the last call of :meth:`mine`.
 
-        :return: returning frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the pattern) to the support of the pattern (int).
         """
 
         return self.frequentPatterns
 
 
     def getPatternsAsDataFrame(self):
-        """
-        Storing final frequent patterns in a dataframe
+        """Return the contiguous frequent patterns as a data frame, one row per pattern.
 
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the pattern) and ``Support``:
+
+            * ``Support`` (int) -- number of start positions of the pattern
         """
 
         #dataFrame = {}
@@ -172,13 +200,14 @@ class PositionMining(CandidatePatternsMixin):
 
 
     def save(self, outFile, fileFormat="csv"):
-        """
-        Complete set of frequent patterns will be loaded in to an output file
+        """Write the contiguous frequent patterns to a file.
 
-        :param outFile: name of the output file
-        :type outFile: csv file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -202,42 +231,55 @@ class PositionMining(CandidatePatternsMixin):
 
 
     def getPattern_positions(self,pattern):
+        """Return the start positions of a frequent pattern found by :meth:`mine`.
+
+        Parameters
+        ----------
+        pattern : str
+            A frequent pattern of length less than ``maxlength``.
+
+        Returns
+        -------
+        set of int
+            The start positions of the pattern in the concatenated sequences.
+        """
         length=len(pattern)
         positions=self.table[length][pattern]
         return positions
 
     def getMemoryUSS(self):
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self):
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
         return self._memoryRSS
 
     def getRuntime(self):
-        """
-        Calculating the total amount of runtime taken by the mining process
+        """Return the wall-clock time of the last mining run.
 
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
         return self._endTime-self._startTime
     
     def printResults(self):
-        """
-        This function is used to print the results
-        """
+        """Print the number of contiguous frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of High Utility Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
@@ -287,16 +329,28 @@ class PositionMining(CandidatePatternsMixin):
 
     @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
     def startMine(self):
-        """
-        Pattern mining process will start from here
+        """Mine the complete set of contiguous frequent patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         # pass
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self):
-        """
-        Pattern mining process will start from here
+        """Mine the complete set of contiguous frequent patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         # pass
         self._resetCandidatePatterns()

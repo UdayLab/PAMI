@@ -1,18 +1,7 @@
-# visualizePatterns is used to visualize points produced by pattern miner .
-#
-#  **Importing this algorithm into a python program**
-#  --------------------------------------------------------
-#
-#     from PAMI.extras.graph import visualizePatterns as viz
-#
-#     obj = viz.visualizePatterns(iFile, topk)
-#
-#     obj.save()
-#
+"""visualizePatterns: map of the spatial points of the patterns in a pattern file.
 
-
-
-
+The map is drawn by the class :class:`visualizePatterns`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -37,27 +26,34 @@ import sys
 
 
 class visualizePatterns:
-    """
+    """Map of the spatial points of the frequent patterns in a pattern file.
 
-       :Description:   visualizePatterns is used to visualize points produced by pattern miner .
+    The class reads the output file of a miner of geo-referenced (spatial) frequent patterns, whose items are points,
+    and shows the points of the selected patterns on an OpenStreetMap map with plotly; the points of one pattern have
+    one colour and the hover text gives the support of the pattern.
 
-       :Attributes:
+    Parameters
+    ----------
+    file : str
+        Name of a pattern file: every line is ``<items>:<support>``, where the items are separated by tabs and every
+        item is a point in the well-known-text form ``Point(<longitude> <latitude>)``.
+    topk : int
+        Number of patterns shown: the ``topk`` lines of the file with the most characters (not the highest supports).
 
-            :param file : file
-                store input data as file
-            :param topk : int
-                Takes the value int as input
+    See Also
+    --------
+    PAMI.extras.graph.visualizeFuzzyPatterns.visualizeFuzzyPatterns : The same map for fuzzy spatial patterns.
+    PAMI.extras.plotPointOnMap.plotPointOnMap : Map of the points with folium.
 
-       **Importing this algorithm into a python program**
-       --------------------------------------------------------
-       .. code-block:: python
+    Notes
+    -----
+    The figure is shown with ``plotly.graph_objects.Figure.show``, i.e. in a notebook or a browser, and the
+    numbers and items of the shown patterns are printed.
 
-                from PAMI.extras.graph import visualizePatterns as viz
-
-                obj = viz.visualizePatterns(iFile, topk)
-
-                obj.save()
-
+    Examples
+    --------
+    >>> from PAMI.extras.graph.visualizePatterns import visualizePatterns
+    >>> visualizePatterns("spatialPatterns.txt", 10).visualize(width=1000, height=900)  # doctest: +SKIP
     """
 
     def __init__(self, file: str, topk: int) -> None:
@@ -65,18 +61,22 @@ class visualizePatterns:
         self.topk = topk
 
     def visualize(self, markerSize: int = 20, zoom: int = 3, width: int = 1500, height: int = 1000) -> None:
-        """
-        Visualize points produced by pattern miner.
+        """Show the points of the selected patterns on a map.
 
-        :param markerSize: Size of the marker
-        :type markerSize: int
-        :param zoom: Zoom level
-        :type zoom: int
-        :param width: Width of the graph
-        :type width: int
-        :param height: Height of the graph on the screen
-        :type width: int
-        :return: None
+        Parameters
+        ----------
+        markerSize : int, default=20
+            Size of the markers.
+        zoom : int, default=3
+            Initial zoom level of the map.
+        width : int, default=1500
+            Width of the figure, in pixels.
+        height : int, default=1000
+            Height of the figure, in pixels.
+
+        Returns
+        -------
+        None
         """
 
         long = []

@@ -1,39 +1,7 @@
-# GPPF_DFS mines partial periodic-frequent patterns in temporal databases in which
-# several transactions may share the same timestamp.
-#
-# It extends PAMI's PPF_DFS (partialPeriodicFrequentPattern/basic/PPF_DFS.py).
-# Differences from PPF_DFS:
-#   1. Shared timestamps. Each input line is a separate transaction with its own
-#      transaction identifier (tid). Patterns are joined on tids, and timestamps are
-#      used only to compute periods. PPF_DFS stored timestamps in Python sets,
-#      which merged transactions with equal timestamps and gave wrong supports and
-#      periods.
-#   2. minSup given as a proportion is relative to the number of transactions.
-#      PPF_DFS multiplied it by the largest timestamp.
-#   3. Candidate pruning. An extension is explored only if it is a candidate:
-#      sup >= minSup and |IP| / (minSup + 1) >= minPR (probable maximum
-#      periodic-ratio). PPF_DFS pruned on support only. The output is the same,
-#      but the search is smaller.
-#   4. Candidate items are processed in descending order of support, and one
-#      extension is materialized at a time.
-#
-# **Importing this algorithm into a python program**
-#
-#           from PAMI.partialPeriodicFrequentPattern.basic.GPPF_DFS import GPPF_DFS
-#
-#           obj = GPPF_DFS('sampleTDB.txt', minSup=4, maxPer=3, minPR=0.75, sep='\t')
-#
-#           obj.mine()
-#
-#           patterns = obj.getPatterns()
-#
-#           obj.save('output.txt')
-#
-# **Input format**
-#
-#           One transaction per line: timestamp<sep>item<sep>item...
-#           Several lines may carry the same timestamp. Lines need not be sorted.
-#
+"""GPPF_DFS: partial periodic-frequent pattern mining in temporal databases.
+
+The algorithm is implemented by the class :class:`GPPF_DFS`.
+"""
 
 __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
@@ -68,25 +36,112 @@ from PAMI import _databaseIO as _dbIO
 
 
 class GPPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
-    """
-    :**Description**:   GPPF-DFS mines the complete set of partial periodic-frequent patterns in a
-                        temporal database, including databases in which several transactions share
-                        a timestamp.
+    r"""Partial periodic-frequent pattern mining with the generalized partial periodic-frequent depth-first search (GPPF-DFS) algorithm.
 
-    :**References**:    P. Veena, V. Kattumuri, Y. Watanobe, R. U. Kiran, S. Nakamura, P. Likhitha, and K. Zettsu,
-                        "A Novel Depth-First Search Algorithm for Partial Periodic-Frequent Pattern Mining in
-                        Temporal Databases," IEEE Access, vol. 13, pp. 109840-109853, 2025.
+    GPPF-DFS [1]_ discovers the complete set of partial periodic-frequent patterns in a temporal database by a
+    depth-first search over equivalence classes of patterns that share a prefix. Every line of the database is a
+    separate transaction with its own transaction identifier (tid), so that several transactions may share a
+    timestamp; patterns are joined on tids, and the timestamps are used only to compute the periods. Unlike PPF_DFS,
+    it prunes the search with an upper bound of the periodic-ratio as well as with support.
 
-    :**parameters**:    - **iFile** (*str or pd.DataFrame*) -- *Input file, URL, or DataFrame with columns 'TS' and 'Transactions'.*
-                        - **minSup** (*int, float or str*) -- *Minimum support. An int is a count; a float in (0, 1] is a proportion of the number of transactions.*
-                        - **maxPer** (*int, float or str*) -- *Maximum period. An int is in timestamp units; a float in (0, 1] is a proportion of the largest timestamp.*
-                        - **minPR** (*float or str*) -- *Minimum periodic-ratio, between 0 and 1.*
-                        - **sep** (*str*) -- *Item separator. The default is a tab.*
+    Parameters
+    ----------
+    iFile : str or pandas.DataFrame
+        Input temporal database: the name or URL of a file, or a data frame with the columns ``TS`` (int timestamps)
+        and ``Transactions`` (lists of items). In a text file every line is one transaction,
+        ``timestamp<sep>item<sep>item...``, with an integer timestamp; several lines may share a timestamp. Lines
+        need not be sorted by timestamp. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx)
+        is detected from its extension; any other extension is read as text.
+    minSup : int, float or str
+        Minimum support (minSup). An int is used as it is, and a float is multiplied by the number of transactions
+        (lines) of the database. A str is read as a float if it contains a decimal point and as an int otherwise.
+    maxPer : int, float or str
+        Maximum period (maxPer), in units of the timestamps. An int is used as it is, and a float is multiplied by
+        the number of transactions (lines) of the database, not by the largest timestamp. A str is read as a float
+        if it contains a decimal point and as an int otherwise.
+    minPR : float or str
+        Minimum periodic-ratio (minPR), in [0, 1]; it is converted with ``float``.
+    sep : str, default='\t'
+        Separator of the timestamp and the items in a line of a text file.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :**Methods**:       - **mine()** -- *Runs the mining process.*
-                        - **getPatterns()** -- *Returns {pattern: [support, periodic-ratio]}.*
-                        - **save(oFile)** -- *Writes the patterns to a file.*
-                        - **getPatternsAsDataFrame()**, **getMemoryUSS()**, **getMemoryRSS()**, **getRuntime()**, **printResults()**
+    See Also
+    --------
+    PPF_DFS : Depth-first search with support pruning only.
+    GPFgrowth : Pattern growth over a prefix tree.
+
+    Notes
+    -----
+    Let :math:`I` be a set of items. A temporal database :math:`TDB` is a list of transactions
+    :math:`t_k = (ts_k, Y_k)`, where :math:`ts_k` is an integer timestamp and :math:`Y_k \subseteq I`; several
+    transactions may share a timestamp. The ts-list :math:`TS^X = (ts^X_1, \ldots, ts^X_m)` of a pattern
+    :math:`X \subseteq I` is the list of the timestamps of the transactions that contain :math:`X`, in increasing
+    order and with repetition, and the support of :math:`X` is :math:`sup(X) = m`.
+
+    The periods of :math:`X` are :math:`per_1 = ts^X_1 - ts_{initial}`, :math:`per_k = ts^X_k - ts^X_{k-1}` for
+    :math:`1 < k \leq m`, and :math:`per_{m+1} = ts_{final} - ts^X_m`, where :math:`ts_{initial} = 0` and
+    :math:`ts_{final}` is the largest timestamp of the database; two transactions with the same timestamp give a
+    period of 0. A period is interesting if it is at most the user-specified maximum period :math:`maxPer`, and
+    :math:`IP^X` is the set of the interesting periods of :math:`X`. Since :math:`X` has :math:`sup(X) + 1` periods,
+    its periodic-ratio :math:`PR(X) = |IP^X| / (sup(X) + 1)` lies in [0, 1]. :math:`X` is a partial
+    periodic-frequent pattern if :math:`sup(X) \geq minSup` and :math:`PR(X) \geq minPR`. Support is anti-monotone,
+    whereas the periodic-ratio is not, so that a pattern whose periodic-ratio fails minPR may still have supersets
+    that satisfy it.
+
+    The running example of the temporal families is the five transactions of the frequent-pattern miners with the
+    timestamps 1, 2, 3, 5 and 6, so that timestamp 4 is empty. For example, butter occurs at the timestamps 2, 3 and
+    6, whose periods are 2, 1, 3 and 0; with maxPer = 2 three of the four periods are interesting, so that
+    :math:`PR(butter) = 3/4 = 0.75`.
+
+    The database is read once into the tid-list of every item (the increasing list of the tids of the transactions
+    that contain it; an item repeated in a line is counted once), and the transactions are numbered in timestamp
+    order. The tid-list of an extension is the intersection of the tid-lists of two members of a class, computed by
+    binary search of the shorter list in the longer. Removing occurrences never increases the number of interesting
+    periods, so that the probable maximum periodic-ratio :math:`|IP^X| / (minSup + 1)` bounds the periodic-ratio of
+    every superset of :math:`X` that satisfies minSup. An extension is therefore explored only if
+    :math:`sup \geq minSup` and :math:`|IP^X| / (minSup + 1) \geq minPR`, and it is reported if, in addition,
+    :math:`PR \geq minPR`. The candidate items are processed in descending order of support (ties by name).
+
+    References
+    ----------
+    .. [1] P. Veena, V. Kattumuri, Y. Watanobe, R. U. Kiran, S. Nakamura, P. Likhitha and K. Zettsu, "A novel
+       depth-first search algorithm for partial periodic-frequent pattern mining in temporal databases," *IEEE
+       Access*, vol. 13, pp. 109840-109853, 2025. https://doi.org/10.1109/ACCESS.2025.3581769
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({"TS": [1, 2, 3, 5, 6], "Transactions": [
+    ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
+    ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
+    >>> from PAMI.partialPeriodicFrequentPattern.basic.GPPF_DFS import GPPF_DFS
+    >>> miner = GPPF_DFS(db, minSup=3, maxPer=2, minPR=0.75)
+    >>> miner.mine()
+    >>> for pattern, (support, ratio) in sorted(miner.getPatterns().items()):
+    ...     print(pattern.split("\t"), support, ratio)
+    ['bread'] 5 1.0
+    ['bread', 'butter'] 3 0.75
+    ['bread', 'milk'] 4 0.8
+    ['butter'] 3 0.75
+    ['milk'] 4 0.8
+
+    The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns``,
+    ``Support`` and ``Periodic Ratio``:
+
+    >>> miner.save("partialPeriodicFrequentPatterns.csv")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (5, 3)
+
+    From a terminal, the program reads ``inputFile``, mines it with ``minSup``, ``maxPer`` and ``minPR`` and writes
+    the patterns to ``outputFile``; the optional ``sep`` is the separator of a line:
+
+    .. code-block:: console
+
+       $ python -m PAMI.partialPeriodicFrequentPattern.basic.GPPF_DFS inputFile outputFile minSup maxPer minPR [sep]
     """
 
     _partialPeriodicPatterns__iFile = ' '
@@ -147,10 +202,10 @@ class GPPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
     # ------------------------------------------------------------- measures
 
     def _interestingPeriods(self, tids):
-        """
-        Number of interesting periods |IP| of a pattern, given its tid list (sorted numpy array).
-        Periods include the first period from ts_initial = 0 and the last period to ts_final.
-        Two occurrences with the same timestamp give a period of 0 (Lemma 3.3).
+        """Return the number of interesting periods of a pattern from its tid list (a sorted numpy array).
+
+        The periods include the first one, from :math:`ts_{initial} = 0`, and the last one, to :math:`ts_{final}`; two
+        occurrences with the same timestamp give a period of 0 (Lemma 3.3 of the thesis).
         """
         ts = self._tsArr[tids]
         maxPer = self._maxPeriod
@@ -173,11 +228,10 @@ class GPPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         return a[b[idx] == a]
 
     def _search(self, prefix, members):
-        """
-        Depth-first search over equivalence classes (thesis, Algorithm 3.2).
-        :param prefix: tuple of items of the prefix A
-        :param members: the class M_A, a list of (item i, TID^{A u {i}}) for the candidates A u {i},
-                        in the order of the candidate items
+        r"""Depth-first search over the equivalence class of ``prefix`` (Algorithm 3.2 of the thesis).
+
+        ``prefix`` is the tuple of the items of the prefix :math:`A`, and ``members`` is the class :math:`M_A`: a list of
+        ``(item, tids)`` pairs for the candidates :math:`A \cup \{i\}`, in the order of the candidate items.
         """
         minSup = self._minSupport
         minPR = self._partialPeriodicPatterns__minPR
@@ -207,10 +261,27 @@ class GPPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
                 self._search(patternB, classB)
 
     def startMine(self):
+        """Mine the complete set of partial periodic-frequent patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
+        """
         self.mine()
 
     def mine(self):
-        """Mine all partial periodic-frequent patterns."""
+        """Mine the complete set of partial periodic-frequent patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
+        """
         self._resetCandidatePatterns()
         self._partialPeriodicPatterns__startTime = time.time()
         self._creatingItemSets()
@@ -271,30 +342,58 @@ class GPPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
     # ---------------------------------------------------------------- output
 
     def getMemoryUSS(self):
-        """:return: USS memory consumed by the mining process"""
+        """Return the unique set size (USS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
+        """
         return self._partialPeriodicPatterns__memoryUSS
 
     def getMemoryRSS(self):
-        """:return: RSS memory consumed by the mining process"""
+        """Return the resident set size (RSS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
+        """
         return self._partialPeriodicPatterns__memoryRSS
 
     def getRuntime(self):
-        """:return: runtime of the mining process in seconds"""
+        """Return the wall-clock time of the last mining run.
+
+        Returns
+        -------
+        float
+            Runtime in seconds.
+        """
         return self.__runTime
 
     def getPatternsAsDataFrame(self):
-        """:return: the patterns as a DataFrame with columns Patterns, Support, Periodic Ratio"""
+        """Return the partial periodic-frequent patterns as a data frame, one row per pattern.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern joined by a tab) and ``Support``, ``Periodic Ratio``:
+
+            * ``Support`` (int) -- number of transactions that contain the pattern
+            * ``Periodic Ratio`` (float) -- periodic-ratio of the pattern
+        """
         data = [[a, b[0], b[1]] for a, b in self._partialPeriodicPatterns__finalPatterns.items()]
         return pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodic Ratio'])
 
     def save(self, outFile, fileFormat="csv"):
-        """
-        Write each pattern as pattern:support:periodic-ratio.
+        """Write the partial periodic-frequent patterns to a file.
 
-        :param outFile: name of the output file
-        :type outFile: str
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -305,10 +404,17 @@ class GPPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
                 f.write(x + ":" + str(y[0]) + ":" + str(y[1]) + "\n")
 
     def getPatterns(self):
-        """:return: {pattern: [support, periodic-ratio]}"""
+        """Return the partial periodic-frequent patterns found by the last call of :meth:`mine`.
+
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern joined by a tab) to the list ``[support, periodic-ratio]`` of the pattern (list of int and float).
+        """
         return self._partialPeriodicPatterns__finalPatterns
 
     def printResults(self):
+        """Print the number of partial periodic-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Partial Periodic Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())

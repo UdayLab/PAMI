@@ -1,37 +1,7 @@
-#  FCPGrowth is the algorithm to discover Correlated Fuzzy-frequent patterns in a transactional database.
-#  it is based on traditional fuzzy frequent pattern mining.
-#
-# **Importing this algorithm into a python program**
-# -------------------------------------------------------
-#
-#             from PAMI.fuzzyCorrelatedPattern.basic import FCPGrowth as alg
-#
-#             obj = alg.FCPGrowth("input.txt",2,0.4)
-#
-#             obj.mine()
-#
-#             correlatedFuzzyFrequentPatterns = obj.getPatterns()
-#
-#             print("Total number of Correlated Fuzzy Frequent Patterns:", len(correlatedFuzzyFrequentPatterns))
-#
-#             obj.save("output")
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""FCPGrowth: correlated fuzzy frequent pattern mining in quantitative transactional databases.
 
-
-
-
+The algorithm is implemented by the class :class:`FCPGrowth`.
+"""
 
 from PAMI.fuzzyCorrelatedPattern.basic import abstract as _ab
 from typing import List, Dict, Tuple, Set, Union, Any, Generator
@@ -84,18 +54,7 @@ class _FFList:
 
 
 class Element:
-    """
-    A class represents an Element of a fuzzy list
-
-    :Attributes:
-
-        tid : int
-            keep tact of transaction id
-        IUtils: float
-            the utility of a fuzzy item in the transaction
-        RUtil : float
-            the neighbourhood resting value of a fuzzy item in the transaction
-    """
+    """Entry of a fuzzy list: a transaction, the degree of the pattern in it and its resting value."""
 
     def __init__(self, tid: int, IUtil: float, RUtil: float) -> None:
         self.tid = tid
@@ -196,141 +155,133 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
 class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
-    """
-    :Description:   FCPGrowth is the algorithm to discover Correlated Fuzzy-frequent patterns in a transactional database.
-                    it is based on traditional fuzzy frequent pattern mining.
+    r"""Correlated fuzzy frequent pattern mining with the FCPGrowth algorithm.
 
-    :Reference:   Lin, N.P., & Chueh, H. (2007). Fuzzy correlation rules mining.
-                  https://citeseerx.ist.psu.edu/viewdoc/download?doi=10.1.1.416.6053&rep=rep1&type=pdf
+    FCPGrowth discovers the correlated fuzzy frequent patterns of a quantitative transactional database, in the model of
+    fuzzy correlation rules [1]_. Unlike the other fuzzy miners, it reads quantities and applies membership functions
+    itself: every quantity is fuzzified into the regions low (L), middle (M) and high (H), the ``k`` regions of every
+    item with the largest fuzzy support are kept, and a pattern is reported if its fuzzy support reaches minSup and its
+    all-confidence ratio reaches minAllConf.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of frequent patterns
-    :param  oFile: str :
-                   Name of the output file to store complete set of frequent patterns
-    :param  minSup: int or float or str :
-                   The user can specify minSup either in count or proportion of database size. If the program detects the data type of minSup is integer, then it treats minSup is expressed in count. Otherwise, it will be treated as float.
-    :param minAllConf: float :
-                    The user can specify minAllConf values within the range (0, 1).
+    Parameters
+    ----------
+    iFile : str or os.PathLike
+        Input quantitative transactional database: the name or URL of a file. Each line is ``items:quantities``, the
+        items and then their quantities in the same order. In a local file both lists are split at white space,
+        whatever ``sep`` is; in a file read from a URL they are split at ``sep``. A data frame is not accepted (see
+        Notes).
+    minSup : int, float or str
+        Minimum fuzzy support (minSup), a sum of membership degrees. An int is used as it is, and a float is
+        multiplied by the number of transactions. A str is read as a float (and multiplied) if it contains a decimal
+        point and as an int otherwise.
+    minAllConf : float or str
+        Minimum all-confidence ratio (minAllConf), in [0, 1]; converted with ``float()``.
+    sep : str, default='\t'
+        Separator of the items and of the quantities in a line of a file read from a URL.
+    k : int, default=1
+        Number of fuzzy regions kept per item: for every item, only the k regions (of L, M and H) with the largest
+        fuzzy support are kept. A k smaller than 1 keeps the three regions.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
-    :param  k: int :
-                   Number of top fuzzy regions to keep per item, ranked by total fuzzy value. k=1 (default) keeps only the single best region per item, k=2 the top two, k<=0 keeps every non-zero region
+    See Also
+    --------
+    FFIMiner : Fuzzy frequent patterns from given membership degrees.
+    cuFCPGrowth : Level-wise GPU version.
 
+    Notes
+    -----
+    The quantity :math:`q` of an item is fuzzified into the regions L, M and H by the fixed membership functions of the
+    code:
 
-    :Attributes:
+    .. list-table::
+       :header-rows: 1
 
-        iFile : file
-            Name of the input file to mine complete set of correlated fuzzy frequent patterns
-        oFile : file
-            Name of the oFile file to store complete set of correlated fuzzy frequent patterns
-        minSup : int
-            The user given support
-        minAllConf: float
-            user Specified minAllConf( should be in range 0 and 1)
-        memoryRSS : float
-            To store the total amount of RSS memory consumed by the program
-        startTimeTime:float
-            To record the startTime time of the mining process
-        endTime:float
-            To record the completion time of the mining process
-        itemsCnt: int
-            To record the number of correlated fuzzy itemSets generated
-        mapItemsLowSum: map
-            To keep track of low region values of items
-        mapItemsMidSum: map
-            To keep track of middle region values of items
-        mapItemsHighSum: map
-            To keep track of high region values of items
-        mapItemSum: map
-            To keep track of sum of Fuzzy Values of items
-        mapItemRegions: map
-            To Keep track of fuzzy regions of item
-        jointCnt: int
-            To keep track of the number of FFI-list that was constructed
-        BufferSize: int
-            represent the size of Buffer
-        itemBuffer list
-            to keep track of items in buffer
+       * - quantity
+         - :math:`\mu_L(q)`
+         - :math:`\mu_M(q)`
+         - :math:`\mu_H(q)`
+       * - :math:`0 < q \leq 1`
+         - 1
+         - 0
+         - 0
+       * - :math:`1 < q < 6`
+         - :math:`1.2 - 0.2q`
+         - :math:`0.2q - 0.2`
+         - 0
+       * - :math:`6 \leq q \leq 11`
+         - 0
+         - :math:`2.2 - 0.2q`
+         - :math:`0.2q - 1.2`
+       * - otherwise (including :math:`q \leq 0`)
+         - 0
+         - 0
+         - 1
 
-    :Methods:
+    Let :math:`I` be a set of items, each of which is described by a set of fuzzy regions (linguistic terms, such as L,
+    M and H for low, middle and high). A fuzzy item :math:`i.R` is an item together with one of its regions. In a fuzzy
+    database :math:`FDB` every transaction :math:`T` assigns a membership degree :math:`\mu_{i.R}(T) \in (0, 1]` to each
+    of its fuzzy items. A pattern :math:`X` is a set of fuzzy items; it occurs in :math:`T` if all its fuzzy items occur
+    in :math:`T`, and its degree in :math:`T` is the minimum of their degrees (the minimum t-norm), :math:`\mu_X(T) =
+    \min_{i.R \in X} \mu_{i.R}(T)`. The fuzzy support of :math:`X` is the sum of its degrees over the transactions in
+    which it occurs,
 
-        startTimeMine()
-            Mining process will startTime from here
-        getPatterns()
-            Complete set of patterns will be retrieved with this function
-        save(oFile)
-            Complete set of frequent patterns will be loaded in to a output file
-        getPatternsAsDataFrame()
-            Complete set of frequent patterns will be loaded in to a dataframe
-        getMemoryUSS()
-            Total amount of USS memory consumed by the mining process will be retrieved from this function
-        getMemoryRSS()
-            Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        getRuntime()
-            Total amount of runtime taken by the mining process will be retrieved from this function            
-        getRatio(self, prefix, prefixLen, item)
-            Method to calculate the ration of itemSet
-        convert(value):
-            To convert the given user specified value  
-        FSFIMining( prefix, prefixLen, fsFim, minSup)
-            Method generate FFI from prefix
-        construct(px, py)
-            A function to construct Fuzzy itemSet from 2 fuzzy itemSets
-        findElementWithTID(uList, tid)
-            To find element with same tid as given
-        WriteOut(prefix, prefixLen, item, sumIUtil,ratio)
-            To Store the patten      
+    .. math:: fsup(X) = \sum_{T \in FDB,\; X \subseteq T} \mu_X(T).
 
-    **Executing the code on terminal :**
-    ------------------------------------------
+    Since :math:`\mu_{X \cup Y}(T) \leq \mu_X(T)`, the fuzzy support is anti-monotone: no superset of a pattern whose
+    fuzzy support is below minSup can reach minSup.
+
+    Let :math:`n(i.R)` be the number of transactions in which the quantity of :math:`i` falls into an interval in which
+    region :math:`R` is counted (the intervals of the table; at :math:`q = 6` and :math:`q = 11` a region with degree 0
+    is counted as well). The ratio of a pattern is computed as
+
+    .. math:: ratio(X) = \frac{fsup(X)}{\max(1, \max_{i.R} n(i.R))},
+
+    where the maximum is taken over the fuzzy items of the search buffer, which holds the fuzzy items of :math:`X` but
+    can also hold items of earlier branches of the search (see the bugs report); :math:`X` is reported if :math:`fsup(X)
+    \geq minSup` and :math:`ratio(X) \geq minAllConf`.
+
+    The kept fuzzy items that reach minSup are sorted in ascending order of fuzzy support, and the patterns are grown
+    depth-first over fuzzy lists, which store for every transaction the degree of the pattern and a resting value that
+    bounds the degrees of the later items. A pattern is extended only if the sum of its resting values reaches minSup.
+    The running example of this class is the quantitative form of the running example of the fuzzy families.
+
+    The program was written by B.Sai Chitra under the supervision of Professor Rage Uday Kiran.
+
+    References
+    ----------
+    .. [1] Lin, N.P., & Chueh, H. (2007). Fuzzy correlation rules mining.
+       https://citeseerx.ist.psu.edu/viewdoc/download?doi=10.1.1.416.6053&rep=rep1&type=pdf
+
+    Examples
+    --------
+    >>> _ = open("quantitativeDB.txt", "w").write(
+    ...     "a\tb\tc:2\t8\t1\n" "a\tb\tc:3\t10\t4\n" "a\tc:2\t3\n" "b\tc:9\t1\n" "a\tb\tc:4\t6\t2\n")
+    >>> from PAMI.fuzzyCorrelatedPattern.basic.FCPGrowth import FCPGrowth
+    >>> miner = FCPGrowth("quantitativeDB.txt", minSup=1, minAllConf=0.4)
+    >>> miner.mine()
+    Fuzzy Correlated Patterns Successfully generated using FCPGrowth algorithms
+    >>> for pattern, (support, ratio) in sorted(miner.getPatterns().items()):
+    ...     print(pattern.split("\t"), round(support, 2), round(ratio, 2))
+    ['a.L'] 2.6 0.52
+    ['a.L', 'c.L'] 2.2 0.44
+    ['b.M'] 2.2 0.55
+    ['b.M', 'c.L'] 2.0 0.4
+    ['c.L'] 3.8 0.76
+
+    >>> miner.getPatternsAsDataFrame().shape
+    (5, 3)
+
+    From a terminal, the program reads ``inputFile``, mines it and writes the patterns to ``outputFile``:
 
     .. code-block:: console
 
-      Format:
+       $ python -m PAMI.fuzzyCorrelatedPattern.basic.FCPGrowth inputFile outputFile minSup minAllConf [sep]
 
-      (.venv) $ python3 FCPGrowth.py <inputFile> <outputFile> <minSup> <minAllConf> <sep>
-
-      Example Usage:
-
-      (.venv) $ python3 FCPGrowth.py sampleTDB.txt output.txt 2 0.2
-
-    .. note:: minSup will be considered in percentage of database transactions
-
-
-    **Sample run of importing the code:**
-    -----------------------------------------
-    .. code-block:: python
-
-            from PAMI.fuzzyCorrelatedPattern.basic import FCPGrowth as alg
-
-            obj = alg.FCPGrowth("input.txt",2,0.4)
-
-            obj.mine()
-
-            correlatedFuzzyFrequentPatterns = obj.getPatterns()
-
-            print("Total number of Correlated Fuzzy Frequent Patterns:", len(correlatedFuzzyFrequentPatterns))
-
-            obj.save("output")
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime
-
-            print("Total ExecutionTime in seconds:", run)
-
-    **Credits:**
-    -------------------
-
-            The complete program was written by B.Sai Chitra under the supervision of Professor Rage Uday Kiran.
-
+    The terminal program first runs a built-in example on a remote file (see the bugs report).
     """
     _startTime = float()
     _endTime = float()
@@ -477,16 +428,28 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
 
     @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self) -> None:
-        """ 
-        Frequent pattern mining process will startTime from here
+        """Mine the complete set of correlated fuzzy frequent patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
 
 
     def mine(self) -> None:
-        """
-        Frequent pattern mining process will startTime from here
+        """Mine the complete set of correlated fuzzy frequent patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
@@ -631,29 +594,32 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
         return pxyUL
 
     def getMemoryUSS(self) -> float:
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
         return self._memoryUSS
 
     def getMemoryRSS(self) -> float:
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
         return self._memoryRSS
 
     def getRuntime(self) -> float:
-        """
-        Calculating the total amount of runtime taken by the mining process
+        """Return the wall-clock time of the last mining run.
 
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
         return self._endTime - self._startTime
 
@@ -701,20 +667,25 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
         self._finalPatterns[res] = [item.sumIUtil, ratio]
 
     def getPatterns(self) -> Dict[str, List[float]]:
-        """
-        Function to send the set of frequent patterns after completion of the mining process
+        """Return the correlated fuzzy frequent patterns found by the last call of :meth:`mine`.
 
-        :return: returning frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the fuzzy items of the pattern, written ``item.region`` and joined by a tab) to the list [fuzzy support, all-confidence ratio] of the pattern (list of float).
         """
         return self._finalPatterns
 
     def getPatternsAsDataFrame(self) -> _ab._pd.DataFrame:
-        """
-        Storing final frequent patterns in a dataframe
+        """Return the correlated fuzzy frequent patterns as a data frame, one row per pattern.
 
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the fuzzy items of the pattern joined by a space) and ``Support``, ``Confidence``:
+
+            * ``Support`` (float) -- fuzzy support of the pattern
+            * ``Confidence`` (float) -- all-confidence ratio of the pattern
         """
         dataframe = {}
         data = []
@@ -724,13 +695,14 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
         return dataframe
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """
-        Complete set of frequent patterns will be loaded in to an output file
+        """Write the correlated fuzzy frequent patterns to a file.
 
-        :param outFile: name of the output file
-        :type outFile: csv file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -742,9 +714,7 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
             writer.write("%s \n" % patternsAndSupport)
 
     def printResults(self) -> None:
-        """
-        This function is used to print the result
-        """
+        """Print the number of correlated fuzzy frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Fuzzy Correlated Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())

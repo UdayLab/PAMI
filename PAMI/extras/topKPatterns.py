@@ -1,17 +1,7 @@
-# topKPatterns is used to find top k length patterns in input file.
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#     from PAMI.extras.syntheticDataGenerator import topKPatterns as tK
-#
-#     obj = tK.topKPatterns(" ", 10, "\t")
-#
-#     obj.save()
-#
+"""topKPatterns: selection of the k longest patterns of a pattern file.
 
-
-
+The selection is implemented by the class :class:`topKPatterns`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -32,34 +22,40 @@ Copyright (C)  2021 Rage Uday Kiran
 
 
 class topKPatterns:
-    """
-    :Description:   find top k length patterns in input file.
+    r"""Selection of the k longest patterns of a pattern file.
 
-    :Attributes:
+    The class reads a file of patterns, as written by the ``save`` method of a miner, sorts the patterns by length and
+    returns or writes the first k of them, so that the largest patterns can be inspected without loading all of them.
 
-        inputFile : str
-            input file name or path
-        k : int
-            rank of pattern length. default is 10
-        sep : str
-            separator which separate patterns in input file. default is tab space
+    Parameters
+    ----------
+    inputFile : str
+        Name of the pattern file. Every line is ``item<sep>item<sep>...<sep>:measure``; the text before the first colon
+        is split at ``sep`` and its last field is discarded, so every pattern must end with a separator before the
+        colon (a line ``bread:5`` without it gives an empty pattern and raises IndexError).
+    k : int, default=10
+        Number of patterns to keep; it must not exceed the number of lines.
+    sep : str, default='\t'
+        Separator of the items of a pattern.
 
-    :Methods:
+    Notes
+    -----
+    In the current version the patterns are sorted by the number of characters of their first item, not by their
+    number of items, and every pattern written by :meth:`save` has the identifier 1 (see the bug list).
 
-        getTopKPatterns()
-            return top k patterns as dict
-        storeTopKPatterns(outputFile)
-            store top k patterns into output file.
-
-    **Importing this algorithm into a python program**
-    --------------------------------------------------------
-    .. code-block:: python
-
-                from PAMI.extras.syntheticDataGenerator import topKPatterns as plt
-
-                obj = plt.scatterPlotSpatialPoints(" ", 10, "\t" )
-
-                obj.save()
+    Examples
+    --------
+    >>> from PAMI.extras.topKPatterns import topKPatterns
+    >>> _ = open("patterns.txt", "w").write("a\tb\tc\t:3\nbread\t:5\nx\ty\t:4\n")
+    >>> top = topKPatterns("patterns.txt", k=2)
+    >>> top.getTopKPatterns()
+    {1: ['bread'], 2: ['a', 'b', 'c']}
+    >>> top.save("topPatterns.txt")
+    >>> print(open("topPatterns.txt").read(), end="")
+    1	bread
+    1	a
+    1	b
+    1	c
     """
     def __init__(self, inputFile: str, k: int=10, sep: str='\t') -> None:
         self.inputFile = inputFile
@@ -67,10 +63,12 @@ class topKPatterns:
         self.sep = sep
 
     def getTopKPatterns(self) -> dict:
-        """
-        get top k length patterns. user can defined k value.
+        """Return the first k patterns after sorting.
 
-        :return: top k length patterns as dictionary. top k patterns = {patternId: pattern}
+        Returns
+        -------
+        dict of int to list of str
+            Maps the rank 1, ..., k to the items of the pattern.
         """
         with open(self.inputFile, 'r') as f:
             patterns = [[item for item in line.strip().split(':')][0].split(self.sep)[:-1] for line in f]
@@ -78,11 +76,16 @@ class topKPatterns:
         return {patternId: patterns[patternId - 1] for patternId in range(1, int(self.k)+1)}
 
     def save(self, outputFile: str) -> None:
-        """
-        store top k length patterns into file. user can defined k value.
+        """Write the first k patterns after sorting, one ``id<TAB>item`` line per item.
 
-        :param outputFile: output file name or path
-        :type outputFile: str
+        Parameters
+        ----------
+        outputFile : str
+            Name of the output file.
+
+        Returns
+        -------
+        None
         """
         with open(self.inputFile, 'r') as f:
             patterns = [[item for item in line.strip().split(':')][0].split(self.sep)[:-1] for line in f]

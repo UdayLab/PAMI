@@ -1,39 +1,7 @@
-# TUFP is one of the fundamental algorithm to discover top-k frequent patterns in a uncertain transactional database using CUP-Lists.
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#             from PAMI.uncertainFrequentPattern.basic import TUFP as alg
-#
-#             iFile = 'sampleDB.txt'
-#
-#             minSup = 10  # can also be specified between 0 and 1
-#
-#             obj = alg.TUFP(iFile, minSup)
-#
-#             obj.mine()
-#
-#             frequentPatterns = obj.getPatterns()
-#
-#             print("Total number of Frequent Patterns:", len(frequentPatterns))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""TUFP: top-k frequent pattern mining in uncertain transactional databases.
 
+The algorithm is implemented by the class :class:`TUFP`.
+"""
 
 __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
@@ -83,150 +51,114 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
 class TUFP(CandidatePatternsMixin, _ab._frequentPatterns):
-    """
-    About this algorithm
-    ====================
+    r"""Top-k frequent pattern mining in uncertain transactional databases with the TUFP algorithm.
 
-    :Description: It is one of the fundamental algorithm to discover top-k frequent patterns in a uncertain transactional database using CUP-Lists.
+    TUFP [1]_ discovers the k patterns with the highest expected support in an uncertain transactional database,
+    so that no minimum expected support has to be chosen. It stores each pattern with its CUP-list (the
+    probabilities of the pattern in the transactions that contain it), extends patterns depth-first by
+    joining CUP-lists, and raises an internal threshold to the k-th largest expected support found so far.
+    In PAMI the number k is given as ``minSup``.
 
-    :Reference:  Tuong Le, Bay Vo, Van-Nam Huynh, Ngoc Thanh Nguyen, Sung Wook Baik 5, "Mining top-k frequent patterns from uncertain databases",
-                 Springer Science+Business Media, LLC, part of Springer Nature 2020, https://doi.org/10.1007/s10489-019-01622-1
+    Parameters
+    ----------
+    iFile : str or os.PathLike
+        Input uncertain transactional database: the name or URL of a file. In a text file every line is one
+        transaction, ``item(probability)<sep>item(probability)...``, e.g. ``a(0.9)\tb(0.8)``. The format of a file
+        (csv, tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from its extension; any other extension
+        is read as text. A data frame is accepted by the signature but not read correctly by the current code (see
+        Notes), so use a file.
+    minSup : int
+        Number k of patterns to keep. Items must be single characters (see Notes).
+    sep : str, default='\t'
+        Separator of the items, and of the probabilities, in a line of a text file.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :Attributes:
+    See Also
+    --------
+    CUFPTree : All frequent patterns at a minimum expected support, same file format.
+    UVEclat : All frequent patterns by a search over tid-lists.
 
-        iFile : file
-            Name of the Input file or path of the input file
+    Notes
+    -----
+    Let :math:`I` be a set of items. An uncertain transactional database :math:`UDB` is a list of transactions,
+    in which every transaction :math:`t_k` gives each of its items :math:`i` an existential probability
+    :math:`p(i, t_k) \in (0, 1]`. Assuming that items occur independently, the probability that a pattern
+    :math:`X \subseteq I` occurs in :math:`t_k` is :math:`P(X, t_k) = \prod_{i \in X} p(i, t_k)`, and the expected
+    support of :math:`X` is
 
-        oFile : file
-            Name of the output file or path of the output file
+    .. math::
 
-        minSup : float or int or str
-            The user can specify minSup either in count or proportion of database size.
-            If the program detects the data type of minSup is integer, then it treats minSup is expressed in count.
-            Otherwise, it will be treated as float.
-            Example: minSup=10 will be treated as integer, while minSup=10.0 will be treated as float
+       expSup(X) = \sum_{t_k \in UDB,\ X \subseteq t_k} P(X, t_k).
 
-        sep : str
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
-            However, the users can override their default separator.
+    :math:`X` is a frequent pattern if :math:`expSup(X) \geq minSup`. Since :math:`P(X \cup \{i\}, t_k) \leq P(X, t_k)`,
+    the expected support is anti-monotone, so that no superset of an infrequent pattern is frequent.
 
-        memoryUSS : float
-            To store the total amount of USS memory consumed by the program
+    The running example of the uncertain miners has six transactions over the items a, b and c:
 
-        memoryRSS : float
-            To store the total amount of RSS memory consumed by the program
+    ====  ==========================
+     tid   items (probability)
+    ====  ==========================
+     1     a (0.9), b (0.8), c (0.6)
+     2     a (0.8), b (0.9)
+     3     a (0.7), b (0.9), c (0.8)
+     4     a (0.9), c (0.7)
+     5     b (0.8), c (0.9)
+     6     a (1.0), b (0.7)
+    ====  ==========================
 
-        startTime : float
-            To record the start time of the mining process
+    The exact expected supports are :math:`expSup(a) = 4.3`, :math:`expSup(b) = 4.1`, :math:`expSup(c) = 3.0`,
+    :math:`expSup(ab) = 2.77`, :math:`expSup(bc) = 1.92`, :math:`expSup(ac) = 1.73` and :math:`expSup(abc) = 0.936`, so
+    that a, b, c and ab are frequent at minSup = 2.
 
-        endTime : float
-            To record the completion time of the mining process
+    The top-k frequent patterns are the k patterns with the highest expected support. The implementation
+    sorts the items by expected support and seeds the result with the first k - 1 items; every pair of items
+    is then joined, and a pattern replaces the pattern with the smallest expected support of the result when
+    the result is full and its expected support is larger. Patterns are not pruned by the threshold, so every
+    join is a candidate. The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
 
-        Database : list
-            To store the transactions of a database in list
+    As implemented, the result deviates from the definition: it can hold more than k patterns, the expected
+    support of a longer pattern can be wrong, an item name with more than one character raises a
+    ``ValueError``, and k = 1 raises a ``ValueError``. The keys of :meth:`getPatterns` are the item for a
+    single item and the items each followed by a space for longer patterns. The data-frame and URL branches of the reader do not build the transactions.
 
-        mapSupport : Dictionary
-            To maintain the information of item and their frequency
+    The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
-        lno : int
-            To represent the total no of transaction
+    References
+    ----------
+    .. [1] T. Le, B. Vo, V.-N. Huynh, N. T. Nguyen and S. W. Baik, "Mining top-k frequent patterns from uncertain databases," *Applied Intelligence*,
+       vol. 50, no. 5, pp. 1487-1497, 2020. https://doi.org/10.1007/s10489-019-01622-1
 
-        tree : class
-            To represents the Tree class
+    Examples
+    --------
+    >>> _ = open("uncertainDB.txt", "w").write(
+    ...     "a(0.9)\tb(0.8)\tc(0.6)\na(0.8)\tb(0.9)\na(0.7)\tb(0.9)\tc(0.8)\n"
+    ...     "a(0.9)\tc(0.7)\nb(0.8)\tc(0.9)\na(1.0)\tb(0.7)\n")
+    >>> from PAMI.uncertainFrequentPattern.basic.TUFP import TUFP
+    >>> miner = TUFP("uncertainDB.txt", minSup=3)
+    >>> miner.mine()
+    Top-K Frequent patterns were generated from uncertain databases successfully using TUFP algorithm
+    >>> for pattern, support in sorted(miner.getPatterns().items()):
+    ...     print(repr(pattern), round(support, 2))
+    'a' 4.3
+    'a b ' 2.77
+    'a c ' 1.73
+    'b' 4.1
 
-        itemSetCount : int
-            To represents the total no of patterns
+    With k = 3 the result holds four patterns, and ``b c`` (1.92) is missing while ``a c`` (1.73) is kept, which shows
+    the deviation described in Notes.
 
-        finalPatterns : dict
-            To store the complete patterns
+    >>> miner.getPatternsAsDataFrame().shape
+    (4, 2)
 
-    :Methods:
-        mine()
-            Mining process will start from here
-        getPatterns()
-            Complete set of patterns will be retrieved with this function
-        storePatternsInFile(oFile)
-            Complete set of frequent patterns will be loaded in to a output file
-        getPatternsAsDataFrame()
-            Complete set of frequent patterns will be loaded in to a dataframe
-        getMemoryUSS()
-            Total amount of USS memory consumed by the mining process will be retrieved from this function
-        getMemoryRSS()
-            Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        getRuntime()
-            Total amount of runtime taken by the mining process will be retrieved from this function
-        creatingItemSets(fileName)
-            Scans the dataset and stores in a list format
-        frequentOneItem()
-            Extracts the one-length frequent patterns from database
-        updateTransactions()
-            Update the transactions by removing non-frequent items and sort the Database by item decreased support
-        buildTree()
-            After updating the Database, remaining items will be added into the tree by setting root node as null
-        convert()
-            to convert the user specified value
-        mine()
-            Mining process will start from this function
-
-    Execution methods
-    =================
-
-
-    **Terminal command**
-
+    From a terminal, the program reads ``inputFile``, mines the top-``k`` patterns and writes them to ``outputFile``; the optional ``sep`` is the separator of the items:
 
     .. code-block:: console
 
-      Format:
-
-      (.venv) $ python3 TUFP.py <inputFile> <outputFile> <minSup>
-
-      Example Usage:
-
-      (.venv) $ python3 TUFP.py sampleDB.txt patterns.txt 0.6
-
-    .. note:: minSup can be specified  in support count or a value between 0 and 1.
-
-
-    **Calling from a python program**
-
-    .. code-block:: python
-
-            from PAMI.uncertainFrequentPattern.basic import TUFP as alg
-
-            iFile = 'sampleDB.txt'
-
-            minSup = 10  # can also be specified between 0 and 1
-
-            obj = alg.TUFP(iFile, minSup)
-
-            obj.mine()
-
-            frequentPatterns = obj.getPatterns()
-
-            print("Total number of Frequent Patterns:", len(frequentPatterns))
-
-            obj.save(oFile)
-
-            Df = obj.getPatternsAsDataFrame()
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-
-    Credits
-    =======
-
-
-            The complete program was written by   P.Likhitha   under the supervision of Professor Rage Uday Kiran.
+       $ python -m PAMI.uncertainFrequentPattern.basic.TUFP inputFile outputFile k [sep]
     """
 
     _startTime = float()
@@ -427,15 +359,27 @@ class TUFP(CandidatePatternsMixin, _ab._frequentPatterns):
 
     @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
     def startMine(self) -> None:
-        """
-        Main method where the patterns are mined by constructing tree and remove the false patterns by counting the original support of a patterns
+        """Mine the complete set of top-k frequent patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self) -> None:
-        """
-        Main method where the patterns are mined by constructing tree and remove the false patterns by counting the original support of a patterns
+        """Mine the complete set of top-k frequent patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         global _minSup
@@ -468,45 +412,47 @@ class TUFP(CandidatePatternsMixin, _ab._frequentPatterns):
         self._memoryRSS = process.memory_info().rss
 
     def getMemoryUSS(self) -> float:
-        """
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
-
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self) -> float:
-        """
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
-
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self._memoryRSS
 
     def getRuntime(self) -> float:
-        """
+        """Return the wall-clock time of the last mining run.
 
-        Calculating the total amount of runtime taken by the mining process
-
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self) -> pd.DataFrame:
-        """
+        """Return the top-k frequent patterns as a data frame, one row per pattern.
 
-        Storing final frequent patterns in a dataframe
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the key of :meth:`getPatterns`) and ``Support``:
 
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+            * ``Support`` (float) -- expected support of the pattern
         """
 
         dataframe = {}
@@ -517,14 +463,14 @@ class TUFP(CandidatePatternsMixin, _ab._frequentPatterns):
         return dataframe
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """
+        """Write the top-k frequent patterns to a file.
 
-        Complete set of frequent patterns will be loaded in to an output file
-
-        :param outFile: name of the output file
-        :type outFile: file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -536,19 +482,17 @@ class TUFP(CandidatePatternsMixin, _ab._frequentPatterns):
             writer.write("%s \n" % s1)
 
     def getPatterns(self) -> Dict[str, float]:
-        """
+        """Return the top-k frequent patterns found by the last call of :meth:`mine`.
 
-        Function to send the set of frequent patterns after completion of the mining process
-
-        :return: returning frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the item of a single-item pattern, or the items each followed by a space) to the support of the pattern (float).
         """
         return self._finalPatterns
 
     def printResults(self) -> None:
-        """
-        This function is used to print the results
-        """
+        """Print the number of top-k frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of  Uncertain Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())

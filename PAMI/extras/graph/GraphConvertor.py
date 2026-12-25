@@ -1,25 +1,71 @@
-#  Usage
-#  obj1 = GraphConvertor('iFile', 'oFile')
-#
-#  obj1.convertTraditional2Compressed()
-#
-#  obj1.getMemoryRSS()
-#
-#  obj1.getMemoryUSS()
-#
-#  obj2 = GraphConvertor('iFileCompressed', 'oFileTrad')
-#
-#  obj2.convertCompressed2Traditional()
-#
-#  obj2.getMemoryRSS()
-#
-#  obj2.getMemoryUSS()
+"""GraphConvertor: conversion of graph databases between the traditional and the compressed format.
+
+The conversion is done by the class :class:`GraphConvertor`.
+"""
 
 import os
 import psutil
 
 
 class GraphConvertor:
+    r"""Conversion of a graph database between the traditional and the compressed text format.
+
+    The subgraph miners of PAMI read graph databases in the traditional (gSpan) format, in which every vertex and
+    every edge is a line. The compressed format stores a graph in one line, which makes large databases smaller and
+    easier to inspect. The class converts in both directions and keeps the result in memory until :meth:`save`.
+
+    Parameters
+    ----------
+    iFile : str
+        Name of the input file: a database in the traditional format for :meth:`convertTraditional2Compressed`, or in
+        the compressed format for :meth:`convertCompressed2Traditional`.
+
+    Attributes
+    ----------
+    convertedData : list of str
+        The converted graphs, one string per graph; filled by the conversion methods.
+
+    See Also
+    --------
+    PAMI.extras.graph.graphTransactionExtras.GraphTransactionExtras : Reads and plots the graphs of a database.
+    PAMI.extras.visualize.graphs.graphDatabase : Plots all graphs of a database.
+
+    Notes
+    -----
+    A graph database in the traditional (gSpan) text format: a graph starts with the line ``t # <graph id>``,
+    followed by one line ``v <vertex id> <vertex label>`` per vertex and one line
+    ``e <vertex id> <vertex id> <edge label>`` per edge; the fields are separated by single spaces.
+
+    In the compressed format a graph is the line ``<vertex id> <vertex label> ... : <u> <v> <edge label> ...``: the
+    pairs of vertex identifiers and labels, sorted by vertex identifier, a colon, and the triples of the edges. The
+    conversion to the traditional format numbers the graphs 0, 1, 2, ... in the order of the lines; lines without a
+    colon are reported and skipped.
+
+    Examples
+    --------
+    >>> _ = open("graphs.txt", "w").write(
+    ...     "t # 0\nv 0 1\nv 1 2\nv 2 1\ne 0 1 5\ne 1 2 6\n"
+    ...     "t # 1\nv 0 1\nv 1 3\ne 0 1 5\n")
+    >>> from PAMI.extras.graph.GraphConvertor import GraphConvertor
+    >>> convertor = GraphConvertor("graphs.txt")
+    >>> convertor.convertTraditional2Compressed()
+    >>> convertor.convertedData
+    ['0 1 1 2 2 1 : 0 1 5 1 2 6\n', '0 1 1 3 : 0 1 5\n']
+    >>> convertor.save("compressed.txt")
+    >>> back = GraphConvertor("compressed.txt")
+    >>> back.convertCompressed2Traditional()
+    >>> print("".join(back.convertedData), end="")
+    t # 0
+    v 0 1
+    v 1 2
+    v 2 1
+    e 0 1 5
+    e 1 2 6
+    t # 1
+    v 0 1
+    v 1 3
+    e 0 1 5
+    """
     def __init__(self, iFile):
         self.iFile = iFile
         self.convertedData = []
@@ -38,6 +84,12 @@ class GraphConvertor:
         return ''.join(traditional_lines)
 
     def convertTraditional2Compressed(self):
+        """Convert the input database from the traditional to the compressed format into :attr:`convertedData`.
+
+        Returns
+        -------
+        None
+        """
         graph = {}
         self.convertedData = []
         with open(self.iFile, 'r') as iFile:
@@ -59,6 +111,12 @@ class GraphConvertor:
                 self.convertedData.append(compressedGraph)
 
     def convertCompressed2Traditional(self):
+        """Convert the input database from the compressed to the traditional format into :attr:`convertedData`.
+
+        Returns
+        -------
+        None
+        """
         self.convertedData = []
         gId = 0
         with open(self.iFile, 'r') as iFile:
@@ -96,10 +154,18 @@ class GraphConvertor:
                 gId += 1
 
     def save(self, oFile):
-        """
-        Saves the converted data to the specified output file.
+        """Write the converted graphs to a file.
 
-        :param oFile: Path to the output file.
+        If nothing has been converted, a message is printed and no file is written.
+
+        Parameters
+        ----------
+        oFile : str
+            Name of the output file.
+
+        Returns
+        -------
+        None
         """
         if not self.convertedData:
             print("No converted data to save. Please perform a conversion first.")
@@ -110,11 +176,25 @@ class GraphConvertor:
                 file.write(graphData)
 
     def getMemoryRSS(self):
+        """Return the resident set size of the process.
+
+        Returns
+        -------
+        int
+            Resident set size, in bytes.
+        """
         process = psutil.Process(os.getpid())
         rss = process.memory_info().rss
         return rss
 
     def getMemoryUSS(self):
+        """Return the unique set size of the process.
+
+        Returns
+        -------
+        int
+            Unique set size, in bytes.
+        """
         process = psutil.Process(os.getpid())
         uss = process.memory_full_info().uss
         return uss

@@ -1,3 +1,8 @@
+"""MFFIMiner: multiple fuzzy frequent pattern mining in fuzzy transactional databases.
+
+The algorithm is implemented by the class :class:`MFFIMiner`.
+"""
+
 __copyright__ = """
 Copyright (C) 2026 Rage Uday Kiran
 
@@ -33,35 +38,121 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
 class MFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
-    """
-    Mine multiple fuzzy frequent itemsets using sparse fuzzy lists.
+    r"""Multiple fuzzy frequent pattern mining with the MFFI-Miner algorithm.
 
-    All frequent regions are retained. A pattern contains at most one
-    region of each base item. Support is the sum of transaction-wise
-    minimum memberships. Depth-first search uses internal and resting
-    fuzzy values to prune extensions.
+    MFFI-Miner [1]_ discovers the complete set of multiple fuzzy frequent patterns in a fuzzy transactional database.
+    Unlike :class:`FFIMiner`, which keeps one representative region per item, it keeps every fuzzy region of every item,
+    so that a pattern may contain, for example, the low region of one item and the high region of another; a pattern
+    contains at most one region of each item. The search is depth-first over sparse fuzzy lists and prunes the
+    extensions with the resting fuzzy values.
 
-    :Reference: Lin et al. Efficient Mining of Multiple Fuzzy Frequent
-                Itemsets (2016). https://doi.org/10.1007/s40815-016-0246-1
-    :param iFile: File, URL or DataFrame containing transformed fuzzy data.
-                  Text rows use items:memberships, separated by sep.
-                  Region labels use item.Region, for example milk.Low.
-                  DataFrames use Transactions and fuzzyValues columns.
-    :param minSup: Integer support count or float proportion of transactions.
-    :param sep: Item separator, default tab.
+    Parameters
+    ----------
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input fuzzy transactional database, whose membership degrees are given: the name or URL of a file, or a data
+        frame. Each line of a text file is one transaction, written as ``labels:degrees``: the fuzzy items (labels
+        ``item.region``, such as ``milk.L``) separated by ``sep``, a colon, and their membership degrees in the same
+        order, separated by ``sep``. A data frame has the columns ``Transactions`` (lists of labels) and
+        ``fuzzyValues`` (lists of degrees). Strings in a data frame are split at ``sep``. A degree outside [0, 1],
+        two equal labels in a transaction, or a line without exactly one colon raise ValueError.
+    minSup : int, float or str
+        Minimum fuzzy support (minSup). An int is a sum of membership degrees, and a float in (0, 1] is a proportion
+        of the number of transactions. A str is read as a float if it contains ``.`` or ``e`` and as an int
+        otherwise. A value that is not positive, or a float greater than 1, raises ValueError.
+    sep : str, default='\t'
+        Separator of the labels and of the degrees in a line, and of the items of a pattern in the output; an empty
+        separator raises ValueError.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    .. code-block:: python
+    See Also
+    --------
+    FFIMiner : One representative region per item.
+    cuMFFIMiner : Level-wise GPU version.
 
-        from PAMI.fuzzyFrequentPattern.basic import MFFIMiner as alg
+    Notes
+    -----
+    Let :math:`I` be a set of items, each of which is described by a set of fuzzy regions (linguistic terms, such as L,
+    M and H for low, middle and high). A fuzzy item :math:`i.R` is an item together with one of its regions. In a fuzzy
+    database :math:`FDB` every transaction :math:`T` assigns a membership degree :math:`\mu_{i.R}(T) \in (0, 1]` to each
+    of its fuzzy items. A pattern :math:`X` is a set of fuzzy items; it occurs in :math:`T` if all its fuzzy items occur
+    in :math:`T`, and its degree in :math:`T` is the minimum of their degrees (the minimum t-norm), :math:`\mu_X(T) =
+    \min_{i.R \in X} \mu_{i.R}(T)`. The fuzzy support of :math:`X` is the sum of its degrees over the transactions in
+    which it occurs,
 
-        obj = alg.MFFIMiner('fuzzyDB.txt', 0.25)
-        obj.mine()
-        patterns = obj.getPatterns()
-        obj.save('patterns.txt')
+    .. math:: fsup(X) = \sum_{T \in FDB,\; X \subseteq T} \mu_X(T).
+
+    Since :math:`\mu_{X \cup Y}(T) \leq \mu_X(T)`, the fuzzy support is anti-monotone: no superset of a pattern whose
+    fuzzy support is below minSup can reach minSup. Every region with a fuzzy support of at least minSup is kept; the
+    label of a fuzzy item is split at its last ``.`` into the item and the region, and a pattern never contains two
+    regions of one item.
+
+    The fuzzy items that reach minSup are sorted in ascending order of fuzzy support. The fuzzy list of an item holds,
+    for every transaction, the degree of the item and its resting value, the largest degree of a later item of the
+    transaction. The search is depth-first; the fuzzy list of an extension is the join of two fuzzy lists on the
+    transactions, with the minimum degree and the resting value of the appended item. A pattern is extended only if the
+    sum of its resting values reaches minSup, since this sum bounds the fuzzy support of every extension. The keys of
+    :meth:`getPatterns` are sorted tuples.
+
+    The running example of the fuzzy families has five transactions over the items a, b and c with the regions L, M and
+    H; it is the fuzzified form of the quantitative database of
+    :class:`~PAMI.fuzzyCorrelatedPattern.basic.FCPGrowth.FCPGrowth`. Its fuzzy supports are 2.6 (a.L), 1.4 (a.M), 2.2
+    (b.M), 1.8 (b.H), 3.8 (c.L) and 1.2 (c.M).
+
+    References
+    ----------
+    .. [1] J. C.-W. Lin, T. Li, P. Fournier-Viger, T.-P. Hong, J. M.-T. Wu and J. Zhan, "Efficient mining of multiple
+       fuzzy frequent itemsets," *International Journal of Fuzzy Systems*, vol. 19, no. 4, pp. 1032-1040, 2017.
+       https://doi.org/10.1007/s40815-016-0246-1
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({
+    ...     "Transactions": [["a.L", "a.M", "b.M", "b.H", "c.L"],
+    ...                      ["a.L", "a.M", "b.M", "b.H", "c.L", "c.M"],
+    ...                      ["a.L", "a.M", "c.L", "c.M"],
+    ...                      ["b.M", "b.H", "c.L"],
+    ...                      ["a.L", "a.M", "b.M", "c.L", "c.M"]],
+    ...     "fuzzyValues": [[0.8, 0.2, 0.6, 0.4, 1.0],
+    ...                     [0.6, 0.4, 0.2, 0.8, 0.4, 0.6],
+    ...                     [0.8, 0.2, 0.6, 0.4],
+    ...                     [0.4, 0.6, 1.0],
+    ...                     [0.4, 0.6, 1.0, 0.8, 0.2]]})
+    >>> from PAMI.fuzzyFrequentPattern.basic.MFFIMiner import MFFIMiner
+    >>> miner = MFFIMiner(db, minSup=1)
+    >>> miner.mine()
+    Multiple fuzzy frequent patterns were generated successfully using MFFIMiner algorithm
+    >>> for pattern, support in sorted(miner.getPatterns().items()):
+    ...     print(pattern, round(support, 2))
+    ('a.L',) 2.6
+    ('a.L', 'b.H') 1.0
+    ('a.L', 'b.M') 1.2
+    ('a.L', 'b.M', 'c.L') 1.2
+    ('a.L', 'c.L') 2.2
+    ('a.L', 'c.M') 1.2
+    ('a.M',) 1.4
+    ('a.M', 'b.M') 1.0
+    ('a.M', 'b.M', 'c.L') 1.0
+    ('a.M', 'c.L') 1.4
+    ('b.H',) 1.8
+    ('b.H', 'c.L') 1.4
+    ('b.M',) 2.2
+    ('b.M', 'c.L') 2.0
+    ('c.L',) 3.8
+    ('c.M',) 1.2
+
+    >>> miner.getPatternsAsDataFrame().shape
+    (16, 2)
+
+    From a terminal, the program reads ``inputFile``, mines it and writes the patterns to ``outputFile``:
 
     .. code-block:: console
 
-        python3 MFFIMiner.py fuzzyDB.txt patterns.txt 0.25
+       $ python -m PAMI.fuzzyFrequentPattern.basic.MFFIMiner inputFile outputFile minSup [sep]
     """
 
     def __init__(self, iFile, minSup, sep='\t'):
@@ -189,10 +280,28 @@ class MFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
 
     @deprecated("It is recommended to use 'mine()' instead of 'startMine()'.")
     def startMine(self):
+        """Mine the complete set of fuzzy frequent patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
+        """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self):
+        """Mine the complete set of fuzzy frequent patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
+        """
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
         self._finalPatterns = {}
@@ -208,14 +317,39 @@ class MFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
         print('Multiple fuzzy frequent patterns were generated successfully using MFFIMiner algorithm')
 
     def getPatterns(self):
+        """Return the fuzzy frequent patterns found by the last call of :meth:`mine`.
+
+        Returns
+        -------
+        dict
+            Maps each pattern (tuple of str, the labels of the fuzzy items of the pattern) to the support of the pattern (float).
+        """
         return self._finalPatterns
 
     def getPatternsAsDataFrame(self):
+        """Return the fuzzy frequent patterns as a data frame, one row per pattern.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern joined by ``sep``) and ``Support``:
+
+            * ``Support`` (float) -- fuzzy support of the pattern
+        """
         return _ab._pd.DataFrame([(self._sep.join(pattern), support)
                                  for pattern, support in self._finalPatterns.items()],
                                 columns=['Patterns', 'Support'])
 
     def save(self, outFile, fileFormat="csv"):
+        """Write the fuzzy frequent patterns to a file.
+
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
+        """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
@@ -225,15 +359,37 @@ class MFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
                 writer.write(f'{self._sep.join(pattern)}:{support}\n')
 
     def getMemoryUSS(self):
+        """Return the unique set size (USS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
+        """
         return self._memoryUSS
 
     def getMemoryRSS(self):
+        """Return the resident set size (RSS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
+        """
         return self._memoryRSS
 
     def getRuntime(self):
+        """Return the wall-clock time of the last mining run.
+
+        Returns
+        -------
+        float
+            Runtime in seconds.
+        """
         return self._endTime - self._startTime
 
     def printResults(self):
+        """Print the number of fuzzy frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print('Total number of Multiple Fuzzy Frequent Patterns:', len(self.getPatterns()))
         print('Total Memory in USS:', self.getMemoryUSS())
         print('Total Memory in RSS:', self.getMemoryRSS())

@@ -1,38 +1,7 @@
-# ECLATDiffest uses diffset to extract the frequent patterns in a transactional database.
-#
-# **Importing this algorithm into a python program**
-#
-#             import PAMI.frequentPattern.basic.ECLATDiffset as alg
-#
-#             iFile = 'sampleDB.txt'
-#
-#             minSup = 10  # can also be specified between 0 and 1
-#
-#             obj = alg.ECLATDiffset(iFile, minSup)
-#
-#             obj.mine()
-#
-#             frequentPatterns = obj.getPatterns()
-#
-#             print("Total number of Frequent Patterns:", len(frequentPatterns))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""ECLATDiffset: frequent pattern mining in transactional databases.
 
+The algorithm is implemented by the class :class:`ECLATDiffset`.
+"""
 
 __copyright__ = """
 Copyright (C)  2026 Rage Uday Kiran
@@ -61,83 +30,92 @@ from PAMI import _databaseIO as _dbIO
 
 
 class ECLATDiffset(CandidatePatternsMixin, _ab._frequentPatterns):
-    """
-    **About this algorithm**
+    r"""Frequent pattern mining with ECLAT over diffsets (dECLAT).
 
-    :**Description**:   ECLATDiffset uses diffset to extract the frequent patterns in a transactional database.
+    ECLATDiffset discovers the complete set of frequent patterns in a transactional database by the depth-first
+    search of ECLAT, but stores each pattern with its diffset instead of its tid-set [1]_. The diffset of an
+    extension :math:`PX` of a prefix :math:`P` is :math:`d(PX) = t(P) \setminus t(PX)`, the transactions that
+    contain the prefix but not the extension, so that :math:`sup(PX) = sup(P) - |d(PX)|`.
 
-    :**Reference**:  KDD '03: Proceedings of the ninth ACM SIGKDD international conference on Knowledge discovery and data mining
-                     August 2003 Pages 326–335 https://doi.org/10.1145/956750.956788
+    Parameters
+    ----------
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input transactional database: the name or URL of a file, or a data frame. The format of a file (csv, tsv,
+        txt, parquet, feather, json, jsonl or xlsx) is detected from its extension; any other extension is read as
+        text.
+    minSup : int, float or str
+        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1) is a proportion of the
+        number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
+    sep : str, default='\t'
+        Separator of the items in a line of a text file, and of the items of a pattern in the output.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :**Parameters**:    - **iFile** (*str or URL or dataFrame*) -- *Name of the Input file to mine complete set of frequent patterns. The format of the file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from its extension.*
-                        - **oFile** (*str*) -- *Name of the output file to store complete set of frequent patterns. The format of the file is chosen with the fileFormat parameter of save(); the default format is csv.*
-                        - **minSup** (*int or float or str*) -- *The user can specify minSup either in count or proportion of database size. If the program detects the data type of minSup is integer, then it treats minSup is expressed in count.*
-                        - **sep** (*str*) -- *This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.*
+    See Also
+    --------
+    ECLAT : ECLAT over tid-sets.
+    ECLATbitset : ECLAT over bit vectors.
 
-    :**Attributes**:    - **startTime** (*float*) -- *To record the start time of the mining process.*
-                        - **endTime** (*float*) -- *To record the end time of the mining process.*
-                        - **finalPatterns** (*dict*) -- *Storing the complete set of patterns in a dictionary variable.*
-                        - **memoryUSS** (*float*) -- *To store the total amount of USS memory consumed by the program.*
-                        - **memoryRSS** *(float*) -- *To store the total amount of RSS memory consumed by the program.*
-                        - **Database** (*list*) -- *To store the transactions of a database in list.*
+    Notes
+    -----
+    Let :math:`I` be a set of items and let a transactional database :math:`TDB` be a list of transactions, each a
+    subset of :math:`I`. The support of a pattern :math:`X \subseteq I`, :math:`sup(X)`, is the number of transactions
+    that contain :math:`X`, and :math:`X` is a frequent pattern if :math:`sup(X) \geq minSup`. Since every subset of a
+    frequent pattern is frequent (the downward-closure property), a pattern with an infrequent subset is never
+    extended.
 
+    On dense databases the diffsets are much smaller than the tid-sets, which reduces both the memory and the cost
+    of the intersections. For two extensions :math:`PX` and :math:`PY` of the same class,
+    :math:`d(PXY) = d(PY) \setminus d(PX)`.
 
-    **Execution methods**
+    .. figure:: /images/transactionalDatabaseExample.png
+       :width: 560px
+       :alt: The five transactions of the running example and their frequent patterns at minSup = 3
 
-    **Terminal command**
+       The running example of the frequent-pattern miners: five transactions and the frequent patterns at minSup = 3.
+
+    The program was written by Kundai and revised by Tarun Sreepada under the supervision of Professor
+    Rage Uday Kiran.
+
+    References
+    ----------
+    .. [1] M. J. Zaki and K. Gouda, "Fast vertical mining using diffsets," in *Proc. ACM SIGKDD*, 2003,
+       pp. 326-335. https://doi.org/10.1145/956750.956788
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({"Transactions": [
+    ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
+    ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
+    >>> from PAMI.frequentPattern.basic.ECLATDiffset import ECLATDiffset
+    >>> miner = ECLATDiffset(db, minSup=3)
+    >>> miner.mine()
+    Frequent patterns were generated successfully using ECLAT Diffset algorithm
+    >>> for pattern, support in sorted(miner.getPatterns().items()):
+    ...     print(pattern, support)
+    ('bread',) 5
+    ('bread', 'butter') 3
+    ('bread', 'milk') 4
+    ('butter',) 3
+    ('milk',) 4
+
+    The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns``
+    and ``Support``:
+
+    >>> miner.save("frequentPatterns.csv")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (5, 2)
+
+    From a terminal, the program reads ``inputFile``, mines it with ``minSup`` and writes the patterns to
+    ``outputFile``; the optional ``sep`` is the separator of the items:
 
     .. code-block:: console
 
-      Format:
-
-      (.venv) $ python3 ECLATDiffset.py <inputFile> <outputFile> <minSup>
-
-      Example Usage:
-
-      (.venv) $ python3 ECLATDiffset.py sampleDB.txt patterns.txt 10.0
-
-    .. note:: minSup can be specified  in support count or a value between 0 and 1.
-
-
-    **Calling from a python program**
-
-    .. code-block:: python
-
-            import PAMI.frequentPattern.basic.ECLATDiffset as alg
-
-            iFile = 'sampleDB.txt'
-
-            minSup = 10  # can also be specified between 0 and 1
-
-            obj = alg.ECLATDiffset(iFile, minSup)
-
-            obj.mine()
-
-            frequentPatterns = obj.getPatterns()
-
-            print("Total number of Frequent Patterns:", len(frequentPatterns))
-
-            obj.save(oFile)
-
-            Df = obj.getPatternsAsDataFrame()
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-
-
-    **Credits:**
-
-    The complete program was written by Kundai and revised by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
-
+       $ python -m PAMI.frequentPattern.basic.ECLATDiffset inputFile outputFile minSup [sep]
     """
 
     _minSup = float()
@@ -188,8 +166,10 @@ class ECLATDiffset(CandidatePatternsMixin, _ab._frequentPatterns):
 
     @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
     def startMine(self):
-        """
-        Frequent pattern mining process will start from here
+        """Mine the complete set of frequent patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
@@ -246,8 +226,18 @@ class ECLATDiffset(CandidatePatternsMixin, _ab._frequentPatterns):
                 self.__recursive(newCands, newDiffSets, newSupports)
 
     def mine(self):
-        """
-        Frequent pattern mining process will start from here
+        """Mine the complete set of frequent patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
@@ -292,45 +282,47 @@ class ECLATDiffset(CandidatePatternsMixin, _ab._frequentPatterns):
         print("Frequent patterns were generated successfully using ECLAT Diffset algorithm")
 
     def getMemoryUSS(self):
-        """
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
-
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self):
-        """
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
-
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self._memoryRSS
 
     def getRuntime(self):
-        """
+        """Return the wall-clock time of the last mining run.
 
-        Calculating the total amount of runtime taken by the mining process
-
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self):
-        """
+        """Return the frequent patterns as a data frame, one row per pattern.
 
-        Storing final frequent patterns in a dataframe.
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern joined by ``sep``) and ``Support``:
 
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+            * ``Support`` (int) -- number of transactions that contain the pattern
         """
 
         # dataFrame = {}
@@ -344,33 +336,31 @@ class ECLATDiffset(CandidatePatternsMixin, _ab._frequentPatterns):
         return dataFrame
 
     def save(self, outFile: str, seperator = "\t", fileFormat = "csv") -> None:
-        """
-        Complete set of frequent patterns will be loaded in to an output file
+        r"""Write the frequent patterns to a file.
 
-        :param outFile: name of the output file
-        :type outFile: str
-        :param seperator: separator of the items of a pattern in a csv, tsv or txt file. The default separator is tab space.
-        :type seperator: str
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default format is csv.
-        :type fileFormat: str
-        :return: None
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        seperator : str, default='\t'
+            Separator of the items of a pattern in a csv, tsv or txt file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         _dbIO.savePatterns(self._finalPatterns, outFile, fileFormat, seperator)
 
     def getPatterns(self):
-        """
+        """Return the frequent patterns found by the last call of :meth:`mine`.
 
-        This function returns the frequent patterns after completion of the mining process
-
-        :return: returning frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (tuple of str, the items of the pattern) to the support of the pattern (int).
         """
         return self._finalPatterns
 
     def printResults(self):
-        """
-        This function is used to print the results.
-        """
+        """Print the number of frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())

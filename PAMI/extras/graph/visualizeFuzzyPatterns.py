@@ -1,18 +1,7 @@
-# visualizeFuzzyPatterns is used to visualize points produced by pattern miner .
-#
-#  **Importing this algorithm into a python program**
-#  --------------------------------------------------------
-#
-#     from PAMI.extras.graph import visualizeFuzzyPatterns as viz
-#
-#     obj = viz.visualizeFuzzyPatterns(iFile, topk)
-#
-#     obj.save()
-#
+"""visualizeFuzzyPatterns: map of the spatial points of the fuzzy patterns in a pattern file.
 
-
-
-
+The map is drawn by the class :class:`visualizeFuzzyPatterns`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -41,23 +30,33 @@ import sys
 
 
 class visualizeFuzzyPatterns:
-    """
+    """Map of the spatial points of the fuzzy patterns in a pattern file.
 
-   :Description:   visualizeFuzzyPatterns is used to visualize points produced by pattern miner .
-   :Attributes:
+    The class reads the output file of a miner of geo-referenced (spatial) fuzzy patterns, whose items are points,
+    and shows the points of the selected patterns on an OpenStreetMap map with plotly; the points of one pattern have
+    one colour and the hover text gives the support of the pattern.
 
-   :param file : file:   store input data as file
-   :param topk : int:     Takes the value int as input
+    Parameters
+    ----------
+    file : str
+        Name of a pattern file: every line is ``<items>:<support>``, where the items are separated by tabs and every
+        item is a point that contains a point ``Point(<longitude> <latitude>)`` (see Notes).
+    topk : int
+        Number of patterns shown: the ``topk`` lines of the file with the most characters (not the highest supports).
 
-    **Importing this algorithm into a python program**
-    --------------------------------------------------------
-    .. code-block:: python
+    See Also
+    --------
+    PAMI.extras.graph.visualizePatterns.visualizePatterns : The same map for spatial patterns.
 
-            from PAMI.extras.graph import visualizeFuzzyPatterns as viz
+    Notes
+    -----
+    The coordinates are taken from the fixed character positions 8 to 28 of every item, after the characters ``P``, ``o``, ``i``, ``n``, ``t``, ``(`` and ``)`` have been stripped from both ends of the item, so the items must have the fixed layout of the fuzzy spatial miners' output. The figure is shown with ``plotly.graph_objects.Figure.show``, i.e. in a notebook or a browser, and the
+    numbers and items of the shown patterns are printed.
 
-            obj = viz.visualizeFuzzyPatterns(iFile, topk)
-
-            obj.save()
+    Examples
+    --------
+    >>> from PAMI.extras.graph.visualizeFuzzyPatterns import visualizeFuzzyPatterns
+    >>> visualizeFuzzyPatterns("spatialPatterns.txt", 10).visualize(width=1000, height=900)  # doctest: +SKIP
     """
 
     def __init__(self, file: str, topk: int) -> None:
@@ -65,18 +64,22 @@ class visualizeFuzzyPatterns:
         self.topk = topk
 
     def visualize(self, markerSize: int = 20, zoom: int = 3, width: int = 1500, height: int = 1000) -> None:
-        """
-        Visualize points produced by pattern miner.
+        """Show the points of the selected patterns on a map.
 
-        :param markerSize: Size of the marker
-        :type markerSize: int
-        :param zoom: Zoom level
-        :type zoom: int
-        :param width: Width of the graph
-        :type width: int
-        :param height: Height of the graph on the screen
-        :type width: int
-        :return: None
+        Parameters
+        ----------
+        markerSize : int, default=20
+            Size of the markers.
+        zoom : int, default=3
+            Initial zoom level of the map.
+        width : int, default=1500
+            Width of the figure, in pixels.
+        height : int, default=1000
+            Height of the figure, in pixels.
+
+        Returns
+        -------
+        None
         """
 
         long = []

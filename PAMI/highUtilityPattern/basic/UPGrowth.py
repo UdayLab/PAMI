@@ -1,37 +1,7 @@
-# UP-Growth is two-phase algorithm to mine High Utility Itemsets from transactional databases.
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#
-#             from PAMI.highUtilityPattern.basic import UPGrowth as alg
-#
-#             obj=alg.UPGrowth("input.txt",35)
-#
-#             obj.mine()
-#
-#             highUtilityPattern = obj.getPatterns()
-#
-#             print("Total number of Spatial Frequent Patterns:", len(highUtilityPattern))
-#
-#             obj.save("output")
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""UPGrowth: high utility pattern mining in transactional utility databases.
 
-
-
-
+The algorithm is implemented by the class :class:`UPGrowth`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -338,123 +308,120 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
 class UPGrowth(CandidatePatternsMixin, _ab._utilityPatterns):
-    """
-    :Description:   UP-Growth is two-phase algorithm to mine High Utility Itemsets from transactional databases.
+    r"""High utility pattern mining with the UP-Growth algorithm.
 
-    :Reference:     Vincent S. Tseng, Cheng-Wei Wu, Bai-En Shie, and Philip S. Yu. 2010. UP-Growth: an efficient algorithm for high utility itemset mining.
-                    In Proceedings of the 16th ACM SIGKDD international conference on Knowledge discovery and data mining (KDD '10).
-                    Association for Computing Machinery, New York, NY, USA, 253–262. DOI:https://doi.org/10.1145/1835804.1835839
+    UP-Growth (Utility Pattern Growth) [1]_ discovers the complete set of high utility itemsets (HUIs) in a
+    transactional utility database in two phases. The first phase compresses the database into a utility pattern
+    tree (UP-tree) and grows potential high utility itemsets (PHUIs) from conditional UP-trees, in the manner of
+    FP-growth; the second phase scans the database once more to compute the exact utility of every PHUI. Unlike the
+    one-phase miners EFIM and HMiner, the overestimated node utilities of the tree can produce many PHUIs that are
+    not HUIs.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of High Utility patterns
-    :param  oFile: str :
-                   Name of the output file to store complete set of High Utility patterns
-    :param minUtil: int :
-                   The user given minUtil value.
-    :param candidateCount: int
-                   Number of candidates specified by user
-    :param maxMemory: int
-                   Maximum memory used by this program for running
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    Parameters
+    ----------
+    iFile : str or os.PathLike
+        Input utility database: the name or URL of a file. Each line of a text file is one transaction of the form
+        ``items:transactionUtility:utilities``, in which ``items`` and ``utilities`` are lists separated by ``sep``
+        and ``transactionUtility`` is the sum of the utilities of the transaction, e.g. ``bread milk:5:3 2`` for
+        ``sep=' '``. The items must be integers, since every item is converted with ``int``. Files in the parquet,
+        feather, json, jsonl and xlsx formats are converted to lines of this form, and the format is detected from
+        the extension.
+    minUtil : int or float
+        Minimum utility (minUtil), compared with the sum of the utilities of a pattern; it is used as given, so that
+        it must be a number.
+    sep : str, default='\t'
+        Separator of the items and of the utilities in a line of the input files.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
+    See Also
+    --------
+    EFIM : One-phase mining over projected databases.
+    HMiner : One-phase mining over compact utility lists.
 
-    :Attributes:
+    Notes
+    -----
+    Let :math:`I` be a set of items and let a utility database :math:`UDB` be a list of transactions. Every
+    transaction :math:`T \subseteq I` stores, for each item :math:`i \in T`, a positive utility :math:`u(i, T)`, such as
+    the quantity of the item multiplied by its unit price. The utility of an itemset :math:`X \subseteq T` in :math:`T`
+    is :math:`u(X, T) = \sum_{i \in X} u(i, T)`, and the utility of :math:`X` in the database is
+    :math:`u(X) = \sum_{T \in UDB,\, X \subseteq T} u(X, T)`. The transaction utility of :math:`T` is
+    :math:`tu(T) = \sum_{i \in T} u(i, T)`, and the transaction-weighted utility (TWU) of :math:`X` is
+    :math:`TWU(X) = \sum_{T \in UDB,\, X \subseteq T} tu(T)`. An itemset :math:`X` is a high utility itemset (HUI) if
+    :math:`u(X) \geq minUtil`, where minUtil is the user-specified minimum utility. Utility is neither monotone nor
+    anti-monotone, so that a superset of a low-utility itemset may be a HUI. However,
+    :math:`u(Y) \leq TWU(Y) \leq TWU(X)` for every :math:`Y \supseteq X`, which implies that no superset of an itemset
+    whose TWU is below minUtil is a HUI (the transaction-weighted downward-closure property).
 
-        iFile : file
-            Name of the input file to mine complete set of frequent patterns
-        oFile : file
-            Name of the output file to store complete set of frequent patterns
-        memoryRSS : float
-            To store the total amount of RSS memory consumed by the program
-        startTime:float
-            To record the start time of the mining process
-        endTime:float
-            To record the completion time of the mining process
-        minUtil : int
-            The user given minUtil
-        NumberOfNodes : int
-            Total number of nodes generated while building the tree
-        ParentNumberOfNodes : int
-           Total number of nodes required to build the parent tree
-        MapItemToMinimumUtility : map
-           A map to store the minimum utility of item in the database
-        phuis : list
-            A list to store the phuis
-        MapItemToTwu : map
-            A map to store the twu of each item in database
+    Items whose TWU is below minUtil are discarded (DGU), and the remaining items of every transaction are inserted into
+    the UP-tree in descending order of TWU, each node storing the utility of its path in the transaction minus the
+    utilities of the items below it (DGN). For every item of the header list, the prefix paths of its nodes form a
+    conditional UP-tree, in which items whose path utility is below minUtil are removed and the path utility is decreased
+    by the count of the path times their minimum item utility (DLU and DLN). An itemset whose summed node utility reaches
+    minUtil is a PHUI and is grown further. The second phase sums the exact utility of every PHUI over the database and
+    keeps those with :math:`u(X) \geq minUtil`.
 
-    :Methods:
+    The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
+    whose unit prices are 1, 2, 4 and 5:
 
-        mine()
-                Mining process will start from here
-        getPatterns()
-                Complete set of patterns will be retrieved with this function
-        createLocalTree(tree, item)
-            A Method to Construct conditional pattern base
-        UPGrowth( tree, alpha)
-            A Method to Mine UP Tree recursively
-        PrintStats()
-            A Method to print number of phuis
-        save(oFile)
-                Complete set of frequent patterns will be loaded in to an output file
-        getPatternsAsDataFrame()
-                Complete set of frequent patterns will be loaded in to a dataframe
-        getMemoryUSS()
-                Total amount of USS memory consumed by the mining process will be retrieved from this function
-        getMemoryRSS()
-                Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        getRuntime()
-               Total amount of runtime taken by the mining process will be retrieved from this function
+    ===  ===================================  =====
+    TID  items with their utilities           tu(T)
+    ===  ===================================  =====
+    1    bread (3), milk (2)                  5
+    2    bread (1), butter (8), milk (4)      13
+    3    bread (2), butter (4)                6
+    4    bread (1), milk (2), jam (10)        13
+    5    bread (2), butter (4), milk (6)      12
+    ===  ===================================  =====
 
-    **Executing the code on terminal:**
-    ---------------------------------------------
+    For example, :math:`u(\{bread, milk\}) = 5 + 5 + 3 + 8 = 21` and
+    :math:`TWU(\{bread, milk\}) = 5 + 13 + 13 + 12 = 43`. At minUtil = 20 the HUIs are {bread, milk} (21),
+    {bread, butter} (21), {butter, milk} (22) and {bread, butter, milk} (25). No single item is a HUI, since the largest
+    utility of an item is :math:`u(\{butter\}) = 16`, which shows that utility is not anti-monotone.
+
+    In the example below the items are numbered bread = 1, milk = 2, butter = 3 and jam = 4, since this implementation
+    reads integer items only.
+
+    The complete program was written by Pradeep Pallikila under the supervision of Professor Rage Uday Kiran.
+
+    References
+    ----------
+    .. [1] V. S. Tseng, C.-W. Wu, B.-E. Shie and P. S. Yu, "UP-Growth: an efficient algorithm for high utility
+       itemset mining," in *Proc. 16th ACM SIGKDD International Conference on Knowledge Discovery and Data
+       Mining (KDD)*, 2010, pp. 253-262. https://doi.org/10.1145/1835804.1835839
+
+    Examples
+    --------
+    >>> rows = ["1 2:5:3 2", "1 3 2:13:1 8 4", "1 3:6:2 4", "1 2 4:13:1 2 10", "1 3 2:12:2 4 6"]
+    >>> with open("utilityDatabase.txt", "w") as f:
+    ...     _ = f.write("\n".join(rows) + "\n")
+    >>> from PAMI.highUtilityPattern.basic.UPGrowth import UPGrowth
+    >>> miner = UPGrowth("utilityDatabase.txt", minUtil=20, sep=" ")
+    >>> miner.mine()
+    High Utility patterns were generated successfully using UPGrowth algorithm
+    >>> for pattern, utility in sorted(miner.getPatterns().items()):
+    ...     print(repr(pattern), repr(utility))
+    '2\t1\t' 21
+    '3\t1\t' 21
+    '3\t2\t' 22
+    '3\t2\t1\t' 25
+
+    Every item of a key is followed by a tab, and the utilities are integers. The patterns can also be written to a file,
+    or returned as a data frame with the columns ``Patterns`` and ``Utility``:
+
+    >>> miner.save("highUtilityPatterns.txt", fileFormat="txt")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (4, 2)
+
+    From a terminal, the program reads ``inputFile``, mines it with the integer ``minUtil`` and writes the
+    patterns to ``outputFile``; the optional ``sep`` is the separator of the items:
 
     .. code-block:: console
 
-      Format:
-
-      (.venv) $ python3 UPGrowth <inputFile> <outputFile> <Neighbours> <minUtil> <sep>
-
-      Example Usage:
-
-      (.venv) $ python3 UPGrowth sampleTDB.txt output.txt sampleN.txt 35
-
-    .. note:: maxMemory will be considered as Maximum memory used by this program for running
-
-
-    Sample run of importing the code:
-    -------------------------------------
-    .. code-block:: python
-    
-            from PAMI.highUtilityPattern.basic import UPGrowth as alg
-
-            obj=alg.UPGrowth("input.txt",35)
-
-            obj.mine()
-
-            highUtilityPattern = obj.getPatterns()
-
-            print("Total number of Spatial Frequent Patterns:", len(highUtilityPattern))
-
-            obj.save("output")
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-
-    **Credits:**
-    -----------------------
-            The complete program was written by Pradeep pallikila under the supervision of Professor Rage Uday Kiran.
-
+       $ python -m PAMI.highUtilityPattern.basic.UPGrowth inputFile outputFile minUtil [sep]
     """
 
     _maxMemory = 0
@@ -517,17 +484,27 @@ class UPGrowth(CandidatePatternsMixin, _ab._utilityPatterns):
 
     @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
     def startMine(self) -> None:
-        """
-        Mining process will start from here
-        :return: None
+        """Mine the complete set of high utility patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self) -> None:
-        """
-        Mining process will start from here
-        :return: None
+        """Mine the complete set of high utility patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
@@ -691,10 +668,14 @@ class UPGrowth(CandidatePatternsMixin, _ab._utilityPatterns):
         print('number of PHUIS are ' + str(len(self._phuis)))
 
     def getPatternsAsDataFrame(self) -> _ab._pd.DataFrame:
-        """
-        Storing final frequent patterns in a dataframe
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+        """Return the high utility patterns as a data frame, one row per pattern.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Utility``:
+
+            * ``Utility`` (int) -- utility of the pattern
         """
 
         dataFrame = {}
@@ -705,21 +686,24 @@ class UPGrowth(CandidatePatternsMixin, _ab._utilityPatterns):
         return dataFrame
 
     def getPatterns(self) -> dict:
-        """
-        Function to send the set of frequent patterns after completion of the mining process
-        :return: returning frequent patterns
-        :rtype: dict
+        """Return the high utility patterns found by the last call of :meth:`mine`.
+
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern, each followed by a tab character) to the utility of the pattern (int).
         """
         return self._finalPatterns
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """
-        Complete set of frequent patterns will be loaded in to an output file
-        :param outFile: name of the output file
-        :type outFile: csv file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
-        :return: None
+        """Write the high utility patterns to a file.
+
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -731,35 +715,38 @@ class UPGrowth(CandidatePatternsMixin, _ab._utilityPatterns):
             writer.write("%s\n" % patternsAndSupport)
 
     def getMemoryUSS(self) -> float:
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        """Return the unique set size (USS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self) -> float:
+        """Return the resident set size (RSS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
-       """
         return self._memoryRSS
 
     def getRuntime(self) -> float:
-        """
-        Calculating the total amount of runtime taken by the mining process
-        return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        """Return the wall-clock time of the last mining run.
+
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
         return self._endTime - self._startTime
 
     def printResults(self) -> None:
-        """
-        This function is used to print the results
-        :return: None
-        """
+        """Print the number of high utility patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of High Utility Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())

@@ -1,40 +1,7 @@
-# Top K Spatial High Utility ItemSet Mining (TKSHUIM) aims to discover Top-K Spatial High Utility Itemsets
-# (TKSHUIs) in a spatioTemporal database
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#
-#             from PAMI.highUtilitySpatialPattern.topk import TKSHUIM as alg
-#
-#             obj=alg.TKSHUIM("input.txt","Neighbours.txt",35)
-#
-#             obj.mine()
-#
-#             Patterns = obj.getPatterns()
-#
-#             print("Total number of  Patterns:", len(Patterns))
-#
-#             obj.save("output")
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""TKSHUIM: top-k spatial high utility pattern mining in spatiotemporal utility databases.
 
-
-
-
+The algorithm is implemented by the class :class:`TKSHUIM`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -220,13 +187,17 @@ class Dataset:
         f.close()
 
     def createTransaction(self, line):
-        """
-        A method to create Transaction from dataset given
+        """Create a transaction from one line of the input file.
 
-        :param line: represent a single line of database
-        :type line: string
-        :return : Transaction.
-        :rtype: int
+        Parameters
+        ----------
+        line : str
+            A line of the form ``items:transactionUtility:utilities[:pmus]``.
+
+        Returns
+        -------
+        Transaction
+            The transaction, with the items renamed to consecutive integers.
         """
         #pmuString = None
         trans_list = line.strip().split(':')
@@ -269,150 +240,127 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
 class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
-    """
-    :Description:
-       Top K Spatial High Utility ItemSet Mining (TKSHUIM) aims to discover Top-K Spatial High Utility Itemsets
-       (TKSHUIs) in a spatioTemporal database
+    r"""Top-k spatial high utility pattern mining with the TKSHUIM algorithm.
 
-    :Reference:
+    TKSHUIM (Top-K Spatial High Utility Itemset Miner) [1]_ discovers the k spatial itemsets of highest utility in a
+    spatiotemporal utility database. Choosing minUtil for SHUIM requires knowledge of the data, whereas k is easier
+    to set. TKSHUIM keeps the best k itemsets found so far in a priority queue and raises an internal minUtil to the
+    utility of the k-th itemset, which then prunes the search of SHUIM.
 
-       P. Pallikila et al., "Discovering Top-k Spatial High Utility Itemsets in Very Large Quantitative Spatiotemporal 
-       databases," 2021 IEEE International Conference on Big Data (Big Data), Orlando, FL, USA, 2021, pp. 4925-4935, 
-       doi: 10.1109/BigData52589.2021.9671912.
+    Parameters
+    ----------
+    iFile : str or os.PathLike
+        Input spatiotemporal utility database: the name of a file. Each line of a text file is one transaction of
+        the form ``items:transactionUtility:utilities:pmus``, in which ``items``, ``utilities`` and ``pmus`` are
+        lists separated by ``sep``, ``transactionUtility`` is the sum of the utilities of the transaction and
+        ``pmus`` holds the probable maximum utility of every item (see Notes), e.g. ``bread milk:5:3 2:5 5`` for
+        ``sep=' '``. The fourth section may be left out. Files in the parquet, feather, json, jsonl and xlsx formats
+        are converted to lines of this form, and the format is detected from the extension.
+    nFile : str or os.PathLike
+        Neighbourhood file: each line lists an item followed by its neighbours, separated by ``sep``, e.g. ``bread
+        milk butter jam``. An item without a line has no neighbours.
+    k : int
+        Number of spatial itemsets of highest utility to find.
+    sep : str, default='\t'
+        Separator of the items and of the utilities in a line of the input files.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of High Utility Spatial patterns
-    :param  oFile: str :
-                   Name of the output file to store complete set of High Utility Spatial patterns
-    :param minUtil: int :
-                   Minimum utility threshold given by User
-    :param maxMemory: int :
-                   Maximum memory used by this program for running
-    :param candidateCount: int :
-                   Number of candidates to consider when calculating a high utility spatial pattern
-    :param nFile: str :
-                   Name of the input file to mine complete set of High Utility Spatial patterns
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    See Also
+    --------
+    SHUIM : All spatial high utility itemsets for a given minUtil.
+    HDSHUIM : Spatial high utility itemsets with compact utility lists.
 
+    Notes
+    -----
+    Let :math:`I` be a set of items and let a utility database :math:`UDB` be a list of transactions. Every
+    transaction :math:`T \subseteq I` stores, for each item :math:`i \in T`, a positive utility :math:`u(i, T)`, such as
+    the quantity of the item multiplied by its unit price. The utility of an itemset :math:`X \subseteq T` in :math:`T`
+    is :math:`u(X, T) = \sum_{i \in X} u(i, T)`, and the utility of :math:`X` in the database is
+    :math:`u(X) = \sum_{T \in UDB,\, X \subseteq T} u(X, T)`. The transaction utility of :math:`T` is
+    :math:`tu(T) = \sum_{i \in T} u(i, T)`, and the transaction-weighted utility (TWU) of :math:`X` is
+    :math:`TWU(X) = \sum_{T \in UDB,\, X \subseteq T} tu(T)`. An itemset :math:`X` is a high utility itemset (HUI) if
+    :math:`u(X) \geq minUtil`, where minUtil is the user-specified minimum utility. Utility is neither monotone nor
+    anti-monotone, so that a superset of a low-utility itemset may be a HUI. However,
+    :math:`u(Y) \leq TWU(Y) \leq TWU(X)` for every :math:`Y \supseteq X`, which implies that no superset of an itemset
+    whose TWU is below minUtil is a HUI (the transaction-weighted downward-closure property).
 
-    :Attributes:
+    A neighbourhood file assigns to every item :math:`i` a set of neighbours :math:`N(i)`, for example the
+    items whose locations lie within a user-specified maximum distance (maxDist) of the location of :math:`i`. An itemset
+    :math:`X` is spatial if every two items of :math:`X` are neighbours, and a spatial itemset is a spatial high utility
+    itemset (SHUI) if :math:`u(X) \geq minUtil`. The probable maximum utility of :math:`i` in :math:`T` is
+    :math:`pmu(i, T) = u(i, T) + \sum_{j \in T \cap N(i)} u(j, T)`, and its sum over the transactions,
+    :math:`PMU(i) = \sum_{T \ni i} pmu(i, T)`, bounds the utility of every spatial itemset that contains :math:`i`, since
+    all other items of such an itemset are neighbours of :math:`i`. PMU therefore replaces the TWU of non-spatial
+    miners and is a tighter bound.
 
-        iFile : file
-            Name of the input file to mine complete set of frequent patterns
-        nFile : file
-            Name of the Neighbours file that contain neighbours of items
-        oFile : file
-            Name of the output file to store complete set of frequent patterns
-        memoryRSS : float
-            To store the total amount of RSS memory consumed by the program
-        startTime:float
-            To record the start time of the mining process
-        endTime:float
-            To record the completion time of the mining process
-        k : int
-            The user given k value
-        candidateCount: int
-             Number of candidates 
-        utilityBinArrayLU: list
-             A map to hold the pmu values of the items in database
-        utilityBinArraySU: list
-            A map to hold the subtree utility values of the items is database
-        oldNamesToNewNames: list
-            A map to hold the subtree utility values of the items is database
-        newNamesToOldNames: list
-            A map to store the old name corresponding to new name
-        Neighbours : map
-            A dictionary to store the neighbours of a item
-        maxMemory: float
-            Maximum memory used by this program for running
-        itemsToKeep: list
-            keep only the promising items ie items having twu >= minUtil
-        itemsToExplore: list
-            keep items that subtreeUtility grater than minUtil
+    The top-k SHUIs are the k spatial itemsets of highest utility; ties at the k-th utility may be broken arbitrarily.
+    The internal minUtil starts at 0. The first scan computes the PMU of every item from the neighbourhood file and the
+    utility of every single item and of every pair of neighbouring items, and inserts them into the priority queue, which
+    raises minUtil before the search starts. The search is the projection-based search of SHUIM, and every SHUI found is
+    inserted into the queue.
 
-    :Methods:
+    The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
+    whose unit prices are 1, 2, 4 and 5:
 
-        mine()
-                Mining process will start from here
-        getPatterns()
-                Complete set of patterns will be retrieved with this function
-        save(oFile)
-                Complete set of patterns will be loaded in to a output file
-        getPatternsAsDataFrame()
-                Complete set of patterns will be loaded in to a dataframe
-        getMemoryUSS()
-                Total amount of USS memory consumed by the mining process will be retrieved from this function
-        getMemoryRSS()
-                Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        getRuntime()
-               Total amount of runtime taken by the mining process will be retrieved from this function
-        calculateNeighbourIntersection(self, prefixLength)
-               A method to return common Neighbours of items
-        backtrackingEFIM(transactionsOfP, itemsToKeep, itemsToExplore, prefixLength)
-               A method to mine the TKSHUIs Recursively
-        useUtilityBinArraysToCalculateUpperBounds(transactionsPe, j, itemsToKeep, neighbourhoodList)
-               A method to  calculate the sub-tree utility and local utility of all items that can extend itemSet P and e
-        output(tempPosition, utility)
-               A method ave a high-utility itemSet to file or memory depending on what the user chose
-        is_equal(transaction1, transaction2)
-               A method to Check if two transaction are identical
-        intersection(lst1, lst2)
-               A method that return the intersection of 2 list
-        useUtilityBinArrayToCalculateSubtreeUtilityFirstTime(dataset)
-              Scan the initial database to calculate the subtree utility of each items using a utility-bin array
-        sortDatabase(self, transactions)
-              A Method to sort transaction in the order of PMU
-        sort_transaction(self, trans1, trans2)
-              A Method to sort transaction in the order of PMU
-        useUtilityBinArrayToCalculateLocalUtilityFirstTime(self, dataset)
-             A method to scan the database using utility bin array to calculate the pmus                   
+    ===  ===================================  =====
+    TID  items with their utilities           tu(T)
+    ===  ===================================  =====
+    1    bread (3), milk (2)                  5
+    2    bread (1), butter (8), milk (4)      13
+    3    bread (2), butter (4)                6
+    4    bread (1), milk (2), jam (10)        13
+    5    bread (2), butter (4), milk (6)      12
+    ===  ===================================  =====
 
-    **Executing the code on terminal:**
-    -------------------------------------
+    In the spatial running example, :math:`N(bread) = \{milk, butter, jam\}`, :math:`N(milk) = \{bread, jam\}`,
+    :math:`N(butter) = \{bread\}` and :math:`N(jam) = \{bread, milk\}`. Since butter and milk are not neighbours,
+    {butter, milk} and {bread, butter, milk} are not spatial, and at minUtil = 20 the SHUIs are {bread, milk} (21) and
+    {bread, butter} (21). For example, :math:`pmu(bread, T_2) = 1 + 8 + 4 = 13` and
+    :math:`pmu(butter, T_2) = 8 + 1 = 9`.
 
-    .. code-block:: console
+    For k = 4 the top-k SHUIs are {bread, milk} (21), {bread, butter} (21), {butter} (16) and {milk} (14).
 
-      Format:
+    The complete program was written by Pradeep Pallikila under the supervision of Professor Rage Uday Kiran.
 
-      (.venv) $ python3 TKSHUIM.py <inputFile> <outputFile> <Neighbours> <k> <sep>
+    References
+    ----------
+    .. [1] P. Pallikila, P. Veena, R. U. Kiran, R. Avatar, S. Ito, K. Zettsu and P. K. Reddy, "Discovering top-k
+       spatial high utility itemsets in very large quantitative spatiotemporal databases," in *Proc. IEEE
+       International Conference on Big Data (Big Data)*, 2021, pp. 4925-4935.
+       https://doi.org/10.1109/BigData52589.2021.9671912
 
-      Example Usage:
+    Examples
+    --------
+    >>> rows = ["bread milk:5:3 2:5 5", "bread butter milk:13:1 8 4:13 9 5", "bread butter:6:2 4:6 6",
+    ...         "bread milk jam:13:1 2 10:13 13 13", "bread butter milk:12:2 4 6:12 6 8"]
+    >>> with open("spatialUtilityDatabase.txt", "w") as f:
+    ...     _ = f.write("\n".join(rows) + "\n")
+    >>> neighbours = ["bread milk butter jam", "milk bread jam", "butter bread", "jam bread milk"]
+    >>> with open("neighbours.txt", "w") as f:
+    ...     _ = f.write("\n".join(neighbours) + "\n")
+    >>> from PAMI.highUtilitySpatialPattern.topk.TKSHUIM import TKSHUIM
+    >>> miner = TKSHUIM("spatialUtilityDatabase.txt", "neighbours.txt", k=4, sep=" ")
+    >>> miner.mine()
+    TOP-K mining process is completed by TKSHUIM
+    >>> for pattern, utility in sorted(miner.getPatterns().items()):
+    ...     print(repr(pattern), repr(utility))
+    'butter' 16
+    'butter\tbread' 21
+    'milk' 14
+    'milk\tbread' 21
 
-      (.venv) $ python3 TKSHUIM.py sampleTDB.txt output.txt sampleN.txt 35
+    The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns`` and
+    ``Utility``:
 
-    .. note:: maxMemory will be considered as Maximum memory used by this program for running
+    >>> miner.save("topKSpatialHighUtilityPatterns.txt", fileFormat="txt")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (4, 2)
 
-
-    **Sample run of importing the code:**
-    ----------------------------------------
-    .. code-block:: python
-        
-            from PAMI.highUtilitySpatialPattern.topk import TKSHUIM as alg
-
-            obj=alg.TKSHUIM("input.txt","Neighbours.txt",35)
-
-            obj.mine()
-
-            Patterns = obj.getPatterns()
-
-            obj.save("output")
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-
-    **Credits:**
-    ---------------
-            The complete program was written by Pradeep Pallikila under the supervision of Professor Rage Uday Kiran.
+    The module has no command-line interface; its ``__main__`` block mines a fixed file.
     """
     candidateCount = 0
     utilityBinArrayLU = {}
@@ -442,15 +390,27 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
 
     @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
     def startMine(self):
-        """
-        Main function of the program.
+        """Mine the complete set of top-k spatial high utility patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self):
-        """
-        Main function of the program.
+        """Mine the complete set of top-k spatial high utility patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         self.startTime = time.time()
@@ -603,17 +563,18 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
                 self.maxMemory = memory
 
     def useUtilityBinArraysToCalculateUpperBounds(self, transactionsPe, j, itemsToKeep, neighbourhoodList):
-        """
-        A method to  calculate the sub-tree utility and local utility of all items that can extend itemSet P U {e}
+        """Compute the subtree and local utilities of the items that can extend the current itemset.
 
-        :param transactionsPe: transactions the projected database for P U {e}
-        :type transactionsPe: list
-        :param j:the position of j in the list of promising items
-        :type j:int
-        :param itemsToKeep :the list of promising items
-        :type itemsToKeep: list
-        :param neighbourhoodList: list of neighbourhood elements
-        :type neighbourhoodList: list
+        Parameters
+        ----------
+        transactionsPe : list of Transaction
+            The projected database of the current itemset.
+        j : int
+            Position of the last item of the itemset in ``itemsToKeep``.
+        itemsToKeep : list of int
+            The promising items.
+        neighbourhoodList : list of int
+            The common neighbours of the items of the itemset.
         """
         for i in range(j + 1, len(itemsToKeep)):
             item = itemsToKeep[i]
@@ -639,11 +600,17 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
                 i -= 1
 
     def calculateNeighbourIntersection(self, prefixLength):
-        """
-        A method to find common Neighbours
+        """Return the common neighbours of the items of the current itemset.
 
-        :param prefixLength: the prefix itemSet
-        :type prefixLength:int
+        Parameters
+        ----------
+        prefixLength : int
+            Index of the last item of the itemset in the internal buffer.
+
+        Returns
+        -------
+        list of int
+            The renamed items that are neighbours of every item of the itemset.
         """
         intersectionList = self.Neighbours.get(self.temp[0])
         for i in range(1, prefixLength+1):
@@ -657,13 +624,14 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
         return finalIntersectionList
     
     def output(self, tempPosition, utility):
-        """
-        A method save all high-utility itemSet to file or memory depending on what the user chose
+        """Insert the current itemset with its utility into the priority queue of the top-k itemsets.
 
-        :param tempPosition: position of last item
-        :type tempPosition : int
-        :param utility: total utility of itemSet
-        :type utility: int
+        Parameters
+        ----------
+        tempPosition : int
+            Index of the last item of the itemset in the internal buffer.
+        utility : int
+            Utility of the itemset.
         """
         s1 = str()
         for i in range(0, tempPosition+1):
@@ -673,15 +641,17 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
         self.additemset(s1, utility)
 
     def is_equal(self, transaction1, transaction2):
-        """
-        A method to Check if two transaction are identical
+        """Return whether two projected transactions hold the same items after their offsets.
 
-        :param  transaction1: the first transaction.
-        :type  transaction1: Transaction
-        :param  transaction2:   the second transaction.
-        :type  transaction2: Transaction
-        :return : whether both are identical or not
-        :rtype: bool
+        Parameters
+        ----------
+        transaction1, transaction2 : Transaction
+            The transactions to compare.
+
+        Returns
+        -------
+        bool
+            True if the remaining items are equal.
         """
 
         length1 = len(transaction1.items) - transaction1.offset
@@ -698,15 +668,17 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
         return True
     
     def intersection(self, lst1, lst2):
-        """
-        A method that return the intersection of 2 list
+        """Return the items of ``lst1`` that also occur in ``lst2``.
 
-        :param  lst1: items neighbour to item1
-        :type lst1: list
-        :param lst2: items neighbour to item2
-        :type lst2: list
-        :return :intersection of two lists
-        :rtype : list
+        Parameters
+        ----------
+        lst1, lst2 : list
+            The lists to intersect.
+
+        Returns
+        -------
+        list
+            The common items, in the order of ``lst1``.
         """
         temp = set(lst2)
         lst3 = [value for value in lst1 if value in temp]
@@ -749,15 +721,17 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
         transactions.sort(key=cmp_items)
 
     def sort_transaction(self, trans1, trans2):
-        """
-        A Method to sort transaction in the order of PMU
+        """Compare two transactions for sorting, by their items from the last to the first.
 
-        :param trans1: the first transaction.
-        :type trans1: Transaction
-        :param trans2:the second transaction.
-        :type trans2: Transaction
-        :return: sorted transaction.
-        :rtype: int
+        Parameters
+        ----------
+        trans1, trans2 : Transaction
+            The transactions to compare.
+
+        Returns
+        -------
+        int
+            A negative number, zero or a positive number, as ``functools.cmp_to_key`` expects.
         """
         trans1_items = trans1.getItems()
         trans2_items = trans2.getItems()
@@ -850,11 +824,14 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
             self.minUtil = heapq.nsmallest(1, self.heapList)[0][0]
 
     def getPatternsAsDataFrame(self):
-        """
-        Storing final patterns in a dataframe
+        """Return the top-k spatial high utility patterns as a data frame, one row per pattern.
 
-        :return: returning patterns in a dataframe
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Utility``:
+
+            * ``Utility`` (int) -- utility of the pattern
         """
         dataFrame = {}
         data = []
@@ -865,22 +842,24 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
         return dataFrame
     
     def getPatterns(self):
-        """
-        Function to send the set of patterns after completion of the mining process
+        """Return the top-k spatial high utility patterns found by the last call of :meth:`mine`.
 
-        :return: returning patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern joined by a tab character) to the utility of the pattern (int).
         """
         return self.finalPatterns
 
     def save(self, outFile, fileFormat="csv"):
-        """
-        Complete set of patterns will be loaded in to an output file
+        """Write the top-k spatial high utility patterns to a file.
 
-        :param outFile: name of the output file
-        :type outFile: csv file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -892,37 +871,38 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
             writer.write("%s \n" % patternsAndSupport)
 
     def getMemoryUSS(self):
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self.memoryUSS
 
     def getMemoryRSS(self):
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
         return self.memoryRSS
 
     def getRuntime(self):
-        """
-        Calculating the total amount of runtime taken by the mining process
+        """Return the wall-clock time of the last mining run.
 
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
         return self.endTime-self.startTime
 
     def printResults(self):
-        """
-        This function is used to print the results
-        """
+        """Print the number of top-k spatial high utility patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Top K Spatial  High Utility Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())

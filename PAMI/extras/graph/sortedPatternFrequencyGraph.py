@@ -1,18 +1,7 @@
-# sortedPatternFrequencyGraph
-#
-# Generates a Sorted Pattern Frequency graph
-# showing how often each mined frequent pattern occurs in the dataset.
-#
-# X-axis: Patterns sorted by frequency (most frequent → least frequent)
-# Y-axis: Support count of each pattern
-#
-# The graph visualizes the "long tail" distribution among discovered patterns.
-# It also supports plotting up to five minimum support thresholds for comparison.
-#
-# Usage Example:
-# from PAMI.extras.graph import sortedPatternFrequencyGraph as spfg
-# spfg.generateSortedPatternFrequencyGraph("Transactional_T10I4D100K.csv", "\t", "Apriori", [100, 200, 300])
-#
+"""sortedPatternFrequencyGraph: supports of the frequent patterns sorted in decreasing order.
+
+The graph is drawn by the function :func:`generateSortedPatternFrequencyGraph`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -35,6 +24,54 @@ import importlib
 import plotly.graph_objects as go
 
 def generateSortedPatternFrequencyGraph(inputFile, sep="\t", algorithm="Apriori", minSupList=None):
+    r"""Mine frequent patterns and plot their supports in decreasing order.
+
+    The function mines a transactional database with a frequent-pattern miner of
+    :mod:`PAMI.frequentPattern.basic` at up to five minimum supports (minSup) and plots, with plotly, the support of
+    every pattern against its rank (1 is the most frequent pattern), one line per minSup. The graph shows the
+    long-tail distribution of the supports and how it changes with minSup.
+
+    Parameters
+    ----------
+    inputFile : str or pandas.DataFrame
+        Transactional database, in any form that the miner accepts (the name or URL of a file, or a data frame).
+    sep : str, default='\t'
+        Separator of the items in a line of a text file.
+    algorithm : str, default='Apriori'
+        Name of a miner of :mod:`PAMI.frequentPattern.basic`, e.g. ``'Apriori'``, ``'FPGrowth'`` or ``'ECLAT'``; it is
+        imported from the module of the same name and called as ``algorithm(inputFile, minSup, sep)``.
+    minSupList : list of int or float, or None, default=None
+        Minimum supports, in the units that the miner accepts; None means ``[100]``. Only the first five are used.
+
+    Returns
+    -------
+    None
+
+    See Also
+    --------
+    PAMI.extras.graph.plotFrequentPatternSetsGraph.plotFrequentPatternSetsGraph : Number of patterns per size.
+
+    Notes
+    -----
+    An error while importing the miner, or while mining at one minSup, is printed and that miner or minSup is
+    skipped. The figure is shown with ``plotly.graph_objects.Figure.show``, i.e. in a notebook or a browser.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({"Transactions": [
+    ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
+    ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
+    >>> from PAMI.extras.graph.sortedPatternFrequencyGraph import generateSortedPatternFrequencyGraph
+    >>> generateSortedPatternFrequencyGraph(db, algorithm="FPGrowth", minSupList=[2, 3])  # doctest: +SKIP
+
+    From a terminal, the program draws the graph of ``Transactional_T10I4D100K.csv`` in the current directory with
+    Apriori at minSup = 1000, 2000, 3000 and 4000:
+
+    .. code-block:: console
+
+       $ python -m PAMI.extras.graph.sortedPatternFrequencyGraph
+    """
     print(f"Generating Graph using {algorithm}...")
 
     if minSupList is None:

@@ -1,30 +1,7 @@
-# PlotLineGraphs4DataFrame is used to convert the given dataframe into a Line Graph.
-#
-#  **Importing this algorithm into a python program**
-#
-#     from PAMI.extras.graph import PlotLineGraphs4DataFrame as plt
-#
-#     dataFrame = pd.DataFrame(data)
-#
-#     obj = plt.PlotLineGraphs4DataFrame(dataFrame)
-#
-#     obj.plot(result=dataFrame, xaxis='minSup', yaxis='patterns', label='algorithm')
-#
-#     obj.plot(result=dataFrame, xaxis='minSup', yaxis='runtime', label='algorithm')
-#
-#     obj.plot(result=dataFrame, xaxis='minSup', yaxis='memoryRSS', label='algorithm')
-#
-#     obj.plot(result=dataFrame, xaxis='minSup', yaxis='memoryUSS', label='algorithm')
-#
-#     obj.save(result=dataFrame, xaxis='minSup', yaxis='patterns', label='algorithm', oFile='patterns.png')
-#
-#     obj.save(result=dataFrame, xaxis='minSup', yaxis='runtime', label='algorithm', oFile='runtime.png')
-#
-#     obj.save(result=dataFrame, xaxis='minSup', yaxis='memoryRSS', label='algorithm', oFile='memoryRSS.png')
-#
-#     obj.save(result=dataFrame, xaxis='minSup', yaxis='memoryUSS', label='algorithm', oFile='memoryUSS.png')
-#
+"""PlotLineGraphs4DataFrame: line graphs of the results of experiments stored in a data frame.
 
+The graphs are drawn by the class :class:`PlotLineGraphs4DataFrame`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -48,33 +25,58 @@ import pandas as pd
 
 
 class PlotLineGraphs4DataFrame:
-    """
-    A class to generate and save line graphs from a given DataFrame.
+    """Line graphs, drawn with matplotlib, of the results of experiments stored in a data frame.
 
-    :Attributes:
-        dataFrame (pd.DataFrame): Input DataFrame to generate graphs.
+    The class draws one line per algorithm of a measure (number of patterns, runtime or memory) against a parameter
+    such as the minimum support (minSup), and shows the graph or saves it to an image file.
 
-    :Methods:
-        plot(result, xaxis, yaxis, label): Plots a line graph based on the specified axes.
-        save(result, xaxis, yaxis, label, oFile): Saves the line graph to the specified file.
+    Parameters
+    ----------
+    dataFrame : pandas.DataFrame
+        Results of experiments. It is stored as :attr:`dataFrame`, but :meth:`plot` and :meth:`save` draw the data
+        frame passed to them as ``result``.
+
+    See Also
+    --------
+    PAMI.extras.graph.DF2Fig.DF2Fig : The same graphs, interactive, with plotly.
+    PAMI.extras.graph.Results2Latex.Results2Latex : The same graphs as pgfplots LaTeX code.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> results = pd.DataFrame({
+    ...     "algorithm": ["FPGrowth", "FPGrowth", "ECLAT", "ECLAT"],
+    ...     "minSup": [2, 3, 2, 3],
+    ...     "patterns": [9, 5, 9, 5],
+    ...     "runtime": [0.5, 0.25, 0.75, 0.5]})
+    >>> from PAMI.extras.graph.PlotLineGraphs4DataFrame import PlotLineGraphs4DataFrame
+    >>> graphs = PlotLineGraphs4DataFrame(results)
+    >>> graphs.save(result=results, xaxis="minSup", yaxis="runtime", label="algorithm", oFile="runtime.png")
+    Graph saved as runtime.png!
+    >>> graphs.plot(result=results, xaxis="minSup", yaxis="patterns", label="algorithm")  # doctest: +SKIP
+    Graph for patterns vs minSup is successfully generated!
     """
 
     def __init__(self, dataFrame: pd.DataFrame) -> None:
-        """
-        Initialize the class with a DataFrame.
-
-        :param dataFrame: Input DataFrame
-        """
         self.dataFrame = dataFrame
 
     def plot(self, result: pd.DataFrame, xaxis: str, yaxis: str, label: str) -> None:
-        """
-        Plots a line graph.
+        """Draw a line graph, one line per value of ``label``, and show it with matplotlib.
 
-        :param result: Input DataFrame
-        :param xaxis: Column name for the x-axis
-        :param yaxis: Column name for the y-axis
-        :param label: Column name to use for legend labels
+        Parameters
+        ----------
+        result : pandas.DataFrame
+            Results of experiments, one row per run, e.g. with the columns ``algorithm``, ``minSup``, ``patterns``, ``runtime``, ``memoryRSS`` and ``memoryUSS``.
+        xaxis : str
+            Name of the column on the x axis.
+        yaxis : str
+            Name of the column on the y axis.
+        label : str
+            Name of the column whose values distinguish the lines.
+
+        Returns
+        -------
+        None
         """
         plt.figure()
         for key, grp in result.groupby(label):
@@ -87,14 +89,24 @@ class PlotLineGraphs4DataFrame:
         print(f"Graph for {yaxis} vs {xaxis} is successfully generated!")
 
     def save(self, result: pd.DataFrame, xaxis: str, yaxis: str, label: str, oFile: str) -> None:
-        """
-        Saves the line graph to a file.
+        """Draw a line graph, one line per value of ``label``, and save it to a file.
 
-        :param result: Input DataFrame
-        :param xaxis: Column name for the x-axis
-        :param yaxis: Column name for the y-axis
-        :param label: Column name to use for legend labels
-        :param oFile: Output file name to save the graph
+        Parameters
+        ----------
+        result : pandas.DataFrame
+            Results of experiments, one row per run, e.g. with the columns ``algorithm``, ``minSup``, ``patterns``, ``runtime``, ``memoryRSS`` and ``memoryUSS``.
+        xaxis : str
+            Name of the column on the x axis.
+        yaxis : str
+            Name of the column on the y axis.
+        label : str
+            Name of the column whose values distinguish the lines.
+        oFile : str
+            Name of the output file; its extension selects the image format.
+
+        Returns
+        -------
+        None
         """
         plt.figure()
         for key, grp in result.groupby(label):

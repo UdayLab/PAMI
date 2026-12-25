@@ -1,4 +1,7 @@
+"""frequentSubgraph: subgraph found by TKG, ordered by support."""
+
 class FrequentSubgraph:
+    """Subgraph found by TKG: its DFS code, the ids of the graphs that contain it and its support; instances compare by support."""
     def __init__(self, dfsCode, setOfGraphsIds, support):
         """
 
