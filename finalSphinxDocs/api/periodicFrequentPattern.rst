@@ -71,6 +71,7 @@ GPU (CUDA)
    :template: autosummary/class.rst
    :nosignatures:
 
+   cuGPFMiner.cuGPFMiner
    gPFMinerBit.gPFMinerBit
 
 Distributed (PySpark)

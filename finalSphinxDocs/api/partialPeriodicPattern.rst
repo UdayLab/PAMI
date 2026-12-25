@@ -67,6 +67,7 @@ GPU (CUDA)
    :template: autosummary/class.rst
    :nosignatures:
 
+   cpucuGPPMiner.cpucuGPPMiner
    cuGPPMiner.cuGPPMiner
    gdscuGPPMiner.gdscuGPPMiner
    gPPMiner.gPPMiner

@@ -39,7 +39,7 @@ Each transaction is a set of items with a timestamp.
    * - :doc:`Local periodic patterns <localPeriodicPattern>`
      - ``PAMI.localPeriodicPattern`` (3 algorithms)
    * - :doc:`Partial periodic patterns <partialPeriodicPattern>`
-     - ``PAMI.partialPeriodicPattern`` (10 algorithms)
+     - ``PAMI.partialPeriodicPattern`` (11 algorithms)
    * - :doc:`Partial periodic patterns in multiple time series <partialPeriodicPatternInMultipleTimeSeries>`
      - ``PAMI.partialPeriodicPatternInMultipleTimeSeries`` (1 algorithm)
    * - :doc:`Partial periodic-frequent patterns <partialPeriodicFrequentPattern>`
@@ -47,7 +47,7 @@ Each transaction is a set of items with a timestamp.
    * - :doc:`Periodic-correlated patterns <periodicCorrelatedPattern>`
      - ``PAMI.periodicCorrelatedPattern`` (1 algorithm)
    * - :doc:`Periodic-frequent patterns <periodicFrequentPattern>`
-     - ``PAMI.periodicFrequentPattern`` (12 algorithms)
+     - ``PAMI.periodicFrequentPattern`` (13 algorithms)
    * - :doc:`Recurring patterns <recurringPattern>`
      - ``PAMI.recurringPattern`` (1 algorithm)
    * - :doc:`Stable periodic-frequent patterns <stablePeriodicFrequentPattern>`
