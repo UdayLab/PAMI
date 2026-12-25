@@ -63,7 +63,8 @@ def _parseLine(line, sep):
     sections = line.split(':')
     first = [value.strip() for value in sections[0].split(sep) if value.strip()]
     probabilities = [float(value) for value in sections[1].split(sep) if value.strip()]
-    return int(first[0]), list(zip(first[1:], probabilities))
+    # an item of probability 0 does not occur; the timestamp is kept, since it can end the database
+    return int(first[0]), [(item, p) for item, p in zip(first[1:], probabilities) if p > 0]
 
 
 def _readUncertainTemporalDatabase(iFile, sep):
@@ -82,7 +83,7 @@ def _readUncertainTemporalDatabase(iFile, sep):
         for stamp, items, probabilities in zip(ts, iFile['Transactions'].tolist(), iFile['uncertain'].tolist()):
             items = [str(item) for item in _splitValues(items, sep)]
             probabilities = [float(value) for value in _splitValues(probabilities, sep)]
-            database.append((int(stamp), list(zip(items, probabilities))))
+            database.append((int(stamp), [(item, p) for item, p in zip(items, probabilities) if p > 0]))
         return database
     if isinstance(iFile, str) and _validators.url(iFile):
         lines = [line.decode("utf-8") for line in _dbIO.openUrl(iFile, sep)]
