@@ -287,6 +287,8 @@ def spark():
     # shim of this machine, imported by importorskip, would otherwise select its own python)
     previous = os.environ.get('PYSPARK_PYTHON')
     pyspark = pytest.importorskip('pyspark')
+    if getattr(pyspark, '_isStandIn', False):
+        pytest.skip('needs the real pyspark, not the stand-in of localSpark')
     os.environ['PYSPARK_PYTHON'] = sys.executable
     active = pyspark.SparkContext._active_spark_context
     conf = pyspark.SparkConf().setAppName('PAMI-regression').setMaster('local[1]').set('spark.ui.enabled', 'false')

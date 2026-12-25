@@ -395,6 +395,8 @@ def spark():
     # this machine sets its own PYSPARK_PYTHON when it is imported, so the variable is set after the import
     previous = os.environ.get("PYSPARK_PYTHON")
     pytest.importorskip("pyspark")
+    if getattr(sys.modules["pyspark"], "_isStandIn", False):
+        pytest.skip("needs the real pyspark, not the stand-in of localSpark")
     os.environ["PYSPARK_PYTHON"] = sys.executable
     from pyspark import SparkConf, SparkContext
     active = getattr(SparkContext, "_active_spark_context", None)
