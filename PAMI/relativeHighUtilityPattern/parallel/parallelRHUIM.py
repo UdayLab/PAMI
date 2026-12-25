@@ -29,8 +29,6 @@ import psutil
 from joblib import Parallel, delayed
 
 from PAMI.relativeHighUtilityPattern.basic import abstract as _ab
-
-from PAMI.relativeHighUtilitytPattern.basic import abstract as _ab
 import pandas as pd
 from deprecated import deprecated
 
@@ -44,7 +42,7 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
     The class efimParallel of the module parallelRHUIM is meant to discover the relative high utility itemsets
     (RHUIs) of RHUIM [1]_ with the level-wise search of
     :class:`~PAMI.highUtilityPattern.basic.efimParallel.efimParallel`, which uses the bounds of EFIM [2]_ and can
-    compute the projections of a level in parallel with ``joblib``. The module cannot be used at present (see Notes).
+    compute the projections of a level in parallel with ``joblib``.
 
     Parameters
     ----------
@@ -57,8 +55,9 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
     minUtil : int or float
         Minimum utility (minUtil), compared with the sum of the utilities of a pattern; it is used as given, so that
         it must be a number.
-    ratio : float
-        Minimum utility ratio, as a fraction in [0, 1] (unlike the percentage minUR of RHUIM).
+    ratio : float or str
+        Minimum utility ratio, as a fraction in [0, 1] (unlike the percentage minUR of RHUIM). A str is converted
+        with ``float``.
     sep : str, default='\t'
         Separator of the items and of the utilities in a line of the input files.
     threads : int, default=1
@@ -92,14 +91,9 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
     The utility ratio of an itemset :math:`X` with at least two items is
     :math:`ur(X) = u(X) / \sum_{i \in X} u(\{i\})`, the share of the utility of its items that the items earn together;
     it lies in (0, 1] and, like the all-confidence of frequent patterns, does not depend on the transactions that contain
-    none of the items (it is null-invariant). An itemset is meant to be reported if :math:`u(X) \geq minUtil` and, for two or
-    more items, :math:`ur(X) \geq ratio`; single items are reported with the ratio 1.
-
-    The module cannot be imported, since it imports the misspelt package ``PAMI.relativeHighUtilitytPattern``. Even with
-    the import corrected, the class cannot be instantiated, because it defines ``Mine`` but not the abstract method
-    ``mine`` of its base class, and the utility ratio of an itemset is computed from the utilities of single items that
-    were explored, which raises ``KeyError`` when an item of the itemset was not a primary item at the first level (as
-    bread in the running example at minUtil = 20). The example below is therefore not run.
+    none of the items (it is null-invariant). An itemset is reported if :math:`u(X) \geq minUtil` and, for two or
+    more items, :math:`ur(X) \geq ratio`; single items are reported with the ratio 1. The utilities of the single
+    items are summed while the database is read, so that the ratio is defined for every itemset.
 
     The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
     whose unit prices are 1, 2, 4 and 5:
@@ -119,6 +113,9 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
     {bread, butter} (21), {butter, milk} (22) and {bread, butter, milk} (25). No single item is a HUI, since the largest
     utility of an item is :math:`u(\{butter\}) = 16`, which shows that utility is not anti-monotone.
 
+    At minUtil = 20 and ratio = 0.7, the RHUIs are {bread, milk} (ratio 21/23 = 0.913), {bread, butter}
+    (21/25 = 0.84) and {butter, milk} (22/30 = 0.733), whereas {bread, butter, milk} (25/39 = 0.641) fails the ratio.
+
     References
     ----------
     .. [1] R. U. Kiran, P. Pallikila, J. M. Luna, P. Fournier-Viger, M. Toyoda and P. K. Reddy, "Discovering
@@ -135,15 +132,26 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
     ...         "bread milk jam:13:1 2 10", "bread butter milk:12:2 4 6"]
     >>> with open("utilityDatabase.txt", "w") as f:
     ...     _ = f.write("\n".join(rows) + "\n")
-    >>> from PAMI.relativeHighUtilityPattern.parallel.parallelRHUIM import efimParallel  # doctest: +SKIP
-    >>> miner = efimParallel("utilityDatabase.txt", minUtil=20, ratio=0.7, sep=" ")  # doctest: +SKIP
-    >>> miner.Mine()  # doctest: +SKIP
-    >>> miner.getPatterns()  # doctest: +SKIP
+    >>> from PAMI.relativeHighUtilityPattern.parallel.parallelRHUIM import efimParallel
+    >>> miner = efimParallel("utilityDatabase.txt", minUtil=20, ratio=0.7, sep=" ")
+    >>> miner.mine()
+    Relative High Utility patterns were generated successfully using parallelRHUIM algorithm
+    >>> for pattern, (utility, ratio) in sorted(miner.getPatterns().items()):
+    ...     print(repr(pattern), utility, round(ratio, 3))
+    'butter\tbread' 21 0.84
+    'butter\tmilk' 22 0.733
+    'milk\tbread' 21 0.913
 
     The keys of :meth:`getPatterns` are the items joined by a tab, and each value holds the utility and the ratio of the
-    pattern.
+    pattern. The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns``,
+    ``Utility`` and ``UtilityRatio``:
 
-    The command line of the module has the form below; it fails for the reasons given in Notes:
+    >>> miner.save("relativeHighUtilityPatterns.txt", fileFormat="txt")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (3, 3)
+
+    From a terminal, the program reads ``inputFile``, mines it with the integer ``minUtil`` and the float ``ratio``
+    and writes the patterns to ``outputFile``; the optional ``sep`` is the separator of the items:
 
     .. code-block:: console
 
@@ -151,7 +159,7 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
     """
 
     def __init__(self, iFile, minUtil, ratio, sep="\t", threads=1):
-        super().__init__(iFile, minUtil, sep)
+        super().__init__(iFile, minUtil, ratio, sep)
         self.oFile = None
         self.runtime = None
         self.memoryUSS = None
@@ -164,6 +172,7 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
         self.rename = {}
         self.threads = threads
         self.ratio = ratio
+        self.allStore = {}
 
     # Read input file
     def _read_file(self):
@@ -191,6 +200,10 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
 
                 # Update file data with the parsed items
                 file_data.append([line[0], [int(x) for x in line[2]]])
+
+                # utility of every single item, needed for the utility ratio of the itemsets that contain it
+                for k, u in zip(line[0], file_data[-1][1]):
+                    self.allStore[k] = self.allStore.get(k, 0) + u
 
                 for k in line[0]:
                     if k not in twu:
@@ -363,10 +376,7 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
             collections (list): The collections to search in.
         """
 
-        self.allStore = {}
-
         if self.threads > 1:
-            print("Im with the lads")
             with Parallel(n_jobs=self.threads) as parallel:
                 #a = 0
                 while len(collections) > 0:
@@ -379,8 +389,6 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
                         beta, projected_db, secondary, primary, utility = results[i]
                         self._recordCandidate(tuple(self.rename[x] for x in beta))
                         pattern = "\t".join([self.rename[x] for x in beta])
-                        if len(beta) == 1:
-                          self.allStore["\t".join([self.rename[x] for x in beta])] = utility
                         if utility >= self.minUtil:
                             if len(beta) == 1:
                               self.Patterns[pattern] = [utility, 1.0]
@@ -405,8 +413,6 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
                     for j in range(len(collections[i][2])):
                         beta, projected_db, secondary, primary, utility = self._project(collections[i][0] + [collections[i][2][j]], collections[i][1], collections[i][3])
                         self._recordCandidate(tuple(self.rename[x] for x in beta))
-                        if len(beta) == 1:
-                          self.allStore["\t".join([self.rename[x] for x in beta])] = utility
                         pattern = "\t".join([self.rename[x] for x in beta])
                         
                         if utility >= self.minUtil:
@@ -426,43 +432,44 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
                 collections = new_collections
 
 
-    @deprecated("It is recommended to use mine() instead of mine() for mining process")
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self):
         """Mine the complete set of relative high utility patterns.
 
-        The class defines ``Mine`` (with a capital M) and :meth:`startMine`, which do the same, but no ``mine``.
-
         .. deprecated:: 2024.1
-            Use ``Mine`` instead.
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
-
-        self._resetCandidatePatterns()
-        ps = psutil.Process(os.getpid())
-
-        self.start = time.time()
-
-        fileData, primary, secondary = self._read_file()
-
-        collection = [[[], fileData, primary, secondary]]
-
-        self._search(collection)
-
-        self.memoryRSS = ps.memory_info().rss
-        self.memoryUSS = ps.memory_full_info().uss
-
-        end = time.time()
-        self.runtime = end - self.start
+        self.mine()
 
     def Mine(self):
         """Mine the complete set of relative high utility patterns.
 
-        The class defines ``Mine`` (with a capital M) and :meth:`startMine`, which do the same, but no ``mine``.
+        Kept for compatibility; it calls :meth:`mine`.
+        """
+        self.mine()
+
+    def mine(self):
+        """Mine the complete set of relative high utility patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
 
         self._resetCandidatePatterns()
         ps = psutil.Process(os.getpid())
 
         self.start = time.time()
+        self.Patterns = {}
+        self.rename = {}
+        self.allStore = {}
+        self.ratio = float(self.ratio)
 
         fileData, primary, secondary = self._read_file()
 
@@ -475,6 +482,7 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
 
         end = time.time()
         self.runtime = end - self.start
+        print("Relative High Utility patterns were generated successfully using parallelRHUIM algorithm")
 
     def save(self, outFile, fileFormat="csv"):
         """Write the relative high utility patterns to a file.
@@ -501,15 +509,16 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Utility``:
+            Columns ``Patterns`` (the items of the pattern joined by a space), ``Utility`` and ``UtilityRatio``:
 
-            * ``Utility`` (list of an int and a float) -- utility and utility ratio of the pattern
+            * ``Utility`` (int) -- utility of the pattern
+            * ``UtilityRatio`` (float) -- utility ratio of the pattern
         """
         dataFrame = {}
         data = []
         for a, b in self.Patterns.items():
-            data.append([a.replace('\t', ' '), b])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Utility'])
+            data.append([a.replace('\t', ' '), b[0], b[1]])
+        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Utility', 'UtilityRatio'])
 
         return dataFrame
 
@@ -563,30 +572,6 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
 
 
 if __name__ == "__main__":
-
-    # inputFile = 'EFIM/accidents_utility_spmf.txt'
-    # minUtil = 28000000
-
-    # # inputFile = 'EFIM/chainstore.txt'
-    # # minUtil = 2500000
-
-    # # inputFile = 'test.txt'
-    # # minUtil = 5
-
-    # # inputFile = "EFIM/BMS_utility_spmf.txt"
-    # # minUtil = 2025000
-
-    # # inputFile = "EFIM/Utility_pumsb.csv"
-    # # minUtil = 7500000
-
-    # sep = " "
-    # f = efimParallel(inputFile, minUtil, sep, 1)
-    # f.mine()
-    # print("# of patterns: " + str(len(f.getPatterns())))
-    # print("Time taken: " + str(f.getRuntime()))
-    # f.save("mine.txt")
-
-
     _ap = str()
     if len(_ab._sys.argv) == 5 or len(_ab._sys.argv) == 6:
         if len(_ab._sys.argv) == 6:    #includes separator
@@ -600,11 +585,5 @@ if __name__ == "__main__":
         print("Total Memory in RSS",  _ap.getMemoryRSS())
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        _ap = efimParallel('Utility_T10I4D100K.csv', 150000, 0.1, '\t', 10)
-        _ap.mine()
-        print("Total number of High Utility Patterns:", len(_ap.getPatterns()))
-        _ap.save('UPGrowth_output.txt')
-        print("Total Memory in USS:", _ap.getMemoryUSS())
-        print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", _ap.getRuntime())
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.relativeHighUtilityPattern.parallel.parallelRHUIM inputFile outputFile minUtil ratio [sep]")
+        _ab._sys.exit(1)

@@ -301,7 +301,8 @@ class _UPTree:
         :return: None
         """
         self.headerList = list(self.mapItemNodes.keys())
-        self.headerList = sorted(self.headerList, key=lambda x: mapItemToTwu[x], reverse=True)
+        # ties are broken by the item, so that the header list follows the order of the items in the paths
+        self.headerList = sorted(self.headerList, key=lambda x: (mapItemToTwu[x], x), reverse=True)
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
@@ -319,13 +320,14 @@ class UPGrowth(CandidatePatternsMixin, _ab._utilityPatterns):
 
     Parameters
     ----------
-    iFile : str or os.PathLike
-        Input utility database: the name or URL of a file. Each line of a text file is one transaction of the form
-        ``items:transactionUtility:utilities``, in which ``items`` and ``utilities`` are lists separated by ``sep``
-        and ``transactionUtility`` is the sum of the utilities of the transaction, e.g. ``bread milk:5:3 2`` for
-        ``sep=' '``. The items must be integers, since every item is converted with ``int``. Files in the parquet,
-        feather, json, jsonl and xlsx formats are converted to lines of this form, and the format is detected from
-        the extension.
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input utility database: the name or URL of a file, or a data frame. Each line of a text file is one
+        transaction of the form ``items:transactionUtility:utilities``, in which ``items`` and ``utilities`` are
+        lists separated by ``sep`` and ``transactionUtility`` is the sum of the utilities of the transaction, e.g.
+        ``bread milk:5:3 2`` for ``sep=' '``. Files in the parquet, feather, json, jsonl and xlsx formats are
+        converted to lines of this form, and the format is detected from the extension. A data frame has the columns
+        ``Transactions`` (lists of items), ``Utilities`` (lists of utilities) and ``UtilitySum`` (transaction
+        utilities).
     minUtil : int or float
         Minimum utility (minUtil), compared with the sum of the utilities of a pattern; it is used as given, so that
         it must be a number.
@@ -382,9 +384,6 @@ class UPGrowth(CandidatePatternsMixin, _ab._utilityPatterns):
     {bread, butter} (21), {butter, milk} (22) and {bread, butter, milk} (25). No single item is a HUI, since the largest
     utility of an item is :math:`u(\{butter\}) = 16`, which shows that utility is not anti-monotone.
 
-    In the example below the items are numbered bread = 1, milk = 2, butter = 3 and jam = 4, since this implementation
-    reads integer items only.
-
     The complete program was written by Pradeep Pallikila under the supervision of Professor Rage Uday Kiran.
 
     References
@@ -395,7 +394,8 @@ class UPGrowth(CandidatePatternsMixin, _ab._utilityPatterns):
 
     Examples
     --------
-    >>> rows = ["1 2:5:3 2", "1 3 2:13:1 8 4", "1 3:6:2 4", "1 2 4:13:1 2 10", "1 3 2:12:2 4 6"]
+    >>> rows = ["bread milk:5:3 2", "bread butter milk:13:1 8 4", "bread butter:6:2 4",
+    ...         "bread milk jam:13:1 2 10", "bread butter milk:12:2 4 6"]
     >>> with open("utilityDatabase.txt", "w") as f:
     ...     _ = f.write("\n".join(rows) + "\n")
     >>> from PAMI.highUtilityPattern.basic.UPGrowth import UPGrowth
@@ -404,10 +404,10 @@ class UPGrowth(CandidatePatternsMixin, _ab._utilityPatterns):
     High Utility patterns were generated successfully using UPGrowth algorithm
     >>> for pattern, utility in sorted(miner.getPatterns().items()):
     ...     print(repr(pattern), repr(utility))
-    '2\t1\t' 21
-    '3\t1\t' 21
-    '3\t2\t' 22
-    '3\t2\t1\t' 25
+    'butter\tbread\t' 21
+    'butter\tmilk\t' 22
+    'butter\tmilk\tbread\t' 25
+    'milk\tbread\t' 21
 
     Every item of a key is followed by a tab, and the utilities are integers. The patterns can also be written to a file,
     or returned as a data frame with the columns ``Patterns`` and ``Utility``:
@@ -453,20 +453,20 @@ class UPGrowth(CandidatePatternsMixin, _ab._utilityPatterns):
         """
         self._Database = []
         if isinstance(self._iFile, _ab._pd.DataFrame):
-            timeStamp, data = [], []
+            data, utilities, utilitySum = [], [], []
             if self._iFile.empty:
                 print("its empty..")
             i = self._iFile.columns.values.tolist()
             if 'Transactions' in i:
                 data = self._iFile['Transactions'].tolist()
             if 'Utilities' in i:
-                data = self._iFile['Utilities'].tolist()
+                utilities = self._iFile['Utilities'].tolist()
             if 'UtilitySum' in i:
-                data = self._iFile['UtilitySum'].tolist()
-            for i in range(len(data)):
-                tr = timeStamp[i]
-                tr.append(data[i])
-                self._Database.append(tr)
+                utilitySum = self._iFile['UtilitySum'].tolist()
+            for k in range(len(data)):
+                line = self._sep.join(str(x) for x in data[k]) + ":" + str(utilitySum[k]) + ":" + \
+                       self._sep.join(str(x) for x in utilities[k])
+                self._Database.append(line)
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
@@ -509,6 +509,12 @@ class UPGrowth(CandidatePatternsMixin, _ab._utilityPatterns):
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
         tree = _UPTree()
+        self._NumberOfNodes = 0
+        self._ParentNumberOfNodes = 0
+        self._MapItemToMinimumUtility = {}
+        self._MapItemsetsToUtilities = _ab._defaultdict(int)
+        self._phuis = []
+        self._MapItemToTwu = {}
         self._creatingItemSets()
         self._finalPatterns = {}
         for line in self._Database:
@@ -517,7 +523,7 @@ class UPGrowth(CandidatePatternsMixin, _ab._utilityPatterns):
             items = transaction[0].split(self._sep)
             transactionUtility = int(transaction[1])
             for item in items:
-                Item = int(item)
+                Item = item
                 if Item in self._MapItemToTwu:
                     self._MapItemToTwu[Item] += transactionUtility
                 else:
@@ -530,7 +536,7 @@ class UPGrowth(CandidatePatternsMixin, _ab._utilityPatterns):
             remainingUtility = 0
             revisedTransaction = []
             for idx, item in enumerate(items):
-                Item = int(item)
+                Item = item
                 utility = int(utilities[idx])
                 if self._MapItemToTwu[Item] >= self._minUtil:
                     element = _UPItem(Item, utility)
@@ -542,7 +548,8 @@ class UPGrowth(CandidatePatternsMixin, _ab._utilityPatterns):
                             self._MapItemToMinimumUtility[Item] = utility
                     else:
                         self._MapItemToMinimumUtility[Item] = utility
-            revisedTransaction = sorted(revisedTransaction, key=lambda x: self._MapItemToTwu[x.name], reverse=True)
+            # a total order (TWU, then item) gives every transaction the same order of the items in the tree
+            revisedTransaction = sorted(revisedTransaction, key=lambda x: (self._MapItemToTwu[x.name], x.name), reverse=True)
             self._ParentNumberOfNodes += tree.addTransaction(revisedTransaction, remainingUtility)
         tree.createHeaderList(self._MapItemToTwu)
         alpha = []
@@ -558,7 +565,7 @@ class UPGrowth(CandidatePatternsMixin, _ab._utilityPatterns):
             utilities = transaction[2].split(self._sep)
             mapItemToUtility = {}
             for idx, item in enumerate(items):
-                Item = int(item)
+                Item = item
                 utility = int(utilities[idx])
                 if self._MapItemToTwu[Item] >= self._minUtil:
                     mapItemToUtility[Item] = utility
@@ -567,7 +574,6 @@ class UPGrowth(CandidatePatternsMixin, _ab._utilityPatterns):
                 count = 0
                 utility = 0
                 for item in itemset:
-                    item = int(item)
                     if item in mapItemToUtility:
                         utility += mapItemToUtility[item]
                         count += 1
@@ -654,7 +660,7 @@ class UPGrowth(CandidatePatternsMixin, _ab._utilityPatterns):
                     localPath.append(node.itemId)
                 else:
                     pathUtility -= pathCount * self._MapItemToMinimumUtility[node.itemId]
-            localPath = sorted(localPath, key=lambda x: itemPathUtility[x], reverse=True)
+            localPath = sorted(localPath, key=lambda x: (itemPathUtility[x], x), reverse=True)
             self._NumberOfNodes += localTree.addLocalTransaction(localPath, pathUtility, self._MapItemToMinimumUtility,
                                                                 pathCount)
         localTree.createHeaderList(itemPathUtility)
@@ -681,7 +687,7 @@ class UPGrowth(CandidatePatternsMixin, _ab._utilityPatterns):
         dataFrame = {}
         data = []
         for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' '), b])
+            data.append([a.strip().replace('\t', ' '), b])
         dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Utility'])
         return dataFrame
 
@@ -761,19 +767,11 @@ if __name__ == "__main__":
         if len(_ab._sys.argv) == 4:
             _ap = UPGrowth(_ab._sys.argv[1], int(_ab._sys.argv[3]))
         _ap.mine()
-        _ap.mine()
         print("Total number of High Utility Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        _ap = UPGrowth('/Users/likhitha/Downloads/Utility_T10I4D100K.csv', 50000, '\t')
-        _ap.mine()
-        _ap.mine()
-        print("Total number of High Utility Patterns:", len(_ap.getPatterns()))
-        _ap.save('/Users/likhitha/Downloads/UPGrowth_output.txt')
-        print("Total Memory in USS:", _ap.getMemoryUSS())
-        print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", _ap.getRuntime())
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.highUtilityPattern.basic.UPGrowth inputFile outputFile minUtil [sep]")
+        _ab._sys.exit(1)

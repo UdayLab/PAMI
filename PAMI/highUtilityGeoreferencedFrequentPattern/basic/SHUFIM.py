@@ -211,9 +211,10 @@ class _Dataset:
             if 'UtilitySum' in i:
                 utilitySum = datasetPath['UtilitySum'].tolist()
             if 'pmuString' in i:
-                utilitySum = datasetPath['pmuString'].tolist()
+                pmuString = datasetPath['pmuString'].tolist()
             for k in range(len(data)):
-                self.transactions.append(self.createTransaction(data[k], utilities[k], utilitySum[k], pmuString[k]))
+                pmus = pmuString[k] if pmuString else None
+                self.transactions.append(self.createTransaction(data[k], utilities[k], utilitySum[k], pmus))
         if isinstance(datasetPath, str):
             if _ab._validators.url(datasetPath):
                 data = _dbIO.openUrl(datasetPath, self.sep)
@@ -309,14 +310,16 @@ class SHUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
 
     Parameters
     ----------
-    iFile : str or os.PathLike
-        Input spatiotemporal utility database: the name or URL of a file. Each line of a text file is one
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input spatiotemporal utility database: the name or URL of a file, or a data frame. Each line of a text file is one
         transaction of the form ``items:transactionUtility:utilities:pmus``, in which ``items``, ``utilities`` and
         ``pmus`` are lists separated by ``sep``, ``transactionUtility`` is the sum of the utilities of the
         transaction and ``pmus`` holds the probable maximum utility of every item (see Notes), e.g. ``bread milk:5:3
         2:5 5`` for ``sep=' '``. The fourth section may be left out, since the PMU is computed from the
         neighbourhood file. Files in the parquet, feather, json, jsonl and xlsx formats are converted to lines of
-        this form, and the format is detected from the extension.
+        this form, and the format is detected from the extension. A data frame has the columns ``Transactions``
+        (lists of items), ``Utilities`` (lists of utilities), ``UtilitySum`` (transaction utilities) and, optionally,
+        ``pmuString`` (lists of PMUs).
     nFile : str or os.PathLike
         Neighbourhood file: each line lists an item followed by its neighbours, separated by ``sep``, e.g. ``bread
         milk butter jam``. An item without a line has no neighbours.
@@ -389,9 +392,6 @@ class SHUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
     :math:`pmu(butter, T_2) = 8 + 1 = 9`.
 
     At minUtil = 20 and minSup = 2 the SHUFIs are {bread, milk} (utility 21, support 4) and {bread, butter} (21, 3).
-    The present implementation returns no pattern for this example: when it computes the PMU of the items, an inner loop
-    reuses the variables of the outer loop, so that the PMU is credited to the wrong item and promising items are
-    pruned. The example below shows the output of the code as it is.
 
     The complete program was written by Pradeep Pallikila under the supervision of Professor Rage Uday Kiran.
 
@@ -414,15 +414,17 @@ class SHUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
     >>> miner = SHUFIM("spatialUtilityDatabase.txt", "neighbours.txt", minUtil=20, minSup=2, sep=" ")
     >>> miner.mine()
     Spatial High Utility Frequent Itemsets generated successfully using SHUFIM algorithm
-    >>> miner.getPatterns()
-    {}
+    >>> for pattern, (utility, support) in sorted(miner.getPatterns().items()):
+    ...     print(repr(pattern), utility, support)
+    'butter\tbread' 21 3
+    'milk\tbread' 21 4
 
     The patterns can be written to a file, or returned as a data frame with the columns ``Patterns``, ``Utility`` and
     ``Support``:
 
     >>> miner.save("spatialHighUtilityFrequentPatterns.txt", fileFormat="txt")  # doctest: +SKIP
-    >>> list(miner.getPatternsAsDataFrame().columns)
-    ['Patterns', 'Utility', 'Support']
+    >>> miner.getPatternsAsDataFrame().shape
+    (2, 3)
 
     From a terminal, the program reads ``inputFile`` and ``neighbourFile``, mines them with the integer
     ``minUtil`` and ``minSup`` (a string, read as described above) and writes the patterns to
@@ -459,6 +461,7 @@ class SHUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
     
     def __init__(self, iFile, nFile, minUtil, minSup, sep="\t"):
         super().__init__(iFile, nFile, minUtil, minSup, sep)
+        self._userMinSup = minSup
 
     def _convert(self, value):
         """
@@ -509,11 +512,19 @@ class SHUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
         self._startTime = _ab._time.time()
         self._patternCount = 0
         self._finalPatterns = {}
+        self._candidateCount = 0
+        self._utilityBinArrayLU = {}
+        self._utilityBinArraySU = {}
+        self._oldNamesToNewNames = {}
+        self._newNamesToOldNames = {}
+        self._Neighbours = {}
+        self._temp = [0] * 5000
+        self._maxMemory = 0
         self._dataset = _Dataset(self._iFile, self._sep)
         self._singleItemSetsSupport = _ab._defaultdict(int)
         self._singleItemSetsUtility = _ab._defaultdict(int)
         self._minUtil = int(self._minUtil)
-        self._minSup = self._convert(self._minSup)
+        self._minSup = self._convert(self._userMinSup)
         with _dbIO.openDatabase(self._nFile, self._sep) as o:
             lines = o.readlines()
             for line in lines:
@@ -876,9 +887,9 @@ class SHUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
                 pmu = transaction.getUtilities()[idx]
                 if item in self._Neighbours:
                     neighbors = self._Neighbours[item]
-                    for idx, item in enumerate(transaction.getItems()):
-                        if item in neighbors:
-                            pmu += transaction.getUtilities()[idx]
+                    for jdx, other in enumerate(transaction.getItems()):
+                        if other in neighbors:
+                            pmu += transaction.getUtilities()[jdx]
                 if item in self._utilityBinArrayLU:
                     # self._utilityBinArrayLU[item] += transaction.getPmus()[idx]
                     self._utilityBinArrayLU[item] += pmu
@@ -972,21 +983,7 @@ class SHUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
         print("Total Memory in RSS", self.getMemoryRSS())
         print("Total ExecutionTime in seconds:", self.getRuntime())
 
-def main():
-    inputFile = '/home/nakamura/workspace/labwork/PAMI/PAMI/highUtilityGeoreferencedFrequentPattern/basic/mushroom_utility_spmf.txt'
-    neighborFile = '/home/nakamura/workspace/labwork/PAMI/PAMI/highUtilityGeoreferencedFrequentPattern/basic/mushroom_utility_spmf.txt'
-
-    minUtilCount = 10000
-    minSup = 100
-    seperator = ' '  
-    obj = SHUFIM(iFile=inputFile, nFile=neighborFile, minUtil=minUtilCount, minSup=minSup, sep=seperator)    #initialize
-    obj.mine()
-    obj.printResults()
-    print(obj.getPatterns())
-
-
 if __name__ == '__main__':
-    #main()
     _ap = str()
     if len(_ab._sys.argv) == 6 or len(_ab._sys.argv) == 7:
         if len(_ab._sys.argv) == 7:
@@ -994,11 +991,11 @@ if __name__ == '__main__':
         if len(_ab._sys.argv) == 6:
             _ap = SHUFIM(_ab._sys.argv[1], _ab._sys.argv[3], int(_ab._sys.argv[4]), _ab._sys.argv[5])
         _ap.mine()
-        _ap.mine()
         print("Total number of Spatial High Utility Frequent Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.highUtilityGeoreferencedFrequentPattern.basic.SHUFIM inputFile outputFile neighbourFile minUtil minSup [sep]")
+        _ab._sys.exit(1)

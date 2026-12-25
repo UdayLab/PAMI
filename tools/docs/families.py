@@ -203,6 +203,5 @@ UNIMPORTABLE = {
         "derives from abstract._sequentialSpatialPatterns, which the abstract module does not define",
     "PAMI.partialPeriodicPattern.cuda.cpucuGPPMiner": "uses abstract._cp (cupy), which the basic abstract module lacks",
     "PAMI.periodicFrequentPattern.cuda.cuGPFMiner": "uses abstract._cp (cupy), which the basic abstract module lacks",
-    "PAMI.relativeHighUtilityPattern.parallel.parallelRHUIM": "imports the misspelt package PAMI.relativeHighUtilitytPattern",
     "PAMI.extras.convertMultiTSIntoFuzzy": "uses the decorator deprecated without importing it",
 }

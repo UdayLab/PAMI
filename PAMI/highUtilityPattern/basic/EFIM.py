@@ -198,7 +198,8 @@ class _Dataset:
                 utilities = datasetPath['Utilities'].tolist()
             if 'UtilitySum' in i:
                 transactionUtility = datasetPath['UtilitySum'].tolist()
-            self.transactions.append(self.createTransaction(data, utilities, transactionUtility))
+            for k in range(len(data)):
+                self.transactions.append(self.createTransaction(data[k], utilities[k], transactionUtility[k]))
         if isinstance(datasetPath, str):
             if _ab._validators.url(datasetPath):
                 data = _dbIO.openUrl(datasetPath, self.sep)
@@ -293,12 +294,14 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
 
     Parameters
     ----------
-    iFile : str or os.PathLike
-        Input utility database: the name or URL of a file. Each line of a text file is one transaction of the form
-        ``items:transactionUtility:utilities``, in which ``items`` and ``utilities`` are lists separated by ``sep``
-        and ``transactionUtility`` is the sum of the utilities of the transaction, e.g. ``bread milk:5:3 2`` for
-        ``sep=' '``. Files in the parquet, feather, json, jsonl and xlsx formats are converted to lines of this
-        form, and the format is detected from the extension.
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input utility database: the name or URL of a file, or a data frame. Each line of a text file is one
+        transaction of the form ``items:transactionUtility:utilities``, in which ``items`` and ``utilities`` are
+        lists separated by ``sep`` and ``transactionUtility`` is the sum of the utilities of the transaction, e.g.
+        ``bread milk:5:3 2`` for ``sep=' '``. Files in the parquet, feather, json, jsonl and xlsx formats are
+        converted to lines of this form, and the format is detected from the extension. A data frame has the columns
+        ``Transactions`` (lists of items), ``Utilities`` (lists of utilities) and ``UtilitySum`` (transaction
+        utilities).
     minUtil : int
         Minimum utility (minUtil), compared with the sum of the utilities of a pattern. The value is converted with
         ``int``.
@@ -471,6 +474,14 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
         """
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
+        self._candidateCount = 0
+        self._utilityBinArrayLU = {}
+        self._utilityBinArraySU = {}
+        self._oldNamesToNewNames = {}
+        self._newNamesToOldNames = {}
+        self._temp = [0] * 5000
+        self._patternCount = 0
+        self._finalPatterns = {}
         self._dataset = _Dataset(self._iFile, self._sep)
         self._useUtilityBinArrayToCalculateLocalUtilityFirstTime(self._dataset)
         self._minUtil = int(self._minUtil)
@@ -830,19 +841,11 @@ if __name__ == '__main__':
         if len(_ab._sys.argv) == 4:    #takes "\t" as a separator
             _ap = EFIM(_ab._sys.argv[1], int(_ab._sys.argv[3]))
         _ap.mine()
-        _ap.mine()
         print("Total number of High Utility Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS",  _ap.getMemoryRSS())
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        _ap = EFIM('/Users/likhitha/Downloads/Utility_T10I4D100K.csv', 50000, '\t')
-        _ap.mine()
-        _ap.mine()
-        print("Total number of High Utility Patterns:", len(_ap.getPatterns()))
-        _ap.save('/Users/likhitha/Downloads/UPGrowth_output.txt')
-        print("Total Memory in USS:", _ap.getMemoryUSS())
-        print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", _ap.getRuntime())
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.highUtilityPattern.basic.EFIM inputFile outputFile minUtil [sep]")
+        _ab._sys.exit(1)

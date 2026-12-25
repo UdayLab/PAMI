@@ -127,6 +127,7 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
     >>> from PAMI.highUtilityPattern.basic.efimParallel import efimParallel
     >>> miner = efimParallel("utilityDatabase.txt", minUtil=20, sep=" ", threads=1)
     >>> miner.mine()
+    High Utility patterns were generated successfully using efimParallel algorithm
     >>> for pattern, utility in sorted(miner.getPatterns().items()):
     ...     print(repr(pattern), repr(utility))
     'butter\tbread' 21
@@ -134,7 +135,7 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
     'butter\tmilk\tbread' 25
     'milk\tbread' 21
 
-    :meth:`mine` prints no message. The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns``
+    The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns``
     and ``Utility``:
 
     >>> miner.getPatternsAsDataFrame().shape
@@ -434,6 +435,8 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
         ps = psutil.Process(os.getpid())
 
         self.start = time.time()
+        self.Patterns = {}
+        self.rename = {}
 
         fileData, primary, secondary = self._read_file()
 
@@ -446,6 +449,7 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
 
         end = time.time()
         self.runtime = end - self.start
+        print("High Utility patterns were generated successfully using efimParallel algorithm")
 
     def save(self, outFile, fileFormat="csv"):
         """Write the high utility patterns to a file.
@@ -533,31 +537,6 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
 
 
 if __name__ == "__main__":
-
-    # inputFile = 'EFIM/accidents_utility_spmf.txt'
-    # minUtil = 28000000
-
-    # # inputFile = 'EFIM/chainstore.txt'
-    # # minUtil = 2500000
-
-    # # inputFile = 'test.txt'
-    # # minUtil = 5
-
-    # # inputFile = "EFIM/BMS_utility_spmf.txt"
-    # # minUtil = 2025000
-
-    # # inputFile = "EFIM/Utility_pumsb.csv"
-    # # minUtil = 7500000
-
-    # sep = " "
-    # f = efimParallel(inputFile, minUtil, sep, 1)
-    # f.mine()
-    # f.mine()
-    # print("# of patterns: " + str(len(f.getPatterns())))
-    # print("Time taken: " + str(f.getRuntime()))
-    # f.save("mine.txt")
-
-
     _ap = str()
     if len(_ab._sys.argv) == 4 or len(_ab._sys.argv) == 5:
         if len(_ab._sys.argv) == 5:    #includes separator
@@ -565,20 +544,11 @@ if __name__ == "__main__":
         if len(_ab._sys.argv) == 4:    #takes "\t" as a separator
             _ap = efimParallel(_ab._sys.argv[1], int(_ab._sys.argv[3]))
         _ap.mine()
-        _ap.mine()
         print("Total number of High Utility Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS",  _ap.getMemoryRSS())
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        _ap = efimParallel('/Users/likhitha/Downloads/Utility_T10I4D100K.csv', 50000, '\t')
-        _ap.mine()
-        _ap.mine()
-        print("Total number of High Utility Patterns:", len(_ap.getPatterns()))
-        _ap.save('/Users/likhitha/Downloads/UPGrowth_output.txt')
-        print("Total Memory in USS:", _ap.getMemoryUSS())
-        print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", _ap.getRuntime())
-        print("Error! The number of input parameters do not match the total number of parameters provided")
-
+        print("Usage: python -m PAMI.highUtilityPattern.basic.efimParallel inputFile outputFile minUtil [sep]")
+        _ab._sys.exit(1)

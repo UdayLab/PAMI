@@ -61,7 +61,7 @@ void searchGPU(uint32_t *items, uint32_t *utils, uint32_t *indexesStart, uint32_
 
         for (uint32_t j = start; j < end; j++)
         {
-            if (items[j] == cands[found])
+            if (found < candidateSize && items[j] == cands[found])
             {
                 found++;
                 foundCost += utils[j];
@@ -154,8 +154,7 @@ class GPUEFIM(CandidatePatternsMixin):
     candidates of one level at once, their utility and the local and subtree utilities of their extensions, one thread
     per (merged) transaction. Items whose TWU is below minUtil are removed and renamed in descending order of TWU, and
     transactions with the same items are merged. The utilities are accumulated in 32-bit unsigned integers, so that the
-    utility of a pattern must stay below :math:`2^{32}`. :meth:`mine` prints the number of candidate groups of every
-    level (``Collections: n``).
+    utility of a pattern must stay below :math:`2^{32}`.
 
     The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
     whose unit prices are 1, 2, 4 and 5:
@@ -190,6 +189,7 @@ class GPUEFIM(CandidatePatternsMixin):
     >>> from PAMI.highUtilityPattern.parallel.GPUEFIM import GPUEFIM  # doctest: +SKIP
     >>> miner = GPUEFIM("utilityDatabase.txt", minUtil=20, sep=" ")  # doctest: +SKIP
     >>> miner.mine()  # doctest: +SKIP
+    High Utility patterns were generated successfully using GPUEFIM algorithm
     >>> for pattern, utility in sorted(miner.getPatterns().items()):  # doctest: +SKIP
     ...     print(pattern, int(utility))
 
@@ -199,7 +199,12 @@ class GPUEFIM(CandidatePatternsMixin):
     >>> miner.save("highUtilityPatterns.txt", fileFormat="txt")  # doctest: +SKIP
     >>> miner.getPatternsAsDataFrame()  # doctest: +SKIP
 
-    The module has no command-line interface; its ``__main__`` block mines a fixed file.
+    From a terminal, the program reads ``inputFile``, mines it with the integer ``minUtil`` and writes the
+    patterns to ``outputFile``; the optional ``sep`` is the separator of the items:
+
+    .. code-block:: console
+
+       $ python -m PAMI.highUtilityPattern.parallel.GPUEFIM inputFile outputFile minUtil [sep]
     """
 
     def __init__(self, inputFile, minUtil, sep = '\t'):
@@ -341,8 +346,6 @@ class GPUEFIM(CandidatePatternsMixin):
             secondaryReference = []
             secondaries = []
 
-            print("Collections: ", len(collection))
-
             temp = 0
             for item in collection:
                 for primary in item[1]:
@@ -440,7 +443,6 @@ class GPUEFIM(CandidatePatternsMixin):
                 joined = " ".join(key) + " #UTIL: " + str(value) + "\n"
                 f.write(joined)
 
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def getPatternsAsDataFrame(self):
         """Return the high utility patterns as a data frame, one row per pattern.
 
@@ -455,6 +457,7 @@ class GPUEFIM(CandidatePatternsMixin):
         data = [[" ".join(key), value] for key, value in self.Patterns.items()]
         return pd.DataFrame(data, columns=['Patterns', 'Utility'])
 
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self):
         """Mine the complete set of high utility patterns.
 
@@ -484,6 +487,8 @@ class GPUEFIM(CandidatePatternsMixin):
         ps = psutil.Process(os.getpid())
 
         self.start = time.time()
+        self.Patterns = {}
+        self.rename = {}
 
         primary, secondary = self.read_file()
 
@@ -503,6 +508,7 @@ class GPUEFIM(CandidatePatternsMixin):
             newPatterns[newKey] = value
 
         self.Patterns = newPatterns
+        print("High Utility patterns were generated successfully using GPUEFIM algorithm")
 
 
     def getPatterns(self):
@@ -555,27 +561,18 @@ class GPUEFIM(CandidatePatternsMixin):
 
 
 if __name__ == "__main__":
-
-    inputFile_ = 'EFIM/accidents_utility_spmf.txt'
-    minUtil_ = 19000000
-
-    # inputFile = 'EFIM/chainstore.txt'
-    # minUtil = 2500000
-
-    # inputFile = 'EFIM/test.txt'
-    # minUtil = 5
-
-    # inputFile = "EFIM/BMS_utility_spmf.txt"
-    # minUtil = 2030000
-
-    # inputFile = "EFIM/Utility_pumsb.csv"
-    # minUtil = 4500000
-
-    sep_ = " "
-    f = GPUEFIM(inputFile_, minUtil_, sep_)
-    f.mine()
-    f.mine()
-    f.save("output.txt")
-    print("# of patterns: " + str(len(f.getPatterns())))
-    print("Time taken: " + str(f.getRuntime()))
-
+    import sys
+    if len(sys.argv) == 4 or len(sys.argv) == 5:
+        if len(sys.argv) == 5:
+            _ap = GPUEFIM(sys.argv[1], int(sys.argv[3]), sys.argv[4])
+        else:
+            _ap = GPUEFIM(sys.argv[1], int(sys.argv[3]))
+        _ap.mine()
+        print("Total number of High Utility Patterns:", len(_ap.getPatterns()))
+        _ap.save(sys.argv[2])
+        print("Total Memory in USS:", _ap.getMemoryUSS())
+        print("Total Memory in RSS", _ap.getMemoryRSS())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
+    else:
+        print("Usage: python -m PAMI.highUtilityPattern.parallel.GPUEFIM inputFile outputFile minUtil [sep]")
+        sys.exit(1)

@@ -180,6 +180,8 @@ class Dataset:
         self.intTostr = {}
         self.cnt = 1
         self.sep = sep
+        self.transactions = []
+        self.maxItem = 0
         with _dbIO.openDatabase(datasetpath, sep) as f:
             lines = f.readlines()
             for line in lines:
@@ -360,7 +362,12 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
     >>> miner.getPatternsAsDataFrame().shape
     (4, 2)
 
-    The module has no command-line interface; its ``__main__`` block mines a fixed file.
+    From a terminal, the program reads ``inputFile`` and ``neighbourFile``, mines the ``k`` patterns of highest
+    utility and writes them to ``outputFile``; the optional ``sep`` is the separator of the items:
+
+    .. code-block:: console
+
+       $ python -m PAMI.highUtilitySpatialPattern.topk.TKSHUIM inputFile outputFile neighbourFile k [sep]
     """
     candidateCount = 0
     utilityBinArrayLU = {}
@@ -415,6 +422,16 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
         self._resetCandidatePatterns()
         self.startTime = time.time()
         self.finalPatterns = {}
+        self.candidateCount = 0
+        self.utilityBinArrayLU = {}
+        self.utilityBinArraySU = {}
+        self.oldNamesToNewNames = {}
+        self.newNamesToOldNames = {}
+        self.Neighbours = {}
+        self.temp = [0] * 5000
+        self.maxMemory = 0
+        self.minUtil = 0
+        self.heapList = []
         self.dataset = Dataset(self.iFile, self.sep)
         with _dbIO.openDatabase(self.nFile, self.sep) as o:
             lines = o.readlines()
@@ -798,9 +815,9 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
                     val = utilityMatrix[item][itemj]
                     if val != 0 and val > self.minUtil:
                         if itemj == item:
-                            itemset = str(item)
+                            itemset = self.dataset.intTostr[item]
                         else:
-                            itemset = str(item) + str(itemj)
+                            itemset = self.dataset.intTostr[item] + "\t" + self.dataset.intTostr[itemj]
                         self.additemset(itemset, val)
 
     def additemset(self, itemset, utility):
@@ -908,41 +925,19 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
         print("Total Memory in RSS", self.getMemoryRSS())
         print("Total ExecutionTime in seconds:", self.getRuntime())
 
-def main():
-    inputFile = 'mushroom_utility_spmf.txt'
-    neighborFile = 'mushroom_neighbourhood.txt' #Users can also specify this constraint between 0 to 1.
-    k = 1000
-    seperator = ' ' 
-    obj = TKSHUIM(iFile=inputFile, nFile=neighborFile, k=k,  sep=seperator)    #initialize
-    obj.mine()
-    obj.mine()
-    obj.printResults()
-    print(obj.getPatterns())
-
 if __name__ == '__main__':
-    main()
-    # _ap = str()
-    # if len(sys.argv) == 5 or len(sys.argv) == 6:
-    #     if len(sys.argv) == 6:
-    #         _ap = TKSHUIM(sys.argv[1], sys.argv[3], int(sys.argv[4]), sys.argv[5])
-    #     if len(sys.argv) == 5:
-    #         _ap = TKSHUIM(sys.argv[1], sys.argv[3], int(sys.argv[4]))
-    #     _ap.mine()
-    #     _ap.mine()
-    #     print("Top K Spatial  High Utility Patterns:", len(_ap.getPatterns()))
-    #     _ap.save(sys.argv[2])
-    #     print("Total Memory in USS:", _ap.getMemoryUSS())
-    #     print("Total Memory in RSS",  _ap.getMemoryRSS())
-    #     print("Total ExecutionTime in seconds:", _ap.getRuntime())
-    # else:
-    #     for i in [1000, 5000]:
-    #         _ap = TKSHUIM('/Users/Likhitha/Downloads/mushroom_main_2000.txt',
-    #                 '/Users/Likhitha/Downloads/mushroom_neighbors_2000.txt', i, ' ')
-    #         _ap.mine()
-    #         _ap.mine()
-    #         print("Total number of Spatial High Utility Patterns:", len(_ap.getPatterns()))
-    #         print("Total Memory in USS:", _ap.getMemoryUSS())
-    #         print("Total Memory in RSS", _ap.getMemoryRSS())
-    #         print("Total ExecutionTime in seconds:", _ap.getRuntime())
-    #     print("Error! The number of input parameters do not match the total number of parameters provided")
-
+    _ap = str()
+    if len(sys.argv) == 5 or len(sys.argv) == 6:
+        if len(sys.argv) == 6:
+            _ap = TKSHUIM(sys.argv[1], sys.argv[3], int(sys.argv[4]), sys.argv[5])
+        if len(sys.argv) == 5:
+            _ap = TKSHUIM(sys.argv[1], sys.argv[3], int(sys.argv[4]))
+        _ap.mine()
+        print("Top K Spatial  High Utility Patterns:", len(_ap.getPatterns()))
+        _ap.save(sys.argv[2])
+        print("Total Memory in USS:", _ap.getMemoryUSS())
+        print("Total Memory in RSS",  _ap.getMemoryRSS())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
+    else:
+        print("Usage: python -m PAMI.highUtilitySpatialPattern.topk.TKSHUIM inputFile outputFile neighbourFile k [sep]")
+        sys.exit(1)

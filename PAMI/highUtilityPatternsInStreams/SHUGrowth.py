@@ -441,7 +441,8 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
         for ``sep=' '``; the utilities may be real numbers. Files in the parquet, feather, json, jsonl and xlsx
         formats are converted to lines of this form, and the format is detected from the extension. A data frame has
         the columns ``Transactions`` (lists of items), ``Utilities`` (lists of utilities) and ``UtilitySum``
-        (transaction utilities). The stream must hold at least windowSize * paneSize transactions.
+        (transaction utilities). A stream with fewer than windowSize * paneSize transactions has no complete window,
+        so that no patterns are found.
     oFile : str or os.PathLike
         Name of the output file that :meth:`save` writes by default.
     minUtil : int, float or str
@@ -526,6 +527,7 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
     >>> from PAMI.highUtilityPatternsInStreams.SHUGrowth import SHUGrowth
     >>> miner = SHUGrowth("utilityDatabase.txt", "patterns.txt", minUtil=12, windowSize=2, paneSize=1, sep=" ")
     >>> miner.mine()
+    High Utility patterns were generated successfully using SHUGrowth algorithm
     >>> for window, patterns in miner.getPatterns().items():
     ...     print(window, sorted((" ".join(sorted(p)), u) for p, u in patterns))
     (0, 2) [('bread butter milk', 13.0), ('butter milk', 12.0)]
@@ -533,7 +535,7 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
     (2, 4) [('bread jam milk', 13.0), ('jam milk', 12.0)]
     (3, 5) [('bread butter milk', 12.0), ('bread jam milk', 13.0), ('jam milk', 12.0)]
 
-    :meth:`mine` prints no message. The patterns can also be written to ``oFile``, or returned as a data frame with one
+    The patterns can also be written to ``oFile``, or returned as a data frame with one
     row per pattern and window:
 
     >>> miner.save(fileFormat="txt")  # doctest: +SKIP
@@ -592,11 +594,11 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
                     line = line.split("\n")[0]
                     parts = line.split(":")
                     items = parts[0].split(self._sep)
-                    self.__transactions.append([x for x in items if x])
+                    self._transactions.append([x for x in items if x])
                     utilities = parts[2].split(self._sep)
                     utilities = [float(x) for x in utilities]
-                    self.__utilities.append(utilities)
-                    self.__utilitySum.append(int(parts[1]))
+                    self._utilities.append(utilities)
+                    self._utilitySum.append(float(parts[1]))
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
@@ -711,11 +713,11 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
         """
         
         for transaction in transactions:
-            for item in transaction["transaction"]:
-                if root.headerTable.table[item][0] < minUtil:
-                    itemIndex = transaction["transaction"].index(item)
-                    transaction["transaction"].remove(item)
-                    del transaction["itemwiseUtility"][itemIndex]
+            # new lists, since removing items from the list that is iterated over would skip the item after each
+            keep = [k for k, item in enumerate(transaction["transaction"])
+                    if root.headerTable.table[item][0] >= minUtil]
+            transaction["itemwiseUtility"] = [transaction["itemwiseUtility"][k] for k in keep]
+            transaction["transaction"] = [transaction["transaction"][k] for k in keep]
 
         tempTree = _SHUTree(1, 1, True)
         for transaction in transactions:
@@ -861,7 +863,11 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
                 curTrans[self._transactions[i][j]] = self._utilities[i][j]
             transactionwiseUtility.append(curTrans)
 
-        for i in range(0, self.__windowSize):
+        # a stream shorter than one window has no complete window, and so no patterns
+        numberOfWindowTransactions = self.__windowSize * self.__paneSize
+        if len(self._transactions) < numberOfWindowTransactions:
+            numberOfWindowTransactions = 0
+        for i in range(0, self.__windowSize if numberOfWindowTransactions else 0):
             self.__tree.batchIndex = i
             for j in range(0, self.__paneSize):
                 self.__tree.addTransaction(self._transactions[i * self.__paneSize + j],
@@ -910,6 +916,7 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
         process = _hus._psutil.Process(_hus._os.getpid())
         self.__memoryUSS = process.memory_full_info().uss
         self.__memoryRSS = process.memory_info().rss
+        print("High Utility patterns were generated successfully using SHUGrowth algorithm")
 
     def printTree(self, root, level = 0):
         """
@@ -1014,7 +1021,6 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
         """
         if outFile is not None:
             self._oFile = outFile
-        print("Output file name", self._oFile)
         if not _dbIO.isTextFormat(fileFormat):
             # one row for every pattern of every window
             _dbIO.saveTable(self.getPatternsAsDataFrame(), self._oFile, fileFormat)
@@ -1036,7 +1042,6 @@ if __name__ == "__main__":
         if len(_hus._sys.argv) == 6:
             _ap = SHUGrowth(_hus._sys.argv[1], _hus._sys.argv[2], _hus._sys.argv[3], _hus._sys.argv[4], _hus._sys.argv[5])
         _ap.mine()
-        _ap.mine()
         print("Total number of Windows Processes:", len( _ap.getPatterns()))
         _ap.getPatternsAsDataFrame().to_csv("result.csv", index = False, sep='\t')
         _ap.save()
@@ -1044,4 +1049,5 @@ if __name__ == "__main__":
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.highUtilityPatternsInStreams.SHUGrowth inputFile outputFile minUtil windowSize paneSize [sep]")
+        _hus._sys.exit(1)

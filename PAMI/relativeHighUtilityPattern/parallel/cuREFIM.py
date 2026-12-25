@@ -63,7 +63,7 @@ void searchGPU(uint32_t *items, uint32_t *utils, uint32_t *indexesStart, uint32_
 
         for (uint32_t j = start; j < end; j++)
         {
-            if (items[j] == cands[found])
+            if (found < candidateSize && items[j] == cands[found])
             {
                 found++;
                 foundCost += utils[j];
@@ -112,8 +112,8 @@ class GPUEFIM(CandidatePatternsMixin):
     The class GPUEFIM of the module cuREFIM discovers the relative high utility itemsets (RHUIs) of RHUIM [1]_ in a
     transactional utility database with the level-wise, GPU-based search of
     :class:`~PAMI.highUtilityPattern.parallel.GPUEFIM.GPUEFIM`, which uses the bounds of EFIM [2]_. The utility
-    ratio of every high utility itemset is computed from the utilities of its single items, which are recorded at
-    the first level, and is compared with a threshold given as a fraction.
+    ratio of every high utility itemset is computed from the utilities of its single items, which are summed while
+    the database is read, and is compared with a threshold given as a fraction.
 
     Parameters
     ----------
@@ -126,8 +126,9 @@ class GPUEFIM(CandidatePatternsMixin):
     minUtil : int or float
         Minimum utility (minUtil), compared with the sum of the utilities of a pattern; it is used as given, so that
         it must be a number.
-    ratio : float
-        Minimum utility ratio, as a fraction in [0, 1] (unlike the percentage minUR of RHUIM).
+    ratio : float or str
+        Minimum utility ratio, as a fraction in [0, 1] (unlike the percentage minUR of RHUIM). A str is converted
+        with ``float``.
     sep : str, default='\t'
         Separator of the items and of the utilities in a line of the input files.
     timeout : float or None, default=2700
@@ -165,11 +166,7 @@ class GPUEFIM(CandidatePatternsMixin):
     candidates of one level at once, their utility and the local and subtree utilities of their extensions, one thread
     per (merged) transaction. Items whose TWU is below minUtil are removed and renamed in descending order of TWU, and
     transactions with the same items are merged. The utilities are accumulated in 32-bit unsigned integers, so that the
-    utility of a pattern must stay below :math:`2^{32}`. :meth:`mine` prints the number of candidate groups of every
-    level (``Collections: n``).
-
-    The class has no method ``mine``: mining is started with ``Mine`` or :meth:`startMine`, and the ``__main__`` block,
-    which calls ``mine``, fails. The patterns are written with :meth:`savePatterns`.
+    utility of a pattern must stay below :math:`2^{32}`.
 
     The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
     whose unit prices are 1, 2, 4 and 5:
@@ -207,13 +204,22 @@ class GPUEFIM(CandidatePatternsMixin):
     ...     _ = f.write("\n".join(rows) + "\n")
     >>> from PAMI.relativeHighUtilityPattern.parallel.cuREFIM import GPUEFIM  # doctest: +SKIP
     >>> miner = GPUEFIM("utilityDatabase.txt", minUtil=20, ratio=0.7, sep=" ")  # doctest: +SKIP
-    >>> miner.Mine()  # doctest: +SKIP
+    >>> miner.mine()  # doctest: +SKIP
+    Relative High Utility patterns were generated successfully using cuREFIM algorithm
     >>> for pattern, (utility, ratio) in sorted(miner.getPatterns().items()):  # doctest: +SKIP
     ...     print(pattern, int(utility), ratio)
-    >>> miner.savePatterns("relativeHighUtilityPatterns.txt")  # doctest: +SKIP
+    >>> miner.save("relativeHighUtilityPatterns.txt", fileFormat="txt")  # doctest: +SKIP
 
     The keys of :meth:`getPatterns` are tuples of items, and each value holds the utility (``numpy.uint32``) and the
-    ratio of the pattern.
+    ratio of the pattern. The patterns can also be returned as a data frame with the columns ``Patterns``,
+    ``Utility`` and ``UtilityRatio``.
+
+    From a terminal, the program reads ``inputFile``, mines it with the integer ``minUtil`` and the float ``ratio``
+    and writes the patterns to ``outputFile``; the optional ``sep`` is the separator of the items:
+
+    .. code-block:: console
+
+       $ python -m PAMI.relativeHighUtilityPattern.parallel.cuREFIM inputFile outputFile minUtil ratio [sep]
     """
 
 
@@ -234,6 +240,7 @@ class GPUEFIM(CandidatePatternsMixin):
         self.Patterns = {}
         self.rename = {}
         self.ratio = ratio
+        self.storeAll = {}
 
 
     # Read input file
@@ -281,6 +288,12 @@ class GPUEFIM(CandidatePatternsMixin):
             t -= 1
 
         secondary = set(self.rename.keys())
+
+        # utility of every single item, needed for the utility ratio of the itemsets that contain it
+        for col in file_data:
+            for x, y in zip(col[0], col[1]):
+                if x in strToInt:
+                    self.storeAll[strToInt[x]] = self.storeAll.get(strToInt[x], 0) + y
 
         # Filter and sort transactions
         subtree = {}
@@ -353,14 +366,11 @@ class GPUEFIM(CandidatePatternsMixin):
             collections (list): The collections to search in.
         """
 
-        storeAll = {}
-
         while len(collection) > 0:
             candidates = []
             secondaryReference = []
             secondaries = []
 
-            print("Collections: ", len(collection))
 
             temp = 0
             for item in collection:
@@ -418,9 +428,6 @@ class GPUEFIM(CandidatePatternsMixin):
             #  collection = [[[], primary, secondary]]  
 
             for i in range(numCandidates):
-                if len(candidates[i]) == 1:
-                  storeAll[tuple(candidates[i])] = costs[i]
-
                 # print(candidates[i], costs[i], subtreeUtil[i], localUtil[i])
                 if costs[i] >= self.minUtil:
                     if len(candidates[i]) == 1:
@@ -428,7 +435,7 @@ class GPUEFIM(CandidatePatternsMixin):
                     else:
                       tcos = 0
                       for x in candidates[i]:
-                        tcos += storeAll[tuple([x])]
+                        tcos += self.storeAll[x]
                       ratio = costs[i] / tcos
                       if ratio >= self.ratio:
                         self.Patterns[tuple(candidates[i])] = [costs[i],ratio]
@@ -467,50 +474,37 @@ class GPUEFIM(CandidatePatternsMixin):
                 joined = " ".join(key) + " #UTIL: " + str(value) + "\n"
                 file.write(joined)
 
-    @deprecated("It is recommended to use mine() instead of mine() for mining process")
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self):
         """Mine the complete set of relative high utility patterns.
 
-        The class defines ``Mine`` (with a capital M) and :meth:`startMine`, which do the same, but no ``mine``.
-
         .. deprecated:: 2024.1
-            Use ``Mine`` instead.
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
-
-        self._resetCandidatePatterns()
-        ps = psutil.Process(os.getpid())
-
-        self.start = time.time()
-
-        primary, secondary = self.read_file()
-
-        collection = [[[], primary, secondary]]
-
-        self.search(collection)
-
-        self.memoryRSS = ps.memory_info().rss
-        self.memoryUSS = ps.memory_full_info().uss
-
-        end = time.time()
-        self.runtime = end - self.start
-
-        newPatterns = {}
-        for key, value in self.Patterns.items():
-            newKey = tuple([self.rename[x] for x in key])
-            newPatterns[newKey] = value
-        
-        self.Patterns = newPatterns
+        self.mine()
 
     def Mine(self):
         """Mine the complete set of relative high utility patterns.
 
-        The class defines ``Mine`` (with a capital M) and :meth:`startMine`, which do the same, but no ``mine``.
+        Kept for compatibility; it calls :meth:`mine`.
+        """
+        self.mine()
+
+    def mine(self):
+        """Mine the complete set of relative high utility patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame`, :meth:`save` or :meth:`savePatterns`.
         """
 
         self._resetCandidatePatterns()
         ps = psutil.Process(os.getpid())
 
         self.start = time.time()
+        self.Patterns = {}
+        self.rename = {}
+        self.storeAll = {}
+        self.ratio = float(self.ratio)
 
         primary, secondary = self.read_file()
 
@@ -530,6 +524,36 @@ class GPUEFIM(CandidatePatternsMixin):
             newPatterns[newKey] = value
 
         self.Patterns = newPatterns
+        print("Relative High Utility patterns were generated successfully using cuREFIM algorithm")
+
+    def getPatternsAsDataFrame(self):
+        """Return the relative high utility patterns as a data frame, one row per pattern.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern joined by a space), ``Utility`` and ``UtilityRatio``:
+
+            * ``Utility`` (numpy.uint32) -- utility of the pattern
+            * ``UtilityRatio`` (float) -- utility ratio of the pattern
+        """
+        data = [[" ".join(key), value[0], value[1]] for key, value in self.Patterns.items()]
+        return pd.DataFrame(data, columns=['Patterns', 'Utility', 'UtilityRatio'])
+
+    def save(self, outFile, fileFormat="csv"):
+        """Write the relative high utility patterns to a file.
+
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
+        """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
+        self.savePatterns(outFile)
 
     def getPatterns(self):
         """Return the relative high utility patterns found by the last call of :meth:`mine`.
@@ -581,27 +605,18 @@ class GPUEFIM(CandidatePatternsMixin):
 
 
 if __name__ == "__main__":
-
-    inputFile_ = 'Utility_T10I4D100K.csv'
-    minUtil_ = 150000
-    ratio_ = 0.1
-
-    # inputFile = 'EFIM/chainstore.txt'
-    # minUtil = 2500000
-
-    # inputFile = 'EFIM/test.txt'
-    # minUtil = 5
-
-    # inputFile = "EFIM/BMS_utility_spmf.txt"
-    # minUtil = 2030000
-
-    # inputFile = "EFIM/Utility_pumsb.csv"
-    # minUtil = 4500000
-
-    sep_ = "\t"
-    f = GPUEFIM(inputFile_, minUtil_, ratio_, sep_)
-    f.mine()
-    f.savePatterns("output.txt")
-    print("# of patterns: " + str(len(f.getPatterns())))
-    print("Time taken: " + str(f.getRuntime()))
-
+    import sys
+    if len(sys.argv) == 5 or len(sys.argv) == 6:
+        if len(sys.argv) == 6:
+            _ap = GPUEFIM(sys.argv[1], int(sys.argv[3]), sys.argv[4], sys.argv[5])
+        else:
+            _ap = GPUEFIM(sys.argv[1], int(sys.argv[3]), sys.argv[4])
+        _ap.mine()
+        print("Total number of Relative High Utility Patterns:", len(_ap.getPatterns()))
+        _ap.save(sys.argv[2])
+        print("Total Memory in USS:", _ap.getMemoryUSS())
+        print("Total Memory in RSS", _ap.getMemoryRSS())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
+    else:
+        print("Usage: python -m PAMI.relativeHighUtilityPattern.parallel.cuREFIM inputFile outputFile minUtil ratio [sep]")
+        sys.exit(1)

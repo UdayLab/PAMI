@@ -228,17 +228,18 @@ class HDSHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
     >>> from PAMI.highUtilitySpatialPattern.basic.HDSHUIM import HDSHUIM
     >>> miner = HDSHUIM("spatialUtilityDatabase.txt", "neighbours.txt", minUtil=20, sep=" ")
     >>> miner.mine()
+    Spatial High Utility patterns were generated successfully using HDSHUIM algorithm
     >>> for pattern, utility in sorted(miner.getPatterns().items()):
     ...     print(repr(pattern), repr(utility))
     'butter\tbread' '21'
     'milk\tbread' '21'
 
-    :meth:`mine` prints no message, and the utilities are strings. The patterns can also be written to a file, or
-    returned as a data frame, whose second column is named ``Support`` although it holds the utility:
+    The utilities are strings. The patterns can also be written to a file, or
+    returned as a data frame with the columns ``Patterns`` and ``Utility``:
 
     >>> miner.save("spatialHighUtilityPatterns.txt", fileFormat="txt")  # doctest: +SKIP
     >>> list(miner.getPatternsAsDataFrame().columns)
-    ['Patterns', 'Support']
+    ['Patterns', 'Utility']
 
     From a terminal, the program reads ``inputFile`` and ``neighbourFile``, mines them with the integer
     ``minUtil`` and writes the patterns to ``outputFile``; the optional ``sep`` is the separator of the
@@ -340,6 +341,12 @@ class HDSHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
         self._resetCandidatePatterns()
         minUtil = self._minUtil
         self._startTime = _ab._time.time()
+        self._huiCount = 0
+        self._candidates = 0
+        self._mapOfPMU = {}
+        self._mapFMAP = {}
+        self._neighbors = {}
+        self._finalPatterns = {}
         with _dbIO.openDatabase(self._nFile, self._sep) as file1:
             for line in file1:
                 line = line.split("\n")[0]
@@ -453,6 +460,7 @@ class HDSHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
         self._memoryRSS = float()
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
+        print("Spatial High Utility patterns were generated successfully using HDSHUIM algorithm")
 
     def _ExploreSearchTree(self, prefix: List[str], uList: List[_CUList], exNeighbours: set, minUtil: int) -> None:
         """
@@ -673,16 +681,16 @@ class HDSHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Support``:
+            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Utility``:
 
-            * ``Support`` (str) -- utility of the pattern (the column is misnamed)
+            * ``Utility`` (str) -- utility of the pattern
         """
 
         dataFrame = {}
         data = []
         for a, b in self._finalPatterns.items():
             data.append([a.replace('\t', ' '), b])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
+        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Utility'])
         return dataFrame
 
     def getPatterns(self) -> Dict[str, str]:
@@ -761,20 +769,11 @@ if __name__ == "__main__":
         if len(_ab._sys.argv) == 5:  # to consider "\t" as a separator
             _ap = HDSHUIM(_ab._sys.argv[1], _ab._sys.argv[3], int(_ab._sys.argv[4]))
         _ap.mine()
-        _ap.mine()
         print("Total number of Spatial High-Utility Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        for i in [100000, 500000]:
-            _ap = HDSHUIM('/Users/Likhitha/Downloads/mushroom_main_2000.txt',
-                    '/Users/Likhitha/Downloads/mushroom_neighbors_2000.txt', i, ' ')
-            _ap.mine()
-            _ap.mine()
-            print("Total number of Spatial High Utility Patterns:", len(_ap.getPatterns()))
-            print("Total Memory in USS:", _ap.getMemoryUSS())
-            print("Total Memory in RSS", _ap.getMemoryRSS())
-            print("Total ExecutionTime in seconds:", _ap.getRuntime())
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.highUtilitySpatialPattern.basic.HDSHUIM inputFile outputFile neighbourFile minUtil [sep]")
+        _ab._sys.exit(1)
