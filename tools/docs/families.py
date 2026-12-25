@@ -196,6 +196,4 @@ VARIANTS = {
 
 # Modules that cannot be imported, and are therefore left out of the API reference until they are fixed.
 UNIMPORTABLE = {
-    "PAMI.partialPeriodicPattern.cuda.cpucuGPPMiner": "uses abstract._cp (cupy), which the basic abstract module lacks",
-    "PAMI.periodicFrequentPattern.cuda.cuGPFMiner": "uses abstract._cp (cupy), which the basic abstract module lacks",
 }

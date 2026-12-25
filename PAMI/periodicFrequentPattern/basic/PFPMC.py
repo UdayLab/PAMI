@@ -56,7 +56,8 @@ class PFPMC(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         multiplied by the number of transactions, and a str without a decimal point is read as an int.
     maxPer : int, float or str
         Maximum periodicity (maxPer), in the unit of the timestamps. An int is used as it is; a float, or a str with
-        a decimal point, is multiplied by the number of transactions (not by the largest timestamp).
+        a decimal point, is multiplied by the largest timestamp (the time span, since periods are measured in
+        timestamp units).
     sep : str, default='\t'
         Separator of the timestamp and the items in a line of a text file, and of the items of a string in the
         ``Transactions`` column of a data frame. It does not change the output: the keys of :meth:`getPatterns` are
@@ -90,8 +91,8 @@ class PFPMC(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     Two patterns are joined when they share all items but the last. The computation of the periodicity stops as
     soon as a period exceeds maxPer. The value of a pattern in :meth:`getPatterns` is
     ``[support, periodicity, diffset]``, where the diffset is taken with respect to all transactions of the
-    database. The prefix of a key is obtained by splitting on whitespace, so items must not contain spaces. The
-    old docstring gives no publication of PFPMC; the references are the model of periodic-frequent patterns and the
+    database. The prefix of a key is obtained by splitting it on the tab that joins its items, so that items may
+    contain spaces. The old docstring gives no publication of PFPMC; the references are the model of periodic-frequent patterns and the
     diffset technique.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
@@ -212,21 +213,25 @@ class PFPMC(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             return temp
         return period
 
-    def _convert(self, value) -> float:
+    def _convert(self, value, size=None) -> float:
         """
         To convert the given user specified value
 
         :param value: user specified value
         :return: converted value
         """
+        # a count (minSup, minPS) is a proportion of the number of transactions, a time (maxPer, period)
+        # of the largest timestamp: the caller passes that size
+        if size is None:
+            size = self._dbSize
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (self._dbSize * value)
+            value = (size * value)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (self._dbSize * value)
+                value = (size * value)
             else:
                 value = int(value)
         return value
@@ -283,7 +288,7 @@ class PFPMC(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._dbSize = len(Database)
         self._lastTid = self._lno
         self._minSup = self._convert(self._minSupInput)
-        self._maxPer = self._convert(self._maxPerInput)
+        self._maxPer = self._convert(self._maxPerInput, self._lno)
         del Database
         candidates = []
         self._recordCandidates((item,) for item in itemsets)
@@ -303,10 +308,10 @@ class PFPMC(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         new_freqList = []
         for i in range(0, len(candidates)):
             item1 = candidates[i]
-            i1_list = item1.split()
+            i1_list = item1.split("\t")
             for j in range(i + 1, len(candidates)):
                 item2 = candidates[j]
-                i2_list = item2.split()
+                i2_list = item2.split("\t")
                 if i1_list[:-1] == i2_list[:-1]:
                     self._recordCandidate(tuple(i1_list + [i2_list[-1]]))
                     # diff(item1) | diff(item2) is the complement of tids(item1) & tids(item2); joining the
@@ -483,3 +488,5 @@ if __name__ == "__main__":
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.periodicFrequentPattern.basic.PFPMC inputFile outputFile minSup maxPer [sep]")
+        _ab._sys.exit(1)

@@ -55,8 +55,8 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         ``period``. An int is a count; a float, or a str with a decimal point, is multiplied by the number of
         transactions, and a str without a decimal point is read as an int.
     period : int, float or str
-        Maximum inter-arrival time (period) of a periodic occurrence, in the unit of the timestamps. It is converted
-        like the periodic support.
+        Maximum inter-arrival time (period) of a periodic occurrence, in the unit of the timestamps. An int is used
+        as it is; a float, or a str with a decimal point, is multiplied by the largest timestamp.
     sep : str, default='\t'
         Separator of the timestamp and the items in a line of a text file, and of the items of a string in the
         ``Transactions`` column of a data frame. It does not change the output: the keys of :meth:`getPatterns` are
@@ -111,7 +111,7 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
     >>> from PAMI.partialPeriodicPattern.closed.PPPClose import PPPClose
     >>> miner = PPPClose(db, periodicSupport=2, period=2)
     >>> miner.mine()
-    Closed periodic frequent patterns were generated successfully using PPPClose algorithm
+    Closed partial periodic patterns were generated successfully using PPPClose algorithm
     >>> for pattern, value in sorted(miner.getPatterns().items()):
     ...     print(repr(pattern), value)
     'bread\t' 4
@@ -149,21 +149,25 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
     _tidList = {}
     _lno = 0
 
-    def _convert(self, value):
+    def _convert(self, value, size=None):
         """
         To convert the given user specified value
 
         :param value: user specified value
         :return: converted value
         """
+        # a count (minSup, minPS) is a proportion of the number of transactions, a time (maxPer, period)
+        # of the largest timestamp: the caller passes that size
+        if size is None:
+            size = len(self._Database)
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (len(self._Database) * value)
+            value = (size * value)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (len(self._Database) * value)
+                value = (size * value)
             else:
                 value = int(value)
         return value
@@ -173,6 +177,7 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         Storing the complete transactions of the database/input file in a database variable
         """
         self._Database = []
+        self._lno = 0
         if isinstance(self._iFile, (str, _abstract._pd.DataFrame)):
             if isinstance(self._iFile, str) and _validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
@@ -181,7 +186,8 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._sep)]
                     temp = [x for x in temp if x]
-                    self._Database.append(temp)
+                    if temp:
+                        self._Database.append(temp)
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
@@ -189,7 +195,8 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
                             self._lno += 1
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
-                            self._Database.append(temp)
+                            if temp:
+                                self._Database.append(temp)
                 except IOError:
                     print("File Not Found")
                     quit()
@@ -213,7 +220,8 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         """
         if not hasattr(self, '_periodicSupportInput'):
             self._periodicSupportInput, self._periodInput = self._periodicSupport, self._period
-        self._period = self._convert(self._periodInput)
+        # a float period is a fraction of the largest timestamp, since periods are measured in its unit
+        self._period = self._convert(self._periodInput, max((int(line[0]) for line in self._Database if line), default=0))
         self._periodicSupport = self._convert(self._periodicSupportInput)
         self._tidList = {}
         self._rowTS = []
@@ -307,7 +315,7 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         self._memoryRSS = float()
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
-        print("Closed periodic frequent patterns were generated successfully using PPPClose algorithm ")
+        print("Closed partial periodic patterns were generated successfully using PPPClose algorithm ")
 
     def getMemoryUSS(self):
         """Return the unique set size (USS) memory of the process after the last mining run.
@@ -348,7 +356,7 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns`` (str, the key of :meth:`getPatterns` with the tabs replaced by spaces) and ``periodicSupport``:
+            Columns ``Patterns`` (str, the items of the pattern joined by a space) and ``periodicSupport``:
 
             * ``periodicSupport`` (int) -- periodic support of the pattern
         """
@@ -356,7 +364,7 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         dataFrame = {}
         data = []
         for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' '), b])
+            data.append([a.replace('\t', ' ').rstrip(' '), b])
         dataFrame = _abstract._pd.DataFrame(data, columns=['Patterns', 'periodicSupport'])
         return dataFrame
 
@@ -412,4 +420,5 @@ if __name__ == "__main__":
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
-
+        print("Usage: python -m PAMI.partialPeriodicPattern.closed.PPPClose inputFile outputFile periodicSupport period [sep]")
+        _sys.exit(1)

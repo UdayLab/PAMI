@@ -391,7 +391,8 @@ class MaxPFGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         multiplied by the number of transactions, and a str without a decimal point is read as an int.
     maxPer : int, float or str
         Maximum periodicity (maxPer), in the unit of the timestamps. An int is used as it is; a float, or a str with
-        a decimal point, is multiplied by the number of transactions (not by the largest timestamp).
+        a decimal point, is multiplied by the largest timestamp (the time span, since periods are measured in
+        timestamp units).
     sep : str, default='\t'
         Separator of the timestamp and the items in a line of a text file, and of the items of a string in the
         ``Transactions`` column of a data frame. It does not change the output: the keys of :meth:`getPatterns` are
@@ -584,21 +585,25 @@ class MaxPFGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             t1.append(self._rankedUp[_])
         return t1
 
-    def _convert(self, value: Union[int, float, str]) -> Union[int, float]:
+    def _convert(self, value: Union[int, float, str], size=None) -> Union[int, float]:
         """
         To convert the given user specified value
 
         :param value: user specified value
         :return: converted value
         """
+        # a count (minSup, minPS) is a proportion of the number of transactions, a time (maxPer, period)
+        # of the largest timestamp: the caller passes that size
+        if size is None:
+            size = len(self._Database)
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (len(self._Database) * value)
+            value = (size * value)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (len(self._Database) * value)
+                value = (size * value)
             else:
                 value = int(value)
         return value
@@ -620,10 +625,10 @@ class MaxPFGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         if self._minSup is None:
             raise Exception("Please enter the Minimum Support")
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSupInput)
-        self._maxPer = self._convert(self._maxPerInput)
-        # the periodicity of a pattern ends at the last timestamp of the database, not at the number of rows
         self._lno = max((int(tr[0]) for tr in self._Database), default=0)
+        self._minSup = self._convert(self._minSupInput)
+        self._maxPer = self._convert(self._maxPerInput, self._lno)
+        # the periodicity of a pattern ends at the last timestamp of the database, not at the number of rows
         _minSup, _maxPer, _lno = self._minSup, self._maxPer, self._lno
         _generatedItems = self._periodicFrequentOneItem()
         _updatedDatabases = self._updateDatabases(_generatedItems)
@@ -673,10 +678,10 @@ class MaxPFGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         if self._minSup is None:
             raise Exception("Please enter the Minimum Support")
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSupInput)
-        self._maxPer = self._convert(self._maxPerInput)
-        # the periodicity of a pattern ends at the last timestamp of the database, not at the number of rows
         self._lno = max((int(tr[0]) for tr in self._Database), default=0)
+        self._minSup = self._convert(self._minSupInput)
+        self._maxPer = self._convert(self._maxPerInput, self._lno)
+        # the periodicity of a pattern ends at the last timestamp of the database, not at the number of rows
         _minSup, _maxPer, _lno = self._minSup, self._maxPer, self._lno
         _generatedItems = self._periodicFrequentOneItem()
         _updatedDatabases = self._updateDatabases(_generatedItems)
@@ -742,7 +747,8 @@ class MaxPFGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns`` (str, the key of :meth:`getPatterns`) and ``Support``, ``Periodicity``:
+            Columns ``Patterns`` (str, the key of :meth:`getPatterns` without its trailing space) and ``Support``,
+            ``Periodicity``:
 
             * ``Support`` (int) -- number of transactions that contain the pattern
             * ``Periodicity`` (int) -- largest period of the pattern
@@ -751,7 +757,7 @@ class MaxPFGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         dataFrame = {}
         data = []
         for a, b in self._finalPatterns.items():
-            data.append([a, b[0], b[1]])
+            data.append([a.rstrip(' '), b[0], b[1]])
         dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
         return dataFrame
 
@@ -806,12 +812,6 @@ if __name__ == "__main__":
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        for i in [100, 200, 300, 400, 500]:
-            _ap =  MaxPFGrowth('/Users/Likhitha/Downloads/temporal_T10I4D100K.csv', i, 5000, '\t')
-            _ap.mine()
-            print("Total number of Maximal Partial Periodic Patterns:", len(_ap.getPatterns()))
-            _ap.save('/Users/Likhitha/Downloads/output.txt')
-            print("Total Memory in USS:", _ap.getMemoryUSS())
-            print("Total Memory in RSS", _ap.getMemoryRSS())
-            print("Total ExecutionTime in seconds:", _ap.getRuntime())
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.periodicFrequentPattern.maximal.MaxPFGrowth inputFile outputFile minSup maxPer [sep]")
+        _ab._sys.exit(1)

@@ -546,7 +546,8 @@ class PSGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         multiplied by the number of transactions, and a str without a decimal point is read as an int.
     maxPer : int, float or str
         Maximum periodicity (maxPer), in the unit of the timestamps. An int is used as it is; a float, or a str with
-        a decimal point, is multiplied by the number of transactions (not by the largest timestamp).
+        a decimal point, is multiplied by the largest timestamp (the time span, since periods are measured in
+        timestamp units).
     sep : str, default='\t'
         Separator of the timestamp and the items in a line of a text file, and of the items of a string in the
         ``Transactions`` column of a data frame. It does not change the output: the keys of :meth:`getPatterns` are
@@ -580,9 +581,11 @@ class PSGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     The periodic-frequent items are ranked by descending support and every transaction is inserted into the tree,
     whose last node of each path merges the new timestamp into its summaries. When the conditional summaries of
     an item are merged, two intervals whose gap is at most maxPer are fused. If a conditional tree is a single
-    path, all combinations of its items are reported with the support and periodicity of the first item of the
-    path. On some databases the periodicity obtained from the merged summaries is larger than the periodicity
-    given by the definition; compare with :class:`PFPGrowth` when the exact periodicity matters.
+    path, all combinations of its items are reported with the support of the first item of the path. The merged
+    summaries give the exact support, and a pattern passes maxPer on them exactly when it is periodic; however,
+    when intervals of different branches overlap in time, the largest gap kept for the merged interval is only an
+    upper bound of the periodicity. The periodicity of every reported pattern is therefore computed from the
+    timestamps of the transactions that contain it.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
@@ -632,21 +635,25 @@ class PSGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     _rank = {}
     _lno = 0
 
-    def _convert(self, value) -> float:
+    def _convert(self, value, size=None) -> float:
         """
         To convert the given user specified value
 
         :param value: user specified value
         :return: converted value
         """
+        # a count (minSup, minPS) is a proportion of the number of transactions, a time (maxPer, period)
+        # of the largest timestamp: the caller passes that size
+        if size is None:
+            size = len(self._Database)
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (len(self._Database) * value)
+            value = (size * value)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (len(self._Database) * value)
+                value = (size * value)
             else:
                 value = int(value)
         return value
@@ -699,7 +706,7 @@ class PSGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         for key in data:
             data[key][0] = max(data[key][0], self._lno - data[key][1])
         self._minSup = self._convert(self._minSupInput)
-        self._maxPer = self._convert(self._maxPerInput)
+        self._maxPer = self._convert(self._maxPerInput, self._lno)
         _minSup, _maxPer, _lno = self._minSup, self._maxPer, self._lno
         data = {k: [v[2], v[0]] for k, v in data.items() if v[0] <= self._maxPer and v[2] >= self._minSup}
         genList = [k for k, v in sorted(data.items(), key=lambda x: (x[1][0], x[0]), reverse=True)]
@@ -740,31 +747,7 @@ class PSGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         .. deprecated:: 2024.1
             Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
-        self._resetCandidatePatterns()
-        global _minSup, _maxPer, _lno, _pfList
-        self._startTime = _ab._time.time()
-        if self._iFile is None:
-            raise Exception("Please enter the file path or file name:")
-        if self._minSup is None:
-            raise Exception("Please enter the Minimum Support")
-        self._creatingItemSets()
-        OneLengthPeriodicItems, _pfList = self._OneLengthItems()
-        info = {self._rank[k]: v for k, v in OneLengthPeriodicItems.items()}
-        Tree = self._buildTree(info, OneLengthPeriodicItems)
-        patterns = Tree.generatePatterns([])
-        self._finalPatterns = {}
-        for i in patterns:
-            sample = str()
-            for k in i[0]:
-                sample = sample + k + "\t"
-            self._finalPatterns[sample] = i[1]
-        self._endTime = _ab._time.time()
-        self._memoryUSS = float()
-        self._memoryRSS = float()
-        process = _ab._psutil.Process(_ab._os.getpid())
-        self._memoryUSS = process.memory_full_info().uss
-        self._memoryRSS = process.memory_info().rss
-        print("Periodic-Frequent patterns were generated successfully using PS-Growth algorithm ")
+        self.mine()
 
     def mine(self) -> None:
         """Mine the complete set of periodic-frequent patterns from the input database.
@@ -792,12 +775,21 @@ class PSGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         info = {self._rank[k]: v for k, v in OneLengthPeriodicItems.items()}
         Tree = self._buildTree(info, OneLengthPeriodicItems)
         patterns = Tree.generatePatterns([])
+        # The period summaries give the exact support, and a pattern passes maxPer on them exactly when it is
+        # periodic, but the largest gap that they keep for intervals of different branches that overlap in time is
+        # only an upper bound of the periodicity. The periodicity of a reported pattern is therefore computed from
+        # the timestamps of its transactions.
+        rows = {}
+        for row, tr in enumerate(self._Database):
+            for item in tr[1:]:
+                if item in OneLengthPeriodicItems:
+                    rows.setdefault(item, set()).add(row)
         self._finalPatterns = {}
         for i in patterns:
             sample = str()
             for k in i[0]:
                 sample = sample + k + "\t"
-            self._finalPatterns[sample] = i[1]
+            self._finalPatterns[sample] = [i[1][0], self._periodicity(i[0], rows)]
         self._endTime = _ab._time.time()
         self._memoryUSS = float()
         self._memoryRSS = float()
@@ -805,6 +797,19 @@ class PSGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
         print("Periodic-Frequent patterns were generated successfully using PS-Growth algorithm ")
+
+    def _periodicity(self, pattern, rows) -> int:
+        """
+        Periodicity of a pattern, computed from the timestamps of the transactions that contain it
+
+        :param pattern: items of the pattern
+        :param rows: the rows of the database that contain each item
+        :return: the largest period of the pattern
+        """
+        sets = sorted((rows[item] for item in pattern), key=len)
+        common = set.intersection(*sets)
+        stamps = sorted(int(self._Database[row][0]) for row in common)
+        return max(b - a for a, b in zip([0] + stamps, stamps + [self._lno]))
 
     def getMemoryUSS(self) -> float:
         """Return the unique set size (USS) memory of the process after the last mining run.
@@ -845,7 +850,8 @@ class PSGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns`` (str, the key of :meth:`getPatterns`) and ``Support``, ``Periodicity``:
+            Columns ``Patterns`` (str, the key of :meth:`getPatterns` without its trailing tab) and ``Support``,
+            ``Periodicity``:
 
             * ``Support`` (int) -- number of transactions that contain the pattern
             * ``Periodicity`` (int) -- largest period of the pattern
@@ -854,7 +860,7 @@ class PSGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         dataFrame = {}
         data = []
         for a, b in self._finalPatterns.items():
-            data.append([a, b[0], b[1]])
+            data.append([a.rstrip('\t'), b[0], b[1]])
         dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
         return dataFrame
 
@@ -911,3 +917,5 @@ if __name__ == "__main__":
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.periodicFrequentPattern.basic.PSGrowth inputFile outputFile minSup maxPer [sep]")
+        _ab._sys.exit(1)

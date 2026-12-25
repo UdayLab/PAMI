@@ -43,11 +43,14 @@ class gdscuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     iFile : str or os.PathLike
         Parquet file read with ``cudf.read_parquet``: one row per item, whose columns are the 32-bit words of the
         bit vector of the item's timestamps. The items are identified by their row numbers.
-    periodicSupport : int
-        Minimum periodic support (minPS), a count. A float fails, because the size of the database is not known when
-        it is converted.
-    period : int
-        Maximum inter-arrival time (period), in the unit of the timestamps.
+    periodicSupport : int, float or str
+        Minimum periodic support (minPS). An int is a count; a float, or a str with a decimal point, is multiplied
+        by the number of transactions (the number of timestamps at which some item occurs), and a str without a
+        decimal point is read as an int.
+    period : int, float or str
+        Maximum inter-arrival time (period), in the unit of the timestamps. An int is used as it is; a float, or a
+        str with a decimal point, is multiplied by the largest timestamp (the last set bit), and a str without a
+        decimal point is read as an int.
     sep : str, default='\t'
         Not used for reading; the keys of :meth:`getPatterns` are the row numbers joined by a tab.
     timeout : float or None, default=2700
@@ -77,9 +80,9 @@ class gdscuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     (:math:`PS = 4`), milk has 1, 2 and 2 (:math:`PS = 3`), butter has 1 and 3 (:math:`PS = 1`), and {bread, milk} has
     :math:`PS = 3`.
 
-    The largest timestamp is taken as 32 times the number of columns. The class needs an NVIDIA GPU, CuPy and
-    cuDF (``cupy``, ``cudf``); its module cannot be imported without them. :meth:`getPatternsAsDataFrame` raises
-    TypeError, since it expects a list value. The example below was not run on a GPU; it shows the calls only.
+    Bit :math:`31 - t \bmod 32` of word :math:`\lfloor t / 32 \rfloor` of the vector of an item is set if the item
+    occurs at timestamp :math:`t`. The class needs an NVIDIA GPU, CuPy and cuDF (``cupy``, ``cudf``); its module
+    cannot be imported without them. The example below was not run on a GPU; it shows the calls only.
 
     The program was written by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
 
@@ -195,24 +198,41 @@ class gdscuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
 
     ''', 'supportAndPeriod')
 
-    def _convert(self, value):
+    def __init__(self, iFile, periodicSupport, period, sep='\t'):
+        super().__init__(iFile, periodicSupport, period, sep)
+        # the thresholds as the user gave them; mine() converts them anew on every call
+        self._periodicSupportInput = periodicSupport
+        self._periodInput = period
+
+    @staticmethod
+    def _convert(value, base):
         """
-        To convert the given user specified value
+        To convert the given user specified value: an int is a count, a float (or a str with a decimal point) is a
+        proportion of ``base``, and a str without a decimal point is an int.
 
         :param value: user specified value
+        :param base: the quantity of which a proportion is taken
         :return: converted value
         """
-        if type(value) is int:
-            value = int(value)
-        if type(value) is float:
-            value = (self._dbSize * value)
         if type(value) is str:
-            if '.' in value:
-                value = float(value)
-                value = (self._dbSize * value)
-            else:
-                value = int(value)
+            value = float(value) if '.' in value else int(value)
+        if type(value) is float:
+            value = base * value
         return value
+
+    @staticmethod
+    def _transactionsAndLargestTimestamp(words):
+        """
+        The number of transactions and the largest timestamp of a database given as bit vectors.
+
+        :param words: 2-D array of uint32 words, one row per item; bit ``31 - t % 32`` of word ``t // 32`` is set if
+            the item occurs at timestamp ``t``
+        :return: the number of timestamps at which some item occurs, and the largest of them (0 if there is none)
+        """
+        union = _ab._np.bitwise_or.reduce(_ab._np.asarray(words, dtype=_ab._np.uint32).reshape(len(words), -1), axis=0)
+        bits = _ab._np.unpackbits(union.astype('>u4').view(_ab._np.uint8))
+        occupied = _ab._np.flatnonzero(bits)
+        return len(occupied), (int(occupied[-1]) if len(occupied) else 0)
 
     def _creatingOneItemSets(self):
         """
@@ -220,7 +240,12 @@ class gdscuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         """
         df = cudf.read_parquet(self._iFile)
 
-        data = df.to_cupy()
+        data = df.to_cupy().astype(cp.uint32)
+        # minPS is a count or a proportion of the number of transactions; period is in timestamp units, so that a
+        # proportion is one of the largest timestamp
+        numberOfTransactions, largestTimestamp = self._transactionsAndLargestTimestamp(cp.asnumpy(data))
+        self._periodicSupport = self._convert(self._periodicSupportInput, numberOfTransactions)
+        self._period = self._convert(self._periodInput, largestTimestamp)
         data = cp.ravel(data)
 
         keys = cp.array([x for x in range(len(df.index))], dtype = cp.uint32)
@@ -238,7 +263,7 @@ class gdscuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
                                         data, arrSize,
                                         keys, numberOfKeys, 1,
                                         period,
-                                        self._period, maxTS
+                                        _ab._np.uint32(int(self._period)), _ab._np.uint32(maxTS)
                                     )
         )
         period = period.get()
@@ -285,8 +310,6 @@ class gdscuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
 
-        self._period = self._convert(self._period)
-        self._periodicSupport = self._convert(self._periodicSupport)
         self._finalPatterns = {}
         candidates, values = self._creatingOneItemSets()
         # candidates = list(ArraysAndItems.keys())
@@ -329,7 +352,7 @@ class gdscuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
                                       values, self.arraySize,
                                       newKeys, numberOfKeys, keySize,
                                       period,
-                                      self._period, self._maxTS
+                                      _ab._np.uint32(int(self._period)), _ab._np.uint32(self._maxTS)
                                   )
                                   )
 
@@ -358,7 +381,7 @@ class gdscuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         self._memoryUSS = float()
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
-        print("Periodic-Frequent patterns were generated successfully using gPPMiner algorithm ")
+        print("Partial periodic patterns were generated successfully using gdscuGPPMiner algorithm ")
 
 
     def getMemoryUSS(self):
@@ -395,22 +418,20 @@ class gdscuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self):
-        """Return the patterns as a data frame.
-
-        The method reads ``value[0]`` and ``value[1]`` from the int values of :meth:`getPatterns` and
-        therefore raises TypeError as soon as a pattern has been found.
+        """Return the partial periodic patterns as a data frame, one row per pattern.
 
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns``, ``Support`` and ``Periodicity`` (empty if no pattern was found).
+            Columns ``Patterns`` (str, the key of :meth:`getPatterns`) and ``periodicSupport`` (the periodic support
+            of the pattern).
         """
 
         dataframe = {}
         data = []
         for a, b in self._finalPatterns.items():
-            data.append([a, b[0], b[1]])
-        dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
+            data.append([a, b])
+        dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'periodicSupport'])
         return dataframe
 
     def save(self, outFile, fileFormat="csv"):
@@ -427,12 +448,10 @@ class gdscuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            # print(x,y)
-            # print(type(x), type(y))
-            s1 = x.replace(' ', '\t') + ":" + str(y)
-            writer.write("%s \n" % s1)
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self._finalPatterns.items():
+                s1 = x.replace(' ', '\t') + ":" + str(y)
+                writer.write("%s \n" % s1)
 
     def getPatterns(self):
         """Return the partial periodic patterns found by the last call of :meth:`mine`.
@@ -446,7 +465,7 @@ class gdscuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
 
     def printResults(self):
         """Print the number of partial periodic patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Periodic Frequent Patterns:", len(self.getPatterns()))
+        print("Total number of Partial Periodic Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
         print("Total ExecutionTime in s:",  self.getRuntime())
@@ -460,10 +479,11 @@ if __name__ == "__main__":
         if len(_ab._sys.argv) == 5:
             _ap = gdscuGPPMiner(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4])
         _ap.mine()
-        print("Total number of Periodic-Frequent Patterns:", len(_ap.getPatterns()))
+        print("Total number of Partial Periodic Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in s:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.partialPeriodicPattern.cuda.gdscuGPPMiner inputFile outputFile periodicSupport period [sep]")
+        _ab._sys.exit(1)

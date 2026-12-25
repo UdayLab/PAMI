@@ -275,7 +275,8 @@ class PFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         multiplied by the number of transactions, and a str without a decimal point is read as an int.
     maxPer : int, float or str
         Maximum periodicity (maxPer), in the unit of the timestamps. An int is used as it is; a float, or a str with
-        a decimal point, is multiplied by the number of transactions (not by the largest timestamp).
+        a decimal point, is multiplied by the largest timestamp (the time span, since periods are measured in
+        timestamp units).
     sep : str, default='\t'
         Separator of the timestamp and the items in a line of a text file, and of the items of a string in the
         ``Transactions`` column of a data frame. It does not change the output: the keys of :meth:`getPatterns` are
@@ -479,21 +480,25 @@ class PFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             t1 = t1 + self._rankedUp[i] + "\t"
         return t1
 
-    def _convert(self, value) -> Union[int, float]:
+    def _convert(self, value, size=None) -> Union[int, float]:
         """
         To convert the given user specified value
 
         :param value: user specified value
         :return: converted value
         """
+        # a count (minSup, minPS) is a proportion of the number of transactions, a time (maxPer, period)
+        # of the largest timestamp: the caller passes that size
+        if size is None:
+            size = len(self._Database)
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (len(self._Database) * value)
+            value = (size * value)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (len(self._Database) * value)
+                value = (size * value)
             else:
                 value = int(value)
         return value
@@ -521,7 +526,7 @@ class PFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             raise Exception("Please enter the Minimum Support")
         self._creatingItemSets()
         self._minSup = self._convert(self._minSupInput)
-        self._maxPer = self._convert(self._maxPerInput)
+        self._maxPer = self._convert(self._maxPerInput, self._lno)
         _minSup, _maxPer, _lno = self._minSup, self._maxPer, self._lno
         generatedItems, pfList = self._periodicFrequentOneItem()
         updatedTransactions = self._updateTransactions(generatedItems)
@@ -619,7 +624,8 @@ class PFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns`` (str, the key of :meth:`getPatterns`) and ``Support``, ``Periodicity``:
+            Columns ``Patterns`` (str, the key of :meth:`getPatterns` without its trailing tab) and ``Support``,
+            ``Periodicity``:
 
             * ``Support`` (int) -- number of transactions that contain the pattern
             * ``Periodicity`` (int) -- largest period of the pattern
@@ -628,7 +634,7 @@ class PFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         dataframe = {}
         data = []
         for a, b in self._finalPatterns.items():
-            data.append([a, b[0], b[1]])
+            data.append([a.rstrip('\t'), b[0], b[1]])
         dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
         return dataframe
 
@@ -685,3 +691,5 @@ if __name__ == "__main__":
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.periodicFrequentPattern.basic.PFPGrowthPlus inputFile outputFile minSup maxPer [sep]")
+        _ab._sys.exit(1)

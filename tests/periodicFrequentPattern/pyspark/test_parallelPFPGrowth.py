@@ -1,6 +1,8 @@
 """
-Parallel_PPFP (periodic-frequent patterns on Apache Spark) against a brute-force computation and against the
-sequential PFPGrowth. The tests need PySpark and a Java runtime; they are skipped without them.
+parallelPFPGrowth of PAMI.periodicFrequentPattern.pyspark (periodic-frequent patterns on Apache Spark, support
+only) against a brute-force computation and against the sequential PFPGrowth. The tests need PySpark and a Java
+runtime; they are skipped without them. (The class Parallel_PPFP that these tests were written for was replaced by
+parallelPFPGrowth, which reports the support of each pattern but not its periodicity.)
 """
 
 import itertools
@@ -79,54 +81,72 @@ def write(database, path, sep='\t'):
 
 def mined(obj):
     obj.mine()
-    return {frozenset(pattern.split('\t')): [int(values[0]), int(values[1])]
-            for pattern, values in obj.getPatterns().items()}
+    return {frozenset(pattern.split('\t')): int(support) for pattern, support in obj.getPatterns().items()}
 
 
-@pytest.mark.parametrize('minSup,maxPer,groups', [(10, 12, 2), (5, 30, 3), (20, 8, 1), (3, 90, 5), (0.1, 0.2, 4)])
+def supports(patterns):
+    return {pattern: values[0] for pattern, values in patterns.items()}
+
+
+def integerDatabase(database):
+    """The same database with the items a, b, ... written as 1, 2, ... (the miner reads integer items)."""
+    return [(ts, [str(ITEMS.index(item) + 1) for item in items]) for ts, items in database]
+
+
+def named(patterns):
+    return {frozenset(ITEMS[int(item) - 1] for item in pattern): value for pattern, value in patterns.items()}
+
+
+@pytest.mark.parametrize('minSup,maxPer,groups', [(10, 12, 2), (5, 30, 3), (20, 8, 1), (3, 90, 5), (0.1, 0.2, 4),
+                                                  ('0.1', '0.2', 2), ('10', '12', 2)])
 def test_equals_brute_force(spark, tmp_path, minSup, maxPer, groups):
-    from PAMI.periodicFrequentPattern.pyspark.parallelPFPGrowth import Parallel_PPFP
+    from PAMI.periodicFrequentPattern.pyspark.parallelPFPGrowth import parallelPFPGrowth
     database = temporalDatabase()
-    obj = Parallel_PPFP(write(database, tmp_path / 'temporal.txt'), minSup, maxPer, groups)
-    if isinstance(minSup, float):                                # proportions of the number of transactions
-        minSup, maxPer = minSup * len(database), maxPer * len(database)
-    expected = bruteForce(database, minSup, maxPer)
+    obj = parallelPFPGrowth(write(integerDatabase(database), tmp_path / 'temporal.txt'), minSup, maxPer, groups)
+    if isinstance(minSup, str):
+        minSup, maxPer = (float(minSup), float(maxPer)) if '.' in minSup else (int(minSup), int(maxPer))
+    if isinstance(minSup, float):          # proportions of the number of transactions and of the largest timestamp
+        minSup, maxPer = minSup * len(database), maxPer * database[-1][0]
+    expected = supports(bruteForce(database, minSup, maxPer))
     assert len(expected) > len(ITEMS), "the test must have patterns of several items"
-    assert mined(obj) == expected
+    assert named(mined(obj)) == expected
 
 
 def test_equals_sequential_PFPGrowth(spark, tmp_path):
-    from PAMI.periodicFrequentPattern.pyspark.parallelPFPGrowth import Parallel_PPFP
+    from PAMI.periodicFrequentPattern.pyspark.parallelPFPGrowth import parallelPFPGrowth
     from PAMI.periodicFrequentPattern.basic.PFPGrowth import PFPGrowth
-    database = temporalDatabase(seed=13, size=120)
+    database = integerDatabase(temporalDatabase(seed=13, size=120))
     name = write(database, tmp_path / 'temporal.csv', sep=' ')
     for minSup, maxPer in ((8, 20), ('0.05', '0.3')):
-        sequential = mined(PFPGrowth(name, minSup, maxPer, ' '))
-        assert mined(Parallel_PPFP(name, minSup, maxPer, 3, ' ')) == sequential and sequential
+        obj = PFPGrowth(name, minSup, maxPer, ' ')
+        obj.mine()
+        sequential = {frozenset(p.split('\t')): v[0] for p, v in obj.getPatterns().items()}
+        assert mined(parallelPFPGrowth(name, minSup, maxPer, 3, ' ')) == sequential and sequential
 
 
 def test_no_pattern(spark, tmp_path):
-    from PAMI.periodicFrequentPattern.pyspark.parallelPFPGrowth import Parallel_PPFP
-    database = temporalDatabase()
-    obj = Parallel_PPFP(write(database, tmp_path / 'temporal.txt'), 10, 1, 2)
-    assert mined(obj) == {} and len(obj.getPatternsAsDataFrame()) == 0
+    from PAMI.periodicFrequentPattern.pyspark.parallelPFPGrowth import parallelPFPGrowth
+    database = integerDatabase(temporalDatabase())
+    obj = parallelPFPGrowth(write(database, tmp_path / 'temporal.txt'), 10, 1, 2)
+    assert mined(obj) == {}
+    frame = obj.getPatternsAsDataFrame()
+    assert len(frame) == 0 and list(frame.columns) == ['Patterns', 'Support']
 
 
-def test_rdd_input_startMine_and_saving(spark, tmp_path):
-    from PAMI.periodicFrequentPattern.pyspark.parallelPFPGrowth import Parallel_PPFP
+def test_startMine_and_saving(spark, tmp_path):
+    from PAMI.periodicFrequentPattern.pyspark.parallelPFPGrowth import parallelPFPGrowth
     database = temporalDatabase(seed=2)
-    lines = spark.parallelize(['%d\t%s' % (ts, '\t'.join(items)) for ts, items in database] + [''], 3)
-    obj = Parallel_PPFP(lines, 10, 12, 2)
+    obj = parallelPFPGrowth(write(integerDatabase(database), tmp_path / 'temporal.txt'), 10, 12, 2)
     obj.startMine()
-    patterns = {frozenset(pattern.split('\t')): values for pattern, values in obj.getPatterns().items()}
-    assert patterns == bruteForce(database, 10, 12)
+    patterns = named({frozenset(pattern.split('\t')): support for pattern, support in obj.getPatterns().items()})
+    assert patterns == supports(bruteForce(database, 10, 12))
     assert spark.parallelize([1, 2, 3]).count() == 3, "the context that the user started must stay alive"
     obj.save(str(tmp_path / 'patterns.csv'))
     saved = {}
     for line in open(tmp_path / 'patterns.csv'):
-        pattern, support, periodicity = line.strip().rsplit(':', 2)
-        saved[frozenset(pattern.split('\t'))] = [int(support), int(periodicity)]
-    assert saved == patterns
+        pattern, support = line.strip().rsplit(':', 1)
+        saved[frozenset(pattern.split('\t'))] = int(support)
+    assert named(saved) == patterns
     frame = obj.getPatternsAsDataFrame()
-    assert list(frame.columns) == ['Patterns', 'Support', 'Periodicity'] and len(frame) == len(patterns)
+    assert list(frame.columns) == ['Patterns', 'Support'] and len(frame) == len(patterns)
     assert obj.getRuntime() > 0 and obj.getMemoryRSS() > 0

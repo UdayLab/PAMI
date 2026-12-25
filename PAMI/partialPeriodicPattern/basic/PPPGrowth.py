@@ -115,8 +115,8 @@ class PPPGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         ``period``. An int is a count; a float, or a str with a decimal point, is multiplied by the number of
         transactions, and a str without a decimal point is read as an int.
     period : int, float or str
-        Maximum inter-arrival time (period) of a periodic occurrence, in the unit of the timestamps. It is converted
-        like the periodic support.
+        Maximum inter-arrival time (period) of a periodic occurrence, in the unit of the timestamps. An int is used
+        as it is; a float, or a str with a decimal point, is multiplied by the largest timestamp.
     sep : str, default='\t'
         Separator of the timestamp and the items in a line of a text file, and of the items of a string in the
         ``Transactions`` column of a data frame. It does not change the output: the keys of :meth:`getPatterns` are
@@ -220,7 +220,8 @@ class PPPGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._sep)]
                     temp = [x for x in temp if x]
-                    self._Database.append(temp)
+                    if temp:
+                        self._Database.append(temp)
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
@@ -228,28 +229,33 @@ class PPPGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
                             line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
-                            self._Database.append(temp)
+                            if temp:
+                                self._Database.append(temp)
                 except IOError:
                     print("File Not Found")
                     quit()
 
 
-    def _convert(self, value: Union[int, float, str]) -> Union[int, float]:
+    def _convert(self, value: Union[int, float, str], size=None) -> Union[int, float]:
         """
         To convert the given user specified value
 
         :param value: user specified value
         :return: converted value
         """
+        # a count (minSup, minPS) is a proportion of the number of transactions, a time (maxPer, period)
+        # of the largest timestamp: the caller passes that size
+        if size is None:
+            size = len(self._Database)
         if type(value) is int:
             value = int(value)
         # a float is a fraction of the number of transactions (rows), not of the last timestamp
         if type(value) is float:
-            value = (len(self._Database) * value)
+            value = (size * value)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (len(self._Database) * value)
+                value = (size * value)
             else:
                 value = int(value)
         return value
@@ -437,7 +443,7 @@ class PPPGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         if not hasattr(self, '_minPSInput'):
             self._minPSInput, self._periodInput = self._minPS, self._period
         self._minPS = self._convert(self._minPSInput)
-        self._period = self._convert(self._periodInput)
+        self._period = self._convert(self._periodInput, self._maxTS)
         self._finalPatterns = {}
 
         root, itemNodes = self._construct(items, self._Database)
@@ -498,9 +504,9 @@ class PPPGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns`` (str, the key of :meth:`getPatterns`) and ``Periodicity``:
+            Columns ``Patterns`` (str, the key of :meth:`getPatterns`) and ``periodicSupport``:
 
-            * ``Periodicity`` (int) -- periodic support of the pattern
+            * ``periodicSupport`` (int) -- periodic support of the pattern
         """
 
         # dataFrame = {}
@@ -513,7 +519,7 @@ class PPPGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         data = []
         for a, b in self._finalPatterns.items():
             data.append([a, b])
-        dataFrame = pd.DataFrame(data, columns=['Patterns', 'Periodicity'])
+        dataFrame = pd.DataFrame(data, columns=['Patterns', 'periodicSupport'])
         return dataFrame
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:
@@ -568,12 +574,5 @@ if __name__ == "__main__":
         print("Total ExecutionTime in seconds:",  _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
-        for i in [100, 200, 300, 400, 500]:
-            _ap = PPPGrowth('/Users/tarunsreepada/Downloads/Temporal_T10I4D100K.csv', i, 5000, '\t')
-            _ap.mine()
-            print("Total number of Maximal Partial Periodic Patterns:", len(_ap.getPatterns()))
-            _ap.save('/Users/tarunsreepada/Downloads/output.txt')
-            print(_ap.getPatternsAsDataFrame())
-            print("Total Memory in USS:", _ap.getMemoryUSS())
-            print("Total Memory in RSS", _ap.getMemoryRSS())
-            print("Total ExecutionTime in seconds:", _ap.getRuntime())
+        print("Usage: python -m PAMI.partialPeriodicPattern.basic.PPPGrowth inputFile outputFile minPS period [sep]")
+        _sys.exit(1)

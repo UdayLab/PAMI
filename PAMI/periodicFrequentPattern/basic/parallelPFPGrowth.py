@@ -267,7 +267,8 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         multiplied by the number of transactions, and a str without a decimal point is read as an int.
     maxPer : int, float or str
         Maximum periodicity (maxPer), in the unit of the timestamps. An int is used as it is; a float, or a str with
-        a decimal point, is multiplied by the number of transactions (not by the largest timestamp).
+        a decimal point, is multiplied by the largest timestamp (the time span, since periods are measured in
+        timestamp units).
     numWorkers : int, default=1
         Minimum number of partitions of the input (``minPartitions`` of ``textFile``), which bounds the degree of
         parallelism.
@@ -505,21 +506,25 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         """
         return key % nPartitions
 
-    def __convert(self, value):
+    def __convert(self, value, size=None):
         """
         to convert the type of user specified minSup value
 
         :param value: user specified minSup value
+        :param size: the number that a proportion is multiplied by (default: the number of transactions)
         :return: converted type
         """
+        # a float minSup is a proportion of the number of transactions, a float maxPer of the largest timestamp
+        if size is None:
+            size = self._numTrans.value
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (self._numTrans.value * value)
+            value = (size * value)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (self._numTrans.value * value)
+                value = (size * value)
             else:
                 value = int(value)
         return value
@@ -566,7 +571,7 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         # the periodicity of a pattern ends at the last timestamp of the database, not at the number of transactions
         self._maxTS = sc.broadcast(data.map(lambda x: x[0]).max())
         self._minSup = self.__convert(self._minSupInput)
-        self._maxPer = self.__convert(self._maxPerInput)
+        self._maxPer = self.__convert(self._maxPerInput, self._maxTS.value)
         self._perFreqItems = self.getFrequentItems(data)
         freqItemsets = self.getFrequentItemsets(data, self._perFreqItems)
         self._finalPatterns = {}
@@ -690,3 +695,5 @@ if __name__ == "__main__":
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.periodicFrequentPattern.basic.parallelPFPGrowth inputFile outputFile minSup maxPer numWorkers [sep]")
+        _ab._sys.exit(1)

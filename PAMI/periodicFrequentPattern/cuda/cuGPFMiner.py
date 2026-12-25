@@ -1,37 +1,7 @@
-# cuGPFMiner is the fundamental approach to mine the periodic-frequent patterns using GPU.
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#
-#             from PAMI.periodicFrequentPattern.basic import cuGPFMiner as alg
-#
-#             obj = alg.cuGPFMiner("../basic/sampleTDB.txt", "2", "5")
-#
-#             obj.mine()
-#
-#             periodicFrequentPatterns = obj.getPatterns()
-#
-#             print("Total number of Periodic Frequent Patterns:", len(periodicFrequentPatterns))
-#
-#             obj.save("patterns")
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""cuGPFMiner: periodic-frequent pattern mining in temporal databases on a GPU (CuPy).
 
-
+The algorithm is implemented by the class :class:`cuGPFMiner`.
+"""
 
 __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
@@ -53,147 +23,98 @@ __copyright__ = """
 """
 
 
-from PAMI.periodicFrequentPattern.basic import abstract as _ab
+# the cuda abstract module provides _cp (CuPy), which the basic one does not
+from PAMI.periodicFrequentPattern.cuda import abstract as _ab
 import pandas as pd
 from deprecated import deprecated
-
-# import abstract as _ab
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
 
 class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
-    """
-    :Description:   cuGPFMiner is the fundamental approach to mine the periodic-frequent patterns using GPU.
+    r"""Periodic-frequent pattern mining on a GPU with cuGPFMiner (CuPy).
 
-    :Reference:   Sreepada, Tarun, et al. "A Novel GPU-Accelerated Algorithm to Discover Periodic-Frequent Patterns in Temporal Databases."
-                  2022 IEEE International Conference on Big Data (Big Data). IEEE, 2022.
+    cuGPFMiner [1]_ discovers the periodic-frequent patterns of a temporal database with an ECLAT-style level-wise
+    search whose supports and periodicities are computed on an NVIDIA GPU with CuPy. The timestamps of every
+    periodic-frequent item are stored as a bit vector of 32-bit words, and a CUDA kernel computes the support and
+    the periodicity of all candidates of a level in parallel from the bitwise AND of their vectors.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of periodic frequent pattern's
-    :param  oFile: str :
-                   Name of the output file to store complete set of periodic frequent pattern's
-    :param  minSup: str or int or float:
-                   Controls the minimum number of transactions in which every item must appear in a database.
-    :param  maxPer: str:
-                   Controls the maximum number of transactions in which any two items within a pattern can reappear.
+    Parameters
+    ----------
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input temporal database: the name or URL of a file, or a data frame. In a text file every line is a
+        timestamp (a positive int) followed by the items, separated by ``sep``. A data frame has a column ``TS``
+        with the timestamps and a column ``Transactions`` with the items of each transaction, as a list or as a
+        string joined by ``sep``.
+    minSup : int, float or str
+        Minimum support (minSup). An int is a number of transactions; a float, or a str with a decimal point, is
+        multiplied by the number of transactions, and a str without a decimal point is read as an int.
+    maxPer : int, float or str
+        Maximum periodicity (maxPer), in the unit of the timestamps. An int is used as it is; a float, or a str with
+        a decimal point, is multiplied by the largest timestamp, and a str without a decimal point is read as an
+        int.
+    sep : str, default='\t'
+        Separator of the timestamp and the items in a line of a text file, and of the items of a string in the
+        ``Transactions`` column of a data frame. It does not change the output: the keys of :meth:`getPatterns` are
+        the items joined by a tab.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    See Also
+    --------
+    gPFMinerBit : The same search with PyCUDA and 64-bit words.
+    PFECLAT : The same search on the CPU.
 
-    :Attributes:
+    Notes
+    -----
+    Let :math:`I` be a set of items. A temporal database :math:`TDB` is a list of transactions :math:`(ts, Y)`,
+    in which :math:`ts` is a timestamp and :math:`Y \subseteq I`. Let :math:`TS^X = (ts_1, \ldots, ts_m)` be the ordered
+    timestamps of the transactions that contain a pattern :math:`X \subseteq I`. The support of :math:`X` is
+    :math:`sup(X) = m`. The periods of :math:`X` are :math:`ts_1 - ts_{ini}`, :math:`ts_k - ts_{k-1}` for
+    :math:`1 < k \leq m`, and :math:`ts_{fin} - ts_m`, where :math:`ts_{ini} = 0` and :math:`ts_{fin}` is the largest
+    timestamp of :math:`TDB`; the periodicity :math:`per(X)` is the largest period. :math:`X` is a periodic-frequent
+    pattern if :math:`sup(X) \geq minSup` and :math:`per(X) \leq maxPer`. Since the support cannot increase and the
+    periodicity cannot decrease when a pattern is extended, an infrequent or aperiodic pattern is never extended.
 
-        iFile : file
-            Name of the Input file or path of the input file
-        oFile : file
-            Name of the output file or path of the output file
-        minSup: int or float or str
-            The user can specify minSup either in count or proportion of database size.
-            If the program detects the data type of minSup is integer, then it treats minSup is expressed in count.
-            Otherwise, it will be treated as float.
-            Example: minSup=10 will be treated as integer, while minSup=10.0 will be treated as float
-        maxPer: int or float or str
-            The user can specify maxPer either in count or proportion of database size.
-            If the program detects the data type of maxPer is integer, then it treats maxPer is expressed in count.
-            Otherwise, it will be treated as float.
-            Example: maxPer=10 will be treated as integer, while maxPer=10.0 will be treated as float
-        sep : str
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
-            However, the users can override their default separator.
-        memoryUSS : float
-            To store the total amount of USS memory consumed by the program
-        memoryRSS : float
-            To store the total amount of RSS memory consumed by the program
-        startTime:float
-            To record the start time of the mining process
-        endTime:float
-            To record the completion time of the mining process
-        Database : list
-            To store the transactions of a database in list
-        mapSupport : Dictionary
-            To maintain the information of item and their frequency
-        lno : int
-            it represents the total no of transactions
-        tree : class
-            it represents the Tree class
-        itemSetCount : int
-            it represents the total no of patterns
-        finalPatterns : dict
-            it represents to store the patterns
-        tidList : dict
-            stores the timestamps of an item
-        hashing : dict
-            stores the patterns with their support to check for the closed property
+    In the running example (the timestamps 1, 2, 3, 4 and 6), :math:`TS^{butter} = (2, 3, 6)` has the periods 2, 1, 3
+    and 0, so that butter is frequent at minSup = 3 but not periodic at maxPer = 2, whereas bread (periodicity 2), milk
+    (periodicity 2) and {bread, milk} (support 4, periodicity 2) are periodic-frequent.
 
-    :Methods:
+    Bit :math:`31 - t \bmod 32` of word :math:`\lfloor t / 32 \rfloor` of the vector of an item is set if the item
+    occurs at timestamp :math:`t`. Two patterns of a level are joined if they share all items but the last; one CUDA
+    thread computes the support and the periodicity of one candidate, and stops as soon as a period exceeds maxPer.
+    The class needs an NVIDIA GPU and CuPy (``cupy``); its module cannot be imported without it. The example below
+    was not run on a GPU; it shows the calls only. By the definition, the result on the running example with
+    minSup = 3 and maxPer = 2 is {bread} (support 5, periodicity 2), {milk} (4, 2) and {bread, milk} (4, 2).
 
-        mine()
-            Mining process will start from here
-        getPatterns()
-            Complete set of patterns will be retrieved with this function
-        save(oFile)
-            Complete set of periodic-frequent patterns will be loaded in to an output file
-        getPatternsAsDataFrame()
-            Complete set of periodic-frequent patterns will be loaded in to a dataframe
-        getMemoryUSS()
-            Total amount of USS memory consumed by the mining process will be retrieved from this function
-        getMemoryRSS()
-            Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        getRuntime()
-            Total amount of runtime taken by the mining process will be retrieved from this function
+    The program was written by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
 
+    References
+    ----------
+    .. [1] T. Sreepada, R. U. Kiran, Y. Watanobe and K. Goda, "A novel GPU-accelerated algorithm to discover
+       periodic-frequent patterns in temporal databases," in *Proc. IEEE BigData*, 2022, pp. 121-126.
+       https://doi.org/10.1109/BigData55660.2022.10020216
 
-    **Methods to execute code on terminal**
-    -----------------------------------------
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({"TS": [1, 2, 3, 4, 6], "Transactions": [
+    ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
+    ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
+    >>> from PAMI.periodicFrequentPattern.cuda.cuGPFMiner import cuGPFMiner  # doctest: +SKIP
+    >>> miner = cuGPFMiner(db, minSup=3, maxPer=2)  # doctest: +SKIP
+    >>> miner.mine()  # doctest: +SKIP
+    >>> patterns = miner.getPatterns()  # doctest: +SKIP
+
+    From a terminal (arguments in the order that the ``__main__`` block of the module reads them):
+
     .. code-block:: console
 
-
-       Format:
-
-       (.venv) $  python3 PFECLAT.py <inputFile> <outputFile> <minSup>
-
-       Example usage:
-
-       (.venv) $ python3 PFECLAT.py sampleDB.txt patterns.txt 10.0
-
-
-               .. note:: minSup will be considered in percentage of database transactions
-
-    **Importing this algorithm into a python program**
-    -----------------------------------------------------
-    .. code-block:: python
-
-                from PAMI.periodicFrequentPattern.basic import cuGPFMiner as alg
-
-                obj = alg.cuGPFMiner("../basic/sampleTDB.txt", "2", "5")
-
-                obj.mine()
-
-                periodicFrequentPatterns = obj.getPatterns()
-
-                print("Total number of Periodic Frequent Patterns:", len(periodicFrequentPatterns))
-
-                obj.save("patterns")
-
-                Df = obj.getPatternsAsDataFrame()
-
-                memUSS = obj.getMemoryUSS()
-
-                print("Total Memory in USS:", memUSS)
-
-                memRSS = obj.getMemoryRSS()
-
-                print("Total Memory in RSS", memRSS)
-
-                run = obj.getRuntime()
-
-                print("Total ExecutionTime in seconds:", run)
-
-    **Credits:**
-    ---------------
-            The complete program was written by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
-
+       $ python -m PAMI.periodicFrequentPattern.cuda.cuGPFMiner inputFile outputFile minSup maxPer [sep]
     """
     
     _iFile = " "
@@ -231,8 +152,8 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         uint32_t supportCount = 0;
         uint32_t periodCount = 0;
         uint32_t traversed = 0;
-
         uint32_t bitRepr[32];
+        // bit 0 of the first word stands for timestamp 0, so that the first period is counted from ts_ini = 0
         uint32_t bitRepIndex = 0;
 
 
@@ -261,7 +182,7 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
 
             for (uint32_t j = 0; j < 32; j++)
             {
-                periodCount++;
+                if (traversed > 0) periodCount++;
                 traversed++;
                 if (periodCount > maxPeriod)
                 {
@@ -288,23 +209,26 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     
     ''', 'supportAndPeriod')
 
-    def _convert(self, value):
+    def __init__(self, iFile, minSup, maxPer, sep='\t'):
+        super().__init__(iFile, minSup, maxPer, sep)
+        # the thresholds as the user gave them; mine() converts them anew on every call
+        self._minSupInput = minSup
+        self._maxPerInput = maxPer
+
+    @staticmethod
+    def _convert(value, base):
         """
-        To convert the given user specified value
+        To convert the given user specified value: an int is a count, a float (or a str with a decimal point) is a
+        proportion of ``base``, and a str without a decimal point is an int.
 
         :param value: user specified value
+        :param base: the quantity of which a proportion is taken
         :return: converted value
         """
-        if type(value) is int:
-            value = int(value)
-        if type(value) is float:
-            value = (self._dbSize * value)
         if type(value) is str:
-            if '.' in value:
-                value = float(value)
-                value = (self._dbSize * value)
-            else:
-                value = int(value)
+            value = float(value) if '.' in value else int(value)
+        if type(value) is float:
+            value = base * value
         return value
 
     def _creatingOneItemSets(self):
@@ -323,8 +247,9 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             if 'Transactions' in i:
                 data = self._iFile['Transactions'].tolist()
             for i in range(len(data)):
-                tr = [ts[i][0]]
-                tr = tr + data[i]
+                # a timestamp is an int; the items are a list or a string joined by sep
+                items = data[i].split(self._sep) if isinstance(data[i], str) else list(data[i])
+                tr = [ts[i]] + [x for x in items if x]
                 Database.append(tr)
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
@@ -334,7 +259,8 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._sep)]
                     temp = [x for x in temp if x]
-                    Database.append(temp)
+                    if temp:
+                        Database.append(temp)
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
@@ -342,7 +268,8 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                             line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
-                            Database.append(temp)
+                            if temp:
+                                Database.append(temp)
                 except IOError:
                     print("File Not Found")
                     quit()
@@ -361,10 +288,14 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                 maxTID = max(maxTID, tid)
         
         self._maxTS = maxTID
-
+        # minSup is a count or a proportion of the number of transactions; maxPer is in timestamp units, so that a
+        # proportion is one of the largest timestamp
+        self._minSup = self._convert(self._minSupInput, len(Database))
+        self._maxPer = self._convert(self._maxPerInput, maxTID)
         newArraysAndItems = {}
-
-        arraySize = maxTID // 32 + 1 if maxTID % 32 != 0 else maxTID // 32
+        # bit t stands for timestamp t, so that timestamp maxTID needs the word maxTID // 32 also when it is a
+        # multiple of 32
+        arraySize = maxTID // 32 + 1
         self.arraySize = arraySize
 
         self._rename = {}
@@ -380,7 +311,7 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                 nv = _ab._cp.array(nv, dtype=_ab._np.uint32)
                 nv = _ab._cp.sort(nv)
                 differences = _ab._cp.diff(nv)
-                maxDiff = _ab._cp.max(differences)
+                maxDiff = int(_ab._cp.max(differences))
                 if maxDiff <= self._maxPer:
                     # print(k, len(v), v, nv, differences, maxDiff)
                     self._finalPatterns["\t".join(k)] = [len(v), maxDiff]
@@ -400,14 +331,25 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
 
     @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self):
-        """
-        Mining process will start from here
+        """Mine the complete set of periodic-frequent patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self.mine()
 
     def mine(self):
-            """
-            Mining process will start from here
+            """Mine the complete set of periodic-frequent patterns from the input database.
+
+            The results replace those of any earlier call and are read with :meth:`getPatterns`,
+            :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+            Raises
+            ------
+            TimeoutError
+                If mining runs longer than ``timeout`` seconds.
+            MemoryError
+                If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
             """
 
             self._resetCandidatePatterns()
@@ -454,7 +396,7 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                                           values, self.arraySize,
                                           newKeys, numberOfKeys, keySize,
                                           support, period,
-                                          self._maxPer, self._maxTS
+                                          _ab._np.uint32(int(self._maxPer)), _ab._np.uint32(self._maxTS)
                                       )
                                       )
 
@@ -490,37 +432,48 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     Mine = mine
 
     def getMemoryUSS(self):
-        """Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self):
-        """Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self._memoryRSS
 
     def getRuntime(self):
-        """Calculating the total amount of runtime taken by the mining process
+        """Return the wall-clock time of the last mining run.
 
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self):
-        """Storing final periodic-frequent patterns in a dataframe
+        """Return the periodic-frequent patterns as a data frame, one row per pattern.
 
-        :return: returning periodic-frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (str, the key of :meth:`getPatterns`) and ``Support``, ``Periodicity``:
+
+            * ``Support`` (int) -- number of transactions that contain the pattern
+            * ``Periodicity`` (int) -- largest period of the pattern
         """
 
         dataframe = {}
@@ -531,36 +484,36 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         return dataframe
 
     def save(self, outFile, fileFormat="csv"):
-        """Complete set of periodic-frequent patterns will be loaded in to an output file
+        """Write the periodic-frequent patterns to a file.
 
-        :param outFile: name of the output file
-        :type outFile: csv file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            # print(x,y)
-            # print(type(x), type(y))
-            s1 = x.replace(' ', '\t') + ":" + str(y[0]) + ":" + str(y[1])
-            writer.write("%s \n" % s1)
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self._finalPatterns.items():
+                s1 = x.replace(' ', '\t') + ":" + str(y[0]) + ":" + str(y[1])
+                writer.write("%s \n" % s1)
 
     def getPatterns(self):
-        """ Function to send the set of periodic-frequent patterns after completion of the mining process
+        """Return the periodic-frequent patterns found by the last call of :meth:`mine`.
 
-        :return: returning periodic-frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern joined by a tab) to the list ``[support, periodicity]`` of the pattern (numpy integers).
         """
         return self._finalPatterns
 
     def printResults(self):
-        """
-        This function is used to print the results
-        """
+        """Print the number of periodic-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Periodic Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
@@ -581,16 +534,5 @@ if __name__ == "__main__":
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
-
-
-    _ap = cuGPFMiner("/home/tarun/Temporal_T10I4D100K.csv", 50, 10000, "\t")
-    # _ap = cuGPFMiner("/home/tarun/PAMI/PAMI/periodicFrequentPattern/cuda/test.txt", 1, 10, " ")
-
-    _ap.mine()
-    print("Total number of Periodic-Frequent Patterns:", len(_ap.getPatterns()))
-    _ap.save("tarun.txt")
-    print("Total Memory in USS:", _ap.getMemoryUSS())
-    print("Total Memory in RSS", _ap.getMemoryRSS())
-    print("Total ExecutionTime in seconds:", _ap.getRuntime())
-
+        print("Usage: python -m PAMI.periodicFrequentPattern.cuda.cuGPFMiner inputFile outputFile minSup maxPer [sep]")
+        _ab._sys.exit(1)

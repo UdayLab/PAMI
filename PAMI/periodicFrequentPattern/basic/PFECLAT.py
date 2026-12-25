@@ -55,7 +55,8 @@ class PFECLAT(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         multiplied by the number of transactions, and a str without a decimal point is read as an int.
     maxPer : int, float or str
         Maximum periodicity (maxPer), in the unit of the timestamps. An int is used as it is; a float, or a str with
-        a decimal point, is multiplied by the number of transactions (not by the largest timestamp).
+        a decimal point, is multiplied by the largest timestamp (the time span, since periods are measured in
+        timestamp units).
     sep : str, default='\t'
         Separator of the timestamp and the items in a line of a text file, and of the items of a string in the
         ``Transactions`` column of a data frame. It does not change the output: the keys of :meth:`getPatterns` are
@@ -142,7 +143,7 @@ class PFECLAT(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     _memoryUSS = float()
     _memoryRSS = float()
 
-    def _convert(self, value) -> float:
+    def _convert(self, value, size=None) -> float:
         """
         To convert the given user specified value
 
@@ -151,14 +152,18 @@ class PFECLAT(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         :return: converted value
         :rtype: int or float
         """
+        # a count (minSup, minPS) is a proportion of the number of transactions, a time (maxPer, period)
+        # of the largest timestamp: the caller passes that size
+        if size is None:
+            size = self._dbSize
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (self._dbSize * value)
+            value = (size * value)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (self._dbSize * value)
+                value = (size * value)
             else:
                 value = int(value)
         return value
@@ -260,11 +265,11 @@ class PFECLAT(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                     items[tuple([item])] = set()
                 items[tuple([item])].add(row)
 
-        # float thresholds are fractions of the number of transactions
+        # a float minSup is a fraction of the number of transactions, a float maxPer of the largest timestamp
         self._dbSize = len(self._Database)
 
         self._minSup = self._convert(self._minSupInput)
-        self._maxPer = self._convert(self._maxPerInput)
+        self._maxPer = self._convert(self._maxPerInput, maxTS)
         minSup = self._minSup
         maxPer = self._maxPer
 
@@ -415,7 +420,6 @@ if __name__ == "__main__":
         if len(_ab._sys.argv) == 5:
             _ap = PFECLAT(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4])
         _ap.mine()
-        _ap.mine()
         print("Total number of Periodic-Frequent Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
@@ -423,5 +427,5 @@ if __name__ == "__main__":
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
-
-    
+        print("Usage: python -m PAMI.periodicFrequentPattern.basic.PFECLAT inputFile outputFile minSup maxPer [sep]")
+        _ab._sys.exit(1)
