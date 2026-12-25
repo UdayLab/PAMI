@@ -394,7 +394,7 @@ class TSPIN(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
     ['milk', 'bread'] 4 1
 
     The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns``,
-    ``Support`` and ``Periodicity`` (the largest lability):
+    ``Support`` and ``Lability`` (the largest lability):
 
     >>> miner.save("topKStablePeriodicPatterns.txt")  # doctest: +SKIP
     >>> miner.getPatternsAsDataFrame().shape
@@ -595,7 +595,8 @@ class TSPIN(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
             self._inputs = (self._maxLa, self._maxPer, self._k)
         self._maxLa = self._convert(self._inputs[0])
         self._maxPer = self._convert(self._inputs[1])
-        self._k = self._convert(self._inputs[2])
+        # k is a number of patterns: a float (a proportion of the database size) is rounded down to an int
+        self._k = int(self._convert(self._inputs[2]))
         _maxLa, _maxPer, _k, _lno = self._maxLa, self._maxPer, self._k, len(self._Database)
         generatedItems, pfList = self._periodicFrequentOneItem()
         # every stable item is a pattern, so the k-th highest support of the items is a lower bound of the support
@@ -664,17 +665,18 @@ class TSPIN(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern each followed by a space) and ``Support``, ``Periodicity``:
+            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Support``, ``Lability``:
 
             * ``Support`` (int) -- number of transactions that contain the pattern
-            * ``Periodicity`` (int) -- largest lability of the pattern (despite the column name)
+            * ``Lability`` (int) -- largest lability of the pattern
         """
 
         dataFrame = {}
         data = []
         for a, b in self._finalPatterns.items():
-            data.append([a, b[0], b[1]])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
+            # the key is a str whose items are each followed by a space: drop the trailing space
+            data.append([a.rstrip(' '), b[0], b[1]])
+        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Lability'])
         return dataFrame
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:
@@ -716,35 +718,14 @@ class TSPIN(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
 
 
 if __name__ == "__main__":
-    _ap = str()
-    if len(_ab._sys.argv) == 6 or len(_ab._sys.argv) == 7:
-        if len(_ab._sys.argv) == 7:
-            _ap = TSPIN(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4], _ab._sys.argv[5], _ab._sys.argv[6])
-        if len(_ab._sys.argv) == 6:
-            _ap = TSPIN(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4], _ab._sys.argv[5])
+    if len(_ab._sys.argv) in (6, 7):
+        _ap = TSPIN(_ab._sys.argv[1], *_ab._sys.argv[3:])
         _ap.mine()
-        _Patterns = _ap.getPatterns()
-        print("Total number of Patterns:", len(_Patterns))
+        print("Total number of Top-K Stable Periodic Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
-        _memUSS = _ap.getMemoryUSS()
-        print("Total Memory in USS:", _memUSS)
-        _memRSS = _ap.getMemoryRSS()
-        print("Total Memory in RSS", _memRSS)
-        _run = _ap.getRuntime()
-        print("Total ExecutionTime in seconds:", _run)
+        print("Total Memory in USS:", _ap.getMemoryUSS())
+        print("Total Memory in RSS", _ap.getMemoryRSS())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        _ap = TSPIN('/Users/Likhitha/Downloads/SPP_sample.txt', 5, 1, 1, ' ')
-        _ap.mine()
-        print(len(_ap._Database))
-        _Patterns = _ap.getPatterns()
-        for x, y in _Patterns.items():
-            print(x, y)
-        print("Total number of Patterns:", len(_Patterns))
-        _ap.save('/Users/Likhitha/Downloads/output.txt')
-        _memUSS = _ap.getMemoryUSS()
-        print("Total Memory in USS:", _memUSS)
-        _memRSS = _ap.getMemoryRSS()
-        print("Total Memory in RSS", _memRSS)
-        _run = _ap.getRuntime()
-        print("Total ExecutionTime in seconds:", _run)
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.stablePeriodicFrequentPattern.topK.TSPIN inputFile outputFile maxPer maxLa k [sep]")
+        _ab._sys.exit(1)

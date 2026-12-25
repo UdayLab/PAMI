@@ -48,16 +48,18 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
   Parameters
   ----------
   iFile : str or pandas.DataFrame
-      Input temporal database: the name or URL of a file, or a data frame with the columns ``timeStamps`` and
-      ``Transactions``. In a text file every line is one transaction, ``timestamp<sep>item<sep>item...``, with a
+      Input temporal database: the name or URL of a file, or a data frame with the columns ``TS`` (the old name
+      ``timeStamps`` is accepted) and ``Transactions``. In a text file every line is one transaction, ``timestamp<sep>item<sep>item...``, with a
       non-negative integer timestamp. Since the items are stored by timestamp in bit vectors, transactions that
       share a timestamp are merged. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx) is
       detected from its extension; any other extension is read as text.
-  minSup : int or str
-      Minimum support (minSup), a number of transactions. A str without a decimal point is read as an int. A float
-      is meant to be a proportion of the largest timestamp, but its conversion fails (see Notes).
-  maxPer : int or str
-      Maximum period (maxPer), in units of the timestamps; the same conversion as minSup applies.
+  minSup : int, float or str
+      Minimum support (minSup), a number of transactions. An int is used as it is, and a float is multiplied by the
+      number of transactions (lines) of the database. A str is read as a float if it contains a decimal point and
+      as an int otherwise.
+  maxPer : int, float or str
+      Maximum period (maxPer), in units of the timestamps; the same conversion as minSup applies (a float is
+      multiplied by the number of transactions, not by the largest timestamp).
   minPR : float or str
       Minimum periodic-ratio (minPR), in [0, 1]; it is converted with ``float``.
   sep : str, default='\t'
@@ -96,15 +98,11 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
   6, whose periods are 2, 1, 3 and 0; with maxPer = 2 three of the four periods are interesting, so that
   :math:`PR(butter) = 3/4 = 0.75`.
 
-  The program needs an NVIDIA GPU with CUDA and the package ``cupy``. The entry point is :meth:`Mine`: the class
-  has no method ``mine``, so that :meth:`startMine` and the command line, which call ``mine()``, raise an
-  AttributeError. The thresholds are converted before the database is read, so that a float threshold raises an
-  AttributeError; give them as int (or str without a decimal point). For items, the number of interesting periods
-  is computed from the gaps between consecutive timestamps only, without the first and the last period, whereas
-  the kernel counts both for longer patterns. The keys of :meth:`getPatterns` are tab-joined str, which
-  :meth:`getPatternsAsDataFrame` and :meth:`save` treat as sequences of items, so that they split a pattern into
-  its characters; :meth:`getMemoryUSS` and :meth:`getMemoryRSS` return 0.0 since the memory is stored in other
-  attributes.
+  The program needs an NVIDIA GPU with CUDA and the package ``cupy``. Since the ts-lists are bit vectors, the
+  transactions that share a timestamp are merged, so that the support counts timestamps rather than lines; with
+  distinct timestamps the result equals that of :class:`GPFgrowth`. The periods of items and of longer patterns
+  include the first period (from 0) and the last period (to the largest timestamp). ``Mine`` is an alias of
+  :meth:`mine`.
 
   References
   ----------
@@ -119,11 +117,18 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
   ...     "5\tbread\tmilk\tjam\n6\tbread\tbutter\tmilk\n")
   >>> from PAMI.partialPeriodicFrequentPattern.cuda.cuGPPMiner import cuGPPMiner  # doctest: +SKIP
   >>> miner = cuGPPMiner("temporalDB.txt", minSup=3, maxPer=2, minPR=0.75)  # doctest: +SKIP
-  >>> miner.Mine()  # doctest: +SKIP
+  >>> miner.mine()  # doctest: +SKIP
+  Partial periodic-frequent patterns were generated successfully using the gPPMiner algorithm
   >>> for pattern, (support, ratio) in sorted(miner.getPatterns().items()):  # doctest: +SKIP
-  ...     print(pattern.split("\t"), int(support), ratio)
+  ...     print(pattern.split("\t"), support, ratio)
+  ['bread'] 5 1.0
+  ['bread', 'butter'] 3 0.75
+  ['bread', 'milk'] 4 0.8
+  ['butter'] 3 0.75
+  ['milk'] 4 0.8
 
-  From a terminal the module calls ``mine()``, which does not exist (see Notes):
+  From a terminal, the program reads ``inputFile``, mines it with ``minSup``, ``maxPer`` and ``minPR`` and writes
+  the patterns to ``outputFile``; the optional ``sep`` is the separator of a line:
 
   .. code-block:: console
 
@@ -200,7 +205,11 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
 
             for (uint32_t j = 0; j < 32; j++)
             {
-                periodCount++;
+                // bit j of word i is timestamp 32 * i + j; the first period starts at timestamp 0
+                if (traversed > 0)
+                {
+                  periodCount++;
+                }
                 traversed++;
                 if (bitRepr[j] == 1)
                 {
@@ -287,23 +296,17 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
       Returns
       -------
       pandas.DataFrame
-          Columns ``Patterns`` (the characters of the pattern key separated by spaces, see the class Notes) and ``Support``, ``Periodicity``:
+          Columns ``Patterns`` (the items of the pattern joined by a tab) and ``Support``, ``Periodic Ratio``:
 
-          * ``Support`` (int) -- number of transactions that contain the pattern
-          * ``Periodicity`` (float) -- periodic-ratio of the pattern (despite the column name)
+          * ``Support`` (int) -- number of timestamps that contain the pattern
+          * ``Periodic Ratio`` (float) -- periodic-ratio of the pattern
       """
 
       dataframe = {}
       data = []
       for a, b in self._partialPeriodicPatterns__finalPatterns.items():
-          if len(a) == 1:
-              pattern = f'{a[0]}'
-          else:
-              pattern = f'{a[0]}'
-              for item in a[1:]:
-                  pattern = pattern + f' {item}'
-          data.append([pattern, b[0], b[1]])
-      dataframe = pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
+          data.append([a, b[0], b[1]])
+      dataframe = pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodic Ratio'])
       return dataframe
 
   def save(self, outFile, fileFormat="csv"):
@@ -320,17 +323,9 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
           _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
           return
       self._partialPeriodicPatterns__oFile = outFile
-      writer = open(self._partialPeriodicPatterns__oFile, 'w+')
-      for x, y in self._partialPeriodicPatterns__finalPatterns.items():
-          if len(x) == 1:
-              writer.write(f'{x[0]}:{y[0]}:{y[1]}\n')
-          else:
-              writer.write(f'{x[0]}')
-              for item in x[1:]:
-                  writer.write(f'\t{item}')
-              writer.write(f':{y[0]}:{y[1]}\n')
-          # s1 = str(x) + ":" + str(y)
-          # writer.write("%s \n" % s1)
+      with open(self._partialPeriodicPatterns__oFile, 'w') as writer:
+          for x, y in self._partialPeriodicPatterns__finalPatterns.items():
+              writer.write(f'{x}:{y[0]}:{y[1]}\n')
 
   def getPatterns(self):
       """Return the partial periodic-frequent patterns found by the last call of :meth:`mine`.
@@ -338,7 +333,7 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
       Returns
       -------
       dict
-          Maps each pattern (str, the items of the pattern joined by a tab) to the list ``[support, periodic-ratio]`` of the pattern (the support of a longer pattern is a numpy.uint32) (list).
+          Maps each pattern (str, the items of the pattern joined by a tab) to the list ``[support, periodic-ratio]`` of the pattern (list of int and float).
       """
       return self._partialPeriodicPatterns__finalPatterns
 
@@ -354,22 +349,20 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         Storing the complete transactions of the database/input file in a database variable
         """
         self.__Database = []
+        self.__lno = 0
         if isinstance(self._partialPeriodicPatterns__iFile, pd.DataFrame):
-            timeStamp, data = [], []
-            if self._partialPeriodicPatterns__iFile.empty:
-                print("its empty..")
-            i = self._partialPeriodicPatterns__iFile.columns.values.tolist()
-            if 'ts' or 'TS' in i:
-                timeStamp = self._partialPeriodicPatterns__iFile['timeStamps'].tolist()
-            if 'Transactions' in i:
-                data = self._partialPeriodicPatterns__iFile['Transactions'].tolist()
-            if 'Patterns' in i:
-                data = self._partialPeriodicPatterns__iFile['Patterns'].tolist()
-            for i in range(len(data)):
-                tr = [timeStamp[i]]
-                tr.append(data[i])
-                self.__Database.append(tr)
-            self.__lno = len(self.__Database)
+            # a frame is read like a file; the old column name timeStamps is accepted for TS
+            frame = self._partialPeriodicPatterns__iFile
+            if 'timeStamps' in frame.columns and 'TS' not in frame.columns:
+                frame = frame.rename(columns={'timeStamps': 'TS'})
+            if 'Patterns' in frame.columns and 'Transactions' not in frame.columns:
+                frame = frame.rename(columns={'Patterns': 'Transactions'})
+            with _dbIO.openDatabase(frame, self._partialPeriodicPatterns__sep) as f:
+                for line in f:
+                    self.__lno += 1
+                    temp = [i.rstrip() for i in line.split(self._partialPeriodicPatterns__sep)]
+                    temp = [x for x in temp if x]
+                    self.__Database.append(temp)
 
         if isinstance(self._partialPeriodicPatterns__iFile, str):
             if validators.url(self._partialPeriodicPatterns__iFile):
@@ -392,6 +385,12 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
                     print("File Not Found")
                     quit()
 
+        # a float threshold is a proportion of the number of transactions (lines), as in GPFgrowth
+        self._dbSize = len(self.__Database)
+        self._partialPeriodicPatterns__minSup = self.__convert(self._minSupInput)
+        self._partialPeriodicPatterns__maxPer = self.__convert(self._maxPerInput)
+        self._partialPeriodicPatterns__minPR = float(self._minPRInput)
+
         ArraysAndItems = {}
 
         maxTID = 0
@@ -409,11 +408,11 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         ArraysAndItems = dict(sorted(ArraysAndItems.items(), key = lambda item: len(item[1]), reverse = True))
 
         self._maxTS = maxTID
-        self._dbSize = maxTID
 
         newArraysAndItems = {}
 
-        arraySize = maxTID // 32 + 1 if maxTID % 32 != 0 else maxTID // 32
+        # bits 0 .. maxTID are needed, so that a multiple of 32 needs one more word
+        arraySize = maxTID // 32 + 1
         self.arraySize = arraySize
 
         self._rename = {}
@@ -421,13 +420,14 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
 
         self._recordCandidates(ArraysAndItems)
         for k,v in ArraysAndItems.items():
+          # transactions that share a timestamp are merged in the bit vectors, so that an item is counted once per
+          # timestamp, as the kernel counts longer patterns
+          v = sorted(set(v))
           if len(v) >= self._partialPeriodicPatterns__minSup:
-            nv = v.copy()
-            nv = cp.array(nv, dtype=np.uint32)
-            nv = cp.sort(nv)
+            # the periods run from 0 to the first timestamp and from the last one to the largest timestamp
+            nv = cp.array([0] + v + [maxTID], dtype=np.int64)
             differences = cp.diff(nv)
-            # maxDiff = cp.max(differences)
-            perSup = cp.count_nonzero(differences <= self._partialPeriodicPatterns__maxPer).get()
+            perSup = int(cp.count_nonzero(differences <= self._partialPeriodicPatterns__maxPer).get())
             bitRep = np.zeros(arraySize, dtype=np.uint32)
             for i in range(len(v)):
                 bitRep[v[i] // 32] |= 1 << 31 - (v[i] % 32)
@@ -458,11 +458,11 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
     self._resetCandidatePatterns()
     self.mine()
 
-  def Mine(self):
+  def mine(self):
     """Mine the partial periodic-frequent patterns from the input database on the GPU.
 
-    This is the entry point of the class (there is no ``mine``). Each level of candidates is evaluated by one
-    call of the CUDA kernel, and the number of candidates of each level is printed.
+    Each level of candidates is evaluated by one call of the CUDA kernel. The results replace those of any earlier
+    call. ``Mine`` is kept as an alias of this method.
 
     Raises
     ------
@@ -475,9 +475,11 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
     self.__path = self._partialPeriodicPatterns__iFile
     self._partialPeriodicPatterns__startTime = time.time()
     self._partialPeriodicPatterns__finalPatterns = {}
-    self._partialPeriodicPatterns__maxPer = self.__convert(self._partialPeriodicPatterns__maxPer)
-    self._partialPeriodicPatterns__minSup = self.__convert(self._partialPeriodicPatterns__minSup)
-    self._partialPeriodicPatterns__minPR = float(self._partialPeriodicPatterns__minPR)
+    # convert from the user's inputs, so that a second mine() gives the same result
+    if not hasattr(self, '_minSupInput'):
+        self._minSupInput = self._partialPeriodicPatterns__minSup
+        self._maxPerInput = self._partialPeriodicPatterns__maxPer
+        self._minPRInput = self._partialPeriodicPatterns__minPR
 
     ArraysAndItems = self.__creatingItemSets()
 
@@ -490,7 +492,6 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
     values = cp.array(values)
 
     while len(candidates) > 0:
-      print("Number of Candidates:", len(candidates))
       newKeys = []
       for i in range(len(candidates)):
           for j in range(i+1, len(candidates)):
@@ -516,12 +517,13 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
       period = cp.zeros(numberOfKeys, dtype=cp.uint32)
       support = cp.zeros(numberOfKeys, dtype=cp.uint32)
 
+      # the scalar parameters of the kernel are uint32_t, whereas cupy passes a Python int as a 64-bit integer
       self.supportAndPeriod((numberOfKeys//32 + 1,), (32,),
                               (
-                                  values, self.arraySize,
-                                  newKeys, numberOfKeys, keySize,
+                                  values, np.uint32(self.arraySize),
+                                  newKeys, np.uint32(numberOfKeys), np.uint32(keySize),
                                   period, support,
-                                  self._partialPeriodicPatterns__maxPer, self._maxTS
+                                  np.uint32(int(self._partialPeriodicPatterns__maxPer)), np.uint32(self._maxTS)
                               )
       )
 
@@ -534,13 +536,13 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
 
       newCandidates = []
       for i in range(len(newKeys)):
-        ratio = (period[i])/(support[i] + 1)
+        ratio = int(period[i]) / (int(support[i]) + 1)
+        # a pattern must reach minSup as well as minPR
         if support[i] >= self._partialPeriodicPatterns__minSup:
           newCandidates.append(list(newKeys[i]))
-        if ratio >= self._partialPeriodicPatterns__minPR:
-          rename = "\t".join([self._rename[j] for j in newKeys[i]])
-          # print(rename, ":", period[i]/support[i], support[i], period[i])
-          self._partialPeriodicPatterns__finalPatterns[rename] = [support[i],ratio]
+          if ratio >= self._partialPeriodicPatterns__minPR:
+            rename = "\t".join([self._rename[j] for j in newKeys[i]])
+            self._partialPeriodicPatterns__finalPatterns[rename] = [int(support[i]), ratio]
 
 
       # for i in range(len(newKeys)):
@@ -562,31 +564,21 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
     self.__runTime = time.time() - self._partialPeriodicPatterns__startTime
     process = psutil.Process(os.getpid())
 
-    self._memoryUSS = process.memory_full_info().uss
-    self._memoryRSS = process.memory_info().rss
-    print("Periodic-Frequent patterns were generated successfully using gPPMiner algorithm ")
+    self._partialPeriodicPatterns__memoryUSS = process.memory_full_info().uss
+    self._partialPeriodicPatterns__memoryRSS = process.memory_info().rss
+    print("Partial periodic-frequent patterns were generated successfully using the gPPMiner algorithm")
 
-if __name__ == '__main__':
-    ap = str()
-    if len(sys.argv) == 6 or len(sys.argv) == 7:
-        if len(sys.argv) == 7:
-            ap = cuGPPMiner(sys.argv[1], sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6])
-        if len(sys.argv) == 6:
-            ap = cuGPPMiner(sys.argv[1], sys.argv[3], sys.argv[4], sys.argv[5])
-        ap.mine()
-        print("Total number of Frequent Patterns:", len(ap.getPatterns()))
-        ap.save(sys.argv[2])
-        print("Total Memory in USS:", ap.getMemoryUSS())
-        print("Total Memory in RSS", ap.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", ap.getRuntime())
-    else:
-        # for i in [1000, 2000, 3000, 4000, 5000]:
-        _ap = cuGPPMiner('Temporal_T10I4D100K.csv', 50, 2000, 0.7, '\t')
+  Mine = mine
+
+if __name__ == "__main__":
+    if len(sys.argv) in (6, 7):
+        _ap = cuGPPMiner(sys.argv[1], *sys.argv[3:])
         _ap.mine()
-        print("Total number of Maximal Partial Periodic Patterns:", len(_ap.getPatterns()))
-        # _ap.save('output.txt')
-        df2 = _ap.getPatterns()
+        print("Total number of Partial Periodic Frequent Patterns:", len(_ap.getPatterns()))
+        _ap.save(sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+    else:
+        print("Usage: python -m PAMI.partialPeriodicFrequentPattern.cuda.cuGPPMiner inputFile outputFile minSup maxPer minPR [sep]")
+        sys.exit(1)

@@ -398,11 +398,12 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
     ['milk', 'bread'] 4 3 2.8
 
     WS = 0.5 is a proportion: the threshold is :math:`0.5 \cdot 5 = 2.5`. The patterns can also be written to a
-    file, or returned as a data frame with the columns ``Patterns`` and ``Support`` (which holds the whole list):
+    file, or returned as a data frame with the columns ``Patterns``, ``Support``, ``Periodicity`` and
+    ``Weighted Support``:
 
     >>> miner.save("weightedFrequentRegularPatterns.txt")  # doctest: +SKIP
     >>> miner.getPatternsAsDataFrame().shape
-    (4, 2)
+    (4, 4)
 
     From a terminal, the program reads ``inputFile`` and the weights in ``weightFile``, mines them with ``WS`` and
     ``regularity`` and writes the patterns to ``outputFile``; the optional ``sep`` is the separator of a line:
@@ -708,16 +709,19 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Support``:
+            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Support``, ``Periodicity``, ``Weighted Support``:
 
-            * ``Support`` (list) -- the list ``[support, periodicity, weighted support]`` of the pattern
+            * ``Support`` (int) -- number of transactions that contain the pattern
+            * ``Periodicity`` (int) -- largest period of the pattern
+            * ``Weighted Support`` (float) -- weighted support of the pattern
         """
 
         dataframe = {}
         data = []
         for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' '), b])
-        dataframe = _fp._pd.DataFrame(data, columns=['Patterns', 'Support'])
+            # the key is a str whose items are each followed by a tab: join the items by a space, without a trailing one
+            data.append([a.strip('\t').replace('\t', ' '), b[0], b[1], b[2]])
+        dataframe = _fp._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity', 'Weighted Support'])
         return dataframe
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:
@@ -758,18 +762,14 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
 
 
 if __name__ == "__main__":
-    _ap = str()
-    if len(_fp._sys.argv) == 6 or len(_fp._sys.argv) == 7:
-        if len(_fp._sys.argv) == 7:
-            _ap = WFRIMiner(_fp._sys.argv[1], _fp._sys.argv[3], _fp._sys.argv[4], _fp._sys.argv[5], _fp._sys.argv[6])
-        if len(_fp._sys.argv) == 5:
-            _ap = WFRIMiner(_fp._sys.argv[1], _fp._sys.argv[3], _fp._sys.argv[4], _fp._sys.argv[5])
-        _ap.mine()
+    if len(_fp._sys.argv) in (6, 7):
+        _ap = WFRIMiner(_fp._sys.argv[1], *_fp._sys.argv[3:])
         _ap.mine()
         print("Total number of Weighted Frequent Regular Patterns:", len(_ap.getPatterns()))
         _ap.save(_fp._sys.argv[2])
-        print("Total Memory in USS:",  _ap.getMemoryUSS())
+        print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.weightedFrequentRegularPattern.basic.WFRIMiner inputFile outputFile weightFile WS regularity [sep]")
+        _fp._sys.exit(1)

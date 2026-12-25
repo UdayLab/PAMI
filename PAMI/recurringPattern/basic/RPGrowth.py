@@ -326,9 +326,9 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
         Minimum periodic support (minPS). An int is used as it is, and a float is multiplied by the number of
         transactions (lines) of the database. A str is read as a float if it contains a decimal point and as an int
         otherwise.
-    minRec : int or str
-        Minimum recurrence (minRec), a number of periodic-intervals; it is converted with ``int``, so that a str
-        with a decimal point raises a ValueError.
+    minRec : int, float or str
+        Minimum recurrence (minRec), a number of periodic-intervals. An int or a float is used as it is (it is not a
+        proportion). A str is read as a float if it contains a decimal point and as an int otherwise.
     sep : str, default='\t'
         Separator of the timestamp and the items in a line of a text file.
     timeout : float or None, default=2700
@@ -365,8 +365,8 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
     periodic-intervals [1, 3] (periodic support 3) and [5, 6] (periodic support 2), so that its recurrence is 2,
     whereas butter has only [2, 3].
 
-    The keys of :meth:`getPatterns` are str, which :meth:`getPatternsAsDataFrame` and :meth:`save` iterate as
-    sequences of items, so that they write the characters of a pattern separated by spaces (or tabs).
+    The keys of :meth:`getPatterns` are str in which every item is followed by a tab; :meth:`getPatternsAsDataFrame`
+    and :meth:`save` write the items of a pattern joined by a tab, without the trailing tab.
 
     The complete program was written by C. Saideep under the supervision of Professor Rage Uday Kiran.
 
@@ -393,7 +393,7 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
     ['milk', 'bread'] 4 [[1, 2, 2], [5, 6, 2]]
 
     The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns``,
-    ``Support``, ``Recurrance`` and ``intervals``:
+    ``Support``, ``Recurrence`` and ``intervals``:
 
     >>> miner.save("recurringPatterns.txt")  # doctest: +SKIP
     >>> miner.getPatternsAsDataFrame().shape
@@ -568,37 +568,7 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
         .. deprecated:: 2024.1
             Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
-        self._resetCandidatePatterns()
-        global _minPS, _minRec, _maxPer, _lno
-        self._startTime = _ab._time.time()
-        if self._iFile is None:
-            raise Exception("Please enter the file path or file name:")
-        self._creatingItemSets()
-        if not hasattr(self, '_inputs'):
-            self._inputs = (self._minPS, self._maxPer, self._minRec)
-        self._minPS = self._convert(self._inputs[0])
-        self._maxPer = self._convert(self._inputs[1])
-        self._minRec = int(self._inputs[2])
-        self._finalPatterns = {}
-        _maxPer, _minPS, _minRec, _lno = self._maxPer, self._minPS, self._minRec, len(self._Database)
-        generatedItems, pfList = self._OneItems()
-        updatedDatabases = self._updateDatabases(generatedItems)
-        self._rankedUp = {}
-        for x, y in self._rank.items():
-            self._rankedUp[y] = x
-        info = {self._rank[k]: v for k, v in generatedItems.items()}
-        Tree = self._buildTree(updatedDatabases, info)
-        patterns = Tree.generatePatterns([])
-        for i in patterns:
-            sample = self._savePeriodic(i[0])
-            self._finalPatterns[sample] = i[1]
-        self._endTime = _ab._time.time()
-        process = _ab._psutil.Process(_ab._os.getpid())
-        self._memoryUSS = float()
-        self._memoryRSS = float()
-        self._memoryUSS = process.memory_full_info().uss
-        self._memoryRSS = process.memory_info().rss
-        print("Recurring patterns were generated successfully using RPGrowth algorithm ")
+        self.mine()
 
     def mine(self):
         """Mine the complete set of recurring patterns from the input database.
@@ -624,7 +594,11 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
             self._inputs = (self._minPS, self._maxPer, self._minRec)
         self._minPS = self._convert(self._inputs[0])
         self._maxPer = self._convert(self._inputs[1])
-        self._minRec = int(self._inputs[2])
+        # minRec is a number of periodic-intervals: a str is read as a float if it contains a decimal point
+        minRec = self._inputs[2]
+        if isinstance(minRec, str):
+            minRec = float(minRec) if '.' in minRec else int(minRec)
+        self._minRec = minRec
         self._finalPatterns = {}
         _maxPer, _minPS, _minRec, _lno = self._maxPer, self._minPS, self._minRec, len(self._Database)
         generatedItems, pfList = self._OneItems()
@@ -685,26 +659,24 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns`` (the characters of the pattern key separated by spaces, see the class Notes) and ``Support``, ``Recurrance``, ``intervals``:
+            Columns ``Patterns`` (the items of the pattern joined by a tab) and ``Support``, ``Recurrence``, ``intervals``:
 
             * ``Support`` (int) -- number of transactions that contain the pattern
-            * ``Recurrance`` (int) -- recurrence of the pattern (number of periodic-intervals)
+            * ``Recurrence`` (int) -- recurrence of the pattern (number of periodic-intervals)
             * ``intervals`` (str) -- the periodic-intervals ``[start, end]`` and their periodic supports
         """
 
         dataFrame = {}
         data = []
         for a, b in self._finalPatterns.items():
-            s = str()
-            for i in a:
-                s = s + i + ' '
-            #z = []
+            # the key is a str whose items are each followed by a tab: drop the trailing tab
+            s = a.rstrip('\t')
             str1 = '{'
             for z in b[0]:
                 str1 += '{' + str([z[0], z[1]]) + ' : ' + str(z[2]) + '}'
             str1 += '}'
-            data.append([s.replace('\t', ' '), b[1], len(b[0]), str1])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Recurrance', 'intervals'])
+            data.append([s, b[1], len(b[0]), str1])
+        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Recurrence', 'intervals'])
         return dataFrame
 
     def save(self, outFile, fileFormat="csv"):
@@ -723,9 +695,7 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
         self._oFile = outFile
         writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():
-            s = str()
-            for i in x:
-                s = s + i + '\t'
+            s = x.rstrip('\t')
             str1 = '{'
             for z in y[0]:
                 str1 += '{'+str([z[0], z[1]])+' : ' + str(z[2]) + '}'
@@ -753,17 +723,14 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
 
 
 if __name__ == "__main__":
-    _ap = str()
-    if len(_ab._sys.argv) == 6 or len(_ab._sys.argv) == 7:
-        if len(_ab._sys.argv) == 7:
-            _ap = RPGrowth(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4], _ab._sys.argv[5], _ab._sys.argv[6])
-        if len(_ab._sys.argv) == 6:
-            _ap = RPGrowth(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4], _ab._sys.argv[5])
+    if len(_ab._sys.argv) in (6, 7):
+        _ap = RPGrowth(_ab._sys.argv[1], *_ab._sys.argv[3:])
         _ap.mine()
-        print("Total number of Patterns:", len(_ap.getPatterns()))
+        print("Total number of Recurring Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.recurringPattern.basic.RPGrowth inputFile outputFile maxPer minPS minRec [sep]")
+        _ab._sys.exit(1)
