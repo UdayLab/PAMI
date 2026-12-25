@@ -218,7 +218,9 @@ def test_bug03_geobit_miners_measure_memory_and_print_a_message():
         message = quiet(miner.mine)
         assert 'successfully generated using %s' % cls.__name__ in message
         assert miner.getMemoryRSS() > 0 and miner.getMemoryUSS() > 0
-        assert miner.getCandidatePatterns() == []
+        # the stale candidates are replaced by those of this run (5 items and 5 items of local bases)
+        candidates = miner.getCandidatePatterns()
+        assert ('stale',) not in candidates and len(candidates) == miner.getNumberOfCandidates() == 10
         assert len(miner.getPatterns()) == 9
 
 

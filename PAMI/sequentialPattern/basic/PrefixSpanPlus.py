@@ -99,8 +99,10 @@ class PrefixSpanPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
     holds the suffix of every sequence after the first occurrence of :math:`\alpha`. The frequent items of the projected
     database, either in the same itemset as the last item of :math:`\alpha` (I-extension) or in a later itemset
     (S-extension), extend the prefix, and the search recurses on the new projected databases. Infrequent items are
-    removed from the projected databases. No candidate is generated, and :meth:`getCandidatePatterns` returns an empty
-    list.
+    removed from the projected databases. No candidate sequence is generated; the candidates counted by
+    :meth:`getNumberOfCandidates` are the items of the first scan and the extensions whose support is computed in a
+    projected database, and with ``keepCandidates=True`` :meth:`getCandidatePatterns` returns them as tuples of the
+    tokens of the pattern keys.
 
     A prefix with maxlen itemsets is not extended by an S-extension. Since a gap constraint applies to every
     occurrence and not only to the first one, the projected database keeps, for every sequence, all the itemsets at
@@ -225,7 +227,8 @@ class PrefixSpanPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
         self._creatingItemSets()
         self._finalPatterns = {}
         self._minSup = self._convert(self._userMinSup)
-        patterns = _ab._prefixSpan(self._Database, self._minSup, self._maxLength, self._maxGap)
+        patterns = _ab._prefixSpan(self._Database, self._minSup, self._maxLength, self._maxGap,
+                                   store=self._candidatePatterns, marker=self._sepSeq)
         for pattern, support in patterns.items():
             # every itemset of the pattern is followed by the marker sepSeq
             self._finalPatterns[str([token for itemset in pattern for token in list(itemset) + [self._sepSeq]])] = support

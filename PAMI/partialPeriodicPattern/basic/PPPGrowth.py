@@ -309,6 +309,8 @@ class PPPGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         """
 
 
+        # the first scan computes the periodic support of every item of the database: each is a candidate
+        self._recordCandidates((item,) for item in items)
         items = {k: v for k, v in items.items() if self._getPerSup(v) >= self._minPS}
 
         #tested ok
@@ -378,6 +380,13 @@ class PPPGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
             # Precompute getMaxPer results for itemLocs
             # maxPerResults = {item: self._getMaxPer(itemLocs[item], maxTS) for item in itemLocs if len(itemLocs[item]) >= minSup}
             maxPerResults = {item: self._getPerSup(itemLocs[item]) for item in itemLocs}
+            # the periodic support of every item of the conditional database is computed and tested: each is a
+            # candidate newRoot.item + [item]
+            store = self._candidatePatterns
+            store.count += len(maxPerResults)
+            if store.patterns is not None:
+                for y in maxPerResults:
+                    store.patterns.setdefault(tuple(newRoot.item + [y]), None)
 
             # Filter itemLocs based on minSup and maxPer
             itemLocs = {k: len(v) for k, v in itemLocs.items() if maxPerResults[k] >= self._minPS}

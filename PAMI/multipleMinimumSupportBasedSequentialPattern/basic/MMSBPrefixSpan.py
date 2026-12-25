@@ -241,7 +241,8 @@ class MMSBprefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
                 supports[item] = supports.get(item, 0) + 1
         self.makeMISList(supports)
         # every MIS is at least minSup, so that the patterns are searched at minSup and then filtered
-        patterns = _sequential._prefixSpan(self._Database, self._minSup, self._maxLength, self._maxGap)
+        patterns = _sequential._prefixSpan(self._Database, self._minSup, self._maxLength, self._maxGap,
+                                           store=self._candidatePatterns, marker=-1)
         for pattern, support in patterns.items():
             if support >= min(self._MIS[item] for itemset in pattern for item in itemset):
                 self._finalPatterns[str([token for itemset in pattern for token in list(itemset) + [-1]])] = support

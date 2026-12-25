@@ -243,7 +243,6 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
         self._tidList = {k: v[3] for k, v in candidate.items() if v[0] >= self._minSup and v[1] <= self._maxPer}
         candidate = {k: [v[0], v[1]] for k, v in candidate.items() if v[0] >= self._minSup and v[1] <= self._maxPer}
         plist = [key for key, value in sorted(candidate.items(), key=lambda x: (x[1][0], x[0]), reverse=True)]
-        self._recordCandidates((item,) for item in self._tidList)
         return plist
 
     def _convert(self, value):
@@ -341,7 +340,8 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
                     continue
                 itemJ = itemSets[j]
                 tidSetJ = tidSets[j]
-                self._recordCandidate(tuple(prefix) + (itemX, itemJ))
+                # the pattern that _Generation saves for this pair is newPrefix + [itemJ] (see below)
+                self._recordCandidate((itemX,) + tuple(prefix) + (itemJ,))
                 y = list(set(tidSetX).intersection(tidSetJ))
                 if len(y) >= self._minSup:
                     classItemSets.append(itemJ)

@@ -61,7 +61,14 @@ class _GFPVerticalMiner(FSPGrowth):
             else:
                 (tdb, nb), sep = self._materialize(tmp), "\t"
             m = self._engine(tdb, nb, self._minSupArgument(), sep, **self._options)
+            store = self._candidatePatterns
+            m.keep = store.patterns is not None
             m.mine()
+        # the candidates of the engine: the items of the database, then the joins whose support is computed
+        if m.keep:
+            self._recordCandidates(m.candidatePatterns)
+        else:
+            store.count += m.itemCandidates + m.candidates
         self._lno = m.n
         self._minSup = m.minSup
         self._finalPatterns = m.getPatterns()

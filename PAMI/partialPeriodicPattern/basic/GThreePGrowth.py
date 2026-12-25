@@ -36,6 +36,9 @@ _period = float()
 _relativePS = float()
 _frequentList = {}
 _lno = int()
+# the candidate store of the running miner, and the names of the ranked items (set by mine())
+_candidates = None
+_itemNames = {}
 
 class _Node(object):
     """
@@ -220,6 +223,14 @@ class _Tree(object):
                     data1[j] = data1[j] + conditionalTimeStamps[i]
                 else:
                     data1[j] = conditionalTimeStamps[i]
+        # the periodic support of every item of the conditional database is computed and tested: each is a
+        # candidate temp + [m]
+        if _candidates is not None:
+            _candidates.count += len(data1)
+            if _candidates.patterns is not None:
+                base = tuple(_itemNames[x] for x in temp)
+                for m in data1:
+                    _candidates.patterns.setdefault(base + (_itemNames[m],), None)
         updatedDictionary = {}
         for m in data1:
             updatedDictionary[m] = self._getPeriodicSupport(data1[m], temp + [m])
@@ -434,6 +445,8 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
                         data[tr[i]][0] += 1
                     data[tr[i]][1] = int(tr[0])
                     data[tr[i]][2] += 1
+        # the first scan computes the periodic support of every item of the database: each is a candidate
+        self._recordCandidates((item,) for item in data)
         data = {k: [v[0], 1, v[2]] for k, v in data.items() if v[0] >= self._minPS}
         pfList = [k for k, v in sorted(data.items(), key=lambda x: x[1], reverse=True)]
         self._rank = dict([(index, item) for (item, index) in enumerate(pfList)])
@@ -539,7 +552,7 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
-        global _minPS, _period, _relativePS, _lno
+        global _minPS, _period, _relativePS, _lno, _candidates, _itemNames
         self._startTime = float()
         self._startTime = _abstract._time.time()
         if self._iFile is None:
@@ -556,11 +569,15 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
             self._rankdup[y] = x
         info = {self._rank[k]: v for k, v in generatedItems.items()}
         Tree = self._buildTree(updatedTransactions, info)
-        patterns = Tree._generatePatterns([])
-        self._finalPatterns = {}
-        for i in patterns:
-            s = self._savePeriodic(i[0])
-            self._finalPatterns[s] = i[1]
+        _candidates, _itemNames = self._candidatePatterns, self._rankdup
+        try:
+            patterns = Tree._generatePatterns([])
+            self._finalPatterns = {}
+            for i in patterns:
+                s = self._savePeriodic(i[0])
+                self._finalPatterns[s] = i[1]
+        finally:
+            _candidates, _itemNames = None, {}
         self._endTime = float()
         self._endTime = _abstract._time.time()
         process = _abstract._psutil.Process(_abstract._os.getpid())

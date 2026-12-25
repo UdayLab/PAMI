@@ -146,14 +146,27 @@ def _out(opar, oitem, osup, on, p, it, s):
     return opar, oitem, osup
 
 
+@njit(cache=True, nogil=True)
+def _cand(cpar, citem, cn, p, it):
+    """Append the candidate {it} + pattern(p) (encoded as in _out) to the candidate arrays."""
+    if cn == cpar.shape[0]:
+        cpar = _grow1(cpar, cn + 1)
+        citem = _grow1(citem, cn + 1)
+    cpar[cn] = p
+    citem[cn] = it
+    return cpar, citem
+
+
 # ---------------------------------------------------------------- GFP-BitDFS+
 @njit(cache=True, nogil=True)
-def _mine_bit(xs, xptr, xtids, fptr, fnb, ms, nL, n, fl):
+def _mine_bit(xs, xptr, xtids, fptr, fnb, ms, nL, n, fl, keep):
     glob = (fl & 1) != 0; gal = np.int64(1) << 40 if (fl & 2) != 0 else 16
     trim = (fl & 4) == 0; abandon = (fl & 8) == 0
     loc = np.full(nL, -1, dtype=np.int64)
     opar = np.empty(1024, dtype=np.int64); oitem = np.empty(1024, dtype=np.int64); osup = np.empty(1024, dtype=np.int64)
     on = 0
+    nc = 0; cn = 0   # candidates: pairs {x, b_j} whose support is computed, and joins of neighbouring members
+    cpar = np.empty(1024 if keep else 1, dtype=np.int64); citem = np.empty(1024 if keep else 1, dtype=np.int64)
     buf = np.empty(max(1, int(np.max(np.diff(xptr))) if xptr.shape[0] > 1 else 1), dtype=np.int32)
     for xi in range(xs.shape[0]):
         x = xs[xi]
@@ -170,6 +183,9 @@ def _mine_bit(xs, xptr, xtids, fptr, fnb, ms, nL, n, fl):
         top = 0
         for j in range(k):
             c = lptr[j + 1] - lptr[j]
+            nc += 1
+            if keep:
+                cpar, citem = _cand(cpar, citem, cn, -(x + 1), b[j]); cn += 1
             if c >= ms:
                 for w in range(W):
                     D[top, w] = 0
@@ -197,6 +213,9 @@ def _mine_bit(xs, xptr, xtids, fptr, fnb, ms, nL, n, fl):
                 cj = Mi[j]
                 if A[ci, cj] == 0:
                     continue
+                nc += 1
+                if keep:
+                    cpar, citem = _cand(cpar, citem, cn, Mn[i], b[cj]); cn += 1
                 lo = max(Ml[i], Ml[j]); hi = min(Mh[i], Mh[j])
                 if trim and (lo >= hi or 64 * (hi - lo) < ms):
                     continue
@@ -223,17 +242,19 @@ def _mine_bit(xs, xptr, xtids, fptr, fnb, ms, nL, n, fl):
                     Mn[top] = on; on += 1; top += 1
             if top > start:
                 fs.append(start); fe.append(top); fc.append(start)
-    return opar[:on], oitem[:on], osup[:on]
+    return opar[:on], oitem[:on], osup[:on], nc, cpar[:cn], citem[:cn]
 
 
 # ---------------------------------------------------------------- GFP-CBitDFS+
 @njit(cache=True, nogil=True)
-def _mine_cbit(xs, xptr, xtids, fptr, fnb, ms, nL, n, fl):
+def _mine_cbit(xs, xptr, xtids, fptr, fnb, ms, nL, n, fl, keep):
     glob = (fl & 1) != 0; gal = np.int64(1) << 40 if (fl & 2) != 0 else 16
     trim = (fl & 4) == 0; abandon = (fl & 8) == 0
     loc = np.full(nL, -1, dtype=np.int64)
     opar = np.empty(1024, dtype=np.int64); oitem = np.empty(1024, dtype=np.int64); osup = np.empty(1024, dtype=np.int64)
     on = 0
+    nc = 0; cn = 0   # candidates: pairs {x, b_j} whose support is computed, and joins of neighbouring members
+    cpar = np.empty(1024 if keep else 1, dtype=np.int64); citem = np.empty(1024 if keep else 1, dtype=np.int64)
     buf = np.empty(max(1, int(np.max(np.diff(xptr))) if xptr.shape[0] > 1 else 1), dtype=np.int32)
     for xi in range(xs.shape[0]):
         x = xs[xi]
@@ -257,6 +278,9 @@ def _mine_cbit(xs, xptr, xtids, fptr, fnb, ms, nL, n, fl):
         top = 0; dt = 0
         for j in range(k):
             c = lptr[j + 1] - lptr[j]
+            nc += 1
+            if keep:
+                cpar, citem = _cand(cpar, citem, cn, -(x + 1), b[j]); cn += 1
             if c >= ms:                           # D(x b_j) = T(x) \ T(b_j) in local tid space
                 for w in range(W):
                     dense[w] = 0
@@ -292,6 +316,9 @@ def _mine_cbit(xs, xptr, xtids, fptr, fnb, ms, nL, n, fl):
                 cj = Mi[j]
                 if A[ci, cj] == 0:
                     continue
+                nc += 1
+                if keep:
+                    cpar, citem = _cand(cpar, citem, cn, Mn[i], b[cj]); cn += 1
                 if top >= Mi.shape[0]:
                     Mi = _grow1(Mi, top + 1); Ms = _grow1(Ms, top + 1); Mn = _grow1(Mn, top + 1)
                     Mb = _grow1(Mb, top + 1); Me = _grow1(Me, top + 1)
@@ -322,7 +349,7 @@ def _mine_cbit(xs, xptr, xtids, fptr, fnb, ms, nL, n, fl):
                 fs.append(start); fe.append(top); fc.append(start); fd.append(dstart)
             else:
                 dt = dstart
-    return opar[:on], oitem[:on], osup[:on]
+    return opar[:on], oitem[:on], osup[:on], nc, cpar[:cn], citem[:cn]
 
 
 # ---------------------------------------------------------------- GFP-TidDFS+
@@ -375,12 +402,14 @@ def _isect(L, a0, a1, b0, b1, out0, ms, gal, abandon):
 
 
 @njit(cache=True, nogil=True)
-def _mine_tid(xs, xptr, xtids, fptr, fnb, ms, nL, n, fl):
+def _mine_tid(xs, xptr, xtids, fptr, fnb, ms, nL, n, fl, keep):
     glob = (fl & 1) != 0; gal = np.int64(1) << 40 if (fl & 2) != 0 else 16
     trim = (fl & 4) == 0; abandon = (fl & 8) == 0
     loc = np.full(nL, -1, dtype=np.int64)
     opar = np.empty(1024, dtype=np.int64); oitem = np.empty(1024, dtype=np.int64); osup = np.empty(1024, dtype=np.int64)
     on = 0
+    nc = 0; cn = 0   # candidates: pairs {x, b_j} whose support is computed, and joins of neighbouring members
+    cpar = np.empty(1024 if keep else 1, dtype=np.int64); citem = np.empty(1024 if keep else 1, dtype=np.int64)
     buf = np.empty(max(1, int(np.max(np.diff(xptr))) if xptr.shape[0] > 1 else 1), dtype=np.int32)
     for xi in range(xs.shape[0]):
         x = xs[xi]
@@ -396,6 +425,9 @@ def _mine_tid(xs, xptr, xtids, fptr, fnb, ms, nL, n, fl):
         top = 0; dt = 0
         for j in range(k):
             c = lptr[j + 1] - lptr[j]
+            nc += 1
+            if keep:
+                cpar, citem = _cand(cpar, citem, cn, -(x + 1), b[j]); cn += 1
             if c >= ms:
                 L = _grow1(L, dt + c)
                 L[dt:dt + c] = lpos[lptr[j]:lptr[j + 1]]
@@ -418,6 +450,9 @@ def _mine_tid(xs, xptr, xtids, fptr, fnb, ms, nL, n, fl):
                 cj = Mi[j]
                 if A[ci, cj] == 0:
                     continue
+                nc += 1
+                if keep:
+                    cpar, citem = _cand(cpar, citem, cn, Mn[i], b[cj]); cn += 1
                 if top >= Mi.shape[0]:
                     Mi = _grow1(Mi, top + 1); Ms = _grow1(Ms, top + 1); Mn = _grow1(Mn, top + 1); Mb = _grow1(Mb, top + 1)
                 L = _grow1(L, dt + min(Ms[i], Ms[j]))
@@ -430,7 +465,7 @@ def _mine_tid(xs, xptr, xtids, fptr, fnb, ms, nL, n, fl):
                 fs.append(start); fe.append(top); fc.append(start); fd.append(dstart)
             else:
                 dt = dstart
-    return opar[:on], oitem[:on], osup[:on]
+    return opar[:on], oitem[:on], osup[:on], nc, cpar[:cn], citem[:cn]
 
 
 # ---------------------------------------------------------------- loading and driver
@@ -505,8 +540,13 @@ _KERNELS = {"bit": _mine_bit, "cbit": _mine_cbit, "tid": _mine_tid}
 
 
 class _VerticalPar:
+    """Candidates: itemCandidates is the number of distinct items of the database and candidates the number of pairs
+    {x, b_j} and of joins of two neighbouring members of a class whose support is computed (a join that is skipped by
+    zero-word trimming or abandoned early is counted, as in the miners of _gfpVerticalCore). If keep is set to True
+    before mine(), candidatePatterns lists the candidates (tuples of item names): the items, then the joins."""
     kind = "bit"
     name = ""
+    keep = False
 
     def __init__(self, tdb, nb, minSup, sep="\t", threads=None, flags=0):
         """flags (ablation): 1 = no class-local re-indexing (T1), 2 = no galloping (T2), 4 = no zero-word trimming (T8),
@@ -515,6 +555,7 @@ class _VerticalPar:
         self.tdb, self.nb, self.ms, self.sep = tdb, nb, minSup, sep
         self.threads = int(threads or os.environ.get("GFP_THREADS", 1))
         self.patterns, self.phases = {}, {}
+        self.candidates, self.itemCandidates, self.candidatePatterns = 0, 0, None
 
     def mine(self):
         from PAMI.georeferencedFrequentPattern.basic._gfpFastIO import TokenTable
@@ -530,6 +571,9 @@ class _VerticalPar:
         for i, _ in blocks:
             sup += np.bincount(i, minlength=nid)
         freq = np.nonzero((sup >= ms) & (sup > 0))[0]   # items of the neighbour file only are never frequent
+        present = np.nonzero(sup)[0]   # the items of the database: their supports are the first candidates
+        self.itemCandidates = len(present)
+        self.candidatePatterns = [(tt.name(i),) for i in present.tolist()] if self.keep else None
         names = [tt.name(i) for i in freq]
         order = sorted(range(len(freq)), key=lambda r: (sup[freq[r]], names[r]))   # increasing support
         L = [names[r] for r in order]; nL = len(L)
@@ -570,7 +614,7 @@ class _VerticalPar:
         if cur:
             chunks.append(np.array(cur, dtype=np.int64))
         kern = _KERNELS[self.kind]
-        args = (xptr, xtids, fptr, fnb, ms, nL, n, self.flags)
+        args = (xptr, xtids, fptr, fnb, ms, nL, n, self.flags, self.keep)
         kern(np.empty(0, dtype=np.int64), *args)   # load the compiled kernel before the timed mining phase
         t2 = T()
         if P == 1:
@@ -580,11 +624,16 @@ class _VerticalPar:
                 res = list(ex.map(lambda c: kern(c, *args), chunks))
         t3 = T()
         out = {(L[r],): int(s1[r]) for r in range(nL)}
-        for par, it, sp in res:
+        self.candidates = 0
+        for par, it, sp, nc, cpar, citem in res:
             pats = []
             for p, i, s in zip(par.tolist(), it.tolist(), sp.tolist()):
                 pat = (pats[p] if p >= 0 else (L[-p - 1],)) + (L[i],)
                 pats.append(pat); out[pat] = s
+            self.candidates += int(nc)
+            if self.keep:
+                self.candidatePatterns.extend((pats[p] if p >= 0 else (L[-p - 1],)) + (L[i],)
+                                              for p, i in zip(cpar.tolist(), citem.tolist()))
         self.index = out
         t4 = T()
         self.runtime = t4 - t0

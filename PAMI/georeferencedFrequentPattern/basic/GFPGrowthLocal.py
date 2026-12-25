@@ -162,6 +162,13 @@ class GFPGrowthLocal(FSPGrowth):
                     b = base[x]
                     b[p] = b.get(p, 0) + 1
         out = {(i,): c for i, c in eligible.items()}
+        # the support of every item of the database is computed and tested: each is a candidate
+        store = self._candidatePatterns
+        keep = store.patterns is not None
+        if keep:
+            self._recordCandidates((i,) for i in counts)
+        else:
+            store.count += len(counts)
 
         def rec(db, names, adj, suffix):
             sup = {}
@@ -170,6 +177,11 @@ class GFPGrowthLocal(FSPGrowth):
                     low = p & -p
                     sup[low] = sup.get(low, 0) + w
                     p ^= low
+            # every item of the local base is a candidate, its pattern extended by the item
+            if keep:
+                self._recordCandidates((names[low.bit_length() - 1],) + suffix for low in sup)
+            else:
+                store.count += len(sup)
             F = 0
             for low, c in sup.items():
                 if c >= minSup:

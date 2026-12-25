@@ -105,6 +105,9 @@ class _Tree:
         # minimum support of a conditional tree: the MIS of the suffix item of its patterns
         self.MIS = {}
         self.minMIS = 0
+        # candidate store of the miner and the item name of every rank, shared with the conditional trees
+        self.store = None
+        self.names = None
 
     def addTransaction(self, transaction, count) -> None:
         """
@@ -157,13 +160,18 @@ class _Tree:
         return finalPatterns, finalFreq, info
 
     @staticmethod
-    def getConditionalTransactions(ConditionalPatterns, conditionalFreq, minMIS) -> Tuple[List[List[int]], List[int], Dict[int, int]]:
+    def getConditionalTransactions(ConditionalPatterns, conditionalFreq, minMIS, store=None, prefix=None,
+                                   names=None) -> Tuple[List[List[int]], List[int], Dict[int, int]]:
         """
         To calculate the frequency of items in conditional patterns and sorting the patterns
 
         :param ConditionalPatterns: paths of a node
         :param conditionalFreq: frequency of each item in the path
         :param minMIS: the least MIS, below which no item of a frequent pattern can be
+        :param store: candidate store of the miner, in which every item y of the paths is counted as the candidate
+            prefix + [y] whose support is computed and tested
+        :param prefix: the pattern (list of ranks) whose conditional paths are given
+        :param names: item name of every rank, for the kept candidates
         :return: conditional patterns and frequency of each item in transactions
         """
         #global _minSup
@@ -176,6 +184,12 @@ class _Tree:
                     data1[j] += conditionalFreq[i]
                 else:
                     data1[j] = conditionalFreq[i]
+        if store is not None:
+            store.count += len(data1)
+            if store.patterns is not None:
+                base = tuple(names[r] for r in prefix)
+                for j in data1:
+                    store.patterns.setdefault(base + (names[j],), None)
         #up_dict = {k: v for k, v in data1.items() if v >= _minSup}
         # prune items whose support is below the smallest MIS: no itemset containing them can be frequent
         up_dict = {k: v for k, v in data1.items() if v >= minMIS}
@@ -221,10 +235,13 @@ class _Tree:
                     path.reverse()
                     finalPatterns.append(path)
                     finalFreq.append(node.freq)
-            patterns, freq, info = self.getConditionalTransactions(finalPatterns, finalFreq, threshold)
+            patterns, freq, info = self.getConditionalTransactions(finalPatterns, finalFreq, threshold, self.store,
+                                                                   pattern, self.names)
             conditionalTree = _Tree()
             conditionalTree.info = info.copy()
             conditionalTree.MIS = self.MIS
+            conditionalTree.store = self.store
+            conditionalTree.names = self.names
             conditionalTree.minMIS = threshold
             for pat in range(len(patterns)):
                 conditionalTree.addTransaction(patterns[pat], freq[pat])
@@ -473,6 +490,8 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
         # items, which is then frequent itself, so that no item below the least MIS of the frequent items (LMS) can be
         # in a frequent pattern
         self.__mapSupport = {k: v for k, v in self.__mapSupport.items() if k in self._MISValues}
+        # the support of every item with an MIS value is computed and tested in the first scan
+        self._recordCandidates((k,) for k in self.__mapSupport)
         LMS = min([self._MISValues[k] for k, v in self.__mapSupport.items() if v >= self._MISValues[k]],
                   default=None)
         if LMS is None:
@@ -581,6 +600,8 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
             info = {self.__rank[k]: v for k, v in self.__mapSupport.items()}
             __Tree = self.__buildTree(updatedTransactions, info)
             __Tree.MIS = MIS
+            __Tree.store = self._candidatePatterns
+            __Tree.names = self.__rankDup
             patterns = __Tree.generatePatterns([])
             for k in patterns:
                 s = self.__savePeriodic(k[0])

@@ -459,6 +459,15 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
             for item in transaction:
                 item_counts[item] += weight
 
+        # the support of every item of the (conditional) database is computed and tested: each is a candidate
+        store = self._candidatePatterns
+        if store.patterns is None:
+            store.count += len(item_counts)
+        elif prefix:
+            self._recordCandidates(tuple(sorted(prefix + (item,), key=lambda x: f_order[x])) for item in item_counts)
+        else:
+            self._recordCandidates((item,) for item in item_counts)
+
         frequent_items = {
             item: count
             for item, count in item_counts.items()

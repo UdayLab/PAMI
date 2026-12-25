@@ -434,6 +434,11 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
 
         """
         max1 = 1 << position
+        # every combination of two or more nodes is a candidate whose support (the count of its deepest node) and
+        # ratio are tested; a combination of one node is the candidate prefix + [y] counted in the conditional base
+        store = self._candidatePatterns
+        store.count += max1 - 1 - position
+        keep = store.patterns
         for i in range(1, max1):
             newPrefixLength = prefixLength
             support = s
@@ -445,6 +450,8 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
                     # the counts decrease along the path, so the support of a combination is the count of its
                     # deepest selected node
                     support = tempBuffer[j].counter
+            if keep is not None and newPrefixLength - prefixLength > 1:
+                keep.setdefault(tuple(prefix[:newPrefixLength]), None)
             ratio = support / self.__mapSupport[self.__getMinItem(prefix, newPrefixLength)]
             if ratio >= self._minRS:
                 self.__saveItemSet(prefix, newPrefixLength, support, ratio)
@@ -516,6 +523,13 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
                                 parent1 = parent1.parent
                             prefixPaths.append(prefixPath)
                         path = path.nodeLink
+                    # the support of every item of the conditional base is computed and tested: each is a candidate
+                    store = self._candidatePatterns
+                    store.count += len(__mapSupportBeta)
+                    if store.patterns is not None:
+                        base = tuple(prefix[:prefixLength + 1])
+                        for y in __mapSupportBeta:
+                            store.patterns.setdefault(base + (y,), None)
                     __treeBeta = _Tree()
                     for k in prefixPaths:
                         __treeBeta.addPrefixPath(k, __mapSupportBeta, self._minSup)
@@ -584,6 +598,8 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             self.__tree = _Tree()
             self.__fpNodeTempBuffer = []
             self.__itemSetCount = 0
+            # the support of every item of the database is computed and tested in the first scan
+            self._recordCandidates((k,) for k in self.__mapSupport)
             self.__mapSupport = {k: v for k, v in self.__mapSupport.items() if v >= self._minSup}
             __itemSetBuffer = [k for k, v in sorted(self.__mapSupport.items(), key=lambda x: x[1], reverse=True)]
             # one total order of the items (descending support, ties by first occurrence), the same for every

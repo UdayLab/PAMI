@@ -95,10 +95,30 @@ def _grow2(C, Wt, need):
 
 
 @njit(cache=True, nogil=True)
-def _mine_items(xs, tptr, titems, xptr, xtids, nptr, nbrs, minsup, tab):
+def _push(cpar, citem, cn, p, it):
+    if cn == cpar.shape[0]:
+        c1 = np.empty(2 * cn, dtype=np.int64)
+        c1[:cn] = cpar
+        cpar = c1
+        c2 = np.empty(2 * cn, dtype=np.int64)
+        c2[:cn] = citem
+        citem = c2
+    cpar[cn] = p
+    citem[cn] = it
+    return cpar, citem
+
+
+@njit(cache=True, nogil=True)
+def _mine_items(xs, tptr, titems, xptr, xtids, nptr, nbrs, minsup, tab, keep):
     """Mine the GFPs whose last item is x, for every x in xs. Returns (parent, item, support) arrays: a node with
-    parent p >= 0 denotes {item} + pattern(p); a node with parent -(x+1) denotes {item, x}."""
+    parent p >= 0 denotes {item} + pattern(p); a node with parent -(x+1) denotes {item, x}. Also returns the number
+    of candidates (the items whose support is computed in a local base) and, if keep, the candidates as
+    (parent, item) arrays in the same encoding."""
     nL = xptr.shape[0] - 1
+    nc = 0
+    cn = 0
+    cpar = np.empty(1024 if keep else 1, dtype=np.int64)
+    citem = np.empty(1024 if keep else 1, dtype=np.int64)
     loc = np.full(nL, -1, dtype=np.int64)
     ocap = 1024
     opar = np.empty(ocap, dtype=np.int64)
@@ -237,6 +257,11 @@ def _mine_items(xs, tptr, titems, xptr, xtids, nptr, nbrs, minsup, tab):
             for w in range(lam):
                 F[w] = 0
             for j in range(k):
+                if sup[j] > 0 or sup[j] >= minsup:  # an item of the base: its support is tested
+                    nc += 1
+                    if keep:
+                        cpar, citem = _push(cpar, citem, cn, nd, b[j])
+                        cn += 1
                 if sup[j] >= minsup:
                     F[j >> 6] |= np.uint64(1) << np.uint64(j & 63)
                     anyf = True
@@ -309,7 +334,7 @@ def _mine_items(xs, tptr, titems, xptr, xtids, nptr, nbrs, minsup, tab):
                         fe.append(ne)
                         fa.append(start[j] + cnt[j])
                         fnode.append(nodeof[j])
-    return opar[:on], oitem[:on], osup[:on]
+    return opar[:on], oitem[:on], osup[:on], nc, cpar[:cn], citem[:cn]
 
 
 class PGeoBitGrowth(FSPGrowth):
@@ -562,7 +587,8 @@ class PGeoBitGrowth(FSPGrowth):
                 chunks.append(np.array(cur, dtype=np.int64)); cur, acc = [], 0
         if cur:
             chunks.append(np.array(cur, dtype=np.int64))
-        args = (tptr, titems, xptr, xtids, nptr, nbrs, thr, _TAB)
+        keep = self._candidatePatterns.patterns is not None
+        args = (tptr, titems, xptr, xtids, nptr, nbrs, thr, _TAB, keep)
         _mine_items(np.empty(0, dtype=np.int64), *args)  # load the compiled kernel before the timed mining phase
         t2 = T()
         pc = time.perf_counter
@@ -578,12 +604,22 @@ class PGeoBitGrowth(FSPGrowth):
         res = [r[0] for r in res]
         t3 = T()
         out = {(fp[r],): int(sup1[r]) for r in range(len(fp))}
-        for par, it, sp in res:
+        # candidates: every item of the database (first scan), then every item of a local base (kernel)
+        if keep:
+            self._recordCandidates((tt.name(i),) for i in np.nonzero(counts)[0].tolist())
+        else:
+            self._countCandidates(int(np.count_nonzero(counts)))
+        for par, it, sp, nc, cpar, citem in res:
             pats = []
             for p, i, s in zip(par.tolist(), it.tolist(), sp.tolist()):
                 pat = (fp[i],) + (pats[p] if p >= 0 else (fp[-p - 1],))
                 pats.append(pat)
                 out[pat] = s
+            if keep:
+                self._recordCandidates((fp[i],) + (pats[p] if p >= 0 else (fp[-p - 1],))
+                                       for p, i in zip(cpar.tolist(), citem.tolist()))
+            else:
+                self._countCandidates(int(nc))
         self._finalPatterns = {"\t".join(p): s for p, s in out.items()}
         t4 = T()
         self.phases = {"read": t1 - t0, "prepare": t2 - t1, "mine": t3 - t2, "output": t4 - t3,

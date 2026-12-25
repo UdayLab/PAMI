@@ -38,6 +38,22 @@ _frequentList = {}
 _lno = int()
 
 
+def _countCandidates(tree, pattern, items):
+    """Count the items of a conditional database whose measures were computed and compared with the thresholds.
+
+    Each item y is the candidate pattern + (y,); the candidates are kept, by item name, only on request.
+    """
+    store = tree._store
+    if store is None:
+        return
+    store.count += len(items)
+    if store.patterns is not None:
+        names = tree._names
+        prefix = tuple(names[x] for x in pattern)
+        for item in items:
+            store.patterns.setdefault(prefix + (names[item],), None)
+
+
 class _Node(object):
     """
     A class used to represent the node of frequentPatternTree
@@ -119,6 +135,9 @@ class _Tree(object):
         self.root = _Node(None, {})
         self.summaries = {}
         self.info = {}
+        # the candidate store of the miner and the item name of each rank; the miner sets them
+        self._store = None
+        self._names = None
 
     def addTransaction(self, transaction, tid) -> None:
         """
@@ -267,6 +286,7 @@ class _Tree(object):
         updatedDictionary = {}
         for m in data1:
             updatedDictionary[m] = self.getSupportAndPeriod(data1[m], pattern + [m])
+        _countCandidates(self, pattern, data1)
         updatedDictionary = {k: v for k, v in updatedDictionary.items() if v[0] >= _minSup and v[1] <= _maxPer}
         count = 0
         for p in conditionalPatterns:
@@ -295,6 +315,7 @@ class _Tree(object):
                 yield pattern, self.info[i]
                 patterns, timeStamps, info = self.getConditionalPatterns(i, pattern)
                 conditionalTree = _Tree()
+                conditionalTree._store, conditionalTree._names = self._store, self._names
                 conditionalTree.info = info.copy()
                 for pat in range(len(patterns)):
                     conditionalTree.addTransaction(patterns[pat], timeStamps[pat])
@@ -483,6 +504,7 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
                     data[tr[i]][2] += 1
         for key in data:
             data[key][0] = max(data[key][0], _lno - data[key][1])
+        self._recordCandidates((item,) for item in data)
         data = {k: [v[2], v[0], 1, 1] for k, v in data.items() if v[0] <= self._maxPer and v[2] >= self._minSup}
         pfList = [k for k, v in sorted(data.items(), key=lambda x_: (x_[1][0], x_[0]), reverse=True)]
         self._rank = dict([(index, item) for (item, index) in enumerate(pfList)])
@@ -607,6 +629,7 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
             self._rankedUp[y] = x
         info = {self._rank[k]: v for k, v in generatedItems.items()}
         Tree = self._buildTree(updatedDatabases, info)
+        Tree._store, Tree._names = self._candidateStore(), self._rankedUp
         patterns = Tree.generatePatterns([])
         self._finalPatterns = {}
         for i in patterns:

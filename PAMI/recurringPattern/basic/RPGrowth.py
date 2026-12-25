@@ -34,6 +34,22 @@ _minRec = float()
 _lno = int()
 
 
+def _countCandidates(tree, pattern, items):
+    """Count the items of a conditional database whose measures were computed and compared with the thresholds.
+
+    Each item y is the candidate pattern + (y,); the candidates are kept, by item name, only on request.
+    """
+    store = tree._store
+    if store is None:
+        return
+    store.count += len(items)
+    if store.patterns is not None:
+        names = tree._names
+        prefix = tuple(names[x] for x in pattern)
+        for item in items:
+            store.patterns.setdefault(prefix + (names[item],), None)
+
+
 class _Node(object):
     """
         A class used to represent the node of frequentPatternTree
@@ -113,6 +129,9 @@ class _Tree(object):
         self.root = _Node(None, {})
         self.summaries = {}
         self.info = {}
+        # the candidate store of the miner and the item name of each rank; the miner sets them
+        self._store = None
+        self._names = None
 
     def addTransaction(self, transaction, tid):
         """
@@ -139,7 +158,7 @@ class _Tree(object):
                 currentNode = currentNode.children[transaction[i]]
         currentNode.timeStamps = currentNode.timeStamps + tid
 
-    def getConditionalPatterns(self, alpha):
+    def getConditionalPatterns(self, alpha, pattern=()):
         """
         Generates all the conditional patterns of a respective node
 
@@ -159,7 +178,7 @@ class _Tree(object):
                 set2.reverse()
                 finalPatterns.append(set2)
                 finalSets.append(set1)
-        finalPatterns, finalSets, info = self.conditionalDatabases(finalPatterns, finalSets)
+        finalPatterns, finalSets, info = self.conditionalDatabases(finalPatterns, finalSets, pattern)
         return finalPatterns, finalSets, info
 
     @staticmethod
@@ -237,7 +256,7 @@ class _Tree(object):
         # print(recli)
         return [recli, ps, len(timeStamps)]
 
-    def conditionalDatabases(self, conditionalPatterns, conditionalTimeStamps):
+    def conditionalDatabases(self, conditionalPatterns, conditionalTimeStamps, pattern=()):
         """
         It generates the conditional patterns with periodic-frequent items
 
@@ -261,6 +280,7 @@ class _Tree(object):
         updatedDictionary = {}
         for m in data1:
             updatedDictionary[m] = self.getSupportAndPeriod(data1[m])
+        _countCandidates(self, pattern, data1)
         # print(updatedDictionary)
         updatedDictionary = {k: [v[0],v[2]] for k, v in updatedDictionary.items() if v[1] >= (_minPS*_minRec)}
         count = 0
@@ -287,8 +307,9 @@ class _Tree(object):
             pattern.append(i)
             if len(self.info.get(i)[0]) >= _minRec:
                 yield pattern, self.info[i]
-            patterns, timeStamps, info = self.getConditionalPatterns(i)
+            patterns, timeStamps, info = self.getConditionalPatterns(i, pattern=pattern)
             conditionalTree = _Tree()
+            conditionalTree._store, conditionalTree._names = self._store, self._names
             conditionalTree.info = info.copy()
             for pat in range(len(patterns)):
                 conditionalTree.addTransaction(patterns[pat], timeStamps[pat])
@@ -484,6 +505,7 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
             if data[ri][3] >= self._minPS:
                 data[ri][0].append([data[ri][1], data[ri][2], data[ri][3]])
                 data[ri][4] += data[ri][3]
+        self._recordCandidates((item,) for item in data)
         data = {k: [v[0], v[5]] for k, v in data.items() if v[4] >= (self._minPS*self._minRec)}
         genList = [k for k, v in sorted(data.items(), key=lambda x: (x[1][1], x[0]), reverse=True)]
         self._rank = dict([(index, item) for (item, index) in enumerate(genList)])
@@ -608,6 +630,7 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
             self._rankedUp[y] = x
         info = {self._rank[k]: v for k, v in generatedItems.items()}
         Tree = self._buildTree(updatedDatabases, info)
+        Tree._store, Tree._names = self._candidateStore(), self._rankedUp
         patterns = Tree.generatePatterns([])
         for i in patterns:
             sample = self._savePeriodic(i[0])
