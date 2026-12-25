@@ -42,6 +42,34 @@ class GTCP(CandidatePatternsMixin):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    iFile : str or os.PathLike
+        Input graph database.
+    minsup : int, float or str
+        Minimum support of the frequent subgraphs, as given.
+    minGTC, minGTPC, maxOR : float
+        Thresholds of the coverage patterns, as given.
+    numGraphs : int
+        Number of graphs of the database, set by :meth:`mine`.
+    Sf : list of dict
+        The frequent subgraphs found by gSpan, each with its identifier ``FID`` and the ids ``GIDs`` of the graphs
+        that contain it.
+    Df : dict of int to bitarray
+        For every graph id, the bit set of the frequent subgraphs that the graph contains.
+    L : list of tuple
+        The coverage patterns found by the last call of :meth:`mine`, as returned by :meth:`getPatterns`.
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -56,14 +84,50 @@ class GTCP(CandidatePatternsMixin):
     :math:`OR(P) = |F(g_n) \cap \bigcup_{j < n} F(g_j)| / |F(g_n)|`. :math:`P` is a coverage pattern if
     :math:`GTC(g) \geq minGTC` for every :math:`g \in P`, :math:`GTPC(P) \geq minGTPC` and :math:`OR(P) \leq maxOR`.
 
-    The graphs with :math:`GTC(g) \geq minGTC` are sorted by descending coverage. A graph whose coverage already
-    reaches minGTPC is a pattern of one graph and is not extended; the other graphs form the non-overlap patterns of
-    length 1. Two non-overlap patterns of length :math:`k` that share their first :math:`k - 1` graphs are joined; a join
-    with :math:`OR \leq maxOR` is reported if its coverage reaches minGTPC and is kept for the next level otherwise.
-    The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
+    A pattern is a non-overlap pattern if its graphs satisfy minGTC and :math:`OR(P) \leq maxOR`. A candidate is a
+    pattern whose coverage or overlap ratio the algorithm computes: every graph of the database and every join of
+    two non-overlap patterns.
 
     :meth:`getPatterns` returns a list of ``(list of graph ids, coverage)`` pairs, not a dict, and the graph ids are
     the positions of the graphs in the input file (0 for the first). The module needs the ``bitarray`` package.
+
+    How it works
+    ------------
+    GTCP reduces coverage pattern mining in a graph database to coverage pattern mining in a transactional database,
+    in which the graphs are the items and the frequent subgraphs are the transactions, and then applies the
+    level-wise search of CMine [1]_. The algorithm has the following steps.
+
+    1. *Frequent subgraphs.* gSpan mines the frequent subgraphs of the database with minsup, without single vertices
+       and with the ids of the graphs that contain each subgraph.
+    2. *Bit sets of the graphs.* For every graph :math:`g`, a bit set of length :math:`|F|` records :math:`F(g)`, so
+       that :math:`GTC(g)` is the number of its set bits divided by :math:`|F|`, the coverage of a pattern is the
+       size of the OR of the bit sets of its graphs, and the overlap ratio is computed with one AND.
+    3. *Patterns of one graph.* The graphs with :math:`GTC(g) \geq minGTC` are sorted in descending order of
+       coverage. A graph whose coverage reaches minGTPC is reported as a pattern of one graph and is not extended;
+       the other graphs form the non-overlap patterns of length 1.
+    4. *Level-wise join.* Two non-overlap patterns of length :math:`k` that share their first :math:`k - 1` graphs
+       are joined, the graph of smaller coverage being placed last. A join with :math:`OR \leq maxOR` is reported if
+       its coverage reaches minGTPC and is kept as a non-overlap pattern of length :math:`k + 1` otherwise; a join
+       with :math:`OR > maxOR` is discarded.
+    5. *Termination.* The search stops when a level produces no non-overlap pattern, and :meth:`getPatterns` returns
+       the reported patterns with their coverage.
+
+    *Pruning.* Since the graphs of a pattern are ordered by descending coverage, the overlap ratio is measured on
+    the last graph, the one of smallest coverage. Removing a graph other than the last one from a pattern shrinks
+    the union of the earlier bit sets, so that the overlap ratio cannot increase: every sub-pattern that keeps the
+    last graph of a non-overlap pattern is a non-overlap pattern (the sorted closure property of [1]_), which is why
+    only non-overlap patterns are joined. A pattern that already reaches minGTPC is reported and not extended, as in
+    CMine.
+
+    *Invariant.* At level :math:`k`, every pattern kept for joining satisfies minGTC and maxOR, lists its graphs in
+    descending order of coverage, and has a coverage below minGTPC.
+
+    *Running example* (the database of the Examples, minsup = 0.3, minGTC = 0.4, minGTPC = 1.0, maxOR = 0.5). gSpan
+    finds five frequent subgraphs, and the bit sets are 11010 for graph 0, 10000 for graph 1 and 10101 for graph 2.
+    Graph 1, with the coverage 0.2, fails minGTC; graphs 0 and 2, with the coverage 0.6 each, are below minGTPC and
+    form the non-overlap patterns of length 1. Their join [0, 2] has the AND 10000, so that its overlap ratio is
+    1/3, and the OR 11111, so that its coverage is 1.0; it is reported, and since no non-overlap pattern is left,
+    the search stops. The candidates are the three graphs and [0, 2], so :meth:`getNumberOfCandidates` returns 4.
 
     References
     ----------

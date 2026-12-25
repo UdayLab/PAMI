@@ -66,6 +66,19 @@ class PFECLAT(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -88,13 +101,45 @@ class PFECLAT(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     and 0, so that butter is frequent at minSup = 3 but not periodic at maxPer = 2, whereas bread (periodicity 2), milk
     (periodicity 2) and {bread, milk} (support 4, periodicity 2) are periodic-frequent.
 
-    The items are sorted by descending support. The patterns of one level are joined pairwise when they share all
-    items but the last, level by level, and a candidate is kept only if it is periodic-frequent. Besides the support
-    and the periodicity, the value of a pattern in :meth:`getPatterns` contains the set of timestamps of the
-    transactions that contain it; the data frame and the saved file contain only the support and the periodicity.
+    The tid-set of a pattern :math:`X` is the set of the rows (transactions) of :math:`TDB` that contain
+    :math:`X`, so that :math:`sup(X)` is its size and :math:`TS^X` the sorted timestamps of its rows; two rows
+    with the same timestamp remain distinct transactions. Besides the support and the periodicity, the value of
+    a pattern in :meth:`getPatterns` contains the set of timestamps of the transactions that contain it; the data
+    frame and the saved file contain only the support and the periodicity.
 
     The program was written by P. Likhitha and revised by Tarun Sreepada under the supervision of Professor Rage
     Uday Kiran.
+
+    How it works
+    ------------
+    PF-ECLAT computes the support and the periodicity of a candidate from the intersection of the tid-sets of the
+    two patterns that generate it, so that the database is scanned only once. The implementation enumerates the
+    candidates level by level (breadth-first) rather than depth-first. The algorithm has the following steps.
+
+    1. *Tid-sets of the items.* One scan builds the tid-set of every item. Every item is a candidate; the items
+       with fewer than minSup rows are removed and the others are sorted in descending order of support.
+    2. *Periodic-frequent items.* The periodicity of every remaining item is computed from the timestamps of its
+       rows, and the items whose periodicity is at most maxPer form the first level and are output.
+    3. *Join of a level.* Two patterns of a level whose items agree except for the last are joined into a
+       candidate, whose tid-set is the intersection of their tid-sets. The candidate is kept, output and placed
+       in the next level only if :math:`sup \geq minSup` and :math:`per \leq maxPer`. Since
+       :math:`TS^{X \cup Y} \subseteq TS^X`, the support cannot increase and the periodicity cannot decrease
+       along an extension, which implies that a rejected candidate has no periodic-frequent superset and is
+       safely not joined again.
+    4. *Termination.* The search stops when a level is empty, and the patterns are returned with their items
+       joined by a tab.
+
+    *Invariant.* Every pattern of level :math:`k` is a periodic-frequent :math:`k`-itemset whose items appear in
+    the order of the first level, and the patterns with a common :math:`(k-1)`-prefix are consecutive in the
+    level, so that every :math:`(k+1)`-candidate is generated exactly once, from its two :math:`k`-subsets that
+    share its first :math:`k-1` items.
+
+    *Running example* (the database of the Examples, minSup = 3, maxPer = 2). The first scan gives the
+    supports bread 5, milk 4, butter 3 and jam 1, so that jam is removed. The periodicities are 2 for bread and
+    milk and 3 for butter, whose period from timestamp 3 to timestamp 6 exceeds maxPer, so that the first level
+    is (bread, milk). The only join, (bread, milk), has the timestamps {1, 2, 4, 6}, support 4 and
+    periodicity 2, and it is the only pattern of the second level, so that the search stops. The candidates are
+    the four items and (bread, milk), and :meth:`getNumberOfCandidates` returns 5.
 
     References
     ----------

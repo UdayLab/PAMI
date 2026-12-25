@@ -52,6 +52,19 @@ class FuzzyCMine(CandidatePatternsMixin, _coveragePatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -71,12 +84,42 @@ class FuzzyCMine(CandidatePatternsMixin, _coveragePatterns):
 
        OR(X) = \frac{\sum_t \min(c_t(\{i_1, \ldots, i_{k-1}\}), \mu_t(i_k))}{M(i_k)}.
 
-    :math:`X` is a fuzzy coverage pattern if :math:`C(X) \geq minCS \cdot n` and :math:`OR(X) \leq maxOR`. The items
-    are ordered by decreasing :math:`M`, ties broken by their first positive appearance; the search is the depth-first
-    search of CMine, in which maxOR prunes the extensions and minCS decides which patterns are reported. Memberships and
-    thresholds are converted to exact fractions, so that the comparisons are free of rounding errors, and a value
-    outside [0, 1] raises :class:`ValueError`. Unlike the other coverage miners, an int threshold is also a proportion
+    :math:`X` is a fuzzy coverage pattern if :math:`C(X) \geq minCS \cdot n` and :math:`OR(X) \leq maxOR`.
+    Memberships and thresholds are converted to exact fractions, so that the comparisons are free of rounding errors,
+    and a value outside [0, 1] raises :class:`ValueError`. Unlike the other coverage miners, an int threshold is also a proportion
     (0 or 1), not a number of transactions.
+
+    How it works
+    ------------
+    FuzzyCMine performs the depth-first search of :class:`CMine`, in which the coverage set of a pattern is replaced by
+    its fuzzy coverage vector, the map from every transaction :math:`t` to :math:`c_t(X)`. The algorithm has the
+    following steps.
+
+    1. *Membership columns.* One scan of the database stores, for every item, the positive memberships per transaction
+       (a column) and their sum :math:`M(i)`. The items with :math:`M(i) < minRF \cdot n` are removed, and the remaining
+       items are ordered by decreasing :math:`M`, ties broken by their first positive appearance.
+    2. *Depth-first extension.* Starting from the empty pattern with the empty coverage vector, a pattern :math:`X` is
+       extended by every item :math:`j` that follows its last item; every such extension, including the single items,
+       is a candidate. The fuzzy overlap :math:`\sum_t \min(c_t(X), \mu_t(j))` is summed over the column of :math:`j`.
+    3. *Pruning and coverage.* If the overlap exceeds :math:`maxOR \cdot M(j)`, the extension and its branch are
+       discarded. Otherwise the coverage vector of :math:`X \cup \{j\}` is the elementwise maximum of the vector of
+       :math:`X` and the column of :math:`j`; the extension is reported if the sum of this vector reaches
+       :math:`minCS \cdot n`, and it is extended recursively with the items after :math:`j`.
+
+    *Pruning.* As in CMine, an extension that violates maxOR is discarded together with its branch, so that every
+    reported pattern satisfies maxOR for each of its sorted prefixes. The fuzzy coverage does not decrease when items are
+    added, since :math:`c_t` is a maximum, which is why minCS decides only which visited patterns are reported. All
+    comparisons are made with exact fractions.
+
+    *Termination.* A branch ends when no later item remains or every extension violates maxOR.
+
+    *Running example* (the database of the Examples, minRF = 0.2, minCS = 0.8, maxOR = 0.5, so that the minimum
+    coverage is 4). The total memberships are bread 4.0, milk 2.5, butter 2.5 and jam 1.0, and all four items are kept in
+    this order. bread alone has the coverage 4.0 and is reported. (bread, milk) and (bread, butter) have the overlap
+    2.0 > :math:`0.5 \cdot 2.5`, whereas (bread, jam) has the overlap 0.5 and the coverage 4.5. (milk, butter) has the
+    overlap 1.0 :math:`\leq 1.25` and the coverage 4.0, and its extension by jam overlaps by 1.0 > 0.5. (butter, jam)
+    satisfies maxOR but covers only 3.5. The eleven extensions examined are the candidates, so
+    :meth:`getNumberOfCandidates` returns 11, and bread, (bread, jam) and (milk, butter) are reported.
 
     References
     ----------

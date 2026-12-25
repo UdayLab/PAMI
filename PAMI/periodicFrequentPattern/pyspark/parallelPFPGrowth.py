@@ -270,6 +270,19 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -292,13 +305,42 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     and 0, so that butter is frequent at minSup = 3 but not periodic at maxPer = 2, whereas bread (periodicity 2), milk
     (periodicity 2) and {bread, milk} (support 4, periodicity 2) are periodic-frequent.
 
-    The search is that of the basic version: periodic-frequent items by one map-reduce pass, conditional
-    transactions per partition, local PF-trees mined independently. ``mine`` uses the active SparkContext; when there
-    is none, it starts one with the application name ``parallelPFPGrowth`` (master ``local[*]`` unless a master is
-    configured) and stops it afterwards. The algorithm needs PySpark and Java, and the Python workers must be able
-    to import PAMI.
+    ``mine`` uses the active SparkContext; when there is none, it starts one with the application name
+    ``parallelPFPGrowth`` (master ``local[*]`` unless a master is configured) and stops it afterwards. The
+    algorithm needs PySpark and Java, and the Python workers must be able to import PAMI.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    The search is that of
+    :class:`PAMI.periodicFrequentPattern.basic.parallelPFPGrowth.parallelPFPGrowth`: every periodic-frequent item
+    is assigned to one partition of the Spark data set, which mines the patterns whose least frequent item is
+    that item. The algorithm has the following steps.
+
+    1. *Periodic-frequent items.* A map-reduce pass collects the timestamps of every item and keeps the items
+       whose support is at least minSup and whose periods, from 0 to the first timestamp, between consecutive
+       timestamps and from the last timestamp to the largest timestamp, are all at most maxPer. The kept items
+       are ranked in descending order of support.
+    2. *Conditional transactions.* The item of rank :math:`r` belongs to partition :math:`r \bmod p`, where
+       :math:`p` is the number of partitions. Every transaction, reduced to its ranked items, sends to each
+       partition responsible for one of its items the longest prefix that ends in an item of that partition.
+    3. *Local PF-trees.* Every partition builds a PF-tree whose nodes keep a count and, at the tail node of a
+       transaction, its timestamp.
+    4. *Local mining.* Every partition processes its items from the least frequent to the most frequent; an
+       item whose count reaches minSup and whose timestamps satisfy maxPer is output, and the prefix paths of its
+       nodes form a projected tree that is mined recursively. Since support and periodicity are anti-monotone,
+       no branch is grown from an item that fails either threshold. The timestamps of a processed item are then
+       added to its parent nodes.
+    5. *Collection.* The patterns of all partitions are collected on the driver. Unlike the basic version, this
+       version reports only the support of each pattern, although the periodicity is tested in steps 1 and 4.
+
+    *Running example* (the file of the Examples, in which the items 1, 2, 3 and 4 are bread, milk, butter and
+    jam; minSup = 3, maxPer = 2, one partition). Items 1 (support 5) and 2 (support 4) are periodic-frequent,
+    whereas item 3 has the period 3 from timestamp 3 to 6 and item 4 first occurs at timestamp 4. The local tree
+    is the path 1, 2; item 2 is output with support 4, its projected tree yields (2, 1) with support 4, and item
+    1 is output with support 5. The trace was derived from the code, which is that of the basic version apart
+    from the periodicity in the output, since PySpark is not installed in the test environment.
 
     References
     ----------

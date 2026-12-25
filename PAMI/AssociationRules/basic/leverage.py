@@ -101,6 +101,19 @@ class leverage(CandidatePatternsMixin):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -119,16 +132,39 @@ class leverage(CandidatePatternsMixin):
 
     and the rule is reported if :math:`lev(A \Rightarrow C) \geq minLev`.
 
-    For every input pattern :math:`X` of two or more items, every non-empty proper subset :math:`A \subset X` is taken as
-    the antecedent and :math:`C = X \setminus A` as the consequent; the supports of :math:`A` and :math:`C` are looked up
-    in the input, so that the database itself is not read.
-
-    If a support of the input exceeds 1, or every support is written as an integer, the supports are taken as counts and
-    divided by ``dbLen``; if ``dbLen`` is None, by the number of non-empty lines of ``dbFile``; and if both are None,
-    :meth:`mine` raises :class:`ValueError`, since the number of transactions is unknown. The supports stored with the
-    rules are therefore proportions. The results of a call of :meth:`mine` replace those of earlier calls.
-
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    The class reads the frequent patterns with their supports, converts the supports into proportions, and tests
+    every rule that can be formed by splitting a pattern into an antecedent and a consequent, without reading the
+    transactional database. The algorithm has the following steps.
+
+    1. *Reading the patterns.* The patterns of the input are stored in a dictionary from the pattern, a tuple of
+       items sorted by name, to its support.
+    2. *Conversion into proportions.* If a support exceeds 1, or every support is written as an integer, the
+       supports are taken as counts and divided by ``dbLen``; if ``dbLen`` is None, by the number of non-empty lines
+       of ``dbFile``; and if both are None, :meth:`mine` raises :class:`ValueError`, since the number of
+       transactions is unknown. The supports stored with the rules are therefore proportions.
+    3. *Enumerating the rules.* For every pattern :math:`X` of two or more items, every non-empty proper subset
+       :math:`A \subset X` is taken as the antecedent and :math:`C = X \setminus A` as the consequent, which gives
+       :math:`2^{|X|} - 2` candidate rules per pattern; each is a candidate.
+    4. *Leverage test.* The supports of :math:`A` and :math:`C` are looked up in the dictionary; they are present since
+       every subset of a frequent pattern is frequent, provided the input is the complete set of frequent patterns
+       (otherwise :class:`KeyError` is raised). The rule is kept if
+       :math:`sup(X) - sup(A) \cdot sup(C) \geq minLev`.
+    5. *Termination.* After the last pattern, the kept rules are returned by :meth:`getAssociationRules`.
+
+    Since leverage is symmetric in the antecedent and the consequent, :math:`A \Rightarrow C` and
+    :math:`C \Rightarrow A` have the same value, and both are tested. Leverage is not anti-monotone in the
+    size of the rule, so no rule is pruned: :meth:`getNumberOfCandidates` equals
+    :math:`\sum_{|X| \geq 2} (2^{|X|} - 2)`.
+
+    *Running example* (the frequent patterns of the Examples, mined at minSup = 2, ``dbLen`` = 5, minLev = -0.1).
+    The supports are counts, so they are divided by 5: bread 1.0, milk 0.8, butter 0.6, (bread, milk) 0.8,
+    (bread, butter) 0.6, (butter, milk) 0.4 and (bread, butter, milk) 0.4. The three 2-patterns and the 3-pattern
+    give 12 candidate rules. Every rule with bread alone on one side has leverage 0, since :math:`sup(\{bread\}) = 1`,
+    and every other rule has leverage :math:`0.4 - 0.6 \cdot 0.8 = -0.08`; all 12 rules reach minLev = -0.1.
 
     References
     ----------

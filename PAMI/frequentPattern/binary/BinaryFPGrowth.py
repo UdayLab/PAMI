@@ -60,6 +60,21 @@ class BinaryFPGrowth(FrequentPatternMiner):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    verbose : bool
+        Whether :meth:`mine` prints a message when it ends.
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -75,24 +90,16 @@ class BinaryFPGrowth(FrequentPatternMiner):
     frequent pattern is frequent (the downward-closure property), a pattern with an infrequent subset is never
     extended.
 
-    The frequent items of each transaction are inserted into a frequent-pattern tree (FP-tree) in descending order
-    of support. The patterns are grown from the conditional FP-tree of each item, which is built from the prefix paths of
-    the nodes of the item; when a conditional tree is a single path, every combination of the items of the path is a
-    frequent pattern with the count of its deepest node. Unlike :class:`BinaryApriori` and :class:`BinaryECLAT`, this
-    class does not use bitsets, and no candidates are generated level by level; as in
-    :class:`~PAMI.frequentPattern.basic.FPGrowth.FPGrowth`, :meth:`getNumberOfCandidates` counts the patterns whose
-    support is tested, namely every item of the matrix and every item of every conditional pattern base.
-
-    *Implementation.* The matrix is read as a list of transactions of item names, which the shared base class encodes as
-    integers in decreasing order of support. The search is the one of
-    :class:`~PAMI.frequentPattern.basic.FPGrowth.FPGrowth`, whose FP-tree is stored in parallel lists instead of one
-    object per node, and identical transactions are inserted into the tree once with their count. The items of a
-    pattern are listed in decreasing order of support.
-
-    *Invariant.* Every path of a (conditional) FP-tree lists its items in decreasing support, and the count of a node
-    is the number of transactions (of the conditional database) whose prefix is the path from the root to the node;
-    hence the support of a pattern that extends the suffix of a conditional tree with an item is the sum of the
-    counts of the nodes of the item in that tree.
+    A binary transactional database is a matrix whose rows are transactions and whose columns are items; row
+    :math:`t` contains item :math:`x` if its entry in column :math:`x` is 1 (or True). An FP-tree is a prefix tree
+    whose root is empty and whose every other node stores an item and a count. The conditional pattern base of an
+    item :math:`x` with respect to a suffix :math:`S` is the multiset of prefix paths of the nodes of :math:`x` in
+    the FP-tree of :math:`S`, each counted as often as its node; its FP-tree is the conditional FP-tree of
+    :math:`\{x\} \cup S`. A candidate is a pattern whose support the algorithm computes and compares with minSup:
+    every column of the matrix and every item of every conditional pattern base, with its suffix. Unlike
+    :class:`BinaryApriori` and :class:`BinaryECLAT`, this class does not use bitsets.
+    :meth:`getNumberOfCandidates` counts the candidates, and :meth:`getCandidatePatterns` returns them when
+    ``keepCandidates`` is set.
 
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
@@ -101,6 +108,43 @@ class BinaryFPGrowth(FrequentPatternMiner):
        The running example of the frequent-pattern miners: five transactions and the frequent patterns at minSup = 3.
 
     The program was written under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    BinaryFPGrowth converts the matrix into transactions of item names and then runs the search of
+    :class:`~PAMI.frequentPattern.basic.FPGrowth.FPGrowth` unchanged. The algorithm has the following steps.
+
+    1. *Reading.* The matrix is read as a list of transactions, each the list of the names of the columns whose
+       entry is nonzero, obtained from one ``numpy.nonzero`` pass.
+    2. *Support of the items.* The shared base class counts the support of every item, removes the infrequent
+       items, since no superset of an infrequent item is frequent, and encodes the frequent items as integers in
+       decreasing order of support (ties in order of name).
+    3. *Construction of the FP-tree.* Every transaction, reduced to its frequent items in increasing code, is
+       inserted as a path from the root; identical transactions are inserted once with their multiplicity. The tree
+       is stored in parallel lists (item, count and parent of every node) instead of one object per node, and a
+       header table lists the nodes of every item.
+    4. *Pattern growth.* For every item :math:`x` of the tree of a suffix :math:`S`, the support of
+       :math:`\{x\} \cup S` is the sum of the counts of the nodes of :math:`x`. The local support of every item of
+       the conditional pattern base of :math:`x` is computed, the items below minSup are removed, since no frequent
+       pattern contains them together with :math:`\{x\} \cup S`, and the conditional FP-tree is mined recursively.
+       When a conditional tree is a single path, every combination of its nodes is a frequent pattern with the count
+       of its deepest node, and no further recursion is made.
+    5. *Termination.* A branch ends when a conditional pattern base has no locally frequent item. The items of a
+       pattern are listed in decreasing order of support, and :meth:`getPatterns` returns the complete set of
+       frequent patterns.
+
+    *Invariant.* Every path of a (conditional) FP-tree lists its items in decreasing support, and the count of a node
+    is the number of transactions (of the conditional database) whose prefix is the path from the root to the node;
+    hence the support of a pattern that extends the suffix of a conditional tree with an item is the sum of the
+    counts of the nodes of the item in that tree.
+
+    *Running example* (the one-hot database of the Examples, minSup = 3). The column supports are bread 5,
+    butter 3, jam 1 and milk 4, so jam is removed and bread, milk and butter receive the codes 0, 1 and 2. The
+    FP-tree has the path bread:5, milk:4, butter:2 and a second branch bread:5, butter:1. The conditional pattern
+    base of milk is {bread:4}, which yields (bread, milk) with support 4; that of butter is
+    {(bread, milk):2, (bread):1}, in which milk has the local support 2 and is removed, so only (bread, butter),
+    with support 3, is found. The candidates are the four columns, (bread, milk), (bread, butter) and
+    (milk, butter), so :meth:`getNumberOfCandidates` returns 7, and five frequent patterns are found.
 
     References
     ----------

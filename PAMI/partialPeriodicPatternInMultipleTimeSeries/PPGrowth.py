@@ -335,6 +335,19 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -353,15 +366,59 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     are at most the user-specified period :math:`per`, and :math:`X` is a partial periodic pattern if
     :math:`ps(X) \geq minPS`. The periodic support is anti-monotone, which bounds the search space.
 
-    The items are renumbered in the order of their first occurrence, and the partial periodic items are inserted
-    into a prefix tree in descending order of periodic support. For each item, the prefix paths of its nodes form
-    the conditional pattern base, from which the items that satisfy minPS build the conditional tree.
+    The prefix tree of PP-growth is an FP-tree whose nodes store, instead of a count, the timestamps of the
+    transactions whose path ends at the node. A candidate is a pattern whose periodic support the algorithm computes
+    and compares with minPS.
 
     The running example of the temporal families is the five transactions of the frequent-pattern miners with the
     timestamps 1, 2, 3, 5 and 6, so that timestamp 4 is empty. With per = 1, bread (timestamps 1, 2, 3, 5, 6) has
     the inter-arrival times 1, 1, 2, 1, so that :math:`ps(bread) = 3`.
 
     The complete program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    PP-growth adapts the pattern growth of FP-growth to the periodic support: the nodes of the prefix tree keep
+    timestamps, from which the inter-arrival times, and hence the periodic support, of every extension are computed.
+    The algorithm has the following steps.
+
+    1. *Periodic support of the items.* The items are renumbered in the order of their first occurrence, and one
+       scan collects the ts-list of every item and computes its periodic support by counting the inter-arrival times
+       that are at most per. The items with :math:`ps < minPS` are removed, and the remaining items are ranked in
+       decreasing order of periodic support (ties in decreasing order of their number).
+    2. *Construction of the prefix tree.* Every transaction, reduced to its partial periodic items and sorted by
+       rank, is inserted as a path from the root, and its timestamp is appended to the last node of the path. A
+       header table lists the nodes of every item.
+    3. *Pattern growth.* The items of the tree of a suffix :math:`S` (initially empty) are processed in increasing
+       order of periodic support, so that the item processed first is a leaf of every path. For an item :math:`x`,
+       the pattern :math:`\{x\} \cup S` is output with its periodic support. The prefix paths of the nodes of
+       :math:`x`, each with the timestamps of its node, form the conditional pattern base; the timestamps of the
+       paths that contain an item :math:`y` form the ts-list of :math:`\{x, y\} \cup S`, whose periodic support is
+       computed. The items below minPS are removed, and the remaining paths, sorted by decreasing local periodic
+       support, form the conditional tree of :math:`\{x\} \cup S`, which is mined recursively.
+    4. *Removal of a processed item.* After :math:`x` is processed, its nodes are deleted and their timestamps are
+       appended to those of their parents, so that the next item again collects the timestamps of all the
+       transactions that contain it.
+    5. *Termination.* A branch ends when its conditional pattern base is empty, and the patterns, decoded into item
+       names, are returned by :meth:`getPatterns` with their periodic support.
+
+    *Pruning.* If :math:`X \subseteq Y`, then :math:`TS^Y` is a sub-list of :math:`TS^X`. Removing one timestamp
+    from a ts-list replaces two inter-arrival times by their sum; the sum exceeds per whenever one of them does, so
+    that the number of inter-arrival times at most per never increases. Hence :math:`ps(Y) \leq ps(X)`, and no
+    superset of a pattern below minPS is a partial periodic pattern, which justifies the removal of such items at
+    every level.
+
+    *Candidates.* :meth:`getNumberOfCandidates` counts only the items tested in step 1; the extensions whose
+    periodic support is computed in the conditional pattern bases of step 3 are not recorded by the current
+    implementation.
+
+    *Running example* (the database of the Examples, minPS = 2, per = 1). The items are numbered bread 0, milk 1,
+    butter 2 and jam 3; their periodic supports are 3, 2, 1 and 0, so butter and jam are removed. The prefix tree
+    has the path bread, milk, whose last node holds the timestamps 1, 2, 5 and 6, and the node bread with the
+    timestamp 3. Milk is processed first: its conditional pattern base {(bread): 1, 2, 5, 6} gives (milk, bread) the
+    inter-arrival times 1, 3 and 1, so that its periodic support is 2. After milk is removed, the node bread holds
+    all five timestamps, and bread is output with the periodic support 3. Three patterns are found, and
+    :meth:`getNumberOfCandidates` returns 4, the number of items.
 
     References
     ----------

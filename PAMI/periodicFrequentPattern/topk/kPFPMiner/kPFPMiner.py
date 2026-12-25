@@ -60,6 +60,21 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    lno : int
+        Largest timestamp of the database, set by :meth:`mine`; it ends the last period of every pattern.
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -77,13 +92,46 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     pattern if :math:`sup(X) \geq minSup` and :math:`per(X) \leq maxPer`. Since the support cannot increase and the
     periodicity cannot decrease when a pattern is extended, an infrequent or aperiodic pattern is never extended.
 
-    The result is a set of k patterns of smallest :math:`per(X)`. Since the periodicity cannot decrease when a
-    pattern is extended, a pattern whose periodicity exceeds the current bound (the largest periodicity among the
-    k patterns kept) is not extended, and the computation of a periodicity stops as soon as it exceeds the bound.
-    When several patterns share the k-th periodicity, the first one found is kept. :meth:`getPatterns` maps each
-    pattern to its periodicity (int), in ascending order of periodicity.
+    The result is a set of k patterns of smallest :math:`per(X)`; no minimum support is applied. When several
+    patterns share the k-th periodicity, the first one found is kept. :meth:`getPatterns` maps each pattern to
+    its periodicity (int), in ascending order of periodicity.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    kPFPMiner is a depth-first search over tid-sets in which the largest periodicity among the k patterns held,
+    :math:`per_k`, serves as a bound that decreases as better patterns are found. The algorithm has the following
+    steps.
+
+    1. *Tid-sets of the items.* One scan builds the tid-set (the rows) of every item and computes its
+       periodicity; every item is a candidate. The items are sorted in ascending order of periodicity (ties in
+       ascending order of name), and the first k of them initialise the top-k list.
+    2. *Pruning of the items.* An item whose periodicity is not below :math:`per_k` and that is not in the list
+       is removed, since every pattern that contains it has a periodicity at least as large and therefore cannot
+       enter the list.
+    3. *Equivalence classes.* For every item :math:`x`, the candidates :math:`\{x, y\}` with the later items
+       :math:`y` are formed by intersecting the tid-sets. Once the list holds k patterns, the periodicity of a
+       candidate is computed with the bound :math:`per_k - 1`, its computation stopping at the first period
+       above the bound, and a candidate is kept in the class of :math:`x` only if its periodicity is below
+       :math:`per_k`. Since :math:`per(X \cup Y) \geq per(X)`, a rejected candidate has no superset that can
+       enter the list, so that its branch is safely pruned.
+    4. *Recursion and saving.* Each class is searched recursively in the same way; a member is tested again
+       before it is extended, because :math:`per_k` may have decreased in the meantime. After its class has been
+       searched, a member that is better than the k-th pattern replaces a pattern of the largest periodicity,
+       and :math:`per_k` is updated.
+    5. *Termination.* The search ends when every class has been processed, and the k patterns are returned in
+       ascending order of periodicity.
+
+    *Invariant.* The list holds at most k patterns, and :math:`per_k` never increases once the list is full, so
+    that a branch pruned with an earlier bound would also be pruned with every later one.
+
+    *Running example* (the database of the Examples, k = 3). The periodicities of the items are bread 2, milk 2,
+    butter 3 and jam 4; the list starts with bread, milk and butter, so that :math:`per_k = 3` and jam is
+    removed. The candidate (bread, milk), with the timestamps {1, 2, 4, 6} and periodicity 2, is kept, whereas
+    (bread, butter), with the timestamps {2, 3, 6}, is stopped at the period 3. Saving (bread, milk) replaces
+    butter and lowers :math:`per_k` to 2, after which (milk, butter), whose first period is 2, is rejected.
+    :meth:`getNumberOfCandidates` returns 7 (four items and three pairs).
 
     References
     ----------

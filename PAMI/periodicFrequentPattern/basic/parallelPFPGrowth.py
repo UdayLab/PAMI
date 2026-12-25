@@ -281,6 +281,19 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -303,14 +316,49 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     and 0, so that butter is frequent at minSup = 3 but not periodic at maxPer = 2, whereas bread (periodicity 2), milk
     (periodicity 2) and {bread, milk} (support 4, periodicity 2) are periodic-frequent.
 
-    A float threshold is multiplied by the number of lines of the input. The items are ranked by descending support
-    and an item of rank :math:`r` is assigned to partition :math:`r \bmod p`, where :math:`p` is the number of
-    partitions of the input. The keys of :meth:`getPatterns` are the item identifiers (str of int) joined by a tab.
-    The algorithm needs PySpark and Java; when no SparkContext is active, one is started and stopped by
-    :meth:`mine`. The Python workers must be able to import PAMI. The reference describes the parallel mining of
-    partial periodic patterns, on which this implementation is modelled.
+    A float minSup is multiplied by the number of lines of the input, and a float maxPer by the largest timestamp.
+    The keys of :meth:`getPatterns` are the item identifiers (str of int) joined by a tab. The algorithm needs
+    PySpark and Java; when no SparkContext is active, one is started and stopped by :meth:`mine`. The Python
+    workers must be able to import PAMI. The reference describes the parallel mining of partial periodic
+    patterns, on which this implementation is modelled.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    The algorithm distributes the pattern growth of PF-growth over the partitions of a Spark data set: every
+    periodic-frequent item is assigned to one partition, which receives all the prefix paths needed to mine the
+    patterns whose last (least frequent) item is that item. The algorithm has the following steps.
+
+    1. *Periodic-frequent items.* A map-reduce pass (``flatMap`` and ``aggregateByKey``) collects the timestamps
+       of every item, and an item is kept if its support is at least minSup and every period, from 0 to its
+       first timestamp, between consecutive timestamps and from its last timestamp to the largest timestamp, is
+       at most maxPer. The kept items are ranked in descending order of support.
+    2. *Conditional transactions.* Let :math:`p` be the number of partitions of the input; the item of rank
+       :math:`r` is assigned to partition :math:`r \bmod p`. Every transaction, reduced to its ranked items in
+       rank order, is sent to every partition that is responsible for one of its items, with the longest prefix
+       that ends in an item of that partition, so that a partition receives each transaction at most once.
+    3. *Local PF-trees.* Every partition inserts its conditional transactions into a local PF-tree, whose nodes
+       keep a count and, at the tail node of a transaction, its timestamp; the header table of an item keeps its
+       count, its nodes and the set of its timestamps.
+    4. *Local mining.* Every partition mines its tree for the items it is responsible for, from the least frequent to
+       the most frequent. An item that satisfies minSup and maxPer is output, and the prefix paths of its nodes, with
+       their timestamps and counts, form a projected tree, which is mined recursively for all its items. After an item
+       has been processed, the timestamps of its nodes are added to their parents, so that the tail-node timestamps of
+       the remaining tree stay complete. Since support and periodicity are anti-monotone, a branch is not grown from an
+       item that fails either threshold.
+    5. *Collection.* The patterns of all partitions are collected on the driver, decoded into item identifiers
+       and returned with their support and periodicity; since every pattern is grown only in the partition of its
+       least frequent item, no pattern is reported twice.
+
+    *Running example* (the file of the Examples, in which the items 1, 2, 3 and 4 are bread, milk, butter and
+    jam; minSup = 3, maxPer = 2, one partition). The first pass keeps item 1 (support 5) and item 2 (support 4),
+    whereas item 3 has the period 3 from timestamp 3 to 6 and item 4 first occurs at timestamp 4. The local tree
+    is the path 1, 2, with the timestamp 3 at the node of item 1 and {1, 2, 4, 6} at the node of item 2. Item 2 is
+    mined first and output with support 4 and periodicity 2; its projected tree, the path 1 with the timestamps
+    {1, 2, 4, 6}, yields the pattern (2, 1) with support 4 and periodicity 2. The timestamps of item 2 are then
+    added to its parent, and item 1 is output with support 5 and periodicity 2. These numbers were obtained by
+    running the local tree of the module without Spark, since PySpark is not installed in the test environment.
 
     References
     ----------

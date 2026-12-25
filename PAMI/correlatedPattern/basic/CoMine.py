@@ -113,6 +113,19 @@ class CoMine(CandidatePatternsMixin, _ab._correlatedPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -133,11 +146,10 @@ class CoMine(CandidatePatternsMixin, _ab._correlatedPatterns):
     single item has all-confidence 1. Both measures are anti-monotone (no superset of a pattern has a larger value), so a
     pattern that fails either threshold is never extended.
 
-    The first scan counts the support of every item; the items with support below minSup are removed and the remaining
-    items of each transaction are inserted into the FP-tree in descending order of support. For every item, the
-    conditional FP-tree is built from the prefix paths of its nodes, and an extension is recorded and grown further only
-    if its support reaches minSup and its all-confidence reaches minAllConf. The items of a pattern key appear in the
-    order of the growth, i.e., the suffix item first.
+    An FP-tree is a prefix tree whose root is empty and whose every other node stores an item and a count. The
+    conditional pattern base of a pattern :math:`S` is the multiset of prefix paths, in the FP-tree from which
+    :math:`S` was grown, of the nodes of the item added last to :math:`S`, each counted as often as its node; its
+    FP-tree is the conditional FP-tree of :math:`S`.
 
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
@@ -147,6 +159,44 @@ class CoMine(CandidatePatternsMixin, _ab._correlatedPatterns):
 
     The complete program was written by B. Sai Chitra and revised by Tarun Sreepada under the supervision of
     Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    CoMine grows the correlated patterns from conditional FP-trees, as FP-growth grows the frequent patterns, and
+    applies the all-confidence test to every extension before it is grown. The algorithm has the following steps.
+
+    1. *Support of the items.* One scan of the database counts the support of every item in a counter. The items
+       whose support is below minSup are removed, since no superset of an infrequent item is frequent, and the
+       supports of the remaining items are kept as the denominators of all-confidence.
+    2. *Construction of the FP-tree.* Every transaction, reduced to its frequent items and sorted in descending
+       order of support (ties in descending order of name), is inserted as a path from the root; a header table
+       records the nodes and the total count of every item.
+    3. *Pattern growth.* Every frequent item :math:`x` is a correlated pattern with all-confidence 1. For the
+       current pattern :math:`S` (initially :math:`\{x\}`), the prefix paths of the nodes of its last item give the
+       local support of every item :math:`y` of the conditional pattern base, which equals
+       :math:`sup(S \cup \{y\})`. The items whose local support is below minSup are removed, and the remaining paths
+       form the conditional FP-tree of :math:`S`.
+    4. *All-confidence test.* For every remaining item :math:`y`,
+       :math:`allConf(S \cup \{y\}) = sup(S \cup \{y\}) / \max_{i \in S \cup \{y\}} sup(\{i\})` is computed from the
+       global item supports. The extension is recorded and grown recursively (step 3) only if its all-confidence
+       reaches minAllConf. The pruning is safe since, for :math:`X \subseteq Y`, :math:`sup(Y) \leq sup(X)` and
+       :math:`\max_{i \in Y} sup(\{i\}) \geq \max_{i \in X} sup(\{i\})`, which implies
+       :math:`allConf(Y) \leq allConf(X)`.
+    5. *Termination.* A branch ends when the conditional pattern base has no item whose local support reaches
+       minSup. The items of a pattern key are listed in the order of the growth, the suffix item first, and the
+       patterns are returned by :meth:`getPatterns`.
+
+    *Invariant.* Every path of a (conditional) FP-tree lists its items in descending order of global support, so
+    the conditional FP-tree of :math:`S` holds only items that precede the last item of :math:`S` in that order;
+    hence every correlated pattern is generated exactly once, in the branch of its least frequent item.
+
+    *Running example* (the database of the Examples, minSup = 2, minAllConf = 0.5). The first scan gives the
+    supports bread 5, milk 4, butter 3 and jam 1, so jam is removed. The FP-tree has the path bread:5, milk:4,
+    butter:2 and the second branch bread:5, butter:1. The conditional pattern base of milk is {bread:4}, which
+    yields (milk, bread) with support 4 and all-confidence 4/5 = 0.8. The conditional pattern base of butter is
+    {(bread, milk):2, (bread):1}, which yields (butter, bread) with 3/5 = 0.6 and (butter, milk) with 2/4 = 0.5. In
+    the conditional tree of (butter, milk), bread has local support 2, but the all-confidence of
+    (butter, milk, bread) is 2/5 = 0.4 < 0.5, so it is rejected, and six correlated patterns are found.
 
     References
     ----------

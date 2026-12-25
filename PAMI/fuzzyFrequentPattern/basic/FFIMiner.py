@@ -64,6 +64,19 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -86,17 +99,9 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
     Since :math:`\mu_{X \cup Y}(T) \leq \mu_X(T)`, the fuzzy support is anti-monotone: no superset of a pattern whose
     fuzzy support is below minSup can reach minSup.
 
-    Before mining, the label of every fuzzy item is split at its last ``.`` into the item and the region, and only the
-    ``k`` regions of each item with the largest fuzzy support are kept (``k=1`` is the maximum scalar cardinality
-    strategy of the fuzzy-mining literature: one representative region per item). Every other label is a fuzzy item of
-    its own. When ``k`` is 2 or more, several regions of an item are kept, but a pattern never joins two regions of
-    the same item.
-
-    The first scan builds, for every fuzzy item, the map from transaction to degree, and the items whose fuzzy support
-    reaches minSup are sorted in descending order of fuzzy support. The search is depth-first: two patterns that share
-    all but their last fuzzy item are joined, the degree of the join in a transaction is the minimum of their two
-    degrees, and a join is kept and extended only if its fuzzy support reaches minSup. The items of a pattern are kept
-    in the order of the search, so that the keys of :meth:`getPatterns` are not sorted.
+    The scalar cardinality of a fuzzy item is its fuzzy support. Keeping, for every item, only the region of largest
+    scalar cardinality (``k=1``) is the maximum scalar cardinality strategy of the fuzzy-mining literature, which
+    represents every item by one region. A label without ``.`` is a fuzzy item of its own.
 
     The running example of the fuzzy families has five transactions over the items a, b and c with the regions L, M and
     H; it is the fuzzified form of the quantitative database of
@@ -105,6 +110,46 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
 
     The program was written by B.Sai Chitra and revised by Tarun Sreepada under the supervision of Professor Rage Uday
     Kiran.
+
+    How it works
+    ------------
+    The implementation explores the patterns depth-first over vertical lists, each of which maps the transactions
+    that contain a pattern to the degree of the pattern in them, so that the fuzzy support of an extension is
+    obtained by joining two lists without a further scan of the database. The algorithm has the following steps.
+
+    1. *Vertical lists of the fuzzy items.* One scan builds, for every fuzzy item, the map from the number of a
+       transaction to the degree of the item in it. Every fuzzy item is a candidate.
+    2. *Selection of the regions.* The labels are grouped by item (the part before the last ``.``), and for every
+       item only the ``k`` regions of largest fuzzy support are kept (every region if ``k`` is below 1).
+    3. *First level.* The kept fuzzy items with :math:`fsup \geq minSup` are output and sorted in descending order
+       of fuzzy support; since the fuzzy support is anti-monotone, no pattern that contains another fuzzy item can
+       reach minSup.
+    4. *Depth-first search.* For every pattern :math:`X` of a level, in order, and every later pattern :math:`Y`
+       of the same level, both sharing all but their last fuzzy item, the candidate :math:`X \cup Y` is formed
+       unless the last fuzzy item of :math:`Y` is a region of an item of :math:`X`. Its list is the intersection of
+       the transactions of the two lists with the minimum of the two degrees, so that it holds
+       :math:`\mu_{X \cup Y}(T)` for every transaction :math:`T`, and its fuzzy support is the sum of these degrees.
+       A candidate with :math:`fsup \geq minSup` is output and joins the next level of :math:`X`, which is searched
+       recursively if it has at least two patterns; the others are discarded, which is safe by anti-monotonicity.
+    5. *Termination.* A branch ends when a level has fewer than two patterns. The patterns are returned by
+       :meth:`getPatterns` as tuples of labels in the order of the search, so that their keys are not sorted.
+
+    The code differs from [1]_ in two respects: it prunes with the fuzzy support only, whereas the fuzzy-list of
+    FFI-Miner also stores the remaining maximal degree of every transaction and prunes the extensions of a pattern
+    whose sum of remaining degrees is below minSup (compare :class:`MFFIMiner`); and it keeps ``k`` regions per item
+    instead of one.
+
+    *Invariant.* Every pattern of a level is fuzzy frequent, its list is exact, and it contains at most one region
+    of each item; since the patterns of a level are joined only with later patterns, every pattern is generated
+    exactly once.
+
+    *Running example* (the database of the Examples, minSup = 1, k = 1). The six fuzzy items are candidates; a.L
+    (2.6) is kept instead of a.M (1.4), b.M (2.2) instead of b.H (1.8), and c.L (3.8) instead of c.M (1.2), and the
+    order of the first level is c.L, a.L, b.M. The class of c.L yields (c.L, a.L), whose degrees in the
+    transactions 0, 1, 2 and 4 are 0.8, 0.4, 0.6 and 0.4, so that :math:`fsup = 2.2`, and (c.L, b.M) with
+    :math:`fsup = 0.6 + 0.2 + 0.4 + 0.8 = 2.0`; their join (c.L, a.L, b.M) has :math:`fsup = 1.2`, and the class
+    of a.L yields (a.L, b.M) with :math:`fsup = 1.2`. All four joins reach minSup, so that
+    :meth:`getNumberOfCandidates` returns 10 (six fuzzy items and four joins), and seven patterns are found.
 
     References
     ----------

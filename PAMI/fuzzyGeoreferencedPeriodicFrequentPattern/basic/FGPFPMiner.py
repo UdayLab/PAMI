@@ -158,6 +158,19 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -198,12 +211,56 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
     longer patterns, the periodicity of a single fuzzy item is computed from the transactions in which its degree is
     positive.
 
-    The search is depth-first over fuzzy lists, as in FFSP-Miner; a pattern below minSup or with a periodicity above
-    maxPer is neither reported nor extended. The supports in :meth:`getPatterns` are strings. The running example of
+    The fuzzy list of a pattern :math:`X` holds one element per transaction :math:`T` in which :math:`X` occurs, with
+    the timestamp of :math:`T`, the degree :math:`\mu_X(T)` and the remaining degree of :math:`T`, the sum of the
+    degrees of the later fuzzy items of :math:`T` whose items are neighbours of the last item of :math:`X`. A candidate
+    is a pattern whose fuzzy support and periodicity the algorithm computes and compares with minSup and maxPer. The
+    supports in :meth:`getPatterns` are strings. The running example of
     this class adds the timestamps 1, 2, 3, 5 and 6 to the running example of the fuzzy families; a is a neighbour of b,
     and b of c.
 
     The program was written by B.Sai Chitra under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    FGPFP-Miner performs a depth-first search over the fuzzy lists of the patterns, as FFSP-Miner does, in which a
+    pattern is extended only by fuzzy items whose items are neighbours of all its items, and the periodicity is
+    computed together with the fuzzy support. The algorithm has the following steps.
+
+    1. *Fuzzy support and periods of the fuzzy items.* One scan of the database sums the degrees of every fuzzy
+       item into its fuzzy support and records, for every fuzzy item with a positive degree, the differences between
+       its consecutive timestamps, together with the first timestamp and the gap to the last timestamp of the
+       database.
+    2. *Selection of the regions.* For every item only the k regions of largest fuzzy support are kept (with
+       :math:`k \geq 1`). The fuzzy items whose fuzzy support is below minSup are removed, since by the
+       anti-monotonicity of fuzzy support no pattern that contains them is frequent; the others are marked periodic
+       if their periodicity does not exceed maxPer, and they are sorted in ascending order of fuzzy support (ties by
+       name).
+    3. *Fuzzy lists.* A second scan builds the fuzzy list of every remaining fuzzy item; the remaining degree of an
+       element is accumulated from the end of the sorted transaction over the later fuzzy items whose items are
+       neighbours of the current item.
+    4. *Depth-first search.* For every pattern :math:`X` of a list, which is a candidate, :math:`X` is skipped if
+       :math:`fsup(X) < minSup` or :math:`per(X) > maxPer`, since by the anti-monotonicity of fuzzy support and the
+       monotonicity of periodicity no superset of :math:`X` is a desired pattern; otherwise it is output. If the sum
+       of its remaining degrees is at least minSup, :math:`X` is joined with every later fuzzy item :math:`y` of the
+       list whose item lies in the common neighbourhood of the items of :math:`X`. The join intersects the two
+       lists by timestamp (binary search), takes the minimum of the two degrees, and computes the periods of
+       :math:`X \cup \{y\}` from the common timestamps, including the gap to the last timestamp of the database.
+    5. *Termination.* A branch ends when its list is empty, and the patterns, their fuzzy items separated by a tab,
+       are returned by :meth:`getPatterns` with their fuzzy supports.
+
+    *Pruning bound.* Every extension :math:`X \cup \{y\}` of the subtree of :math:`X` adds a later fuzzy item whose
+    item neighbours the last item of :math:`X`, and :math:`\mu_{X \cup \{y\}}(T) \leq \mu_y(T)`, which is at most the
+    remaining degree of :math:`T` in the list of :math:`X`. The sum of the remaining degrees therefore bounds the
+    fuzzy support of every extension, so that no desired pattern is lost when it is below minSup.
+
+    *Running example* (minSup = 1, maxPer = 3, k = 1). The first scan keeps the representative regions a.L (2.6),
+    b.M (2.2) and c.L (3.8), whereas a.M (1.4), b.H (1.8) and c.M (1.2) are deleted, and the order is b.M, a.L, c.L.
+    All three are periodic, and the remaining degree of b.M is 1.8 + 1.0 + 1.0 + 1.2 = 5.0, so b.M is joined with
+    its neighbours a.L and c.L. The pattern {b.M, a.L} occurs at the timestamps 1, 2 and 6, so that its period
+    6 - 2 = 4 exceeds maxPer and it is rejected, whereas {b.M, c.L} (2.0, timestamps 1, 2, 5 and 6) is output.
+    a.L and c.L have no later neighbour, so the search ends after five candidates, which is the value of
+    :meth:`getNumberOfCandidates`, and four patterns are found.
 
     References
     ----------

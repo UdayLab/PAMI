@@ -27,6 +27,25 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
+    graphDatabase : list of UncertainGraph
+        The uncertain graphs read by the constructor.
+    graphCount : int
+        Number of uncertain graphs read by the constructor.
+    F : set of frozenset
+        The patterns found by the last call of :meth:`mine`.
 
     See Also
     --------
@@ -42,10 +61,47 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
     embeddings it estimates the probability with a Monte-Carlo method for DNF formulas, otherwise it uses the
     embedding probabilities directly.
 
-    As implemented, the patterns are the pairs of vertices joined by an edge in the input graphs, identified by vertex
-    ids and returned as frozensets of ``(vertex id, Vertex)`` pairs, the extension step finds no larger pattern, and the
-    estimate is the same for every pattern of a database. The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`. The class has no ``getPatterns``,
+    A pattern is returned as a frozenset of ``(vertex id, Vertex)`` pairs. The class has no ``getPatterns``,
     ``getRuntime`` or memory methods; :meth:`mine` returns the set of patterns.
+
+    How it works
+    ------------
+    The implementation follows the scheme of MUSE [1]_: candidate patterns are taken from an unordered set, each is
+    tested with an approximate expected support, and only the patterns that pass are extended; it deviates from the
+    paper in the representation of a pattern, as described below. The algorithm has the following steps.
+
+    1. *Reading the database.* The constructor reads every uncertain graph into a map from vertex ids to vertices,
+       each with the list of its incident edges and their existence probabilities.
+    2. *Initial candidates.* For every edge of every graph, the pattern formed by the id of an end vertex and the id of
+       the other end vertex is inserted into a set :math:`T` of candidates. Since the vertices are compared by their
+       ids only, the patterns of different graphs that use the same vertex ids coincide, and an edge whose second end
+       is the current vertex yields a pattern with one vertex.
+    3. *Approximate expected support.* A candidate :math:`S` is removed from :math:`T`, and for every graph
+       :math:`G_i` a containment test compares a DFS code of :math:`S`, built from the edges that :math:`S` stores, with
+       the DFS code of :math:`G_i`. If the test succeeds, the vertices of :math:`G_i` form the set :math:`X_i`, and each
+       contributes the product of the existence probabilities of its edges. When
+       :math:`2|X_i| - 5/|X_i| \geq \ln(2/\delta) / (\epsilon \cdot minsup)^2`, the occurrence probability is
+       estimated by the Monte-Carlo approximation scheme for DNF formulas, with
+       :math:`N = \lceil 4 n \ln(2/\delta) / \epsilon'^2 \rceil` samples and :math:`\epsilon' = \epsilon \cdot minsup / 2`,
+       which gives an interval :math:`[\hat{p} - \epsilon', \hat{p} + \epsilon']`; otherwise the mean of the products is
+       used as both bounds. The bounds :math:`l` and :math:`u` are the averages over the graphs.
+    4. *Test and extension.* :math:`S` is reported if :math:`l \geq (1 - \epsilon) \cdot minsup` and
+       :math:`u \geq minsup`, and its superpatterns, obtained by adding an edge at one of its vertices, are inserted
+       into :math:`T`. A candidate that fails is not extended, since the expected support is anti-monotone: every
+       possible graph that contains a superpattern of :math:`S` also contains :math:`S`.
+    5. *Termination.* The search stops when :math:`T` is empty, and :meth:`mine` returns the reported patterns.
+
+    *Deviation from the paper.* A pattern is not a labelled graph but a set of vertex ids, and the vertices of a
+    pattern other than its first one carry no edges, so that its DFS code is often empty and the containment test of
+    step 3 succeeds in every graph. The extension of step 4 looks a vertex up by the pair of its id and its label in a
+    set of ``(id, Vertex)`` pairs, which never matches; hence no pattern with more than two vertices is generated.
+
+    *Running example* (the database of the Examples, minsup = 0.3, epsilon = 0.1, delta = 0.05). The three edges, which
+    all join the vertex ids 0 and 1, yield two candidates, {0, 1} and {1}, so that :meth:`getNumberOfCandidates`
+    returns 2. For both, the containment test succeeds in the three graphs, the Monte-Carlo condition fails
+    (:math:`2 \cdot 2 - 5/2 = 1.5` is far below :math:`\ln 40 / 0.03^2 \approx 4099`), and the exact branch gives
+    :math:`l = u = (0.9 + 0.8 + 0.5) / 3 \approx 0.733 \geq minsup`, so that both candidates are reported and neither
+    has a superpattern.
 
     References
     ----------

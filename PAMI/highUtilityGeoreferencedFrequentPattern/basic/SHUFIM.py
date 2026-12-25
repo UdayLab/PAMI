@@ -337,6 +337,19 @@ class SHUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -367,10 +380,10 @@ class SHUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
     miners and is a tighter bound.
 
     The support of :math:`X`, :math:`sup(X)`, is the number of transactions that contain :math:`X`, and a spatial itemset
-    is a SHUFI if :math:`u(X) \geq minUtil` and :math:`sup(X) \geq minSup`. Items whose support is below minSup or whose
-    PMU is below minUtil are removed; the others are ordered by descending utility, and an item is used as the first item
-    of a pattern only if its utility plus that of its later neighbours (its neighbourhood suffix utility) reaches minUtil.
-    The search follows SHUIM, and an itemset is extended only if its support reaches minSup.
+    is a SHUFI if :math:`u(X) \geq minUtil` and :math:`sup(X) \geq minSup`. Since every transaction that contains a
+    superset of :math:`X` contains :math:`X`, support is anti-monotone: no superset of an infrequent itemset is frequent.
+    For an order :math:`\prec` of the items, the neighbourhood suffix utility of an item :math:`i` is
+    :math:`nsu(i) = u(\{i\}) + \sum_{j \in N(i),\, i \prec j} u(\{j\})`.
 
     The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
     whose unit prices are 1, 2, 4 and 5:
@@ -394,6 +407,40 @@ class SHUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
     At minUtil = 20 and minSup = 2 the SHUFIs are {bread, milk} (utility 21, support 4) and {bread, butter} (21, 3).
 
     The complete program was written by Pradeep Pallikila under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    SHUFIM runs the projection-based depth-first search of SHUIM, to which it adds the support of every itemset as a
+    second pruning measure. The algorithm has the following steps.
+
+    1. *First scan.* One scan of the database computes the support, the utility and the PMU of every item, the
+       PMU from the utilities and the neighbourhood file (the ``pmus`` section of the input is ignored). The
+       items whose PMU is below minUtil or whose support is below minSup are removed, since no SHUFI contains them.
+    2. *Ordering.* The remaining items are renamed 1, 2, ... in descending order of utility, which deviates from the
+       ascending PMU order of SHUIM, and the transactions are reduced, sorted and stripped of empty ones.
+    3. *Primary items.* An item starts a branch of the search only if its neighbourhood suffix utility and its
+       spatial subtree utility (as in SHUIM) are both at least minUtil. Since every item of a spatial itemset whose
+       first item is :math:`i` is a later neighbour of :math:`i`, and :math:`u(X) \leq \sum_{j \in X} u(\{j\})`,
+       :math:`nsu(i)` bounds the utility of every such itemset.
+    4. *Depth-first search.* For every itemset :math:`P \cup \{e\}` the projected database is built, identical
+       projected transactions are merged together with their counts, and one pass yields the utility and the
+       support of the itemset. The itemset is a candidate, and it is output if its utility is at least minUtil and
+       its support is at least minSup.
+    5. *Pruning of the extensions.* An itemset whose support is below minSup is not extended, by the
+       anti-monotonicity of support. Otherwise, its extensions are the later items in the common neighbourhood of its
+       items, filtered by their local and subtree utilities exactly as in SHUIM.
+    6. *Termination.* A branch ends when no primary item remains. :meth:`getPatterns` returns every SHUFI, its items
+       in the order of the search separated by a tab, with the list [utility, support].
+
+    *Invariant.* Every itemset reached by the search is spatial, and the items of a projected database follow the
+    last item of the prefix in the order of step 2, so that every itemset is generated at most once.
+
+    *Running example* (minUtil = 20, minSup = 2). The first scan gives the supports bread 5, milk 4, butter 3 and
+    jam 1, the utilities 9, 14, 16 and 10 and the PMUs 49, 31, 21 and 13, so jam is removed, and butter, milk and
+    bread are renamed 1, 2 and 3. The neighbourhood suffix utilities are 16 + 9 = 25 for butter, 14 + 9 = 23 for
+    milk and 9 for bread, so that only butter and milk start a branch. The candidates are {butter} (16, 3),
+    {butter, bread} (21, 3), {milk} (14, 4) and {milk, bread} (21, 4), so :meth:`getNumberOfCandidates` returns 4,
+    and the two itemsets of length two are the SHUFIs.
 
     References
     ----------

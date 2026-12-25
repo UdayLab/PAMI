@@ -141,6 +141,22 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
+
+    oFile : str or None
+        Name of the file written by the latest call of :meth:`save` in a text format; None before such a call.
 
     See Also
     --------
@@ -161,13 +177,14 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
     :math:`u(Y) \leq TWU(Y) \leq TWU(X)` for every :math:`Y \supseteq X`, which implies that no superset of an itemset
     whose TWU is below minUtil is a HUI (the transaction-weighted downward-closure property).
 
-    The first scan computes the TWU of every item. Items whose TWU is below minUtil are removed, and the remaining items
-    are ordered by ascending TWU. The second scan builds the CUL of every item; each element of a CUL stores the
-    non-closed utility (nu) and the non-closed remaining utility (nru) of a group of identical transactions, and the
-    closed utilities (cu, cru) hold the utilities of the transactions that are merged into the prefix. An itemset is a HUI
-    if :math:`nu + cu \geq minUtil`, and it is extended only if :math:`nu + cu + nru + cru \geq minUtil`, which bounds
-    the utility of all its extensions. The EUCS stores the TWU of every pair of items and avoids joining two lists whose
-    pair TWU is below minUtil.
+    The compact utility list (CUL) of an itemset :math:`X` has one element per group of merged transactions that
+    contain :math:`X`; an element stores the non-closed utility (nu), the utility of :math:`X` in the group, and the
+    non-closed remaining utility (nru), the utility of the items that follow :math:`X` in the processing order. The
+    closed utility (cu) and the closed remaining utility (cru) of a CUL sum the same quantities over the transactions
+    that are closed, that is, kept only as these sums because they contain every extension item of the prefix. The
+    utility of :math:`X` is therefore the sum of nu and cu over its CUL, and :math:`nu + nru + cu + cru` is an upper
+    bound of the utility of every itemset that extends :math:`X` with later items. The estimated utility co-occurrence
+    structure (EUCS) stores the TWU of every pair of items.
 
     The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
     whose unit prices are 1, 2, 4 and 5:
@@ -188,6 +205,57 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
     utility of an item is :math:`u(\{butter\}) = 16`, which shows that utility is not anti-monotone.
 
     The complete program was written by B. Sai Chitra under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    HMiner explores the itemset lattice depth-first in ascending order of TWU and represents every itemset by its CUL,
+    from which both its utility and an upper bound of the utility of its extensions are read without a database scan.
+    The algorithm has the following steps.
+
+    1. *TWU of the items.* One scan of the database sums the transaction utilities given in the input into the TWU of
+       every item. The items whose TWU is below minUtil are discarded, since no HUI contains them, and the remaining
+       items are ordered by ascending TWU (ties by the name of the item, numbers before other names).
+    2. *CULs of the items and the EUCS.* A second scan reduces every transaction to its remaining items in that
+       order. The first transaction with a given sequence of items appends one element to the CUL of each of its items,
+       holding the utility of the item (nu), the utility of the items after it (nru) and the position of the element of
+       the preceding item (ppos), which links the elements of one transaction; a later transaction with the same
+       sequence is added to these elements, which merges the two transactions. The same scan fills the EUCS, a nested
+       dictionary that maps every pair :math:`(x, y)`, :math:`y` after :math:`x`, to the sum of the transaction
+       utilities, after the removal of the discarded items, of the transactions that contain both.
+    3. *Search.* Every CUL :math:`X` of the extension list of the current prefix (initially the CULs of the items) is a
+       candidate. It is output as a HUI if :math:`nu(X) + cu(X) \geq minUtil`, and it is extended only if
+       :math:`nu(X) + nru(X) + cu(X) + cru(X) \geq minUtil`; this pruning is safe, since the sum bounds the utility of
+       every itemset that extends :math:`X` with later items (the remaining-utility property).
+    4. *Construction of the extension CULs.* For every later item :math:`y` of the list, the CUL of
+       :math:`X \cup \{y\}` is built by a merge of the element lists of :math:`X` and :math:`y` on the transaction
+       identifier. Two conditions discard :math:`y` before or during the merge: (i) the EUCS entry of the last item of
+       :math:`X` and :math:`y` is below minUtil, which is safe because TWU is anti-monotone; (ii) the local bound, which
+       starts at :math:`nu + nru + cu + cru` of :math:`X` and decreases by :math:`nu + nru` of every element of
+       :math:`X` whose transactions do not contain :math:`y`, falls below minUtil, which is safe because the remaining
+       value still bounds the utility of every itemset that contains :math:`X \cup \{y\}`. An element of :math:`X`
+       whose transactions contain every extension item that is still kept is closed: its utilities are added to the
+       sums :math:`cu`, :math:`cru` and :math:`cpu` (closed prefix utility) of the extension CULs instead of being
+       stored as elements. Elements with the same set of extension items are merged into one, found through a hash
+       table.
+    5. *Recursion and termination.* The search recurses on the list of the extension CULs that were kept, and a branch
+       ends when the list is empty. The HUIs, with their items in ascending order of TWU joined by a tab, are returned
+       by :meth:`getPatterns`.
+
+    *Implementation.* Two details of the code are worth noting: transactions are merged in step 2 only if their kept
+    items appear in the same order in the input, and a third array of the code (``cutil``) holds, for every
+    :math:`y`, the bound of :math:`X` itself, so that its test never discards an item once :math:`X` has passed the
+    test of step 3.
+
+    *Running example* (the database of the Examples, minUtil = 20). The TWUs are bread 49, milk 43, butter 31 and
+    jam 13, so jam is discarded and the order is butter, milk, bread. Transactions 2 and 5, and transactions 1 and 4,
+    have the same items and are merged, which gives the CULs butter (nu 16, nru 15, two elements), milk (nu 14,
+    nru 7) and bread (nu 9, nru 0); the EUCS holds butter-milk 25, butter-bread 31 and milk-bread 33. {butter} is
+    not a HUI (16), but its bound 31 reaches minUtil. Its merged element of transactions 2 and 5 contains both milk
+    and bread, so that it is closed: the CUL of {butter, milk} has no element and :math:`cu = 22`, and that of
+    {butter, bread} has the element of transaction 3 (nu 6) and :math:`cu = 15`, so that its utility is 21; the
+    recursion yields {butter, milk, bread} with :math:`cu = 25`. {milk} (14, bound 21) yields {milk, bread} (21),
+    whereas {bread} (bound 9) is not extended. The seven CULs visited are the candidates counted by
+    :meth:`getNumberOfCandidates`, and four of them are HUIs.
 
     References
     ----------

@@ -86,6 +86,19 @@ class cuFCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -143,17 +156,52 @@ class cuFCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
 
     .. math:: ratio(X) = \frac{fsup(X)}{\max_{i.R \in X} n(i.R)},
 
-    and a pattern is reported if :math:`fsup(X) \geq minSup` and :math:`ratio(X) \geq minAllConf`; a pattern whose
-    ratio is below minAllConf is still extended. Two patterns of a level are joined only if their
-    union has one fuzzy item more and no two regions of one item; all candidates of a level are evaluated in one kernel
-    launch, and those that reach minSup form the next level. The keys of :meth:`getPatterns` are sorted tuples of
-    ``(item, region)`` pairs.
+    and a pattern is reported if :math:`fsup(X) \geq minSup` and :math:`ratio(X) \geq minAllConf`. The keys of
+    :meth:`getPatterns` are sorted tuples of ``(item, region)`` pairs. A candidate is a pattern whose fuzzy support
+    the algorithm computes and compares with minSup.
 
     The class needs an NVIDIA GPU and the package ``cupy``; it uses device 0. Without ``cupy`` the module cannot be
     imported, so that the example below is not run by the tests. Its output was produced with a CPU stand-in for the
     CUDA kernels.
 
     The program was written by Mithun Thangaraj under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    cuFCPGrowth replaces the depth-first search of FCPGrowth by a breadth-first (level-wise) search in which every
+    pattern is a dense vector of its degrees in the transactions, stored on the GPU. The algorithm has the following
+    steps.
+
+    1. *Fuzzification and selection.* One scan fuzzifies every quantity, accumulates the fuzzy support of every
+       region of every item and counts :math:`n(i.R)`; for every item only the region with the largest fuzzy
+       support is kept.
+    2. *Degree vectors.* A second scan builds, for every kept fuzzy item, the vector of its degrees in the
+       :math:`|FDB|` transactions (zero where it does not occur). Every fuzzy item is a candidate; those whose fuzzy
+       support (the sum of the vector) reaches minSup form the first level, and they are output if their ratio
+       reaches minAllConf.
+    3. *Candidate generation.* Two patterns of a level are joined if their union has exactly one fuzzy item more and
+       holds at most one region of each item; a union obtained from several pairs is generated once. Unlike
+       Apriori, the other subsets of the union are not checked.
+    4. *Support counting on the GPU.* For all candidates of a level, one launch of a CUDA kernel computes
+       :math:`fsup(X \cup Y) = \sum_T \min(\mu_X(T), \mu_Y(T))` with a block of 256 threads per candidate and a
+       reduction in shared memory. The candidates that reach minSup form the next level, and their degree vectors
+       are the element-wise minimum of the vectors of the two joined patterns.
+    5. *Output and termination.* The ratio of a surviving candidate uses as denominator the larger of the
+       denominators of the two joined patterns, which equals :math:`\max_{i.R \in X} n(i.R)`; the candidate is
+       output if the ratio reaches minAllConf, but it is extended in either case. The search stops at the first empty
+       level.
+
+    *Pruning.* Since the fuzzy support is anti-monotone, a candidate below minSup cannot be a subset of a desired
+    pattern, which is why only the candidates that reach minSup are joined at the next level. The ratio is not
+    anti-monotone, so it filters the output but never prunes.
+
+    *Running example* (the database of the Examples, minSup = 1, minAllConf = 0.4). The dominant regions are a.L
+    (2.6), b.M (2.2) and c.L (3.8), with :math:`n` equal to 4, 4 and 5. The second level has the three candidates
+    (a.L, b.M), (a.L, c.L) and (b.M, c.L), of fuzzy support 1.2, 2.2 and 2.0; all reach minSup, but (a.L, b.M), of
+    ratio 0.3, is not output. The third level has the single candidate (a.L, b.M, c.L), of fuzzy support 1.2 and ratio
+    0.24, and the fourth level is empty. Thus :meth:`getNumberOfCandidates` returns 3 + 3 + 1 = 7, and five patterns
+    are output. These numbers were obtained with a CPU stand-in for cupy and the kernel, since no GPU is available
+    to the tests.
 
     References
     ----------

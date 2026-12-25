@@ -354,6 +354,19 @@ class TSPIN(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -383,14 +396,51 @@ class TSPIN(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
     periods 2, 1, 3, 0 and the labilities 0, 0, 1, 0, so that :math:`maxla(butter) = 1`. The top-k stable periodic
     patterns are the k stable patterns of highest support.
 
-    Every line is one transaction; repeated items of a line are dropped, and the lines are ordered by timestamp. The
-    stable items are sorted by descending support, and the k-th highest support of the items is a lower bound of the
-    support of the k-th pattern, so that the items of lower support are removed at once. During the pattern growth a
-    pattern enters the result only if fewer than k patterns are kept or its support exceeds the smallest support
-    kept; the pattern of smallest support is then removed. Since the comparison is strict, of several patterns that
-    tie at the k-th support only the first ones found are kept.
+    The SPP-tree is a prefix tree whose root is empty and whose every other node stores an item; the tail node of
+    the path of a transaction stores the timestamps of the transactions that end there. The internal minimum support
+    is the k-th highest support among the patterns found so far, which TSPIN raises during the search.
 
     The complete program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    TSPIN performs the pattern growth of SPP-growth while it keeps the k best patterns found so far and uses the
+    smallest of their supports as an internal minimum support, which increases as better patterns are found. The
+    algorithm has the following steps.
+
+    1. *Preparation.* Every line is one transaction: empty lines are dropped, the repeated items of a line are
+       removed, and the transactions are sorted by timestamp.
+    2. *Stable items.* One scan computes the support and the largest lability of every item, and the items whose
+       largest lability exceeds maxLa are removed, since :math:`maxla(Y) \geq maxla(X)` for every superset
+       :math:`Y` of :math:`X`.
+    3. *Initial bound.* Since every stable item is itself a stable pattern, the k-th highest support of the items,
+       :math:`\sigma`, is a lower bound of the support of the k-th pattern of the result; the items of support
+       below :math:`\sigma` are removed at once, and :math:`\max(1, \sigma)` is the initial internal minimum
+       support. The remaining items are ranked by decreasing support.
+    4. *Construction of the SPP-tree.* Every transaction, reduced to the remaining items and sorted by rank, is
+       inserted as a path from the root, and its timestamp is appended to the tail node.
+    5. *Pattern growth with a dynamic threshold.* The items of a tree are processed from the least frequent. A
+       pattern :math:`\{x\} \cup S` enters the result, a dictionary of at most k patterns, if fewer than k
+       patterns are kept or its support exceeds the internal minimum support; when the result then holds k + 1
+       patterns, one of smallest support is removed, and the internal minimum support becomes the smallest support
+       kept. Only an accepted pattern is extended: its conditional pattern base is reduced to the items whose
+       support is at least the internal minimum support and whose largest lability is at most maxLa, and the
+       conditional tree is mined recursively. A rejected pattern is not extended, since by the anti-monotonicity
+       of support none of its supersets can exceed the internal minimum support either.
+    6. *Termination.* The search ends when every tree has been processed; the result holds the k stable patterns
+       of highest support, each returned by :meth:`getPatterns` with its items followed by a space.
+
+    *Deviation.* Since a pattern must exceed the internal minimum support strictly once k patterns are kept, of
+    several patterns that tie at the k-th support only the first ones found are kept; the result therefore has
+    exactly k patterns when at least k stable patterns exist, but the choice among ties depends on the order of the
+    search.
+
+    *Running example* (the database of the Examples, maxPer = 2, maxLa = 1, k = 3). The first scan gives bread
+    (support 5, maxla 0), milk (4, 1), butter (3, 1) and jam (1, 3), so jam is removed, and the third highest
+    support, 3, is the initial bound. Butter is accepted, and its conditional pattern base yields (butter, bread)
+    with support 3. Milk is accepted as the third pattern, which sets the internal minimum support to 3; (milk,
+    bread), with support 4, then replaces butter, and bread, with support 5, replaces (butter, bread). The result is
+    bread, milk and (milk, bread).
 
     References
     ----------

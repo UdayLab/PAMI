@@ -67,6 +67,19 @@ class MFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -90,17 +103,57 @@ class MFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
     label of a fuzzy item is split at its last ``.`` into the item and the region, and a pattern never contains two
     regions of one item.
 
-    The fuzzy items that reach minSup are sorted in ascending order of fuzzy support. The fuzzy list of an item holds,
-    for every transaction, the degree of the item and its resting value, the largest degree of a later item of the
-    transaction. The search is depth-first; the fuzzy list of an extension is the join of two fuzzy lists on the
-    transactions, with the minimum degree and the resting value of the appended item. A pattern is extended only if the
-    sum of its resting values reaches minSup, since this sum bounds the fuzzy support of every extension. The keys of
-    :meth:`getPatterns` are sorted tuples.
+    Let the fuzzy items be totally ordered by :math:`\prec`. The resting value of a fuzzy item :math:`i.R` in a
+    transaction :math:`T` is the largest degree in :math:`T` of a fuzzy item that follows :math:`i.R` in the order,
+    :math:`rest_{i.R}(T) = \max_{j.S \in T,\; i.R \prec j.S} \mu_{j.S}(T)` (0 if there is none), and the resting
+    value of a pattern in :math:`T` is that of its last fuzzy item. The fuzzy list of a pattern :math:`X` holds, for
+    every transaction that contains :math:`X`, the triple (transaction, :math:`\mu_X(T)`, resting value).
 
     The running example of the fuzzy families has five transactions over the items a, b and c with the regions L, M and
     H; it is the fuzzified form of the quantitative database of
     :class:`~PAMI.fuzzyCorrelatedPattern.basic.FCPGrowth.FCPGrowth`. Its fuzzy supports are 2.6 (a.L), 1.4 (a.M), 2.2
     (b.M), 1.8 (b.H), 3.8 (c.L) and 1.2 (c.M).
+
+    How it works
+    ------------
+    MFFI-Miner explores the patterns depth-first over fuzzy lists, so that the fuzzy support of every extension is
+    obtained by joining two lists without a further scan of the database, and it prunes the extensions of a pattern
+    with the sum of its resting values. The algorithm has the following steps.
+
+    1. *Fuzzy supports.* One scan collects the degrees of every fuzzy item, each of which is a candidate, and
+       computes its fuzzy support. The fuzzy items with :math:`fsup \geq minSup` are ordered by ascending fuzzy
+       support (ties by label); since the fuzzy support is anti-monotone, no pattern containing another fuzzy item
+       can reach minSup.
+    2. *Fuzzy lists.* A second pass over the transactions builds the fuzzy list of every kept fuzzy item: the
+       degrees of the kept fuzzy items of a transaction are visited in reverse order, so that the resting value of
+       each is the largest degree visited before it. A degree of 0 is skipped.
+    3. *Depth-first search.* For every pattern :math:`X` of a list of patterns with a common prefix, in order,
+       :math:`X` is output if :math:`fsup(X) \geq minSup`. If, in addition, the sum of its resting values reaches
+       minSup, :math:`X` is joined with every later pattern :math:`Y` of the list whose last fuzzy item is not a
+       region of the item of the last fuzzy item of :math:`X`: the join merges the two lists on the transactions,
+       with the minimum of the two degrees and the resting value of :math:`Y`. Each join is a candidate, and the
+       joins with :math:`fsup \geq minSup` form the list of :math:`X`, which is searched recursively.
+    4. *Pruning.* The extensions of :math:`X` append fuzzy items that follow the last fuzzy item of :math:`X`, so
+       that the degree of an extension in :math:`T` is at most :math:`rest_X(T)`, which implies
+
+       .. math:: fsup(X \cup Z) \leq \sum_{T \supseteq X} rest_X(T)
+
+       for every non-empty :math:`Z` of later fuzzy items; a pattern whose bound is below minSup is therefore not
+       extended. A join below minSup is discarded, which is safe by anti-monotonicity.
+    5. *Termination.* A branch ends when no join reaches minSup. The patterns are returned by :meth:`getPatterns`
+       with their labels sorted.
+
+    *Invariant.* Every fuzzy list of the search is exact: it holds every transaction that contains its pattern with
+    the degree of the pattern and the resting value of its last fuzzy item, and its pattern contains at most one
+    region of each item (two lists are not joined when their last fuzzy items are regions of the same item).
+
+    *Running example* (the database of the Examples, minSup = 1). All six fuzzy items reach minSup, and their order
+    is c.M (1.2), a.M (1.4), b.H (1.8), b.M (2.2), a.L (2.6) and c.L (3.8); the sum of the resting values of c.M is
+    :math:`0.8 + 0.8 + 1.0 = 2.6`, so that c.M is extended. Of its joins, (c.M, a.M) has :math:`fsup = 0.8`,
+    (c.M, b.H) 0.6 and (c.M, b.M) 0.4, which are discarded, whereas (c.M, a.L) has :math:`fsup = 1.2` and is
+    output; c.M and c.L are regions of one item and are not joined. The resting value of c.L is 0 in every
+    transaction, so that neither c.L nor a pattern ending with it, such as (a.L, c.L), is extended. The six fuzzy
+    items and 15 joins give :meth:`getNumberOfCandidates` = 21, and 16 patterns are found.
 
     References
     ----------

@@ -578,6 +578,19 @@ class PSGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -599,16 +612,49 @@ class PSGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     and 0, so that butter is frequent at minSup = 3 but not periodic at maxPer = 2, whereas bread (periodicity 2), milk
     (periodicity 2) and {bread, milk} (support 4, periodicity 2) are periodic-frequent.
 
-    The periodic-frequent items are ranked by descending support and every transaction is inserted into the tree,
-    whose last node of each path merges the new timestamp into its summaries. When the conditional summaries of
-    an item are merged, two intervals whose gap is at most maxPer are fused. If a conditional tree is a single
-    path, all combinations of its items are reported with the support of the first item of the path. The merged
-    summaries give the exact support, and a pattern passes maxPer on them exactly when it is periodic; however,
-    when intervals of different branches overlap in time, the largest gap kept for the merged interval is only an
-    upper bound of the periodicity. The periodicity of every reported pattern is therefore computed from the
-    timestamps of the transactions that contain it.
+    A period summary of a list of timestamps is a tuple :math:`(ts_s, ts_e, p, c)` that stands for :math:`c`
+    consecutive timestamps from :math:`ts_s` to :math:`ts_e` whose gaps are all at most maxPer, :math:`p` being
+    the largest of these gaps. A PS-tree is a prefix tree whose tail node of every transaction stores the period
+    summaries of the timestamps of the transactions that end there.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    PS-growth is the pattern growth of PF-growth in which every list of timestamps is replaced by its period
+    summaries, so that a run of regular occurrences costs one tuple instead of one entry per transaction. The
+    algorithm has the following steps.
+
+    1. *Support and periodicity of the items.* One scan computes the support and the periodicity of every item;
+       the items with support at least minSup and periodicity at most maxPer are ranked in descending order of
+       support (ties in descending order of name).
+    2. *Construction of the PS-tree.* The ranked items of every transaction are inserted as a path. The timestamp
+       of the transaction is merged into the summaries of the tail node: it extends the last summary if its gap
+       from :math:`ts_e` is at most maxPer, and it opens a new summary otherwise.
+    3. *Pattern growth.* The items of a tree are processed in ascending order of support. For an item :math:`x`,
+       the pattern :math:`\{x\} \cup S` is output, and the summaries of the nodes of :math:`x` are merged into the
+       prefix paths, two intervals being fused when they overlap or their gap is at most maxPer. The support of an
+       item :math:`y` of the conditional database is the sum of the counts of its merged summaries, and the
+       periodicity test stops at the first start gap, inner gap or kept gap above maxPer. The items that fail
+       minSup or maxPer are removed, since by the anti-monotonicity of support and periodicity none of their
+       supersets is periodic-frequent, and the rest form the conditional tree.
+    4. *Single paths.* When a conditional tree is a single path, every combination of its items, with the
+       suffix, is output with the support of the first item of the path, without further recursion.
+    5. *Removal of the item.* After :math:`x` has been mined, its nodes are removed and their summaries are
+       merged into those of their parents.
+    6. *Exact periodicity.* The merged summaries give the exact support, and a pattern passes maxPer on them
+       exactly when it is periodic; however, when intervals of different branches overlap in time, the gap kept
+       for the fused interval is only an upper bound of the periodicity. Therefore, deviating from [1]_, which
+       reports the periodicity of the summaries, the code recomputes the periodicity of every output pattern from
+       the intersection of the row sets of its items in the database.
+
+    *Running example* (the database of the Examples, minSup = 3, maxPer = 2, :math:`ts_{fin} = 6`). The first
+    scan keeps bread (support 5, periodicity 2) and milk (4, 2). The tree is the path bread, milk; the tail node
+    bread holds the summary (3, 3, 0, 1) of the transaction at timestamp 3, and the tail node milk the single
+    summary (1, 6, 2, 4) of the timestamps 1, 2, 4 and 6. Milk is output first; its conditional database is the
+    single path (bread) with the summary (1, 6, 2, 4), so that (milk, bread) is output with support 4 and
+    periodicity 2. Milk is removed, the summaries of bread fuse into (1, 6, 2, 5), and bread is output with
+    support 5 and periodicity 2.
 
     References
     ----------

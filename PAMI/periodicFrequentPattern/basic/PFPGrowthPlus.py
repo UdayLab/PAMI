@@ -307,6 +307,19 @@ class PFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -328,13 +341,51 @@ class PFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     and 0, so that butter is frequent at minSup = 3 but not periodic at maxPer = 2, whereas bread (periodicity 2), milk
     (periodicity 2) and {bread, milk} (support 4, periodicity 2) are periodic-frequent.
 
-    The first scan computes the support and the periodicity of every item; an item whose first timestamp, or any
-    later gap, exceeds maxPer is dropped during the scan. The periodic-frequent items are ranked by descending
-    support, inserted into a PF-tree whose last node of each path keeps the timestamps, and the tree is mined
-    bottom-up: after the conditional tree of an item has been mined, the item is removed and its timestamps are
-    pushed to the parent nodes.
+    A PF-tree is a prefix tree whose root is empty and whose every other node stores an item; the last node of
+    the path of a transaction (its tail node) stores the timestamp of the transaction. Local periodicity pruning
+    rests on the observation that :math:`per(X) > maxPer` is established as soon as one period exceeds maxPer,
+    since the periodicity is the largest period.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    PF-growth++ follows the pattern growth of PF-growth over a PF-tree whose timestamps are kept in the tail nodes,
+    and it computes every periodicity incrementally, so that an aperiodic item is rejected at its first period
+    that exceeds maxPer. The algorithm has the following steps.
+
+    1. *Support and periodicity of the items.* One scan keeps, for every item, its support, its last timestamp
+       and its largest period so far. An item that first occurs after the timestamp maxPer is never entered, and
+       an item is deleted as soon as a gap between two of its consecutive timestamps exceeds maxPer; the period
+       :math:`ts_{fin} - ts_m` is added at the end. The items with support at least minSup and periodicity at
+       most maxPer are ranked in descending order of support (ties in descending order of name).
+    2. *Construction of the PF-tree.* The ranked items of every transaction are inserted as a path from the root,
+       and the timestamp of the transaction is appended to the tail node of the path. The nodes of every item are
+       listed in a header table.
+    3. *Pattern growth.* The items are processed in ascending order of support. For an item :math:`x` of the tree
+       of a suffix :math:`S`, the pattern :math:`\{x\} \cup S` is output with the support and periodicity of
+       :math:`x` in that tree. The prefix paths of the nodes of :math:`x`, each with the timestamps of its node,
+       form the conditional database; the timestamps that it collects for an item :math:`y` are those of
+       :math:`\{y, x\} \cup S`. Their periods are computed in ascending order of time, and the computation stops
+       at the first period above maxPer; the items whose support is below minSup or whose computation stopped
+       are removed, since by the anti-monotonicity of support and periodicity no superset of them can be
+       periodic-frequent. The remaining items form the conditional tree, which is mined recursively.
+    4. *Removal of the item.* After the conditional tree of :math:`x` has been mined, every node of :math:`x`,
+       which is a leaf at that moment, is removed and its timestamps are appended to its parent, so that the
+       tail-node timestamps of the remaining tree again describe the transactions without :math:`x`.
+    5. *Termination.* A branch ends when a conditional database is empty. The patterns are decoded into item
+       names, each followed by a tab, and returned by :meth:`getPatterns`.
+
+    *Invariant.* Before an item :math:`x` is processed, all items that follow it in the rank order have been
+    removed, so that the nodes of :math:`x` are leaves and the timestamps below them are exactly those of the
+    transactions of the conditional database that contain their prefix paths together with :math:`x`.
+
+    *Running example* (the database of the Examples, minSup = 3, maxPer = 2, :math:`ts_{fin} = 6`). In the first
+    scan, jam first occurs at timestamp 4 > maxPer and is never entered, and butter is deleted at timestamp 6,
+    whose gap of 3 from timestamp 3 exceeds maxPer; bread (support 5, periodicity 2) and milk (4, 2) remain. The
+    tree is the path bread:{3}, milk:{1, 2, 4, 6}. Milk is processed first and output; its conditional database
+    {(bread):{1, 2, 4, 6}} yields (milk, bread) with support 4 and periodicity 2. Milk is then removed, so that
+    the node of bread holds {1, 2, 3, 4, 6}, and bread is output with support 5 and periodicity 2.
 
     References
     ----------

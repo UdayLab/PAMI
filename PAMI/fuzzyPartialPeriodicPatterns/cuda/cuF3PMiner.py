@@ -56,6 +56,19 @@ class cuF3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -75,14 +88,43 @@ class cuF3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
     and reports :math:`X` if :math:`fsup(X) \geq minSup`; no other periodicity measure (such as a maximum period) is
     computed.
 
-    The events that reach minSup form the first level. At each level, every pair of patterns is joined into the union of
-    their events, unless the union is already known, the fuzzy supports of all unions are computed in one kernel launch,
-    and the unions that reach minSup form the next level. A pattern never contains two regions of one timed item (the
-    part of a label before its last ``.``). The keys of :meth:`getPatterns` are sorted tuples.
+    The degree vector of a pattern :math:`X` has one entry per transaction :math:`T`, the degree
+    :math:`\min_{e \in X} \mu_e(T)`, or 0 if :math:`T` does not contain :math:`X`; the vector of a union is the
+    element-wise minimum of the vectors of its parts, and :math:`fsup(X)` is the sum of its entries. A pattern
+    never contains two regions of one timed item (the part of a label before its last ``.``). The keys of
+    :meth:`getPatterns` are sorted tuples.
 
     The class needs an NVIDIA GPU and the package ``cupy``; it uses device 0. Without ``cupy`` the module cannot be
     imported, so that the example below is not run by the tests. Its output was produced with a CPU stand-in for the
     CUDA kernels.
+
+    How it works
+    ------------
+    cuF3PMiner replaces the depth-first search over fuzzy lists of F3P-Miner by a level-wise search over dense
+    degree vectors, so that the fuzzy supports of all candidates of a level are computed in one kernel launch.
+    The algorithm has the following steps.
+
+    1. *Degree vectors of the events.* One scan builds the degree vector of every event (the larger degree if an
+       event occurs twice in a transaction); every event is a candidate. The events whose fuzzy support reaches
+       minSup are output and copied to the GPU; in contrast to F3P-Miner, every region is kept.
+    2. *Candidates of a level.* Every pair of patterns of the level is joined into the sorted union of their
+       events; a union that has already been output or generated at this level, or that contains two regions of
+       one timed item, is skipped, so that every candidate is evaluated once.
+    3. *Fuzzy supports on the GPU.* One thread block per candidate sums, over the transactions, the minimum of the
+       two vectors and reduces the partial sums in shared memory.
+    4. *Next level.* The unions whose fuzzy support reaches minSup are output and, with their vectors, form the
+       next level. Since the fuzzy support is anti-monotone (the minimum of the degrees cannot increase when an
+       event is added), a union below minSup has no superset that reaches it and is discarded. The search stops
+       at an empty level.
+
+    *Running example* (the file of the Examples, minSup = 1). The four events (1,a.L), (2,b.M), (2,c.L) and
+    (3,c.L) have the fuzzy supports 2.2, 1.2, 2.6 and 0.4, so that (3,c.L) is discarded. The three unions of the
+    first level have the fuzzy supports 0.8 for {(1,a.L), (2,b.M)}, 1.4 for {(1,a.L), (2,c.L)} and 1.0 for
+    {(2,b.M), (2,c.L)}, so that the second level holds the last two. Their union {(1,a.L), (2,b.M), (2,c.L)} has
+    the fuzzy support 0.6, contributed by the first transaction only, and the search stops.
+    :meth:`getNumberOfCandidates` returns 8 (four events and four unions). These numbers were computed by hand
+    from the code, since no GPU is available in the test environment; the patterns agree with those of
+    F3P-Miner on this file.
 
     References
     ----------

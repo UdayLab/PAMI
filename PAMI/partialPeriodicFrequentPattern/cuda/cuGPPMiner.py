@@ -69,6 +69,24 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
       environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
   memoryLimitMB : float or None, default=None
       Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+  keepCandidates : bool, default=False
+      Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+      number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+  Attributes
+  ----------
+  timeout : float or None
+      Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+  memoryLimitMB : float or None
+      Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+  keepCandidates : bool
+      Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+      :meth:`getNumberOfCandidates`).
+  arraySize : int
+      Number of 32-bit words of the bit vector of every item, :math:`\lfloor ts_{final} / 32 \rfloor + 1`; set by
+      :meth:`mine`.
+  supportAndPeriod : cupy.RawKernel
+      The CUDA kernel that computes the support and the number of interesting periods of a level of candidates.
 
   See Also
   --------
@@ -100,9 +118,47 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
 
   The program needs an NVIDIA GPU with CUDA and the package ``cupy``. Since the ts-lists are bit vectors, the
   transactions that share a timestamp are merged, so that the support counts timestamps rather than lines; with
-  distinct timestamps the result equals that of :class:`GPFgrowth`. The periods of items and of longer patterns
-  include the first period (from 0) and the last period (to the largest timestamp). ``Mine`` is an alias of
-  :meth:`mine`.
+  distinct timestamps the result equals that of :class:`GPFgrowth`. ``Mine`` is an alias of :meth:`mine`.
+
+  How it works
+  ------------
+  cuGPPMiner is a level-wise (Apriori-like) search in which the support and the number of interesting periods of
+  all the candidates of one level are computed in parallel on the GPU, one CUDA thread per candidate, from the bit
+  vectors of their items. The algorithm has the following steps.
+
+  1. *Bit vectors of the items.* One scan collects the timestamps of every item, and every item is a candidate.
+     The items are sorted in descending order of support (stably, so that ties keep their order of first
+     occurrence); an item with :math:`sup \geq minSup`, counted over distinct timestamps, receives the next integer
+     code and a bit vector of ``arraySize`` 32-bit words in which bit :math:`t` (the most significant bit of a word
+     first) is set if the item occurs at timestamp :math:`t`. Its periods, from :math:`ts_{initial} = 0` to
+     :math:`ts_{final}`, are counted on the CPU, and it is output if :math:`PR \geq minPR`.
+  2. *Candidate generation.* The patterns of a level, as lists of codes, are joined in pairs that share all but
+     their last code, which gives the candidates of the next level; since every level is produced in order, the
+     patterns with a common prefix are contiguous, and the scan of a group stops at the first pattern with a
+     different prefix.
+  3. *Evaluation on the GPU.* For every candidate, a thread forms the bitwise AND of the bit vectors of its items
+     word by word and scans the bits from timestamp 0 to :math:`ts_{final}`, counting the set bits (the support)
+     and the gaps between consecutive set bits, and the final gap, that are at most maxPer (the interesting
+     periods).
+  4. *Pruning.* A candidate with :math:`sup \geq minSup` is kept for the next level, and it is output if, in
+     addition, :math:`PR = |IP| / (sup + 1) \geq minPR`. Since support is anti-monotone, a candidate with
+     :math:`sup < minSup` has no frequent superset and is discarded. The periodic-ratio is not anti-monotone and
+     does not prune. Unlike Apriori, the code does not test that every subset of a candidate was kept, so that a
+     candidate is tested whenever its two prefixes were kept.
+  5. *Termination.* The search stops when a level yields no candidate. The patterns are returned by
+     :meth:`getPatterns` with their items joined by a tab, in the order of the codes.
+
+  *Invariant.* Every pattern of a level is a sorted list of codes whose support is at least minSup, so that every
+  candidate of the next level is generated exactly once, from its two prefixes of the same length.
+
+  *Running example* (the database of the Examples, minSup = 3, maxPer = 2, minPR = 0.75; the numbers were obtained
+  with a CPU stand-in for the CUDA kernel, and they agree with :class:`GPPF_DFS`, since the timestamps are
+  distinct). bread, milk and butter receive the codes 0, 1 and 2, with
+  the supports 5, 4 and 3 and the periodic-ratios 1.0, 0.8 and 0.75, whereas jam (support 1) is removed. The second
+  level has the candidates (bread, milk), support 4 and :math:`PR = 0.8`; (bread, butter), support 3 and
+  :math:`PR = 0.75`; and (milk, butter), support 2, which is discarded. The third level has the single candidate
+  (bread, milk, butter), support 2, which is discarded, so that the search stops; the four items and these four
+  candidates give :meth:`getNumberOfCandidates` = 8, and five patterns are found.
 
   References
   ----------

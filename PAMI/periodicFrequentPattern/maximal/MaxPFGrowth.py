@@ -424,6 +424,19 @@ class MaxPFGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -445,12 +458,48 @@ class MaxPFGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     and 0, so that butter is frequent at minSup = 3 but not periodic at maxPer = 2, whereas bread (periodicity 2), milk
     (periodicity 2) and {bread, milk} (support 4, periodicity 2) are periodic-frequent.
 
-    A periodic-frequent pattern :math:`X` is maximal if no :math:`Y \supset X` is periodic-frequent. Before the
-    conditional tree of a pattern is built, the pattern together with all items of its conditional database is
-    looked up in the maximal-pattern tree (MP-tree); if it is a subset of a maximal pattern already found, the
-    branch is skipped. A pattern whose conditional database is empty is maximal and is inserted into the MP-tree.
+    A periodic-frequent pattern :math:`X` is maximal if no :math:`Y \supset X` is periodic-frequent. The
+    maximal-pattern tree (MP-tree) is a prefix tree that stores the maximal patterns found so far, each as a path
+    of item ranks in ascending order.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    MaxPF-growth is the pattern growth of PF-growth combined with a subset test against the MP-tree, which skips
+    every branch whose patterns are all subsets of a maximal pattern already found. The algorithm has the
+    following steps.
+
+    1. *Support and periodicity of the items.* One scan computes the support and the periodicity of every item;
+       the items with support at least minSup and periodicity at most maxPer are ranked in descending order of
+       support (ties in descending order of name).
+    2. *Construction of the PF-tree.* The ranked items of every transaction are inserted as a path, and the
+       timestamp of the transaction is appended to the tail node of the path.
+    3. *Conditional databases.* The items of a tree are processed in ascending order of support. For an item
+       :math:`x` of the tree of a suffix :math:`S`, the prefix paths of the nodes of :math:`x`, with their
+       timestamps, form the conditional database of :math:`P = \{x\} \cup S`; the items whose collected
+       timestamps fail minSup or maxPer are removed, since by the anti-monotonicity of support and periodicity
+       none of their supersets is periodic-frequent.
+    4. *Subset pruning.* Let :math:`T` be the set of the items that remain in the conditional database. Every
+       periodic-frequent pattern of the branch of :math:`P` is a subset of :math:`P \cup T`; hence, if
+       :math:`P \cup T` is a subset of a pattern of the MP-tree, the branch contains no new maximal pattern and is
+       skipped.
+    5. *Maximal patterns.* Otherwise, if the conditional database is empty, :math:`P` has no periodic-frequent
+       extension in this branch; it is inserted into the MP-tree and output with the support and periodicity of
+       :math:`x`. If it is not empty, the conditional tree is built and mined recursively.
+    6. *Removal of the item.* After :math:`x` has been processed, its nodes are removed and their timestamps are
+       appended to their parents, as in PF-growth++.
+
+    *Invariant.* The MP-tree contains exactly the patterns output so far, and a pattern is inserted only after the
+    test of step 4 has shown that it, together with every item that could still extend it, is not a subset of a
+    pattern already in the MP-tree.
+
+    *Running example* (the database of the Examples, minSup = 3, maxPer = 2). The first scan keeps bread (support
+    5, periodicity 2) and milk (4, 2), and the tree is the path bread:{3}, milk:{1, 2, 4, 6}. Milk is processed
+    first; its conditional database {(bread):{1, 2, 4, 6}} keeps bread, the set {milk, bread} is not in the empty
+    MP-tree, and the recursion on (milk, bread) finds an empty conditional database, so that {bread, milk} is
+    inserted into the MP-tree and output with support 4 and periodicity 2. For bread, the set {bread} is a subset
+    of {bread, milk}, so that its branch is skipped. One maximal pattern is found.
 
     References
     ----------

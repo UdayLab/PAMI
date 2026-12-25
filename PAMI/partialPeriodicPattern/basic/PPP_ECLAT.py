@@ -66,6 +66,19 @@ class PPP_ECLAT(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -88,12 +101,44 @@ class PPP_ECLAT(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     (:math:`PS = 4`), milk has 1, 2 and 2 (:math:`PS = 3`), butter has 1 and 3 (:math:`PS = 1`), and {bread, milk} has
     :math:`PS = 3`.
 
-    The items with enough periodic support are the first candidates, in the order of their first occurrence. Every
-    candidate is joined with each later candidate of the same class, and an extension is kept if its periodic
-    support reaches minPS. A float threshold is multiplied by the number of lines of the input. The reference
-    introduces partial periodic-frequent patterns, whose periodic support is defined as above.
+    The tid-set of a pattern is the set of the row numbers of the transactions that contain it; an equivalence
+    class is a set of patterns of equal length that share all their items but the last. A candidate is a pattern
+    whose periodic support the algorithm computes and compares with minPS. The reference introduces partial
+    periodic-frequent patterns, whose periodic support is defined as above.
 
     The program was written by P.RaviKumar under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    3P-ECLAT enumerates the itemset lattice depth first, one equivalence class at a time, and obtains the tid-set of
+    every extension by intersecting two tid-sets of its class. The algorithm has the following steps.
+
+    1. *Tid-sets of the items.* One scan of the database stores the tid-set of every item and the timestamp of every
+       row; every line is one transaction, so that two rows with the same timestamp give an inter-arrival time of 0.
+       Every item is a candidate. The items whose periodic support, computed from the sorted timestamps of their
+       rows, reaches minPS are output and form the first class, in the order of their first occurrence.
+    2. *Extension of a class.* Every pattern :math:`X_i` of a class is joined with every later pattern :math:`X_j`
+       of the class: the candidate :math:`X_i \cup X_j` has the tid-set :math:`T(X_i) \cap T(X_j)`, from which its
+       periodic support is computed, and it is output if this value reaches minPS.
+    3. *Recursion.* The extensions of :math:`X_i` that reach minPS form a new class, which is extended in the same
+       way when it has at least two patterns.
+
+    *Pruning.* The periodic support is anti-monotone: removing a timestamp from :math:`TS^X` either drops a gap at an
+    end of the list or merges two consecutive gaps :math:`a` and :math:`b` into :math:`a + b`, and
+    :math:`[a + b \leq period] \leq [a \leq period] + [b \leq period]`, so that :math:`PS(Y) \leq PS(X)` for every
+    :math:`Y \supseteq X`. An extension below minPS is therefore discarded together with its subtree, and no partial
+    periodic pattern is lost.
+
+    *Invariant.* Every pattern of a class is partial periodic and is stored with its own tid-set, so that the
+    periodic support of a candidate requires only one intersection and no scan of the database. The search stops
+    when no class has two patterns, and :meth:`getPatterns` returns every pattern with its periodic support.
+
+    *Running example* (the database of the Examples, minPS = 2, period = 2). With the rows numbered 0 to 4, the
+    tid-sets are bread {0, 1, 2, 3, 4} (:math:`PS = 4`), milk {0, 1, 3, 4} (:math:`PS = 3`), butter {1, 2, 4}
+    (:math:`PS = 1`) and jam {3} (:math:`PS = 0`), so the first class is (bread, milk). Their join has the tid-set
+    {0, 1, 3, 4}, whose timestamps 1, 2, 4 and 6 give :math:`PS = 3`, so {bread, milk} is output. Its class has a
+    single pattern, so the search stops; the candidates are the four items and {bread, milk}, so
+    :meth:`getNumberOfCandidates` returns 5.
 
     References
     ----------

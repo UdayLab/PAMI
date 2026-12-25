@@ -98,6 +98,19 @@ class cuEclat(CandidatePatternsMixin, _ab._frequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -113,9 +126,13 @@ class cuEclat(CandidatePatternsMixin, _ab._frequentPatterns):
     frequent pattern is frequent (the downward-closure property), a pattern with an infrequent subset is never
     extended.
 
-    The search proceeds level by level over all equivalence classes at once (not depth-first). A pattern is
-    extended only if it is frequent. The frequent items are taken in ascending order, so that the items of a key
-    of :meth:`getPatterns` are in ascending order.
+    The tid-list of a pattern :math:`X`, :math:`tid(X)`, is the increasing list of the identifiers of the
+    transactions that contain :math:`X`, so that :math:`sup(X) = |tid(X)|` and
+    :math:`tid(X \cup Y) = tid(X) \cap tid(Y)`. A candidate is a pattern whose support the algorithm computes and
+    compares with minSup.
+
+    An equivalence class is the set of the patterns of a level that share all items but the last, in the order of
+    the items; ECLAT (Equivalence CLAss Transformation) joins only two patterns of the same class.
 
     The class requires an NVIDIA GPU with CUDA and the packages ``cupy`` and ``pycuda``: the module
     ``PAMI.frequentPattern.cuda.abstract`` imports both, and the class selects GPU 0 when it is defined, so
@@ -128,6 +145,46 @@ class cuEclat(CandidatePatternsMixin, _ab._frequentPatterns):
        :alt: The five transactions of the running example and their frequent patterns at minSup = 3
 
        The running example of the frequent-pattern miners: five transactions and the frequent patterns at minSup = 3.
+
+    How it works
+    ------------
+    cuEclat joins the patterns of the same equivalence class and computes the supports of all joins of a level by a
+    single kernel launch; the search proceeds level by level over all classes at once, which deviates from the
+    depth-first search of one class after another in ECLAT [1]_. The algorithm has the following steps.
+
+    1. *Tid-lists of the items.* One scan of the database builds the tid-list of every item, with the transactions
+       counted from 0. Every item is a candidate; the infrequent items are removed, and the tid-lists of the
+       frequent items, in ascending order of the items, are copied to the GPU as arrays of 32-bit unsigned
+       integers.
+    2. *Candidate generation.* The patterns of a level are kept in lexicographic order, so that every equivalence
+       class is a contiguous run. For every pattern :math:`P_i`, the following patterns :math:`P_j` of the same
+       class yield the candidate :math:`P_i \cup \{last(P_j)\}`, and the scan of :math:`P_j` stops at the first
+       pattern of another class.
+    3. *Support counting on the GPU.* The tid-lists of the level are concatenated with an array of offsets, and
+       the kernel ``batchedIntersectCount``, one thread per candidate, counts the common entries of the two sorted
+       tid-lists by a two-pointer merge; the supports are copied to the host in one transfer.
+    4. *Selection.* The candidates with support at least minSup are kept, in the order of generation, which
+       preserves the lexicographic order; their tid-lists are computed with ``cupy.intersect1d``.
+    5. *Termination.* The search stops when a level has at most one pattern or generates no candidate. The
+       frequent patterns are returned by :meth:`getPatterns`, keyed by tuples of their items in ascending order.
+
+    *Pruning and completeness.* Since :math:`sup(X \cup Y) \leq \min(sup(X), sup(Y))`, an infrequent pattern has no
+    frequent superset and is not extended. A frequent pattern :math:`p_1 \ldots p_{k+1}`, with its items in
+    ascending order, is the join of its two frequent subsets :math:`p_1 \ldots p_{k-1} p_k` and
+    :math:`p_1 \ldots p_{k-1} p_{k+1}`, which share all items but the last; it is therefore generated, and since no
+    other pair of patterns of the level has this union, it is generated exactly once.
+
+    *Invariant.* Every pattern of a level is frequent, is stored with its exact tid-list, and the patterns of the
+    level are in lexicographic order.
+
+    *Running example* (the database of the Examples, minSup = 3; the numbers were obtained by
+    executing the steps of this code on the CPU, since the example cannot be run without a GPU).
+    The tid-lists (transactions counted from 0) are bread {0, 1, 2, 3, 4}, butter {1, 2, 4}, jam {3} and
+    milk {0, 1, 3, 4}; jam is removed. The first level is one class, (bread), (butter), (milk), whose joins are
+    (bread, butter) with support 3, (bread, milk) with support 4 and (butter, milk) with support 2; the last is
+    infrequent. At the second level, (bread, butter) and (bread, milk) form the class of prefix (bread), and their
+    join (bread, butter, milk) has support 2, so that no pattern remains. :meth:`getNumberOfCandidates` returns 8
+    (the four items and four joins), and five frequent patterns are found.
 
     References
     ----------

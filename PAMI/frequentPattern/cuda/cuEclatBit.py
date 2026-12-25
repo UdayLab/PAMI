@@ -89,6 +89,19 @@ class cuEclatBit(CandidatePatternsMixin, _ab._frequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -104,14 +117,19 @@ class cuEclatBit(CandidatePatternsMixin, _ab._frequentPatterns):
     frequent pattern is frequent (the downward-closure property), a pattern with an infrequent subset is never
     extended.
 
-    Bit *t* of the vector of a pattern (32-bit words) is set if transaction *t* contains the pattern. Two patterns
-    of a level are joined if they share all items but the last; the search proceeds level by level. The frequent
-    items are taken in ascending order, so that the keys of :meth:`getPatterns` are tuples of the items of the
-    pattern in ascending order.
+    The bit vector of a pattern :math:`X` has one bit per transaction, set if the transaction contains :math:`X`;
+    it is stored in 32-bit words, and transaction :math:`t` (counted from 0) is bit :math:`31 - (t \bmod 32)` of
+    word :math:`\lfloor t / 32 \rfloor`. Hence :math:`sup(X)` is the number of set bits of the vector, and the
+    vector of :math:`X \cup Y` is the bitwise AND of the vectors of :math:`X` and :math:`Y`. A candidate is a
+    pattern whose support the algorithm computes and compares with minSup.
+
+    An equivalence class is the set of the patterns of a level that share all items but the last, in the order of
+    the items; ECLAT (Equivalence CLAss Transformation) joins only two patterns of the same class. The keys of
+    :meth:`getPatterns` are tuples of the items of the pattern in ascending order.
 
     The class requires an NVIDIA GPU with CUDA and the packages ``cupy`` and ``pycuda``: the module
-    ``PAMI.frequentPattern.cuda.abstract`` imports both, and the class selects GPU 0 when it is defined, so
-    that the module cannot be imported without a GPU.
+    ``PAMI.frequentPattern.cuda.abstract`` imports both and initialises CUDA through ``pycuda.autoinit``, so that
+    the module cannot be imported without a GPU.
 
     The program was written by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
 
@@ -120,6 +138,43 @@ class cuEclatBit(CandidatePatternsMixin, _ab._frequentPatterns):
        :alt: The five transactions of the running example and their frequent patterns at minSup = 3
 
        The running example of the frequent-pattern miners: five transactions and the frequent patterns at minSup = 3.
+
+    How it works
+    ------------
+    cuEclatBit joins the patterns of the same equivalence class, as :class:`cuEclat` does, but stores bit vectors
+    instead of tid-lists; the search proceeds level by level over all classes at once, which deviates from the
+    depth-first search of ECLAT [1]_. The algorithm has the following steps.
+
+    1. *Tid-lists and bit vectors of the items.* One scan of the database builds the tid-list of every item. Every
+       item is a candidate; the infrequent items are removed, and the tid-lists of the frequent items, in
+       ascending order of the items, are converted into bit vectors and copied to the GPU.
+    2. *Candidate generation.* Every pair :math:`(P_i, P_j)`, :math:`i < j`, of patterns of a level that share all
+       items but the last yields the candidate :math:`P_i \cup \{last(P_j)\}`; all pairs of the level are
+       examined.
+    3. *Support counting on the GPU.* The bit vectors of the level are stacked into one matrix, and the kernel
+       ``batchedSupport``, one thread per candidate, sums the population counts of the words of the AND of the
+       two rows; the supports are copied to the host in one transfer.
+    4. *Selection.* The candidates with support at least minSup are kept, and their bit vectors are computed by one
+       vectorised AND of the selected rows.
+    5. *Termination.* The search stops when a level has at most one pattern or generates no candidate, and the
+       frequent patterns are returned by :meth:`getPatterns`.
+
+    *Pruning and completeness.* Since :math:`sup(X \cup Y) \leq \min(sup(X), sup(Y))`, an infrequent pattern has no
+    frequent superset and is not extended. A frequent pattern :math:`p_1 \ldots p_{k+1}`, with its items in
+    ascending order, is the join of its two frequent subsets :math:`p_1 \ldots p_{k-1} p_k` and
+    :math:`p_1 \ldots p_{k-1} p_{k+1}`, which share all items but the last; it is therefore generated, and since no
+    other pair of patterns of the level has this union, it is generated exactly once.
+
+    *Invariant.* Every pattern of a level is frequent, and its row of the matrix is its exact bit vector.
+
+    *Running example* (the database of the Examples, minSup = 3; the numbers were obtained by
+    executing the steps of this code on the CPU, since the example cannot be run without a GPU).
+    With the transactions counted from 0, the vectors of bread, butter and milk are 11111, 01101 and 11011 in the
+    five most significant bits of one word, and jam, with support 1, is removed. The first level gives
+    (bread, butter) 3, (bread, milk) 4 and (butter, milk) 2, since the AND of the vectors of butter and milk is
+    01001. At the second level, (bread, butter) and (bread, milk) share the prefix (bread), and their join has
+    support 2, so that no pattern remains. :meth:`getNumberOfCandidates` returns 8 (the four items and four
+    joins), and five frequent patterns are found.
 
     References
     ----------

@@ -265,6 +265,19 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -281,13 +294,45 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
 
        wsup(X) \geq minSup \quad\text{and not}\quad (sup(X) < minSup \text{ and } w(X) < minWeight).
 
-    Let :math:`MaxW` be the largest weight of an item of the database. Since :math:`wsup(Y) \leq sup(X) \cdot MaxW`
-    for every :math:`Y \supseteq X`, an item, in the database or in a conditional pattern base, is kept only if its
-    support times :math:`MaxW` reaches minSup. The remaining items are ranked by decreasing support, inserted into an
-    FP-tree, and the patterns are grown from the conditional trees. The value stored with a pattern is its support, not
-    its weighted support, and every item of a key is followed by a tab character, including the last one.
+    Let :math:`MaxW` be the largest weight of an item of the database. The value stored with a pattern is its support,
+    not its weighted support, and every item of a key is followed by a tab character, including the last one.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    WFIM grows the patterns from an FP-tree as FP-growth does, but it replaces the support test of the pruning by an
+    anti-monotone upper bound of the weighted support. The algorithm has the following steps.
+
+    1. *Support and MaxW.* One scan counts the support of every item and determines :math:`MaxW` over the items of
+       the database (an item without a weight has weight 0). An item is kept only if
+       :math:`sup(\{i\}) \cdot MaxW \geq minSup`, and the kept items are ranked in decreasing order of support.
+    2. *Construction of the FP-tree.* Every transaction, reduced to its kept items and sorted by rank, is inserted
+       as a path of a prefix tree whose nodes store an item and a count, and a header table lists the nodes of
+       every item.
+    3. *Pattern growth.* The items of the tree of a suffix are visited in ascending order of support. For every
+       item :math:`x`, the pattern :math:`X` formed by the suffix and :math:`x` is tested: it is output if
+       :math:`wsup(X) \geq minSup` and not both :math:`sup(X) < minSup` and :math:`w(X) < minWeight`. The prefix
+       paths of the nodes of :math:`x` form its conditional pattern base; an item of the base is kept if its local
+       support times :math:`MaxW` reaches minSup, and the kept paths form the conditional FP-tree of :math:`X`,
+       which is mined recursively whether or not :math:`X` was output.
+    4. *Termination.* A branch ends when the conditional pattern base is empty after the pruning; the patterns are
+       decoded into item names and returned by :meth:`getPatterns` with their support.
+
+    *Pruning.* Since :math:`w(Y) \leq MaxW` and :math:`sup(Y) \leq sup(X)` for every :math:`Y \supseteq X`,
+    :math:`wsup(Y) \leq sup(X) \cdot MaxW`; an item whose support times :math:`MaxW` is below minSup therefore belongs
+    to no weighted frequent pattern of the branch. The weighted support itself is not anti-monotone, which is why a
+    pattern below minSup is still extended. The published WFIM additionally restricts the weights to a
+    user-specified weight range, which the code does not.
+
+    *Running example* (the database and the weights of the Examples, minSup = 2, minWeight = 0.5). The supports are
+    bread 5, milk 4, butter 3 and jam 1, and :math:`MaxW = 1.0`, so jam is removed (:math:`1 \cdot 1.0 < 2`). In the
+    branch of butter, :math:`wsup(\{butter\}) = 3`; its conditional pattern base, {(bread, milk):2, (bread):1},
+    keeps milk, since :math:`2 \cdot 1.0 \geq 2`, so (butter, milk), of weighted support 1.8, and
+    (butter, milk, bread), of weighted support 1.6, are tested and rejected, whereas (butter, bread) has weighted
+    support 2.4 and is output. In the branch of milk, {milk} (3.2) and (milk, bread) (2.8) are output, and finally
+    {bread} (3.0); five patterns are found. This implementation does not record its candidates, so
+    :meth:`getNumberOfCandidates` returns 0.
 
     References
     ----------

@@ -60,6 +60,23 @@ class cuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    arraySize : int
+        Number of 32-bit words of the bit vector of an item, set by :meth:`mine`.
+    supportAndPeriod : cupy.RawKernel
+        The CUDA kernel that computes the periodic supports of the candidates of a level.
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -89,6 +106,46 @@ class cuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     example with periodicSupport = 2 and period = 2 is {bread} (PS 4), {milk} (PS 3) and {bread, milk} (PS 3).
 
     The program was written by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    cuGPPMiner is a level-wise search over bit vectors of timestamps in which the periodic supports of all the
+    candidates of a level are computed in parallel by a CUDA kernel. The algorithm has the following steps.
+
+    1. *Items.* The database is read on the CPU, and the timestamp list of every item is collected. Every item is a
+       candidate; its periodic support is computed with CuPy (sorting the list and counting the differences of at
+       most ``period``), and the items that reach minPS are output, numbered in the order of their first
+       occurrence, and encoded as bit vectors of :math:`\lfloor maxTS / 32 \rfloor + 1` words of 32 bits, where
+       :math:`maxTS` is the largest timestamp.
+    2. *Candidate generation.* The items form the first level.
+       The candidates of a level are kept in lexicographic order, and two of them that share all their items
+       but the last are joined; the inner loop stops at the first candidate with another prefix.
+    3. *Evaluation on the GPU.*
+       One CUDA thread evaluates one candidate: it computes the bitwise AND of the vectors of its items word by
+       word, scans the bits in ascending order of timestamp and, after the first set bit, adds one to the periodic
+       support for every set bit whose distance to the previous set bit is at most ``period``. The candidates whose
+       periodic support reaches minPS are output and form the next level.
+
+    *Pruning.* Only partial periodic patterns are joined, so that a candidate below minPS is never extended. Since
+    the periodic support is anti-monotone (removing timestamps either drops an end gap or merges two gaps, which
+    never increases the number of gaps of at most ``period``), none of its supersets is partial periodic, and no
+    partial periodic pattern is lost. Two candidates are joined only when they share their prefix, as in ECLAT;
+    unlike Apriori, the other subsets of a candidate are not checked before its periodic support is computed. The
+    search stops when a level produces no candidate, and :meth:`getPatterns` returns every pattern with its periodic
+    support.
+
+    Every timestamp is one bit of a vector, so that transactions that share a timestamp are merged into one
+    occurrence, whereas :class:`PPP_ECLAT` counts the rows separately; on a database with distinct timestamps, as in
+    the Examples, both give the same periodic supports.
+
+    *Running example* (the database of the Examples, periodicSupport = 2, period = 2). The bits of bread are those
+    of the timestamps 1, 2, 3, 4 and 6 (:math:`PS = 4`), those of milk 1, 2, 4 and 6 (:math:`PS = 3`), those of
+    butter 2, 3 and 6 (:math:`PS = 1`) and that of jam 4 (:math:`PS = 0`), so bread and milk become the items 0 and
+    1. The only candidate of the second level, (0, 1), has the AND with the bits 1, 2, 4 and 6, whose distances 1, 2
+    and 2 give :math:`PS = 3`; a single pattern cannot be joined, so the search stops with {bread}, {milk} and
+    {bread, milk}. The candidates are the four items and {bread, milk}, so :meth:`getNumberOfCandidates` returns 5.
+    CuPy and a GPU are not available in the environment in which this documentation was written, so the example
+    was not executed; these numbers follow from the definitions and equal the output of :class:`PPP_ECLAT`.
 
     References
     ----------

@@ -112,6 +112,21 @@ class CHARM(TextSaveMixin, FrequentPatternMiner):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    verbose : bool
+        Whether :meth:`mine` prints a message when it ends.
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -128,34 +143,13 @@ class CHARM(TextSaveMixin, FrequentPatternMiner):
     :math:`sup(Y) = sup(X)`. The closed frequent patterns and their supports determine the support of every frequent
     pattern, since :math:`sup(X)` is the largest support of a closed pattern that contains :math:`X`.
 
-    The database is scanned once to build the tid-set :math:`t(X)` of every frequent item, stored as a set or as a
-    bitset, whichever is expected to be faster for the database. The nodes of an equivalence class are kept in
-    increasing order of support, and node :math:`X` is combined with each later node :math:`Y` by the four
-    properties of CHARM:
-
-    1. if :math:`t(X) = t(Y)`, item :math:`Y` joins the pattern of :math:`X` and node :math:`Y` is removed;
-    2. if :math:`t(X) \subset t(Y)`, item :math:`Y` joins the pattern of :math:`X`;
-    3. if :math:`t(X) \supset t(Y)`, node :math:`Y` would be removed and :math:`X \cup Y` would become a node of the
-       class of :math:`X`; the order by increasing support excludes this case;
-    4. otherwise, :math:`X \cup Y` becomes a node of the equivalence class of :math:`X` if it is frequent.
-
-    After its class has been mined, the pattern of :math:`X` is saved unless a pattern saved earlier with the same
-    support contains it; the patterns are hashed on the sum (or the hash) of their tid-sets so that this test
-    compares only patterns with equal tid-sets. Every pair of nodes that is combined is recorded as a candidate,
-    and so is every single item, so that :meth:`getCandidatePatterns` lists the candidates that were tested.
-
-    *Implementation.* Items are encoded as integers in decreasing order of support, as in
-    :class:`~PAMI.frequentPattern._miner.EncodedDatabase`, but the database is encoded in one scan straight into the
-    tid-lists of the frequent items, without building encoded transactions, and the frequent items are already
-    sorted when the search starts. Every saved closed pattern is stored as an integer bitmask of its items, which
-    makes the closure test a single ``&`` per saved pattern with the same hash instead of a frozenset comparison.
-    The items of a reported pattern are in decreasing order of support.
-
-    *Invariant.* Within an equivalence class with prefix :math:`P`, the tid-set stored with a node
-    :math:`P \cup \{x\}` is :math:`t(P \cup \{x\})`, and the nodes are in increasing order of support. Hence, when
-    the pattern of node :math:`X` is saved, every closed pattern that strictly contains it and was reached through
-    an earlier node or through the class of :math:`X` has been saved already, so a non-closed pattern is always
-    contained in an earlier saved pattern with the same tid-set and is discarded.
+    The tid-set of a pattern :math:`X`, :math:`t(X)`, is the set of the indices of the transactions that contain
+    :math:`X`, so that :math:`sup(X) = |t(X)|` and :math:`t(X \cup Y) = t(X) \cap t(Y)`. In the itemset-tidset
+    tree, a node is a pair :math:`(X, t(X))`, and the equivalence class of a prefix :math:`P` is the set of the
+    nodes whose patterns extend :math:`P` by one item. A candidate is a pattern whose support the algorithm
+    computes and compares with minSup: every single item and every pair of nodes that is combined.
+    :meth:`getNumberOfCandidates` counts the candidates, and :meth:`getCandidatePatterns` returns them when
+    ``keepCandidates`` is set.
 
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
@@ -165,6 +159,54 @@ class CHARM(TextSaveMixin, FrequentPatternMiner):
 
     The program was written by P. Likhitha and revised by Tarun Sreepada under the supervision of Professor
     Rage Uday Kiran.
+
+    How it works
+    ------------
+    CHARM searches the itemset-tidset tree depth first and uses the relation between the tid-sets of two nodes to
+    merge items into a pattern, so that the closure of a pattern is built during the search rather than tested
+    afterwards. The algorithm has the following steps.
+
+    1. *Vertical database.* One scan encodes the database straight into the tid-lists of the frequent items,
+       without building encoded transactions; the infrequent items are removed, since no superset of an infrequent
+       item is frequent, and the frequent items are encoded as integers in decreasing order of support. The
+       tid-sets are stored as Python sets or as integer bitsets, whichever is expected to be faster for the
+       database; both give the same patterns.
+    2. *Combination of nodes.* The nodes of an equivalence class are kept in increasing order of support, and node
+       :math:`X` is combined with each later node :math:`Y`; the candidate :math:`X \cup Y` has the tid-set
+       :math:`t(X) \cap t(Y)` and is discarded if its support is below minSup. Otherwise the four properties of
+       CHARM apply:
+
+       a. if :math:`t(X) = t(Y)`, item :math:`Y` joins the pattern of :math:`X` and node :math:`Y` is removed,
+          since every pattern that contains one of them has the same tid-set with the other added;
+       b. if :math:`t(X) \subset t(Y)`, item :math:`Y` joins the pattern of :math:`X`, since every transaction of
+          :math:`X` contains :math:`Y`;
+       c. if :math:`t(X) \supset t(Y)`, node :math:`Y` would be removed and :math:`X \cup Y` would become a node of
+          the class of :math:`X`; the order by increasing support excludes this case;
+       d. otherwise, :math:`X \cup Y` becomes a node of the equivalence class of :math:`X`.
+
+    3. *Recursion.* The new class of :math:`X`, sorted by increasing support, is mined recursively before the
+       pattern of :math:`X` is considered for output.
+    4. *Closure test.* After its class has been mined, the pattern of :math:`X` is saved unless a pattern saved
+       earlier with the same support contains it. The saved patterns are hashed on the sum (or the hash) of their
+       tid-sets, so that the test compares only patterns that may have equal tid-sets, and each is stored as an
+       integer bitmask of its items, which makes the test a single ``&`` per saved pattern.
+    5. *Termination.* The search ends when every class has been mined. The items of a reported pattern are in
+       decreasing order of support, and :meth:`getPatterns` returns the complete set of closed frequent patterns.
+
+    *Invariant.* Within an equivalence class with prefix :math:`P`, the tid-set stored with a node
+    :math:`P \cup \{x\}` is :math:`t(P \cup \{x\})`, and the nodes are in increasing order of support. Hence, when
+    the pattern of node :math:`X` is saved, every closed pattern that strictly contains it and was reached through
+    an earlier node or through the class of :math:`X` has been saved already, so a non-closed pattern is always
+    contained in an earlier saved pattern with the same tid-set and is discarded.
+
+    *Running example* (the database of the Examples, minSup = 3). With the transactions numbered 0 to 4, the nodes
+    in increasing order of support are butter {1, 2, 4}, milk {0, 1, 3, 4} and bread {0, 1, 2, 3, 4}. Butter is
+    combined with milk, which gives the support 2 and is discarded, and with bread, whose tid-set contains that of
+    butter (property b), so the pattern of the node becomes (butter, bread); its class is empty, and
+    (bread, butter) is saved with support 3. Milk is combined with bread by the same property and
+    (bread, milk) is saved with support 4, and finally (bread) is saved with support 5. The candidates are the four
+    items and the three pairs, so :meth:`getNumberOfCandidates` returns 7, and three closed frequent patterns are
+    found; butter and milk alone are not closed.
 
     References
     ----------

@@ -130,6 +130,44 @@ class GPUEFIM(CandidatePatternsMixin):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
+
+    inputFile : str or os.PathLike
+        The input database given at construction.
+    minUtil : int or float
+        The minimum utility given at construction.
+    sep : str
+        Separator of the items and of the utilities in the input file.
+    Patterns : dict
+        The high utility patterns of the latest run, mapping a tuple of items to its utility (a ``numpy.uint32``);
+        :meth:`getPatterns` returns this dictionary.
+    rename : dict
+        Map from the integer code of an item to its name, built by :meth:`mine`.
+    items, utils, indexesStart, indexesEnd : cupy.ndarray
+        The merged database on the GPU: the codes and the utilities of the items of all transactions, concatenated,
+        and the first and one-past-last position of every transaction in them.
+    numTransactions : int
+        Number of merged transactions, which is the number of GPU threads of a kernel launch.
+    secondaryLen : int
+        Length of the 0/1 vector of secondary items of a candidate (the number of items plus one).
+    start : float
+        Time at which the latest run of :meth:`mine` started, in seconds since the epoch.
+    runtime : float
+        Wall-clock time of the latest run of :meth:`mine`, in seconds (see :meth:`getRuntime`).
+    memoryRSS, memoryUSS : int
+        Resident set size and unique set size of the process at the end of the latest run, in bytes.
 
     See Also
     --------
@@ -150,12 +188,6 @@ class GPUEFIM(CandidatePatternsMixin):
     :math:`u(Y) \leq TWU(Y) \leq TWU(X)` for every :math:`Y \supseteq X`, which implies that no superset of an itemset
     whose TWU is below minUtil is a HUI (the transaction-weighted downward-closure property).
 
-    The module requires an NVIDIA GPU with CUDA and the package ``cupy``; a CUDA kernel computes, for all
-    candidates of one level at once, their utility and the local and subtree utilities of their extensions, one thread
-    per (merged) transaction. Items whose TWU is below minUtil are removed and renamed in descending order of TWU, and
-    transactions with the same items are merged. The utilities are accumulated in 32-bit unsigned integers, so that the
-    utility of a pattern must stay below :math:`2^{32}`.
-
     The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
     whose unit prices are 1, 2, 4 and 5:
 
@@ -173,6 +205,48 @@ class GPUEFIM(CandidatePatternsMixin):
     :math:`TWU(\{bread, milk\}) = 5 + 13 + 13 + 12 = 43`. At minUtil = 20 the HUIs are {bread, milk} (21),
     {bread, butter} (21), {butter, milk} (22) and {bread, butter, milk} (25). No single item is a HUI, since the largest
     utility of an item is :math:`u(\{butter\}) = 16`, which shows that utility is not anti-monotone.
+
+    How it works
+    ------------
+    GPUEFIM performs the level-wise search of efimParallel without building projected databases: every level scans the
+    whole merged database on the GPU once, for all candidates of the level together. The module requires an NVIDIA GPU
+    with CUDA and the package ``cupy``. The algorithm has the following steps.
+
+    1. *TWU and renaming.* As in efimParallel, one scan of the file computes the TWU of every item, the items whose TWU
+       is below minUtil are removed, the others receive the codes :math:`n, n - 1, \ldots, 1` in descending order of
+       TWU, and the items of every transaction are sorted by ascending code (ascending TWU).
+    2. *Merged database on the GPU.* Transactions with the same set of items are merged by summing their utilities,
+       and the merged transactions are concatenated into two ``uint32`` arrays, the codes and the utilities of their
+       items, with the start and end position of every transaction; these arrays are copied to the GPU once. The same
+       pass computes the subtree utility :math:`su(\emptyset, z)` of every item; the items with
+       :math:`su(\emptyset, z) \geq minUtil` are the primary items of the first level, and every item is secondary.
+    3. *Candidates of a level.* Every itemset :math:`\alpha` of the current level carries its primary items and a 0/1
+       vector of its secondary items; each candidate is :math:`\alpha \cup \{e\}` for a primary item :math:`e` of
+       :math:`\alpha`, and it refers to the secondary vector of :math:`\alpha`.
+    4. *Kernel.* One CUDA thread processes one merged transaction :math:`T` for all candidates. Since the candidate and
+       the transaction are both sorted by code, one left-to-right scan decides whether :math:`T` contains the candidate
+       :math:`\beta` and yields :math:`u(\beta, T)`, which is added atomically to :math:`u(\beta)`. For every secondary
+       item :math:`z` of :math:`\alpha` after the last item of :math:`\beta` in :math:`T`, the thread then adds
+       :math:`u(\beta, T)` plus the utilities of all such items to :math:`lu(\beta, z)`, and :math:`u(\beta, T)` plus
+       the utilities of :math:`z` and of the items after it to :math:`su(\beta, z)`.
+    5. *Pruning.* The host copies the results back: :math:`\beta` is a HUI if :math:`u(\beta) \geq minUtil`, its items
+       with :math:`su(\beta, z) \geq minUtil` are its primary items and its items with :math:`lu(\beta, z) \geq minUtil`
+       form its secondary vector. These are the bounds of EFIM, so that the pruning loses no HUI [1]_.
+    6. *Termination.* Every :math:`\beta` with a primary item enters the next level, and the search stops when no
+       candidate has one. The codes are decoded into tuples of item names, which :meth:`getPatterns` returns.
+
+    *Implementation.* The utilities are accumulated in 32-bit unsigned integers, so that the utility of a pattern
+    must stay below :math:`2^{32}`, and every thread allocates a buffer for one candidate on the device heap. The work
+    of a level is proportional to the number of its candidates times the total length of the merged transactions,
+    since no transaction is removed from the scans of deeper levels.
+
+    *Running example* (the database of the Examples, minUtil = 20). The example was not executed here, since it needs
+    a CUDA GPU; the values below are those of efimParallel on the same database, which are the same by construction,
+    since both programs use the same renaming, merging and bounds. Jam is removed, the merged database has the three
+    transactions (milk 4, bread 4), (butter 12, milk 10, bread 3) and (butter 4, bread 2), and the subtree utilities
+    butter 31, milk 21 and bread 9 make butter and milk the primary items of the first level. The levels evaluate
+    {butter} (16) and {milk} (14); then {butter, milk} (22), {butter, bread} (21) and {milk, bread} (21); and finally
+    {butter, milk, bread} (25), so that six candidates are counted and four HUIs are found.
 
     References
     ----------

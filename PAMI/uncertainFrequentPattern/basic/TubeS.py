@@ -362,6 +362,19 @@ class TubeS(CandidatePatternsMixin, _fp._frequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -400,23 +413,71 @@ class TubeS(CandidatePatternsMixin, _fp._frequentPatterns):
     :math:`expSup(ab) = 2.77`, :math:`expSup(bc) = 1.92`, :math:`expSup(ac) = 1.73` and :math:`expSup(abc) = 0.936`, so
     that a, b, c and ab are frequent at minSup = 2.
 
-    The first scan computes the expected support of every item. The items whose expected support reaches minSup
-    are kept, and every transaction with at least two of them is sorted in descending order of expected support and
-    inserted into a prefix tree. A node of the tree accumulates, over the transactions that share its path, the cap
-    :math:`p(i, t_k) \cdot \max_{j < i} p(j, t_k)` of its item (the probability of the item times the largest
-    probability of an earlier item of the path), an upper bound of the probability of every pattern that ends at the
-    node. The patterns are grown from conditional trees as in FP-growth, and an item is extended only if the sum of
-    the bounds of its nodes reaches minSup. Since the bounds overestimate the expected support, every generated pattern
-    is a candidate: a final scan computes its exact expected support and keeps it if it reaches minSup.
-
-    For a pattern of length 1 or 2 the bound is the cap. A node at depth :math:`k \geq 3` records the square of
-    the second-largest probability of the earlier items of its path (the largest such value over the
-    transactions that share the node), and TubeS multiplies the cap :math:`k - 2` times by it. The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
-
     The keys of :meth:`getPatterns` are the items of a pattern, each followed by a tab, in the order of the
     conditional trees (suffix first).
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    TubeS grows the patterns from a prefix tree whose nodes store upper bounds of the expected support, and verifies
+    every generated pattern by an exact count, so that the search is complete although the tree is not exact.
+    The algorithm has the following steps.
+
+    1. *Expected support of the items.* One scan of the database sums the probabilities of every item, which gives
+       :math:`expSup(i)`. Since the expected support is anti-monotone, the items with :math:`expSup(i) < minSup` are
+       removed, and the remaining items are ranked in decreasing order of expected support. Every frequent item is
+       recorded as a candidate with its exact expected support.
+    2. *Construction of the prefix-capped tree.* Every transaction with at least two frequent items, reduced to these
+       items and sorted by rank, is inserted as a path from the root. The node of the item at position :math:`m` of
+       the sorted transaction :math:`t_k` adds to its value the cap
+
+       .. math::
+
+          cap(i_m, t_k) = p(i_m, t_k) \cdot \max_{l < m} p(i_l, t_k),
+
+       and the first node of the path adds :math:`p(i_1, t_k)`. A header table lists the nodes of every item.
+    3. *Pattern growth.* The items of a (conditional) tree of a suffix :math:`S` are visited in increasing order of
+       their bound. For each item :math:`x`, the pattern :math:`\{x\} \cup S` is recorded as a candidate, and the
+       sum :math:`s(x)` of the values of the nodes of :math:`x` is computed. If :math:`s(x) \geq minSup`, the prefix
+       paths of these nodes, each weighted by the value of its node, form the conditional pattern base of :math:`x`;
+       the items whose summed weight in the base is below minSup are removed, and the remaining paths form the
+       conditional tree of :math:`\{x\} \cup S`, which is mined recursively. The nodes of :math:`x` are then
+       detached from the tree.
+    4. *Verification.* A final scan of the database computes the exact expected support of every candidate with at
+       least two items, and the candidates whose expected support reaches minSup are output.
+
+    *Bound of long patterns.* Every node also stores its depth :math:`k` and a value :math:`q`, initially 1. In the
+    tree of the database, a node created at depth :math:`k \geq 3` receives the square of the second-largest probability
+    of the earlier items of the transaction, and a later transaction that shares the node replaces :math:`q` by the
+    maximum of :math:`q` and the probability of the item of the node. A node of a conditional tree receives the largest
+    :math:`q` of the nodes of the suffix item whose prefix paths pass through it. When the pattern
+    :math:`\{x\} \cup S` has three or more items, the sum :math:`s(x)` of step 3 adds :math:`cap \cdot q^{k - 2}` for
+    every node of :math:`x` instead of the cap, where :math:`k` is the depth of the node in the conditional tree. The
+    paper [1]_ bounds the probability of a pattern by the cap times the second-largest probability raised to the power
+    :math:`k - 2`; since the code squares this probability and uses the depth in the conditional tree, the product is
+    not guaranteed to be an upper bound of the expected support of every extension, which is a deviation from [1]_.
+    The bound affects only the extension of patterns of three or more items; patterns of one and two items are pruned
+    with the cap alone.
+
+    *Pruning.* Since every pattern :math:`X` with two or more items that ends with :math:`i_m` in :math:`t_k` contains
+    some earlier item :math:`i_l`, :math:`P(X, t_k) \leq p(i_m, t_k) \cdot p(i_l, t_k) \leq cap(i_m, t_k)`. Hence the
+    summed weight of an item :math:`y` in the conditional pattern base of :math:`x` is an upper bound of
+    :math:`expSup(\{y, x\} \cup S)`, and removing the items whose bound is below minSup loses no frequent pattern.
+    The upper bound, however, admits false positives, which the verification of step 4 removes.
+
+    *Termination.* A branch ends when a conditional pattern base has no item whose bound reaches minSup; the search
+    ends when every item of the initial tree has been visited. :meth:`getNumberOfCandidates` counts the frequent items
+    and the generated patterns, that is, the patterns whose expected support is computed exactly.
+
+    *Running example* (the database of the Notes, minSup = 2). The first scan gives :math:`expSup(a) = 4.3`,
+    :math:`expSup(b) = 4.1` and :math:`expSup(c) = 3.0`, so that all three items are kept with the ranks a, b, c.
+    The tree has the path a:4.3, b:2.77, c:1.26, the branch a:4.3, c:0.63 (transaction 4, :math:`0.7 \cdot 0.9`) and
+    the path b:0.8, c:0.72 (transaction 5). The bound of c is :math:`1.26 + 0.63 + 0.72 = 2.61 \geq 2`, but in its
+    conditional pattern base {(a, b):1.26, (a):0.63, (b):0.72} the bounds of a and b are 1.89 and 1.98, so that no
+    pattern with c and another item is generated. The conditional pattern base of b is {(a):2.77}, which yields the
+    candidate (b, a). The candidates are a, b, c and (b, a), so :meth:`getNumberOfCandidates` returns 4; the
+    verification confirms :math:`expSup(ab) = 2.77`, and four frequent patterns are found.
 
     References
     ----------

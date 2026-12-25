@@ -64,6 +64,19 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -81,11 +94,9 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
     :math:`minSup(X)` decreases as items are added, the measure is not anti-monotone, and the search prunes only with the
     least MIS of all items (LMS), below which no pattern can be frequent.
 
-    The database is scanned once to build the tid-sets of the items. The items without an MIS value are ignored, and the
-    items whose support reaches the LMS are ordered by ascending support (ties by item). Two members of a prefix
-    equivalence class are joined into a candidate whose tid-set is the intersection of theirs; the candidate is extended
-    if its support reaches the LMS and reported if its support reaches :math:`minSup(X)`. The items of a pattern key are
-    in ascending order of support.
+    The tid-set of a pattern :math:`X`, :math:`T(X)`, is the set of identifiers of the transactions that contain
+    :math:`X`, so that :math:`sup(X) = |T(X)|` and :math:`T(X \cup Y) = T(X) \cap T(Y)`. A prefix equivalence class is
+    a set of patterns that share all items but the last. The items of a pattern key are in ascending order of support.
 
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
@@ -94,6 +105,37 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
        The running example of the transactional miners: five transactions over the items bread, butter, jam and milk.
 
     The complete program was written under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    MSECLAT searches the itemset lattice depth-first over the vertical representation of the database, prunes with
+    the least MIS of all items, :math:`LMS = \min_{i \in I} MIS(i)`, and tests the item-specific threshold of a
+    pattern only when the pattern is output. The algorithm has the following steps.
+
+    1. *Tid-sets of the items.* One scan of the database builds the tid-set of every item. Every item with an MIS
+       value is a candidate; the items whose support is below the LMS are removed, and the remaining items are
+       ordered by ascending support, ties by item name. An item is output if its support reaches its own MIS.
+    2. *Join of a prefix equivalence class.* For every member :math:`X` of a class and every later member
+       :math:`Y`, the candidate :math:`Z` is :math:`X` extended with the last item of :math:`Y`, and
+       :math:`T(Z) = T(X) \cap T(Y)`. If :math:`|T(Z)| \geq LMS`, :math:`Z` joins the class of the children of
+       :math:`X`, and it is output if :math:`|T(Z)| \geq minSup(Z)`.
+    3. *Recursion.* A class of children with at least two members is joined recursively; the search ends when no
+       class has two members, and the patterns are returned by :meth:`getPatterns`.
+
+    *Pruning.* Since :math:`minSup(Y) \geq LMS` for every pattern :math:`Y` and the support is anti-monotone, no
+    superset of a candidate whose support is below the LMS is frequent, which implies that discarding such a
+    candidate loses no desired pattern. A candidate below its own threshold but not below the LMS is kept for
+    extension, since a superset with an item of lower MIS may be frequent.
+
+    *Invariant.* Every member of a class is stored with its exact tid-set, and every candidate is generated once,
+    from the class of its prefix.
+
+    *Running example* (the database and MIS values of the Examples, transactions numbered from 0). The tid-sets are
+    bread {0, 1, 2, 3, 4}, milk {0, 1, 3, 4}, butter {1, 2, 4} and jam {3}; the LMS is 2, so jam is removed and the
+    order is butter, milk, bread. The class of the items yields (butter, milk) {1, 4}, (butter, bread) {1, 2, 4} and
+    (milk, bread) {0, 1, 3, 4}; the class of the children of butter yields (butter, milk, bread) {1, 4}. All seven
+    patterns reach their thresholds, and the four items and four joins give eight candidates, so
+    :meth:`getNumberOfCandidates` returns 8.
 
     References
     ----------

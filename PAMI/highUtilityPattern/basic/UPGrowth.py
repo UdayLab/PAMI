@@ -338,6 +338,22 @@ class UPGrowth(CandidatePatternsMixin, _ab._utilityPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
+
+    oFile : str or None
+        Name of the file written by the latest call of :meth:`save` in a text format; None before such a call.
 
     See Also
     --------
@@ -358,13 +374,12 @@ class UPGrowth(CandidatePatternsMixin, _ab._utilityPatterns):
     :math:`u(Y) \leq TWU(Y) \leq TWU(X)` for every :math:`Y \supseteq X`, which implies that no superset of an itemset
     whose TWU is below minUtil is a HUI (the transaction-weighted downward-closure property).
 
-    Items whose TWU is below minUtil are discarded (DGU), and the remaining items of every transaction are inserted into
-    the UP-tree in descending order of TWU, each node storing the utility of its path in the transaction minus the
-    utilities of the items below it (DGN). For every item of the header list, the prefix paths of its nodes form a
-    conditional UP-tree, in which items whose path utility is below minUtil are removed and the path utility is decreased
-    by the count of the path times their minimum item utility (DLU and DLN). An itemset whose summed node utility reaches
-    minUtil is a PHUI and is grown further. The second phase sums the exact utility of every PHUI over the database and
-    keeps those with :math:`u(X) \geq minUtil`.
+    A utility pattern tree (UP-tree) is a prefix tree whose every node stores an item, a count and a node utility,
+    an overestimate of the utility of the itemsets that end at the node in the transactions that pass through it. The
+    minimum item utility :math:`miu(i)` of an item is the smallest utility :math:`u(i, T)` over the transactions that
+    contain it. An itemset whose estimated utility, the sum of the node utilities of its last item in a conditional
+    UP-tree, is at least minUtil is a potential high utility itemset (PHUI); every HUI is a PHUI, whereas a PHUI need
+    not be a HUI.
 
     The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
     whose unit prices are 1, 2, 4 and 5:
@@ -385,6 +400,56 @@ class UPGrowth(CandidatePatternsMixin, _ab._utilityPatterns):
     utility of an item is :math:`u(\{butter\}) = 16`, which shows that utility is not anti-monotone.
 
     The complete program was written by Pradeep Pallikila under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    UP-Growth separates the search into a first phase, which overestimates utilities on UP-trees to find the PHUIs,
+    and a second phase, which computes their exact utilities. The algorithm has the following steps.
+
+    1. *TWU of the items.* One scan of the database computes the TWU of every item. The items whose TWU is below
+       minUtil are discarded (DGU, discarding global unpromising items), since no HUI contains them, and the minimum
+       item utility :math:`miu(i)` of every remaining item is recorded.
+    2. *Global UP-tree.* Every transaction is reduced to its remaining items, whose sum of utilities is its reorganized
+       transaction utility (RTU), and sorted in descending order of TWU (ties by name). It is inserted as a path from
+       the root; the node of its :math:`k`-th item receives the RTU minus the utilities of the items after it, that
+       is, the utility of the first :math:`k` items (DGN, decreasing global node utilities), and its count grows by
+       one. A header table links the nodes of every item.
+    3. *Pattern growth (phase I).* For every item :math:`i` of the header table of the UP-tree of a prefix
+       :math:`\alpha`, in ascending order of TWU, :math:`\alpha \cup \{i\}` is a candidate, and the sum of the node
+       utilities of :math:`i` is its estimated utility. If the estimate is at least minUtil, :math:`\alpha \cup \{i\}`
+       is a PHUI and is grown; otherwise it is discarded with all its extensions in this branch, which is safe, since
+       the estimate is an upper bound of the utility of every itemset that consists of :math:`\alpha \cup \{i\}` and
+       items above the nodes of :math:`i`.
+    4. *Local UP-tree.* The prefix paths of the nodes of :math:`i` form the conditional pattern base of
+       :math:`\alpha \cup \{i\}`; the path utility of an item is the sum of the node utilities of :math:`i` over the
+       paths that contain it. The items whose path utility is below minUtil are removed from every path, and the
+       utility of a path decreases by its count times the :math:`miu` of every removed item (DLU, discarding local
+       unpromising items). The remaining items are sorted in descending order of path utility and inserted into the
+       local UP-tree, in which each node receives the path utility minus the count times the :math:`miu` of the items
+       below it (DLN, decreasing local node utilities). Since every subtracted quantity is at most the utility that the
+       removed items contribute, the node utilities remain upper bounds, which implies that no HUI is lost.
+    5. *Exact utilities (phase II).* A final scan of the database tests every PHUI for containment in every
+       transaction and sums its exact utility; the PHUIs whose utility is at least minUtil are the HUIs, which
+       :meth:`getPatterns` returns with every item followed by a tab.
+
+    *Invariant.* The utility of a node of a (local) UP-tree is at least the utility, in the transactions that the
+    node represents, of every itemset formed by the item of the node, any items on its path to the root and the
+    prefix :math:`\alpha` of the tree.
+
+    *Implementation.* In a local UP-tree the count of a node grows by one per inserted prefix path rather than by the
+    count of the path. The decrements of DLU and DLN at deeper levels, which use this count, are therefore at most
+    those of the paper, so that the estimates remain upper bounds but may be looser. Phase II tests every PHUI
+    against every transaction, so that its cost grows with the product of the number of PHUIs and the size of the
+    database.
+
+    *Running example* (the database of the Examples, minUtil = 20). The TWUs are bread 49, milk 43, butter 31 and
+    jam 13, so jam is discarded, and the minimum item utilities are bread 1, milk 2 and butter 4. The global UP-tree
+    has the path bread (count 5, node utility 9), milk (4, 21), butter (2, 25) and the branch bread, butter (1, 6).
+    {butter} has the estimate 25 + 6 = 31 and is a PHUI; its local UP-tree, built from the paths (bread, milk) with
+    utility 25 and (bread) with utility 6, yields the PHUIs {butter, milk} (25), {butter, milk, bread} (25) and
+    {butter, bread} (27). {milk} (estimate 21) yields {milk, bread} (21), whereas {bread} (9) is not a PHUI. Of the
+    seven candidates, six are PHUIs, and phase II discards {butter} (utility 16) and {milk} (14), which leaves the
+    four HUIs.
 
     References
     ----------

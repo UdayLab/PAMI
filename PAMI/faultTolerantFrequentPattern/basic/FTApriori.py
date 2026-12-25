@@ -70,6 +70,19 @@ class FTApriori(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -90,12 +103,6 @@ class FTApriori(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
     pattern with at most :math:`\delta` items is contained by every transaction, so that the item support of its items
     is their support in the whole database.
 
-    The database is stored as a binary transaction-by-item matrix of the items that satisfy itemSup, taken in
-    lexicographic order. Two patterns of a level are joined only if they share all but their last item, a candidate is
-    discarded if one of its subsets of the previous level is not frequent, and its fault-tolerant support is computed
-    from the number of its items present in each transaction (a sum of matrix columns). The items of a pattern key are
-    in lexicographic order.
-
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
        :alt: The five transactions of the running example
@@ -103,6 +110,43 @@ class FTApriori(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
        The running example of the transactional miners: five transactions over the items bread, butter, jam and milk.
 
     The complete program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    FT-Apriori adapts the level-wise candidate generation of Apriori to the fault-tolerant support, which is
+    anti-monotone and therefore permits the same subset-based pruning. The algorithm has the following steps.
+
+    1. *Item supports.* One scan of the database counts the support of every item, and the items whose support is
+       below itemSup are removed; since the item support of an item in any pattern cannot exceed its support in the
+       database, no fault-tolerant frequent pattern contains a removed item.
+    2. *Binary matrix.* The remaining items, in lexicographic order, become the columns of a binary
+       transaction-by-item matrix stored column by column, so that the number of items of a pattern present in a
+       transaction, :math:`|X \cap T|`, is the sum of the columns of its items.
+    3. *Level 1.* Every remaining item is a candidate; its fault-tolerant support is the number of transactions
+       :math:`T` with :math:`|\{i\} \cap T| \geq 1 - \delta`, and the items that reach minSup form level 1.
+    4. *Candidate generation.* The patterns of level :math:`k` are sorted and grouped into classes that share their
+       first :math:`k - 1` items; any two members of a class are joined into a candidate of length :math:`k + 1`,
+       and the present-item counts of the common prefix are computed once per class.
+    5. *Pruning and test.* A candidate is discarded without counting if one of its subsets of length :math:`k` is
+       not in level :math:`k`, which is safe because :math:`sup_{\delta}` and the item supports are anti-monotone.
+       Otherwise, its fault-tolerant support is the number of transactions with
+       :math:`|X \cap T| \geq |X| - \delta`, and it enters level :math:`k + 1` if this support is at least minSup
+       and every item of :math:`X` occurs in at least itemSup of these transactions.
+    6. *Termination.* The search stops when a level holds fewer than two patterns. Every pattern found with at least
+       minLength items is output, with its items in lexicographic order.
+
+    *Invariant.* Level :math:`k` holds exactly the patterns of length :math:`k` over the remaining items that
+    satisfy both minSup and itemSup, which implies that every candidate of level :math:`k + 1` whose subsets
+    survive is tested exactly once.
+
+    *Running example* (the database of the Examples, minSup = 5, itemSup = 2, minLength = 2,
+    :math:`\delta = 1`). The supports are bread 5, milk 4, butter 3 and jam 1, so jam is removed. Since a pattern of
+    one item may miss that item, each of bread, butter and milk has fault-tolerant support 5. Each of the three pairs
+    is fault-tolerantly contained by all five transactions, since each transaction contains at least one of its
+    items. The single candidate of level 3, (bread, butter, milk), has all its pairs at level 2, and every
+    transaction contains at least two of its items, so its fault-tolerant support is 5. The candidates are the three
+    items, the three pairs and the triple, so :meth:`getNumberOfCandidates` returns 7, and the four patterns with at
+    least two items are output.
 
     References
     ----------

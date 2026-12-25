@@ -53,6 +53,30 @@ class PositionMining(CandidatePatternsMixin):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    min_sup : int
+        The user-specified minimum support.
+    datapath : str or os.PathLike
+        The input file.
+    maxlength : int
+        The maximum length of a pattern.
+    table : dict of int to dict
+        After :meth:`mine`, maps every length :math:`k` to the frequent patterns of length :math:`k` and their position
+        sets.
+    frequentPatterns : dict of str to int
+        After :meth:`mine`, the frequent patterns and their supports, as returned by :meth:`getPatterns`.
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -67,15 +91,44 @@ class PositionMining(CandidatePatternsMixin):
     crosses a sequence boundary. The support of :math:`p` is its number of occurrences (start positions), and :math:`p`
     is a contiguous frequent pattern if its support is at least minsup and :math:`|p| \leq maxlength`.
 
-    The position set of every symbol is computed in one scan. Two frequent patterns :math:`u` and :math:`v` of length
-    :math:`k` with :math:`u[2..k] = v[1..k-1]` are joined into :math:`u \cdot v[k]`, whose position set is
-    :math:`P(u) \cap \{j - 1 : j \in P(v)\}`; the join is kept if this set has at least minsup positions. A pattern may
-    be joined with itself, so that ``AA`` is the join of ``A`` with ``A``. The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
+    The position set :math:`P(p)` of a pattern :math:`p` is the set of its start positions in this numbering, so that the
+    support of :math:`p` is :math:`|P(p)|`.
 
     Two occurrences of a pattern in one sequence count twice. The keys of :meth:`getPatterns` are the patterns (str),
     and the values their supports (int).
 
     The program was written by Shiridi Kumar under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    PositionMining is a level-wise (Apriori-like) search in which every pattern carries its position set, so that the
+    support of a candidate is computed by one set intersection and the sequences are read only once. The algorithm has
+    the following steps.
+
+    1. *Position sets of the symbols.* One scan of the sequences numbers their positions consecutively, with one unused
+       position between two sequences, and collects the position set of every symbol. Every symbol is a candidate, and
+       the symbols with at least minsup positions form level 1 of the table.
+    2. *Join.* For every ordered pair :math:`(u, v)` of frequent patterns of length :math:`k`, including :math:`u = v`,
+       with :math:`u[2..k] = v[1..k-1]` (every pair when :math:`k = 1`), the pattern :math:`w = u \cdot v[k]` is a
+       candidate, and its position set is :math:`P(w) = P(u) \cap \{j - 1 : j \in P(v)\}`, since :math:`w` starts at
+       :math:`j` exactly when :math:`u` starts at :math:`j` and :math:`v` starts at :math:`j + 1`.
+    3. *Level.* The candidates with :math:`|P(w)| \geq minsup` form level :math:`k + 1` of the table, and steps 2 and 3
+       are repeated for :math:`k = 1, \ldots, maxlength - 1`.
+    4. *Output.* All the patterns of the table are output with the sizes of their position sets.
+
+    *Pruning.* Every occurrence of :math:`w` contains an occurrence of its prefix :math:`u` and of its suffix :math:`v`
+    of length :math:`k`, which implies :math:`|P(w)| \leq \min(|P(u)|, |P(v)|)`. A frequent pattern of length
+    :math:`k + 1` therefore has a frequent prefix and a frequent suffix, so that joining only the frequent patterns of
+    level :math:`k` loses no frequent pattern. The unused position between two sequences ensures that no position set
+    contains an occurrence that crosses a sequence boundary.
+
+    *Termination.* The loop runs up to maxlength; a level that is empty produces no candidates.
+
+    *Running example* (the first database of the Examples, minsup = 2). The symbols have the supports A 6, C 4, G 3 and
+    T 2, and all are frequent. The 16 joins of level 1 yield the frequent patterns AC (3), CG (3), GT (2) and TA (2). The
+    joins of level 2 are ACG, CGT, GTA and TAC, of which TAC does not occur; the joins of level 3 are ACGT, which occurs
+    once, and CGTA, which occurs at the positions 1 and 6. The candidates number :math:`4 + 16 + 4 + 2 = 26`, so
+    :meth:`getNumberOfCandidates` returns 26, and twelve patterns are found.
 
     References
     ----------

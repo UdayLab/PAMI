@@ -58,6 +58,19 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -73,10 +86,9 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
     frequent pattern is frequent (the downward-closure property), a pattern with an infrequent subset is never
     extended.
 
-    The frequent items are counted with ``flatMap`` and ``reduceByKey``. The candidates of length 2 are the pairs
-    of frequent items; the candidates of length *k* > 2 are the unions of length *k* of two frequent patterns of
-    length *k* - 1 whose subsets of length *k* - 1 are all frequent (the subset pruning of Apriori). The supports of all candidates of a level are counted
-    in one pass over the database.
+    A candidate of length :math:`k` (a *k*-candidate) is a pattern of :math:`k` items whose support the algorithm
+    counts and compares with minSup; :math:`L_k` denotes the set of the frequent patterns of length :math:`k` and
+    :math:`C_k` the set of the *k*-candidates.
 
     The keys of :meth:`getPatterns` have two types: a single item is stored as a str, and a longer pattern as a
     tuple of its items in ascending order. The values are int supports.
@@ -94,6 +106,42 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
        :alt: The five transactions of the running example and their frequent patterns at minSup = 3
 
        The running example of the frequent-pattern miners: five transactions and the frequent patterns at minSup = 3.
+
+    How it works
+    ------------
+    parallelApriori performs the breadth-first, level-wise search of Apriori, in which the candidates of one level
+    are generated on the driver and their supports are counted on the executors in one map-reduce job over the
+    distributed database. The algorithm has the following steps.
+
+    1. *Reading.* The transactions are distributed as an RDD of item sets, read with ``SparkContext.textFile`` or
+       distributed with ``SparkContext.parallelize``, in at least ``numWorkers`` partitions; their number gives the
+       absolute value of minSup.
+    2. *Frequent items.* ``flatMap`` emits ``(item, 1)`` for every item of every transaction, ``reduceByKey`` adds
+       the counts, and the items whose support reaches minSup form :math:`L_1`. Every distinct item is a
+       1-candidate.
+    3. *Candidates of length 2.* :math:`C_2` is the set of all pairs of frequent items, each sorted.
+    4. *Support counting.* The list :math:`C_k` is shipped with the closure of the map function; every transaction
+       emits ``(X, 1)`` for each candidate :math:`X \in C_k` that it contains, ``reduceByKey`` adds the counts, and
+       the candidates whose support reaches minSup, collected on the driver, form :math:`L_k`.
+    5. *Candidate generation.* :math:`C_{k+1}` is the set of the unions of length :math:`k + 1` of two patterns of
+       :math:`L_k` (every pair of patterns is joined, not only the pairs with a common prefix of length
+       :math:`k - 1`), from which every union with a subset of length :math:`k` outside :math:`L_k` is removed.
+    6. *Termination.* Steps 4 and 5 are repeated until :math:`C_{k+1}` is empty. The union of the :math:`L_k` is
+       returned by :meth:`getPatterns`, and a SparkContext that :meth:`mine` started is stopped.
+
+    *Pruning.* Since every subset of a frequent pattern is frequent (the downward-closure property), a candidate
+    :math:`X` with :math:`X \setminus \{x\} \notin L_k` for some :math:`x \in X` satisfies :math:`sup(X) \leq
+    sup(X \setminus \{x\}) < minSup`; its removal before counting loses no frequent pattern.
+
+    *Invariant.* At the start of level :math:`k + 1`, :math:`L_k` holds exactly the frequent patterns of length
+    :math:`k`, and :math:`C_{k+1}` contains every frequent pattern of length :math:`k + 1`.
+
+    *Running example* (the database of the Examples, minSup = 3). The first job gives the supports bread 5, milk 4,
+    butter 3 and jam 1, so :math:`L_1` = {bread, milk, butter}, and the four distinct items are counted as
+    candidates. :math:`C_2` = {(bread, butter), (bread, milk), (butter, milk)}, whose supports are 3, 4 and 2, so
+    that :math:`L_2` = {(bread, butter), (bread, milk)}. Their union (bread, butter, milk) has the infrequent subset
+    (butter, milk) and is removed, so :math:`C_3` is empty and the search ends with five frequent patterns;
+    :meth:`getNumberOfCandidates` returns 7.
 
     References
     ----------

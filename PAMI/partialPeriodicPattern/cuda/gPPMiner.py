@@ -113,6 +113,31 @@ class gPPMiner(CandidatePatternsMixin):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    filePath : str, os.PathLike or pandas.DataFrame
+        The input database.
+    sep : str
+        Separator of the timestamp and the items in a line of a text file.
+    periodicSupport : int or float
+        The minimum periodic support; after :meth:`mine`, the value converted to a count.
+    period : int or float
+        The maximum inter-arrival time; after :meth:`mine`, the value converted to the unit of the timestamps.
+    Patterns : dict
+        The partial periodic patterns found by the last call of :meth:`mine` (see :meth:`getPatterns`).
+    maxTimeStamp : int
+        The largest timestamp of the database, set by :meth:`mine`.
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -144,6 +169,45 @@ class gPPMiner(CandidatePatternsMixin):
     not run on a GPU; it shows the calls only.
 
     The module gives no credits.
+
+    How it works
+    ------------
+    gPPMiner is a recursive, ECLAT-style search over bit vectors of timestamps in which the periodic supports of the
+    candidates generated from one set of patterns are computed in parallel by a PyCUDA kernel. The algorithm has the
+    following steps.
+
+    1. *Items.* The database is read on the CPU, and the timestamp list of every item is collected; the items are
+       sorted in ascending order of support. Every item is a candidate, and its periodic support is computed on the
+       CPU. The items that reach minPS are output, numbered in that order, and encoded as bit vectors of 64-bit
+       words, bit :math:`t - 1` standing for the timestamp :math:`t`; the vectors are copied to the GPU once.
+    2. *Candidate generation.* The numbered items form the first set of patterns.
+       The candidates of a level are kept in lexicographic order, and two of them that share all their items
+       but the last are joined; the inner loop stops at the first candidate with another prefix.
+    3. *Evaluation on the GPU.* One CUDA thread evaluates one candidate: it computes the bitwise AND of the vectors
+       of its items word by word, scans the bits in ascending order of timestamp and, after the first set bit,
+       adds one to the periodic support for every set bit whose distance to the previous set bit is at most
+       ``maxPeriod``. The candidates whose periodic support reaches minPS are output (their items sorted by name),
+       and the search continues recursively from them while they number at least two.
+
+    *Pruning.* Only partial periodic patterns are joined, so that a candidate below minPS is never extended. Since
+    the periodic support is anti-monotone (removing timestamps either drops an end gap or merges two gaps, which
+    never increases the number of gaps of at most ``maxPeriod``), none of its supersets is partial periodic, and no
+    partial periodic pattern is lost. Two candidates are joined only when they share their prefix, as in ECLAT;
+    unlike Apriori, the other subsets of a candidate are not checked before its periodic support is computed. The
+    search stops when a level produces no candidate, and :meth:`getPatterns` returns every pattern with its periodic
+    support.
+
+    Every timestamp is one bit of a vector, so that transactions that share a timestamp are merged into one
+    occurrence, whereas :class:`PPP_ECLAT` counts the rows separately; on a database with distinct timestamps, as in
+    the Examples, both give the same periodic supports.
+
+    *Running example* (the database of the Examples, periodicSupport = 2, maxPeriod = 2). The supports are jam 1,
+    butter 3, milk 4 and bread 5, and the periodic supports 0, 1, 3 and 4, so milk and bread become the items 0 and
+    1. The only candidate generated from them, (milk, bread), has the AND with the bits of the timestamps 1, 2, 4
+    and 6, whose distances 1, 2 and 2 give :math:`PS = 3`; it is output as ``('bread', 'milk')``, and the search
+    stops. The candidates are the four items and {milk, bread}, so :meth:`getNumberOfCandidates` returns 5. PyCUDA
+    and a GPU are not available in the environment in which this documentation was written, so the example was not
+    executed; these numbers follow from the definitions and equal the output of :class:`PPP_ECLAT`.
 
     References
     ----------

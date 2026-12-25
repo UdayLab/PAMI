@@ -68,6 +68,19 @@ class CMine(CandidatePatternsMixin, _ab._coveragePatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -93,12 +106,43 @@ class CMine(CandidatePatternsMixin, _ab._coveragePatterns):
     maxOR, so does every sorted pattern that extends it, whereas the coverage support only grows with more items.
     Hence maxOR prunes the search and minCS decides only which visited patterns are reported.
 
-    This implementation keeps the coverage items sorted by decreasing support and stores the tid-set of each item as
-    an integer bit vector. A pattern is extended depth-first with every later item; the overlap is the number of set
-    bits of the bitwise AND of the coverage set of the pattern and the bit vector of the item, and the coverage set of
-    the extension is their bitwise OR.
-
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    CMine enumerates the sorted patterns of coverage items depth-first and represents every coverage set as a bit
+    vector, so that the overlap and the coverage of an extension are obtained by two bitwise operations. The algorithm
+    has the following steps.
+
+    1. *Coverage items.* One scan of the database builds the tid-set :math:`T^{i}` of every item. The items with
+       :math:`RF(i) < minRF` are removed, the remaining coverage items are sorted by decreasing :math:`|T^{i}|`, and
+       each is counted as a candidate. The coverage items with :math:`CS(\{i\}) \geq minCS` are reported.
+    2. *Bit vectors.* The tid-set of every coverage item is converted into an integer whose bit :math:`t` is set if
+       transaction :math:`t` contains the item.
+    3. *Depth-first extension.* Starting from every coverage item, a pattern :math:`X` with coverage set
+       :math:`CSet(X)` is extended by every later item :math:`j` in the order of step 1, and every such extension is a
+       candidate. The overlap :math:`|CSet(X) \cap T^{j}|` is the number of set bits of the bitwise AND of the two
+       vectors. If the overlap exceeds :math:`maxOR \cdot |T^{j}|`, the extension is discarded together with its
+       branch; otherwise the coverage set of :math:`X \cup \{j\}` is the bitwise OR of the two vectors, the extension
+       is reported if :math:`|CSet(X \cup \{j\})| \geq minCS \cdot |TDB|`, and it is extended recursively with the
+       items after :math:`j`.
+
+    *Pruning.* An extension that violates maxOR is discarded together with its branch, as the sorted closure property
+    of the overlap ratio [2]_ prescribes. Consequently, a reported pattern is one in which every sorted prefix of two
+    or more items, and the pattern itself, satisfies maxOR; the search visits exactly these patterns. The coverage
+    support, in contrast, does not decrease when items are added,
+    so that a pattern with :math:`CS(X) < minCS` is not reported but is still extended.
+
+    *Termination.* A branch ends when no later item remains or every extension violates maxOR. The reported patterns
+    are returned by :meth:`getPatterns` with the size of their coverage set.
+
+    *Running example* (the database of the Examples, minRF = 0.2, minCS = 0.8, maxOR = 0.5). All four items are
+    coverage items, in the order bread (5), milk (4), butter (3) and jam (1). Every extension of bread overlaps too much,
+    since bread occurs in all transactions; for instance, (bread, jam) has the overlap 1 and :math:`OR = 1 > 0.5`.
+    (milk, butter) has the overlap 2 > :math:`0.5 \cdot 3`, and (milk, jam) has the overlap 1 > :math:`0.5 \cdot 1`.
+    butter and jam share no transaction, so that (butter, jam) has :math:`OR = 0` and covers the transactions 2 to 5,
+    :math:`CS = 0.8`. The candidates are the four items and the six pairs, so :meth:`getNumberOfCandidates` returns 10,
+    and bread (CS = 1.0), milk (0.8) and (butter, jam) (0.8) are reported.
 
     References
     ----------

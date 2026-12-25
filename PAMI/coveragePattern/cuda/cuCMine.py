@@ -64,6 +64,19 @@ class cuCMine(CandidatePatternsMixin, _ab._coveragePatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -88,16 +101,54 @@ class cuCMine(CandidatePatternsMixin, _ab._coveragePatterns):
     maxOR, so does every sorted pattern that extends it, whereas the coverage support only grows with more items.
     Hence maxOR prunes the search and minCS decides only which visited patterns are reported.
 
-    The union is never counted directly: since :math:`|A \cup B| = |A| + |B| - |A \cap B|`, the coverage of an
-    extension follows from the overlap count that the pruning test needs, so one population count per candidate
-    suffices. Candidates are processed in chunks of :math:`2^{20}`. A data frame holds one transaction per row, as a
-    list of items or as a string of items joined by ``sep``.
+    A data frame holds one transaction per row, as a list of items or as a string of items joined by ``sep``.
 
     The program requires an NVIDIA GPU with CUDA and the package ``cupy``; it compiles its kernels with NVRTC when the
     module is imported. The output below was derived from the code, not from a run, since the examples are skipped
     when no GPU is available.
 
     The program was written by Mithun Thangaraj under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    cuCMine evaluates the candidates of CMine level by level on the GPU, where the frontier of a level is the set of
+    patterns of :math:`k` items that satisfy maxOR, each stored with the bit vector of its coverage set. The algorithm
+    has the following steps.
+
+    1. *Coverage items.* One scan of the database builds the tid-set :math:`T^{i}` of every item on the host; the items
+       with :math:`RF(i) < minRF` are removed, the remaining coverage items are sorted by decreasing :math:`|T^{i}|` and
+       counted as candidates, and those with :math:`CS(\{i\}) \geq minCS` are reported.
+    2. *Bit matrix.* The tid-sets are converted into a matrix on the GPU with one row of 64-bit words per coverage item.
+       The first frontier consists of the single items.
+    3. *Candidate generation.* Every pattern of the frontier is extended by every coverage item ranked after its last
+       item; every such extension is a candidate. The candidates are processed in chunks of :math:`2^{20}`.
+    4. *Overlap kernel.* One thread block per candidate computes :math:`|CSet(X) \cap T^{j}|` as the population count of
+       the bitwise AND of the row of :math:`X` and the row of :math:`j`, reduced in shared memory. The candidates whose
+       overlap exceeds :math:`maxOR \cdot |T^{j}|` are discarded.
+    5. *Union kernel.* For every surviving candidate, a second kernel writes the bitwise OR of the two rows, which is
+       the coverage set of the next frontier. The size of the union is not counted again, since
+       :math:`|A \cup B| = |A| + |B| - |A \cap B|` follows from the overlap of step 4; the survivors whose coverage reaches
+       :math:`minCS \cdot |TDB|` are reported.
+
+    *Pruning.* An extension that violates maxOR is discarded together with its branch, as the sorted closure property
+    of the overlap ratio [1]_ prescribes. Consequently, a reported pattern is one in which every sorted prefix of two
+    or more items, and the pattern itself, satisfies maxOR; the search visits exactly these patterns. The coverage
+    support, in contrast, does not decrease when items are added,
+    so that a pattern with :math:`CS(X) < minCS` is not reported but is still extended.
+
+    *Termination.* The search ends when the frontier is empty or no pattern of the frontier has a later item. Since the
+    frontier holds exactly the sorted patterns that satisfy maxOR, cuCMine tests the same candidates and reports the same
+    patterns as :class:`CMine`, whose search is depth-first.
+
+    *Running example* (the database of the Examples, minRF = 0.2, minCS = 0.8, maxOR = 0.5). All four items are
+    coverage items, in the order bread (5), milk (4), butter (3) and jam (1). Every extension of bread overlaps too much,
+    since bread occurs in all transactions; for instance, (bread, jam) has the overlap 1 and :math:`OR = 1 > 0.5`.
+    (milk, butter) has the overlap 2 > :math:`0.5 \cdot 3`, and (milk, jam) has the overlap 1 > :math:`0.5 \cdot 1`.
+    butter and jam share no transaction, so that (butter, jam) has :math:`OR = 0` and covers the transactions 2 to 5,
+    :math:`CS = 0.8`. The first level examines the six pairs, of which only (butter, jam) survives, and the second level
+    is empty, since jam is the last item. The candidates are the four items and the six pairs, so :meth:`getNumberOfCandidates` returns 10,
+    and bread (CS = 1.0), milk (0.8) and (butter, jam) (0.8) are reported.
+    These numbers were obtained with :class:`CMine`, which tests the same candidates, since no GPU was available.
 
     References
     ----------

@@ -28,7 +28,8 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
     k : int
         Number k of subgraphs to report.
     maxNumberOfEdges : int or float, default=inf
-        Maximum number of edges of a subgraph; if it is at most 0, :meth:`mine` returns at once.
+        Bound on the size of the subgraphs: the search does not extend a subgraph with maxNumberOfEdges - 1 edges
+        (see How it works); if it is at most 0, :meth:`mine` returns at once.
     outputSingleVertices : bool, default=True
         If True, frequent single vertices are reported as subgraphs.
     outputGraphIds : bool, default=False
@@ -39,6 +40,44 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
+    k, maxNumberOfEdges, outputSingleVertices, outputGraphIds
+        The constructor arguments of the same names.
+    iFile : str or os.PathLike
+        The input file given to the constructor.
+    minSup : int or None
+        The internal minimum support; after :meth:`mine` it is the value that :meth:`getMinSupport` returns.
+    kSubgraphs : queue.PriorityQueue or None
+        Priority queue of the at most k best subgraphs, ordered by increasing support.
+    candidates : queue.PriorityQueue or None
+        Priority queue of the subgraphs that remain to be extended by the dynamic search, by decreasing support.
+    patternCount : int
+        Number of subgraphs in ``kSubgraphs`` after the last call of :meth:`mine`.
+    graphCount : int
+        Number of graphs read from the input file.
+    threadCount : int
+        Number of threads of the dynamic search (1 by default).
+    frequentVertexLabels : list of int
+        Codes of the vertex labels whose support reached the internal minimum support.
+    label_mapping, reverse_label_mapping, edge_label_mapping, reverse_edge_label_mapping : dict
+        Maps between the labels of the input file and their integer codes.
+    infrequentVerticesRemovedCount, infrequentVertexPairsRemovedCount, edgeRemovedByLabel, emptyGraphsRemoved, pruneByEdgeCount : int
+        Statistics of the pruning techniques.
+    ELIMINATE_INFREQUENT_VERTICES, ELIMINATE_INFREQUENT_VERTEX_PAIRS, ELIMINATE_INFREQUENT_EDGE_LABELS, EDGE_COUNT_PRUNING, DYNAMIC_SEARCH, THREADED_DYNAMIC_SEARCH : bool
+        Class attributes that switch the pruning techniques, the dynamic search and its threads on (the default) or
+        off.
 
     See Also
     --------
@@ -56,17 +95,48 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
     labels outside, edge labels in parentheses). The vertices 1 and 2 and the edge 1 -(1)- 2 occur in all three graphs,
     and the vertex 3 in two of them.
 
-    The search follows gSpan: every subgraph is encoded by its minimum DFS code, the sequence of edges visited by
-    a depth-first search; a code is extended only along its rightmost path (rightmost path extension), and a code that
-    is not the minimum code of its graph is pruned (canonical check), so that every subgraph is generated once. Before
-    the search, infrequent vertex labels, infrequent vertex-label pairs and infrequent edge labels are removed from the
-    graphs.
+    How it works
+    ------------
+    TKG runs the gSpan search with an internal minimum support, minSup, that starts at 1 and rises during the search,
+    and it replaces the depth-first order of gSpan by a best-first order over a queue of candidates. The algorithm has
+    the following steps.
 
-    The k best subgraphs are kept in a priority queue; when it holds more than k subgraphs, the subgraph with
-    the lowest support is removed and the internal minimum support is raised to its support. The candidates
-    are kept in a second priority queue and explored in descending order of support by threads
-    (:class:`~PAMI.subgraphMining.topK.DFSThread.DfsThread`). The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`. Ties at the k-th support are broken
-    by the order of discovery.
+    1. *Reading the graphs.* The graphs are read into adjacency lists, the labels are encoded as integers, and minSup is
+       set to 1; the queues ``kSubgraphs`` (the k best subgraphs, smallest support first) and ``candidates`` (the
+       subgraphs to extend, largest support first) are emptied.
+    2. *Single vertices.* The support of every vertex label is the number of graphs that contain it with an edge. A
+       label whose support reaches minSup is inserted into ``kSubgraphs``; whenever ``kSubgraphs`` holds more than k
+       subgraphs, the one with the lowest support is removed and minSup is raised to its support. The vertices of the
+       labels below minSup are removed from the graphs.
+    3. *Label pruning.* As in gSpan, the edges whose pair of vertex labels or edge label is contained in fewer than
+       minSup graphs are removed; since minSup is still small at this point, this step removes little.
+    4. *Dynamic search.* The rightmost path extensions of the empty code are computed with their graph ids. Every
+       extension is a candidate; one whose support reaches the current minSup and whose code is canonical is
+       inserted into ``kSubgraphs`` (which may raise minSup) and into ``candidates``, instead of being extended at
+       once. A thread (:class:`~PAMI.subgraphMining.topK.DFSThread.DfsThread`) then removes the subgraph with the
+       highest support from ``candidates`` and computes its extensions in the same way, so that the subgraphs most
+       likely to belong to the top k are extended first and minSup rises early. Graphs with no more edges than a code
+       are skipped, and a code with maxNumberOfEdges - 1 edges is not extended.
+    5. *Termination.* The thread stops when ``candidates`` is empty or when its next subgraph has a support below the
+       threshold it received when it was started. :meth:`getSubgraphsList` returns the content of ``kSubgraphs``
+       sorted by decreasing support, and :meth:`getMinSupport` returns the final minSup.
+
+    *Pruning.* An extension whose support is below the current minSup is discarded, since the support of a code is
+    anti-monotone, :math:`sup(c') \leq sup(c)` for every code :math:`c'` that extends :math:`c`, and since minSup never
+    exceeds the support of the k-th best subgraph found so far: a subgraph with a lower support cannot be among the
+    top k. A non-canonical code is discarded, because its subgraph is reached from its minimum DFS code.
+
+    *Invariant.* ``kSubgraphs`` holds at most k frequent canonical subgraphs, and every subgraph removed from it, or
+    pruned, has a support not above minSup and at most the support of every subgraph that remains in it; ties at the
+    k-th support are broken by the order of discovery.
+
+    *Running example* (the database of the Examples, k = 3). The vertex labels 1, 2 and 3 are inserted with the
+    supports 3, 3 and 2, so that minSup stays 1 and no edge is removed. The extensions of the empty code are
+    1 -(1)- 2 (graphs {0, 1, 2}), 2 -(2)- 3 (graph 0) and 1 -(2)- 3 (graph 2). The insertion of 1 -(1)- 2 makes
+    ``kSubgraphs`` hold four subgraphs, so the vertex 3 is removed and minSup rises to 2, whereupon the two edges with
+    label 2 fail. The extension of 1 -(1)- 2, in graphs 0 and 2 only, yields two two-edge codes with support 1, which
+    fail as well. Hence :meth:`getNumberOfCandidates` returns 8, the result is the vertices 1 and 2 and the edge
+    1 -(1)- 2, each with support 3, and :meth:`getMinSupport` returns 2.
 
     References
     ----------

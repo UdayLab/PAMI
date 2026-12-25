@@ -39,7 +39,7 @@ class PFPMC(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     r"""Periodic-frequent pattern mining with the PFPMC algorithm over diffsets.
 
     PFPMC discovers the complete set of periodic-frequent patterns [1]_ in a temporal database by an ECLAT-style
-    depth-first search in which every pattern is reported with its diffset [2]_, the timestamps of the transactions
+    level-wise search in which every pattern is reported with its diffset [2]_, the timestamps of the transactions
     that do not contain it. The support and the periodicity are computed from the transaction set of the pattern,
     which is the intersection of the sets of the two patterns that are joined.
 
@@ -67,6 +67,19 @@ class PFPMC(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -88,14 +101,40 @@ class PFPMC(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     and 0, so that butter is frequent at minSup = 3 but not periodic at maxPer = 2, whereas bread (periodicity 2), milk
     (periodicity 2) and {bread, milk} (support 4, periodicity 2) are periodic-frequent.
 
-    Two patterns are joined when they share all items but the last. The computation of the periodicity stops as
-    soon as a period exceeds maxPer. The value of a pattern in :meth:`getPatterns` is
-    ``[support, periodicity, diffset]``, where the diffset is taken with respect to all transactions of the
-    database. The prefix of a key is obtained by splitting it on the tab that joins its items, so that items may
-    contain spaces. The old docstring gives no publication of PFPMC; the references are the model of periodic-frequent patterns and the
-    diffset technique.
+    The tid-set of a pattern :math:`X` is the set of the rows of :math:`TDB` that contain :math:`X`, and its
+    diffset is the set of the timestamps of the rows that do not contain it. The value of a pattern in
+    :meth:`getPatterns` is ``[support, periodicity, diffset]``, where the diffset is taken with respect to all
+    transactions of the database. The old docstring gives no publication of PFPMC; the references are the model
+    of periodic-frequent patterns and the diffset technique.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    PFPMC enumerates the candidates level by level, joining two patterns of a level that share all items but the
+    last, and computes the support and the periodicity of each candidate from the intersection of the tid-sets of
+    the two patterns. The algorithm has the following steps.
+
+    1. *Tid-sets of the items.* One scan builds the tid-set of every item; every item is a candidate. The items
+       with at least minSup rows and periodicity at most maxPer are output, in the order of their first
+       occurrence in the database, together with their diffsets.
+    2. *Join of a level.* Two patterns of a level are joined when their keys, split on the tab, agree except for
+       the last item. The tid-set of the candidate is the intersection of the two tid-sets; a candidate below
+       minSup is rejected at once, and otherwise its periodicity is computed with early termination, the scan of
+       its periods stopping at the first period above maxPer. A candidate that passes both tests is output, with
+       its diffset, and placed in the next level. Since support and periodicity are anti-monotone, no superset of
+       a rejected candidate can be periodic-frequent, so that it is not extended.
+    3. *Termination.* The next level is mined recursively and the search stops at an empty level.
+
+    In contrast to the diffset technique of [2]_, the code does not compute the support from the diffsets: it
+    intersects the (usually smaller) tid-sets and derives the diffset only for the patterns that are output, as
+    the complement of the tid-set.
+
+    *Running example* (the database of the Examples, minSup = 3, maxPer = 2). The first scan gives bread
+    (support 5, periodicity 2, diffset :math:`\emptyset`) and milk (4, 2, {3}); butter (support 3) fails maxPer,
+    since its period from timestamp 3 to 6 is 3, and jam (support 1) fails minSup. The only join, (bread, milk), has the
+    tid-set of the timestamps {1, 2, 4, 6}, support 4, periodicity 2 and diffset {3}, after which the next level
+    has a single pattern and the search stops. :meth:`getNumberOfCandidates` returns 5 (four items and one join).
 
     References
     ----------

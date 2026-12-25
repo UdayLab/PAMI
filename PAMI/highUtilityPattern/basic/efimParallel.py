@@ -64,6 +64,41 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
+
+    inputFile : str or os.PathLike
+        The input database given as ``iFile``.
+    minUtil : int or float
+        The minimum utility given at construction.
+    sep : str
+        Separator of the items and of the utilities in the input file.
+    threads : int
+        Number of worker processes used by :meth:`mine`.
+    Patterns : dict
+        The high utility patterns of the latest run, mapping the items of a pattern joined by a tab to its utility
+        (an int); :meth:`getPatterns` returns this dictionary.
+    rename : dict
+        Map from the integer code of an item to its name, built by :meth:`mine`.
+    start : float
+        Time at which the latest run of :meth:`mine` started, in seconds since the epoch.
+    runtime : float
+        Wall-clock time of the latest run of :meth:`mine`, in seconds (see :meth:`getRuntime`).
+    memoryRSS, memoryUSS : int
+        Resident set size and unique set size of the process at the end of the latest run, in bytes.
+    oFile : str or os.PathLike
+        Name of the file written by the latest call of :meth:`save` in a text format.
 
     See Also
     --------
@@ -84,14 +119,6 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
     :math:`u(Y) \leq TWU(Y) \leq TWU(X)` for every :math:`Y \supseteq X`, which implies that no superset of an itemset
     whose TWU is below minUtil is a HUI (the transaction-weighted downward-closure property).
 
-    The database is read once to compute the TWU of every item. Items whose TWU is below minUtil are removed, the
-    remaining items are renamed in descending order of TWU, and transactions with the same items are merged by summing
-    their utilities. The search follows EFIM: projecting the database on an itemset :math:`\alpha \cup \{z\}` yields its
-    utility, the local utility of every remaining item (secondary items, kept if at least minUtil) and its subtree
-    utility (primary items, used for the next extensions if at least minUtil). The search is level-wise: all
-    projections of one level are computed before the next level, which allows them to run in parallel. The module
-    requires the package ``joblib``, which is not a declared dependency of PAMI.
-
     The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
     whose unit prices are 1, 2, 4 and 5:
 
@@ -111,6 +138,54 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
     utility of an item is :math:`u(\{butter\}) = 16`, which shows that utility is not anti-monotone.
 
     The complete program was written by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    efimParallel computes the projections and the upper bounds of EFIM, but it keeps the projected databases of a whole
+    level of the search in memory and derives the next level from them, so that the projections of one level are
+    independent tasks. The algorithm has the following steps.
+
+    1. *TWU and renaming.* One scan of the file computes the TWU of every item. The items whose TWU is below minUtil
+       are removed, since no HUI contains them; the others receive the codes :math:`n, n - 1, \ldots, 1` in descending
+       order of TWU, and the items of every transaction are sorted by ascending code, that is, in ascending order of
+       TWU, which is the processing order of the search.
+    2. *Merging and first bounds.* Transactions with the same set of items are merged into one entry of a dictionary
+       keyed by that set, whose utilities are summed item by item. The same pass computes the subtree utility
+       :math:`su(\emptyset, z)` of every item; the items with :math:`su(\emptyset, z) \geq minUtil` are the primary
+       items of the first level, and all remaining items are secondary items.
+    3. *Projection.* A task of a level is a candidate :math:`\beta = \alpha \cup \{e\}`, where :math:`e` is a primary
+       item of :math:`\alpha`, together with the :math:`\alpha`-projected database and the secondary items of
+       :math:`\alpha`. In every transaction that contains :math:`e`, the position of :math:`e` is found by binary
+       search; the prefix utility of the transaction plus :math:`u(e, T)` is added to :math:`u(\beta)`, and the
+       secondary items after :math:`e` form a transaction of the :math:`\beta`-projected database whose prefix utility
+       is :math:`u(\beta, T)`. Projected transactions with the same items are merged, and the same pass accumulates
+       :math:`lu(\beta, z)` and :math:`su(\beta, z)` for every item :math:`z` that is kept.
+    4. *Pruning.* :math:`\beta` is output as a HUI if :math:`u(\beta) \geq minUtil`. Its items with
+       :math:`su(\beta, z) \geq minUtil` are its primary items and its items with :math:`lu(\beta, z) \geq minUtil` are
+       its secondary items; the other items are dropped. The pruning is safe for the reason given for EFIM: the subtree
+       utility bounds the utility of every extension of :math:`\beta \cup \{z\}` with later items, and the local
+       utility bounds the utility of every extension of :math:`\beta` that contains :math:`z` [1]_.
+    5. *Level-wise search.* Every :math:`\beta` with at least one primary item yields the tasks of the next level.
+       With ``threads = 1`` the tasks are evaluated in turn; otherwise they are evaluated by ``joblib.Parallel`` with
+       ``threads`` worker processes, each of which receives a copy of the projected database of its prefix, and the
+       results are collected before the next level is formed. The module therefore requires the package ``joblib``,
+       which is not a declared dependency of PAMI.
+    6. *Termination.* The search stops when a level yields no task. Every evaluated :math:`\beta` is a candidate, and
+       the HUIs, with their items in the processing order joined by a tab, are returned by :meth:`getPatterns`.
+
+    *Invariant.* Every transaction of the :math:`\beta`-projected database contains :math:`\beta`, holds only items
+    that follow :math:`e` in the processing order and stores :math:`u(\beta, T)`, so that every itemset is evaluated at
+    most once. Since the projected databases of a complete level are kept at once, the memory grows with the width of
+    the search tree, whereas the depth-first EFIM keeps only the projections along one path.
+
+    *Running example* (the database of the Examples, minUtil = 20). Jam (TWU 13) is removed, and bread, milk and butter
+    receive the codes 3, 2 and 1. The merged database has three transactions: (milk 4, bread 4) from transactions 1
+    and 4, (butter 12, milk 10, bread 3) from transactions 2 and 5, and (butter 4, bread 2) from transaction 3. The
+    subtree utilities are butter 31, milk 21 and bread 9, so the first level evaluates {butter} (utility 16) and
+    {milk} (utility 14). The {butter}-projected database holds (milk 10, bread 3) with prefix utility 12 and (bread 2)
+    with prefix utility 4, and both items are primary; the second level evaluates {butter, milk} (22),
+    {butter, bread} (21) and {milk, bread} (21), and the third level {butter, milk, bread} (25). The six evaluated
+    itemsets are the candidates counted by :meth:`getNumberOfCandidates`, and four of them are HUIs.
 
     References
     ----------

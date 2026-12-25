@@ -383,6 +383,19 @@ class UPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -398,17 +411,51 @@ class UPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     :math:`ts^X_{j} - ts^X_{j-1}` and :math:`ts_{max} - ts^X_m`, where :math:`ts_{max}` is the largest timestamp of the
     database, and its periodicity :math:`per(X)` is the largest period. :math:`X` is a periodic-frequent pattern if :math:`expSup(X) \geq minSup` and :math:`per(X) \leq maxPer`.
 
-    The first scan computes the expected support and the periodicity of every item. The items that satisfy both
-    thresholds are inserted, in descending order of expected support, into a prefix tree whose nodes accumulate the cap
-    :math:`p(i, t_k) \cdot \max_{j < i} p(j, t_k)` and whose last node of each transaction keeps its timestamp. The
-    patterns are grown from conditional trees; an item of a conditional tree is kept only if the sum of its caps reaches
-    minSup and the periodicity of its timestamps does not exceed maxPer. A final scan replaces the bound by the exact
-    expected support. The periodicity computed from the tree is exact, since the timestamps of a node are those of the
-    transactions that contain its path, and the timestamps of a removed node are passed to its parent. The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
-
     The keys of :meth:`getPatterns` are the items of a pattern, each followed by a tab, suffix first.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    UPFP-growth grows the patterns from a prefix-capped tree whose nodes store an upper bound of the expected support and the
+    timestamps of the transactions that end at them, so that the periodicity is computed exactly during the search and
+    only the expected support needs a final verification. The algorithm has the following steps.
+
+    1. *Items.* One scan of the database computes, for every item, its expected support and its periodicity, the
+       largest gap between consecutive timestamps of the item, including the gap from 0 to the first timestamp and the
+       gap from the last timestamp to the largest timestamp :math:`ts_{max}` of the database. The items with
+       :math:`expSup(i) < minSup` or :math:`per(i) > maxPer` are removed, and the remaining items are ranked in
+       descending order of expected support.
+    2. *Construction of the tree.* Every transaction, reduced to its remaining items in rank order, is inserted as a
+       path from the root. A node adds the cap :math:`p(i_m, t_k) \cdot \max_{l < m} p(i_l, t_k)` of its item (the
+       first node of a path adds :math:`p(i_1, t_k)`), and the last node of the path stores the timestamp of
+       :math:`t_k`.
+    3. *Pattern growth.* The items of a (conditional) tree of a suffix :math:`S` are visited from the lowest rank.
+       For each item :math:`x`, the pattern :math:`\{x\} \cup S` is recorded as a candidate with its bound and
+       periodicity, and, if the sum of the caps of the nodes of :math:`x` reaches minSup, the prefix paths of these
+       nodes form the conditional pattern base of :math:`x`, each with the cap of its node and the timestamps below it.
+       For every item :math:`y` of the base, the summed cap and the periodicity of the collected timestamps are
+       computed; :math:`y` is kept only if the summed cap reaches minSup and the periodicity does not exceed maxPer, and
+       the kept items form the conditional tree of :math:`\{x\} \cup S`, which is mined recursively. The nodes of
+       :math:`x` are then removed, and their timestamps are passed to their parents.
+    4. *Verification.* A final scan of the database computes the exact expected support of every candidate with two
+       or more items, and the candidates whose expected support reaches minSup are output with their periodicity.
+
+    *Pruning.* The summed cap of :math:`y` is an upper bound of :math:`expSup(\{y, x\} \cup S)`, since the probability
+    of a pattern of two or more items in :math:`t_k` is at most the cap of its last item. The periodicity is
+    anti-monotone: a superset occurs in a subset of the transactions, so that its gaps can only grow. Hence neither
+    condition removes a periodic-frequent pattern.
+
+    *Invariant.* After the nodes below a node have been removed, the timestamps of the node are those of all the
+    transactions of the conditional database whose prefix is the path to the node, so that the periodicity computed
+    from a conditional pattern base is exact.
+
+    *Running example* (the database of the Examples, minSup = 1, maxPer = 6). The first scan gives a (4.3, 2),
+    b (4.1, 2) and c (3.0, 2). The conditional pattern base of c yields a with the summed cap 1.89 and b with 1.98, both
+    with periodicity 2; within it, the base of (c, a) yields b with the summed cap 1.26 and the timestamps 1 and 3, so
+    that the candidate (c, a, b) has the periodicity 3. The base of b yields (b, a) with 2.77 and periodicity 3. The
+    seven candidates a, b, c, (c, a), (c, b), (b, a) and (c, a, b) are verified, so :meth:`getNumberOfCandidates`
+    returns 7; the exact expected support of (c, a, b), 0.936, is below minSup, and six patterns are output.
 
     References
     ----------

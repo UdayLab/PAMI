@@ -68,6 +68,19 @@ class PrefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -100,20 +113,58 @@ class PrefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
     :math:`\langle b d \rangle` (2), :math:`\langle c d \rangle` (3), :math:`\langle (a b) c \rangle` (2),
     :math:`\langle a c d \rangle` (2) and :math:`\langle b c d \rangle` (2).
 
-    PrefixSpan grows the patterns from projected databases: for a prefix :math:`\alpha`, the (pseudo-)projected
-    database holds, for every sequence that contains :math:`\alpha`, the itemsets at which an occurrence of
-    :math:`\alpha` ends, which marks the suffixes that follow it. The frequent items, either in the same itemset as the
-    last item of :math:`\alpha` (I-extension) or in a later itemset (S-extension), extend the prefix, and the search
-    recurses on the new projected databases; since the support never increases along an extension, it stops at an
-    infrequent prefix. Infrequent items are never tried. No candidate sequence is generated; the candidates counted by
-    :meth:`getNumberOfCandidates` are the items of the first scan and the extensions whose support is computed in a
-    projected database, and with ``keepCandidates=True`` :meth:`getCandidatePatterns` returns them as tuples of the
-    tokens of the pattern keys.
+    A pattern :math:`\alpha'` is an I-extension of :math:`\alpha` by an item :math:`x` if :math:`x` is added to the
+    last itemset of :math:`\alpha` (and follows its items in the order of the items), and an S-extension if :math:`x`
+    is appended as a new itemset. For a prefix :math:`\alpha`, the pseudo-projected database holds, for every
+    sequence that contains :math:`\alpha`, the positions of the itemsets at which an occurrence of :math:`\alpha`
+    ends, which mark the suffixes that follow it.
 
     The keys of :meth:`getPatterns` are the ``str`` of a list in which every itemset is followed by ``':'``,
     e.g. ``"['a', 'b', ':', 'c', ':']"`` for <(a b) c>.
 
     The program was written by Suzuki Shota under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    PrefixSpan performs a depth-first search in which every frequent prefix is extended by one item at a time, and
+    the support of an extension is read from the pseudo-projected database of the prefix instead of being counted
+    on the whole database. The algorithm has the following steps.
+
+    1. *Frequent items.* One scan counts the number of sequences that contain every item. Since every
+       supersequence of an infrequent item is infrequent, only the frequent items, in sorted order, are used to
+       extend a prefix.
+    2. *Projection of an item.* For every frequent item :math:`x`, the pseudo-projected database of
+       :math:`\langle x \rangle` maps every sequence that contains :math:`x` to the positions of the itemsets that
+       contain :math:`x`; no suffix is copied.
+    3. *I-extensions.* For every frequent item :math:`y` greater than the last item of the prefix :math:`\alpha`,
+       the projection of the I-extension keeps, in every sequence, the end positions whose itemset also contains
+       :math:`y`.
+    4. *S-extensions.* For every frequent item :math:`y`, the projection of the S-extension takes, in every
+       sequence, the positions after the first end position of :math:`\alpha` whose itemset contains :math:`y`.
+    5. *Pruning and recursion.* The support of an extension is the number of sequences of its projection. An
+       extension whose support is at least minSup is recorded and extended recursively; any other is discarded
+       together with its subtree, which is safe since every occurrence of an extension extends an occurrence of
+       the prefix, so that the support never increases along an extension (:math:`sup(\alpha') \leq sup(\alpha)`).
+    6. *Termination.* A branch ends when no extension of its prefix is frequent, and the patterns are returned by
+       :meth:`getPatterns`.
+
+    *Invariant.* For every prefix :math:`\alpha` on the recursion stack, the projection lists exactly the sequences
+    that contain :math:`\alpha`, and for each of them every itemset position at which an occurrence of
+    :math:`\alpha` can end; an I-extension adds only items greater than the last item, so that every pattern is
+    generated exactly once.
+
+    *Deviation from [1]_.* The paper counts the items of each projected database and extends the prefix only by the
+    items that are locally frequent; the code tests every globally frequent item against the projection, which
+    yields the same patterns. The tests are not recorded, so that :meth:`getNumberOfCandidates` returns 0 and
+    :meth:`getCandidatePatterns` an empty list.
+
+    *Running example* (the database of the Examples, minSup = 2). The first scan gives the supports a 3, b 3, c 4
+    and d 3. The projection of :math:`\langle a \rangle` is {1: [0], 2: [0], 3: [0]} (the sequence ids of the
+    table, and the itemset positions counted from 0). Its I-extension by b keeps sequences 1 and 3, which gives :math:`(a b)` with support
+    2, and its S-extensions by c and d give :math:`\langle a c \rangle` (3) and :math:`\langle a d \rangle` (2).
+    The projection of :math:`(a b)` is {1: [0], 3: [0]}; its S-extension by c gives :math:`\langle (a b) c \rangle`
+    (2), whereas its S-extension by d occurs only in sequence 1 and is discarded. In all, 13 sequential patterns
+    are found.
 
     References
     ----------

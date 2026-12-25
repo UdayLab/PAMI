@@ -66,6 +66,19 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -88,14 +101,41 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
     neighbours, that is, :math:`j \in N(i)` for every two distinct items :math:`i, j \in X`.
     Since the timestamps of a superset are a subset of those of :math:`X`, the periodic support is anti-monotone.
 
-    The first scan computes the periodic support and the timestamps of every item and keeps the items with
-    :math:`ps \geq minPS`, in descending order of periodic support. Every item :math:`x` forms an equivalence class with
-    the later items that are its neighbours and whose joint periodic support reaches minPS; the class is then mined
-    depth-first by intersecting the lists of timestamps, and two members of a class are joined only if they are
-    neighbours of each other, so that every pattern is a set of pairwise neighbours. Two items are neighbours only if
-    each lists the other (mutual rule), as the definition requires.
+    Two items are neighbours only if each lists the other in the neighbourhood file (mutual rule), as the
+    definition requires.
 
     The complete program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    STEclat is the depth-first search of ECLAT over the timestamp lists of the items, in which a pattern is
+    extended only by items that are neighbours of its items. The algorithm has the following steps.
+
+    1. *Neighbourhoods.* The neighbourhood file is read, and the neighbours of every item are restricted to the
+       items that list it in turn.
+    2. *Periodic supports of the items.* One scan collects the timestamps of every item and counts its periodic
+       inter-arrival times; every item is a candidate. The items with :math:`ps \geq minPS` are sorted in
+       descending order of periodic support.
+    3. *Equivalence classes.* For every item :math:`x`, the candidates :math:`\{x, y\}` are formed with the later
+       items :math:`y` that are neighbours of :math:`x`; the timestamp list of a candidate is the intersection of
+       the two lists, and the candidates with :math:`ps \geq minPS` form the class of :math:`x`.
+    4. *Recursion.* Within a class, two members are joined only if the item of the second is a neighbour of the
+       item of the first, so that every pattern is a set of pairwise neighbours, and the joins that reach minPS
+       form the next class. Since the timestamps of a superset are a subset of those of :math:`X`, and removing
+       a timestamp merges two inter-arrival times into one that is periodic only if both were, the periodic
+       support is anti-monotone, which implies that a rejected candidate has no superset that reaches minPS.
+       After its class has been searched, every member is saved if it reaches minPS.
+    5. *Termination.* The search ends when every item has been processed; the patterns are returned as tuples
+       of items with their periodic supports.
+
+    *Running example* (the files of the Examples, minPS = 2, maxIAT = 2). The periodic supports are
+    ``Point(0 0)`` 5, ``Point(0 1)`` 4, ``Point(1 0)`` 4, ``Point(2 0)`` 3 and ``Point(5 5)`` 2, so that every
+    item is kept. ``Point(0 0)`` with ``Point(0 1)`` occurs at the timestamps 1, 2, 3 and 7 (periodic support 2),
+    and ``Point(0 0)`` with ``Point(1 0)`` at 1, 2, 4 and 7 (periodic support 2); their join, the three mutual
+    neighbours, occurs at 1, 2 and 7 and has the periodic support 1, so that it is rejected. ``Point(0 1)`` with
+    ``Point(1 0)`` has the periodic support 2, whereas ``Point(1 0)`` with ``Point(2 0)``, at the timestamps 1
+    and 4, has 0. Eight patterns are found, and :meth:`getNumberOfCandidates` returns 10 (five items and five
+    joins).
 
     References
     ----------

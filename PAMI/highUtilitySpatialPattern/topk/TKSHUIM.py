@@ -270,6 +270,28 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    iFile, nFile : str or os.PathLike
+        The input database and the neighbourhood file, as given.
+    k : int
+        Number of spatial itemsets of highest utility to find.
+    sep : str
+        Separator of the items and of the utilities in the input files.
+    minUtil : int
+        Internal minimum utility, 0 before :meth:`mine`; afterwards a lower bound of the utility of the k-th
+        pattern, which equals it whenever the queue overflowed after its last change.
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -300,11 +322,6 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
     miners and is a tighter bound.
 
     The top-k SHUIs are the k spatial itemsets of highest utility; ties at the k-th utility may be broken arbitrarily.
-    The internal minUtil starts at 0. The first scan computes the PMU of every item from the neighbourhood file and the
-    utility of every single item and of every pair of neighbouring items, and inserts them into the priority queue, which
-    raises minUtil before the search starts. The search is the projection-based search of SHUIM, and every SHUI found is
-    inserted into the queue.
-
     The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
     whose unit prices are 1, 2, 4 and 5:
 
@@ -327,6 +344,42 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
     For k = 4 the top-k SHUIs are {bread, milk} (21), {bread, butter} (21), {butter} (16) and {milk} (14).
 
     The complete program was written by Pradeep Pallikila under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    TKSHUIM runs the projection-based depth-first search of SHUIM with an internal minimum utility that starts at
+    0 and is raised, while the search proceeds, to the utility of the k-th best spatial itemset found so far. The
+    algorithm has the following steps.
+
+    1. *First scan and threshold raising.* One scan of the database computes the PMU of every item from the
+       utilities and the neighbourhood file (the ``pmus`` section of the input is ignored) and, in a utility
+       matrix, the utility of every item and of every pair of neighbouring items. The singletons and pairs whose
+       utility exceeds the internal minUtil are inserted into a min-heap of capacity k; whenever the heap holds
+       more than k itemsets, the smallest are removed and minUtil becomes the smallest utility left in it.
+    2. *Pruning of the items.* The items whose PMU is below the raised minUtil are removed, the remaining items
+       are renamed in ascending order of PMU and the transactions are sorted, as in SHUIM. The heap is then
+       emptied, whereas minUtil keeps its value; the search refills the heap.
+    3. *Depth-first search.* For every itemset :math:`P \cup \{e\}`, the :math:`(P \cup \{e\})`-projected database
+       is built and its utility is the sum of the prefix utilities; it is a candidate, and it is inserted into the
+       heap if its utility is at least minUtil, which may raise minUtil again.
+    4. *Pruning of the extensions.* The extensions are the later items in the common neighbourhood of the itemset;
+       those whose local utility is below the current minUtil are discarded and those whose subtree utility is
+       below it are not explored, exactly as in SHUIM.
+    5. *Termination.* The search ends when no primary item remains, and the at most k itemsets of the heap, their
+       items separated by a tab, are returned by :meth:`getPatterns` with their utilities.
+
+    *Correctness of the raised threshold.* When minUtil is set to the smallest utility of a full heap, the database
+    contains k distinct spatial itemsets whose utility is at least minUtil, so that the utility of the k-th
+    spatial itemset of highest utility is at least minUtil. Pruning with it therefore removes only itemsets that
+    cannot belong to the top k, and since the threshold never decreases, every itemset of the top k is reached and
+    re-inserted by the search after the heap is emptied in step 2.
+
+    *Running example* (k = 4). The first scan inserts {bread} (9), {bread, milk} (21), {bread, butter} (21),
+    {bread, jam} (11), {milk} (14), {milk, jam} (12) and {butter} (16), so that minUtil rises to 14 and the heap
+    holds {milk}, {butter}, {bread, butter} and {bread, milk}. Since PMU(jam) = 13 is below 14, jam is removed;
+    butter, milk and bread are renamed 1, 2 and 3. The search tests {butter} (16), {butter, bread} (21), {milk}
+    (14) and {milk, bread} (21), whereas bread, whose subtree utility is 9, is not explored, so that
+    :meth:`getNumberOfCandidates` returns 4 and these four itemsets are the result.
 
     References
     ----------

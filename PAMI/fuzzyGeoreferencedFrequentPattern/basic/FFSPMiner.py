@@ -154,6 +154,21 @@ class FFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    oFile : str or None
+        Name of the file written by :meth:`save`; None before the first call.
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -184,15 +199,47 @@ class FFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
     item and the region, and only the ``k`` regions of each item with the largest fuzzy support are kept (``k=1`` is the
     maximum scalar cardinality strategy of the fuzzy-mining literature: one representative region per item).
 
-    The fuzzy items are sorted in ascending order of fuzzy support. The fuzzy list of an item stores, for every
-    transaction, its degree and a resting value, the sum of the degrees of the later items of the transaction that are
-    neighbours of the item. The search is depth-first; a pattern below minSup is neither reported nor extended, and a
-    pattern is extended only if the sum of its resting values reaches minSup. The supports in :meth:`getPatterns` are
-    strings.
+    The fuzzy list of a pattern stores, for every transaction in which it occurs, its degree and a resting value, the sum
+    of the degrees of the later fuzzy items of the transaction whose items are neighbours of the last item of the
+    pattern. The supports in :meth:`getPatterns` are strings.
 
     In the running example of this class, a is a neighbour of b, and b of c.
 
     The program was written by B.Sai Chitra under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    FFSP-Miner traverses the set-enumeration tree of the fuzzy items depth-first, represents every pattern by its fuzzy
+    list, and restricts every extension to the spatial neighbours of the pattern. The algorithm has the following steps.
+
+    1. *Fuzzy supports of the items.* One scan of the database sums the degrees of every fuzzy item. When ``k`` is at
+       least 1, only the ``k`` regions of every item with the largest fuzzy support are kept. The fuzzy items with
+       :math:`fsup < minSup` are removed, and the remaining ones are sorted in ascending order of fuzzy support (ties in
+       order of label).
+    2. *Fuzzy lists.* A second scan reduces every transaction to its remaining fuzzy items with a positive degree,
+       sorted in the order of step 1, and appends to the fuzzy list of every item an element with the transaction
+       identifier, the degree and the resting value, which is computed by scanning the transaction from its end.
+    3. *Depth-first search.* For every fuzzy list :math:`X` of the current level, the pattern is a candidate. If
+       :math:`fsup(X) < minSup`, it is neither reported nor extended; otherwise it is reported, and, if the sum of its
+       resting values reaches minSup, it is joined with every later list :math:`Y` of the level whose item belongs to
+       the common neighbourhood of the items of :math:`X`. The join keeps the transactions common to both lists, with
+       the minimum of the two degrees and the resting value of :math:`Y`, and the joined lists form the next level,
+       whose common neighbourhood is that of :math:`X` intersected with the neighbourhood of its last item.
+
+    *Pruning.* Since the fuzzy support is anti-monotone, a pattern below minSup has no frequent superset. Moreover, the
+    degree of every extension :math:`X \cup \{Z\}` in a transaction is at most :math:`\mu_Z(T)`, where :math:`Z` is a later
+    neighbour of the last item of :math:`X`, and therefore at most the resting value of :math:`X` in :math:`T`; the sum of
+    the resting values is thus an upper bound of the fuzzy support of every extension, and a pattern whose bound is below
+    minSup is not extended.
+
+    *Termination.* A branch ends when its level is empty. The reported patterns are returned by :meth:`getPatterns`.
+
+    *Running example* (the database and neighbourhood of the Examples, minSup = 1, k = 1). The representative regions
+    are a.L (2.6, against 1.4 for a.M), b.M (2.2, against 1.8 for b.H) and c.L (3.8, against 1.2 for c.M), which are
+    sorted as b.M, a.L, c.L. The resting value of b.M sums the degrees of a.L and c.L, both neighbours, to 5.0, whereas
+    a.L has the resting value 0, since c is not a neighbour of a. The level of b.M therefore holds (b.M, a.L) with 1.2
+    and (b.M, c.L) with 2.0. The five fuzzy lists examined are the candidates, so :meth:`getNumberOfCandidates`
+    returns 5, and five patterns are reported.
 
     References
     ----------

@@ -122,6 +122,22 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case. The present implementation of GPFgrowth
+        does not record its candidates, so that both methods report none (see How it works).
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
+    oFile : str or None
+        Name of the file written by the last call of :meth:`save` in a text format; None before.
 
     See Also
     --------
@@ -151,15 +167,54 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
     6, whose periods are 2, 1, 3 and 0; with maxPer = 2 three of the four periods are interesting, so that
     :math:`PR(butter) = 3/4 = 0.75`.
 
-    The first scan collects the ts-list of every item. The items with :math:`sup \geq minSup` are inserted into the
-    tree in descending order of support (ties by name), and each node keeps the timestamps of the transactions whose
-    path passes through it. For each item, the prefix paths of its nodes form the conditional pattern base, from
-    which the items of support at least minSup build the conditional tree; a pattern is reported if its
-    periodic-ratio reaches minPR. Only support is used for pruning. An item that is repeated in a line is counted
-    once.
-
     The complete program was written by Nakamura and revised by Tarun Sreepada under the supervision of Professor
     Rage Uday Kiran.
+
+    How it works
+    ------------
+    GPF-growth partitions the database recursively into conditional databases, each stored as a prefix tree whose
+    nodes carry the timestamps of the transactions that pass through them, so that the ts-list, and hence the support
+    and the periodic-ratio, of every pattern is obtained from the tree without a further scan of the database. The
+    algorithm has the following steps.
+
+    1. *Ts-lists of the items.* One scan of the database collects the ts-list of every item; an item that is
+       repeated in a line is counted once. Every item with :math:`sup \geq minSup` whose periodic-ratio reaches
+       minPR is output as a pattern of length one.
+    2. *Construction of the tree.* Every transaction, reduced to the items with :math:`sup \geq minSup` and sorted
+       in descending order of support (ties in descending order of name), is inserted as a path from the root, and
+       its timestamp is appended to every node of the path. A header table maps every item to its nodes.
+    3. *Pattern growth.* For every item :math:`x` of the tree of a prefix :math:`P` (initially empty), the prefix
+       path of every node of :math:`x` is read together with the timestamps stored at the node, which gives the
+       conditional pattern base of :math:`P \cup \{x\}` and, for every item :math:`y` of the base, the ts-list of
+       :math:`P \cup \{x, y\}`. Every such :math:`y` with :math:`sup \geq minSup` is a pattern of the output if
+       its periodic-ratio, :math:`|IP| / (sup + 1)`, reaches minPR.
+    4. *Pruning.* The items of the base whose support is below minSup are removed before the conditional tree of
+       :math:`P \cup \{x\}` is built from the remaining paths, since support is anti-monotone and no superset of
+       an infrequent pattern can satisfy minSup. The periodic-ratio is not used for pruning, because it is not
+       anti-monotone; a pattern whose periodic-ratio fails minPR is still extended.
+    5. *Termination.* A branch ends when a conditional pattern base has no item with :math:`sup \geq minSup`. The
+       patterns are returned by :meth:`getPatterns` with their items joined by a tab, in the order in which the
+       recursion found them (the item of the conditional tree first, the items of the prefix after it).
+
+    *Invariant.* Every node of a conditional tree of :math:`P` stores the timestamps of the transactions of the
+    conditional database of :math:`P` whose path passes through that node, so that the timestamps of the nodes of
+    an item :math:`x` form exactly the ts-list of :math:`P \cup \{x\}`, and those of a node together with its
+    prefix path form the ts-list of every item of that path joined with :math:`P \cup \{x\}`. Since the items of a path are in
+    descending order of support, every pattern is generated once, from the branch of its least frequent item.
+
+    *Candidates.* This implementation does not record the patterns whose support it computes, so that
+    :meth:`getNumberOfCandidates` returns 0 and :meth:`getCandidatePatterns` returns an empty list; a depth-first
+    miner of the family, such as :class:`GPPF_DFS`, tests 8 candidates on the running example.
+
+    *Running example* (the database of the Examples, minSup = 3, maxPer = 2, minPR = 0.75). The first scan gives
+    the ts-lists bread (1, 2, 3, 5, 6), milk (1, 2, 5, 6), butter (2, 3, 6) and jam (5); jam is removed since its
+    support is 1. With :math:`ts_{final} = 6`, bread has the periods 1, 1, 1, 2, 1, 0, all interesting, so that
+    :math:`PR = 6/6 = 1.0`; milk has the periods 1, 1, 3, 1, 0, so that :math:`PR = 4/5 = 0.8`; and butter has
+    :math:`PR = 0.75`. The tree has the node bread with the timestamps (1, 2, 3, 5, 6), below it milk with
+    (1, 2, 5, 6) and butter with (3), and below milk a node butter with (2, 6). The conditional pattern base of milk gives bread with the ts-list (1, 2, 5, 6), which yields
+    (milk, bread) with support 4 and :math:`PR = 0.8`; that of butter gives bread with (2, 3, 6) and milk with
+    (2, 6), so that milk is removed (support 2 < 3) and (butter, bread) is output with support 3 and
+    :math:`PR = 0.75`. Five patterns are found.
 
     References
     ----------

@@ -55,6 +55,19 @@ class cuFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -77,17 +90,46 @@ class cuFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
     fuzzy support is below minSup can reach minSup. Every label is a fuzzy item of its own and no region is removed,
     but, as in FFI-Miner, a pattern never contains two regions of one item.
 
-    The fuzzy items whose fuzzy support reaches minSup form the first level. At each level, every pair of patterns is
-    joined into the union of their items, unless the union is already known; the fuzzy supports of all unions are
-    computed in one kernel launch (one block of 256 threads per union), and the unions that reach minSup form the next
-    level, with the element-wise minimum of the two vectors as their own vector. The union of two patterns of one level
-    may be longer than one more item. The keys of :meth:`getPatterns` are sorted tuples.
-
     The class needs an NVIDIA GPU and the package ``cupy``; it uses device 0. Without ``cupy`` the module cannot be
     imported, so that the example below is not run by the tests. Its output was produced with a CPU stand-in for the
     CUDA kernels.
 
     The program was written by Mithun Thangaraj under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    cuFFIMiner is a level-wise search in which every pattern is represented by the dense vector of its degrees in
+    all the transactions (0 where it does not occur), so that the degree vector of a union of two patterns is the
+    element-wise minimum of their vectors and its fuzzy support is the sum of that minimum. The algorithm has the
+    following steps.
+
+    1. *Degree vectors of the fuzzy items.* One scan builds a float32 vector of length :math:`|FDB|` for every
+       fuzzy item; every fuzzy item is a candidate. Every label is a fuzzy item of its own and no region is
+       removed, unlike :class:`FFIMiner` with ``k=1``. The fuzzy items with :math:`fsup \geq minSup` are output,
+       their vectors are copied to the GPU, and they form the first level in their order of first occurrence.
+    2. *Candidate generation.* Every pair of patterns of a level is joined into the sorted union of their fuzzy
+       items, which is a candidate unless it is a pattern found already, it was generated already at this level,
+       or it contains two regions of one item. Since any two patterns are joined, a union may be longer than the
+       patterns of the level by more than one fuzzy item, and an infrequent union may be generated again at a later
+       level.
+    3. *Evaluation on the GPU.* One kernel launch computes the fuzzy supports of all the candidates of the level,
+       one block of 256 threads per candidate, each thread summing the minima of the two vectors over a stride of
+       transactions and the block reducing the partial sums in shared memory.
+    4. *Pruning.* A candidate with :math:`fsup \geq minSup` is output and joins the next level with the
+       element-wise minimum of the two vectors as its vector; the others are discarded, which is safe since the
+       fuzzy support is anti-monotone, so that no superset of a discarded candidate can reach minSup.
+    5. *Termination.* The search stops when a level is empty. The patterns are returned by :meth:`getPatterns` as
+       sorted tuples of labels.
+
+    *Invariant.* The vector of every pattern of a level holds :math:`\mu_X(T)` for every transaction :math:`T`, and
+    every pattern of a level is fuzzy frequent and contains at most one region of each item.
+
+    *Running example* (the database of the Examples, minSup = 2; the numbers were obtained with a CPU stand-in for
+    the CUDA kernel). The six fuzzy items are candidates, and a.L (2.6), b.M (2.2) and c.L (3.8) reach minSup,
+    whereas a.M (1.4), b.H (1.8) and c.M (1.2) do not. The second level has the candidates (a.L, b.M) with
+    :math:`fsup = 1.2`, which is discarded, (a.L, c.L) with 2.2 and (b.M, c.L) with 2.0. The union of the last two,
+    (a.L, b.M, c.L), has :math:`fsup = 1.2` and is discarded, so that the search stops;
+    :meth:`getNumberOfCandidates` returns 10, and five patterns are found.
 
     References
     ----------

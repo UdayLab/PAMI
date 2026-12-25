@@ -2685,6 +2685,15 @@ class ADFPGrowth(_frequentPatterns):
         When it is exceeded, the Spark jobs of the run are cancelled and MemoryError is raised. The memory of the
         workers is bounded with ``maxUnitNodes`` or ``unitVolumeBudget``.
 
+    Attributes
+    ----------
+    None
+        ADFPGrowth does not inherit the shared mixins of PAMI, since the module is self-contained so that it can be
+        shipped to the executors without PAMI; it has no public attributes. Its settings are private, the limits of
+        a run can be passed to :meth:`mine`, and the results are read with methods (:meth:`getPatterns`,
+        :meth:`getLoadStatistics`, :meth:`getMemoryStatistics`, :meth:`getNetworkStatistics`,
+        :meth:`getEnergyConsumed`, ...).
+
     See Also
     --------
     parallelFPGrowth : Distributed FP-growth with the DPF-growth planning.
@@ -2699,16 +2708,20 @@ class ADFPGrowth(_frequentPatterns):
     frequent pattern is frequent (the downward-closure property), a pattern with an infrequent subset is never
     extended.
 
-    The run has five stages: (i) every partition counts its items and only (item, count) pairs are shuffled;
-    (ii) the mining cost of every frequent item is estimated from the size of its conditional pattern base and,
-    with ``costModel='output_aware'``, its pair potential, optionally on a sample and corrected by measured
-    times; (iii) the driver distributes the items to groups, splits heavy items into sub-units, places the
-    units on the partitions with LPT and refines the units whose input exceeds the volume budget, following
-    the planning of DPF-growth; (iv) every work unit builds a local FP-tree, stored in three arrays, and
-    mines its patterns by pattern growth, with FP-arrays that count the item pairs before a conditional tree is
-    built; (v) failed units are re-planned with finer units without repeating their completed items. The units
-    are independent, so that no pattern is produced twice. The behaviour of PFP is obtained with
-    ``distribution='modulo'``, ``heavyFactor=None`` and ``scheduling='hash'``.
+    The rank of a frequent item is its position in the list of the frequent items sorted by decreasing support
+    (ties in order of name), so that rank 0 is the most frequent item; a ranked transaction lists its frequent items
+    in increasing rank, and the prefix of an item :math:`x` in it is the part that ends at :math:`x`. A work unit
+    is an independent task of the mining stage that owns a set of items and finds every frequent pattern whose
+    least frequent item it owns. An FP-tree is a prefix tree whose root is empty and whose every other node stores
+    an item and a count, and the conditional pattern base of a pattern is the multiset of the prefix paths of its
+    nodes. Two frequent items :math:`x` and :math:`y` are neighbours if :math:`sup(\{x, y\}) \geq minSup`. The
+    conditional-pattern-base volume of an item is the sum of the lengths of its prefixes, and its pair potential
+    is :math:`\sum_T \binom{pos_T(x) + 1}{2}`, where :math:`pos_T(x)` is the position of :math:`x` in the ranked
+    transaction :math:`T`. An FP-array of a conditional pattern base is the matrix of the supports of the pairs of
+    its items.
+
+    The behaviour of PFP is obtained with ``distribution='modulo'``, ``heavyFactor=None`` and
+    ``scheduling='hash'``.
 
     A float minSup is converted to the smallest integer count that reaches the proportion, computed exactly
     from its decimal value (0.07 of 100000 transactions gives 7000).
@@ -2729,6 +2742,65 @@ class ADFPGrowth(_frequentPatterns):
        :alt: The five transactions of the running example and their frequent patterns at minSup = 3
 
        The running example of the frequent-pattern miners: five transactions and the frequent patterns at minSup = 3.
+
+    How it works
+    ------------
+    ADFPGrowth partitions the search space by the least frequent item of every pattern, as PFP does, but plans the
+    work units before any FP-tree is built and reduces the records that a unit receives with the supports of the
+    item pairs. The algorithm has the following steps.
+
+    1. *Support of the items.* Every Spark partition counts its items, and only (item, count) pairs are shuffled
+       (in Spark SQL with ``sqlItemScan``). Since every superset of an infrequent item is infrequent, the infrequent
+       items are removed, and the frequent items are ranked.
+    2. *Pair scan.* With ``pairPruning`` and at most ``maxPairItems`` frequent items, one pass counts the support of
+       every pair of frequent items, exactly when the square of the number of items is at most ``pairBuckets`` and
+       in hash buckets otherwise, and the driver reduces the counts to one neighbour mask per item. An exact count
+       matrix is also the FP-array of the top level.
+    3. *Cost model and plan.* The cost of an item is one plus its conditional-pattern-base volume and, with
+       ``costModel='output_aware'``, is raised by its pair potential per unit of volume, normalised by the median
+       over the items and weighted by ``outputWeight``. Heavy items are split into sub-units, the other items are
+       assigned to groups by ``distribution``, the units are placed on the partitions by LPT, and units whose input
+       exceeds the volume budget are refined, as in :class:`parallelFPGrowth`. The pair pruning of the records is
+       kept only if it removes at least ``pairPruneGain`` of the total volume.
+    4. *Work-unit records.* Every ranked transaction sends to each group one record; with pair pruning, the record
+       holds only the items of the group that have an earlier neighbour in the transaction, together with these
+       neighbours. The records are shuffled on the RDD path or, for large volumes, as Arrow batches
+       (``recordPath``).
+    5. *Local FP-growth.* A unit builds its FP-tree in three parallel arrays (item, parent, count) from its sorted
+       records, adds the count of a record to its last node only, and processes its items in increasing order of
+       support. The support of an item is the sum of the counts of its nodes; its frequent extensions are read from
+       the FP-array when one exists (``fpArray``) and are otherwise counted in the prefix paths, and the remaining
+       paths form the conditional FP-tree, which is mined recursively; a conditional tree that is a single path is
+       expanded without recursion. After an item is processed, its counts are pushed to the parents of its nodes.
+    6. *Re-planning and work splitting.* A unit that exceeds ``maxUnitNodes`` or raises MemoryError keeps the
+       patterns of its completed items, and its remaining work is planned again, possibly on larger executors
+       (``retryResources``, ``escalation``); with ``splitIdle``, running units hand over their unmined conditional
+       pattern bases, which are balanced by LPT and mined in a further round.
+    7. *Termination.* A branch ends when a conditional pattern base has no frequent extension. The patterns are
+       collected on the driver (or written to ``outputDir``), the 1-patterns are taken from the first step, and
+       :meth:`getPatterns` returns them.
+
+    *Pruning and correctness.* A pattern :math:`Z` with at least two items and the least frequent item :math:`x`
+    is frequent only if every other item of :math:`Z` is a neighbour of :math:`x`, since :math:`sup(Z) \leq
+    sup(\{y, x\})` for every :math:`y \in Z`. The pruned record of every transaction that contains :math:`Z`
+    therefore still contains :math:`Z`, so that the local support of :math:`Z` in the unit of :math:`x` equals its
+    support in the database; the supports of single items are not preserved by the pruning, which is why the
+    1-patterns are reported from the first step. Since every pattern is mined only in the unit of its least
+    frequent item, no pattern is produced twice and no merge step is needed. The cost model changes the plan only
+    and never removes a pattern.
+
+    *Candidates.* The support tests happen on the executors and are not reported to the driver, so that
+    :meth:`getNumberOfCandidates` returns None and :meth:`getCandidatePatterns` an empty list.
+
+    *Running example* (the database of the Examples, minSup = 3, ``numWorkers=1``). The item scan gives bread 5,
+    milk 4, butter 3 and jam 1, so jam is removed and bread, milk and butter receive the ranks 0, 1 and 2. The pair
+    scan gives (bread, milk) 4, (bread, butter) 3 and (milk, butter) 2, so milk and butter each have bread as their
+    only neighbour. The pruned volume, 14, is two thirds of the full volume, 21, so the records are pruned; the
+    output-aware costs are 1, 13.5 and 10.5, and no item is split. In the single unit, the FP-array gives butter the
+    only frequent extension bread with support 3, and milk the extension bread with support 4, so (butter, bread)
+    and (milk, bread) are output without building a conditional tree; together with the three frequent items of the
+    first step, five frequent patterns are found. These numbers were obtained by running the scans, the plan and
+    the work unit of this module on the database without Spark.
 
     References
     ----------

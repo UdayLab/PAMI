@@ -312,6 +312,22 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
+
+    oFile : str or None
+        Name of the file written by the latest call of :meth:`save` in a text format; None before such a call.
 
     See Also
     --------
@@ -339,9 +355,7 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
     :math:`su(\alpha, z)` sums :math:`u(\alpha, T) + u(z, T)` and the utilities of the items after :math:`z` in the
     transactions that contain :math:`\alpha \cup \{z\}`. An item with :math:`su(\alpha, z) \geq minUtil` is a primary item
     and is used to extend :math:`\alpha`; an item with :math:`lu(\alpha, z) \geq minUtil` is a secondary item and is kept
-    in the projected database. Items whose TWU is below minUtil are removed first, the remaining items are renamed in
-    ascending order of TWU, and the transactions are sorted so that identical projected transactions are adjacent and
-    are merged.
+    in the projected database.
 
     The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
     whose unit prices are 1, 2, 4 and 5:
@@ -362,6 +376,62 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
     utility of an item is :math:`u(\{butter\}) = 16`, which shows that utility is not anti-monotone.
 
     The complete program was written by Pradeep Pallikila under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    EFIM explores the itemset lattice depth-first in a fixed total order of the items, and evaluates the extensions of
+    a prefix :math:`\alpha` in the :math:`\alpha`-projected database, whose transactions keep only the items that follow
+    the last item of :math:`\alpha`. The algorithm has the following steps.
+
+    1. *TWU of the items.* One scan of the database computes the TWU of every item in a utility-bin array (a
+       dictionary from an item to a value). The items whose TWU is below minUtil are removed from every transaction,
+       and their utilities are subtracted from its transaction utility, since no HUI contains them. The remaining
+       items are renamed 1, 2, ... in ascending order of TWU, and the items of every transaction are sorted by these
+       names, which is the processing order of the search.
+    2. *Sorting of the database and the first bounds.* The transactions are sorted by a total order that compares
+       their items from the last to the first, so that transactions with the same items are adjacent, and empty
+       transactions are dropped. A second scan fills the utility-bin array of the subtree utility
+       :math:`su(\emptyset, z)` of every item :math:`z`. The items with :math:`su(\emptyset, z) \geq minUtil` are the
+       primary items of the first level, whereas every item kept in step 1 is a secondary item.
+    3. *Projection and transaction merging.* For a prefix :math:`\alpha` and each of its primary items :math:`e`, one
+       scan of the :math:`\alpha`-projected database sums, over the transactions that contain :math:`e`, their prefix
+       utility :math:`u(\alpha, T)` and :math:`u(e, T)`, which gives :math:`u(\alpha \cup \{e\})`. The part of each such
+       transaction after :math:`e` becomes a transaction of the :math:`(\alpha \cup \{e\})`-projected database with the
+       prefix utility :math:`u(\alpha \cup \{e\}, T)`; a transaction in which :math:`e` is the last item contributes
+       its utility but is not projected. Consecutive projected transactions with the same items are merged into one,
+       whose utilities, prefix utility and transaction utility are the sums of theirs. Every
+       :math:`\alpha \cup \{e\}` is a candidate, and it is output as a HUI if its utility is at least minUtil.
+    4. *Upper bounds and pruning.* One scan of the :math:`(\alpha \cup \{e\})`-projected database computes, with the
+       two utility-bin arrays, :math:`su(\alpha \cup \{e\}, z)` and :math:`lu(\alpha \cup \{e\}, z)` for every secondary
+       item :math:`z` after :math:`e`. An item with :math:`su \geq minUtil` becomes a primary item of the next level,
+       an item with only :math:`lu \geq minUtil` stays a secondary item, and every other item is discarded. The
+       pruning is safe, since :math:`u(Y) \leq su(\alpha, z)` for every itemset :math:`Y` that extends
+       :math:`\alpha \cup \{z\}` with items after :math:`z`, and :math:`u(Y) \leq lu(\alpha, z)` for every extension
+       :math:`Y` of :math:`\alpha` that contains :math:`z` [1]_, which implies that no HUI is lost.
+    5. *Recursion and termination.* The search recurses on every :math:`\alpha \cup \{e\}` whose projected database is
+       not empty, and a branch ends when it has no primary item. The HUIs, with their items in the processing order
+       (ascending TWU), are returned by :meth:`getPatterns`.
+
+    *Invariant.* Every transaction of the :math:`\alpha`-projected database contains :math:`\alpha`, holds only items
+    that follow the last item of :math:`\alpha` in the processing order and stores :math:`u(\alpha, T)` as its prefix
+    utility; every itemset is therefore enumerated at most once, as an extension of its prefix in that order.
+
+    *Implementation.* The code differs from the paper in two respects that leave the result unchanged: the identical
+    transactions of the original database are merged only in the projections, not before the first one, and the
+    loop over the items after :math:`e` in step 4 starts at the position of :math:`e` among the primary items instead
+    of among the secondary items, so that it also visits a few items that precede :math:`e`; these items do not occur
+    after :math:`e` in any projected transaction, so that both of their bounds are 0 and they are discarded.
+
+    *Running example* (the database of the Examples, minUtil = 20). The TWUs are bread 49, milk 43, butter 31 and
+    jam 13, so jam is removed (the transaction utility of transaction 4 falls from 13 to 3), and the processing order
+    is butter, milk, bread. The subtree utilities are butter 31, milk 21 and bread 9, so butter and milk are the
+    primary items of the first level and bread is only a secondary item. The {butter}-projected database has two
+    transactions, (milk 10, bread 3), merged from transactions 2 and 5, and (bread 2), from transaction 3; although
+    :math:`u(\{butter\}) = 16` is below minUtil, milk and bread are both primary items, which yields {butter, milk}
+    (22), {butter, bread} (21) and, in the {butter, milk}-projected database, {butter, milk, bread} (25). The
+    {milk}-projected database merges four transactions into (bread 7), and :math:`u(\{milk\}) = 14`, whereas
+    {milk, bread} has utility 21. The candidates are {butter}, {milk} and these four extensions, so
+    :meth:`getNumberOfCandidates` returns 6, and four HUIs are found.
 
     References
     ----------

@@ -70,6 +70,19 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -85,10 +98,11 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
     frequent pattern is frequent (the downward-closure property), a pattern with an infrequent subset is never
     extended.
 
-    At every level, every pair of frequent patterns of the level is a candidate (the union of the two), and its
-    support is the sum of the product of the rows of all items of the union. A union can be computed several
-    times from different pairs. Since every frequent pattern of length *k* + 1 is the union of two of its
-    frequent subsets of length *k*, the result is complete. The supports are summed in 32-bit integers.
+    The vertical matrix of the database has one row per item and one 16-bit cell per transaction, equal to 1 if
+    the transaction contains the item and 0 otherwise. The element-wise product of the rows of the items of a
+    pattern :math:`X` is therefore the indicator vector of the transactions that contain :math:`X`, and
+    :math:`sup(X)` is its sum. A candidate is a pattern whose support the algorithm computes and compares with
+    minSup.
 
     The keys of :meth:`getPatterns` are strings of the items separated by a space, the integer items first in
     ascending numeric order and then the other items in ascending string order, and the values are the supports
@@ -102,6 +116,45 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
        :alt: The five transactions of the running example and their frequent patterns at minSup = 3
 
        The running example of the frequent-pattern miners: five transactions and the frequent patterns at minSup = 3.
+
+    How it works
+    ------------
+    cudaAprioriGCT performs the level-wise search of Apriori, but stores no tid-list: every pattern is represented
+    by the rows of its items, and its support is recomputed from the vertical matrix on the GPU. The algorithm has
+    the following steps.
+
+    1. *Vertical matrix.* One pass over the database numbers the items in the order of their first occurrence and
+       builds the vertical matrix, which is copied to the GPU with ``pycuda.gpuarray``.
+    2. *Support of the items.* The support of every item is the sum of its row, summed in 32-bit integers. Every
+       item is a candidate, and the frequent items, each with the index of its row, form the first level.
+    3. *Candidate generation and counting.* For every pair :math:`(P_i, P_j)`, :math:`i < j`, of patterns of a
+       level, the candidate :math:`P_i \cup P_j` is formed with the union of their row indices, the rows are
+       multiplied element-wise on the GPU, and the product is summed. The pairs are processed one after another,
+       each with its own GPU operations, and a union obtained from several pairs is tested once per pair.
+    4. *Selection.* The candidates with support at least minSup form the next level, keyed by their items in the
+       order described in the Notes.
+    5. *Termination.* The search stops when a level is empty, and the frequent patterns are returned by
+       :meth:`getPatterns`; :meth:`getGPUMemory` returns the size of the vertical matrix in bytes.
+
+    *Pruning.* Since the support of a union never exceeds that of either part, that is,
+    :math:`sup(P_i \cup P_j) \leq \min(sup(P_i), sup(P_j))`, an infrequent pattern has no frequent superset, and
+    discarding it loses no frequent pattern. Conversely, every frequent pattern with :math:`k + 1` items is the
+    union of two of its subsets with :math:`k` items, which are frequent and are therefore joined, so that the
+    result is complete. Unlike Apriori [1]_, the code does not test, before counting, whether every subset of a
+    candidate with one item less is frequent, and the union of two patterns that differ in more than one item has
+    more than one item more than its parts; such a union is tested like any other candidate, and its support is
+    exact.
+
+    *Invariant.* Every pattern of a level is frequent and is stored with the row indices of all its items, so that
+    its support can be recomputed exactly from the matrix.
+
+    *Running example* (the database of the Examples, minSup = 3; the numbers were obtained by
+    executing the steps of this code on the CPU, since the example cannot be run without a GPU).
+    The database is coded with integers as in the Examples (bread = 1, milk = 2, butter = 3, jam = 4). The rows are 1, 2, 3 and 4, with the supports 5, 4, 3 and 1,
+    so that item 4 is removed. The first level gives (1, 2) with support 4, (1, 3) with support 3 and (2, 3) with
+    support 2, which is infrequent. The second level joins (1, 2) with (1, 3), and (1, 2, 3) has support 2, so that
+    the third level is empty. :meth:`getNumberOfCandidates` returns 8 (the four items and four unions), and five
+    frequent patterns are found.
 
     References
     ----------

@@ -143,6 +143,19 @@ class LPPMBreadth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -174,11 +187,50 @@ class LPPMBreadth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
     timestamps 1, 2, 3, 5 and 6, so that timestamp 4 is empty. With maxPer = 2, maxSoPer = 1 and minDur = 3, bread
     (timestamps 1, 2, 3, 5, 6) is periodic from 1 to 6, and jam (timestamp 5 only) has no periodic time-interval.
 
-    Bit *r* of the vector of a pattern is set if row *r* of the database (in timestamp order) contains the pattern.
-    The patterns that share a prefix form an equivalence class, and the vector of an extension is the bitwise AND of
-    the vectors of two members of the class. Only local periodic patterns are extended, as in [1]_.
+    The bit vector of a pattern has bit *r* set if row *r* of the database, in timestamp order, contains the
+    pattern. The patterns of length :math:`k + 1` that share a prefix of length :math:`k` form an equivalence class.
+    A candidate is a pattern whose bit vector the algorithm computes in order to test it.
 
     The complete program was written by So Nakamura under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    LPPM-breadth explores the itemset lattice level by level, with the rows of every pattern stored as a bit vector,
+    so that the rows of an extension are obtained by one bitwise AND. The algorithm has the following steps.
+
+    1. *Ts-lists of the items.* The transactions are sorted by timestamp, one scan records the rows that contain
+       every item, and the PTL of every item is computed from its ts-list by one pass over its periods, in which the
+       spillover is updated as defined in the Notes. The items with a non-empty PTL are output, encoded as bit
+       vectors and sorted by name; they form the equivalence class of the empty prefix.
+    2. *Extension within a class.* For every member :math:`P \cup \{x\}` of the class of a prefix :math:`P` and
+       every later member :math:`P \cup \{y\}`, the candidate :math:`P \cup \{x, y\}` is tested: its bit vector is
+       the AND of the vectors of the two members, the timestamps of its set bits form its ts-list, and its PTL is
+       computed. A candidate with a non-empty PTL is output and joins the class of :math:`P \cup \{x\}`.
+    3. *Level-wise search.* The classes of length :math:`k + 1` that have at least two members form the next level,
+       and every class of a level is extended before any class of the next level, so that all the patterns of one
+       length are generated before any longer pattern. A class with one member is not kept, since no pair of its
+       members can be joined.
+    4. *Termination.* The search stops when a level contains no class with two or more members. The method
+       :meth:`getPatterns` returns every pattern found with its PTL.
+
+    *Pruning.* Only local periodic patterns are extended, as in [1]_. If :math:`X \subseteq Y`, then :math:`TS^Y` is
+    a sub-list of :math:`TS^X`, so that every period of :math:`Y` is a sum of consecutive periods of :math:`X`;
+    since splitting a period never increases the spillover, the spillover of :math:`X` is bounded by that of
+    :math:`Y`, which is the basis of the anti-monotonicity used by [1]_ to discard the supersets of a pattern that
+    has no periodic time-interval. An empty AND is discarded without computing a PTL.
+
+    *Invariant.* Every class of a level holds only local periodic patterns of the same length that share their
+    prefix, each with the bit vector of its rows, and all of them are generated before the next level is formed.
+
+    *Running example* (the database of the Examples, maxPer = 2, maxSoPer = 1, minDur = 3). The PTLs of the items
+    are bread {(1, 6)}, butter {(2, 6)} and milk {(1, 6)}, whereas jam has none and is removed; the rows are bread
+    {0, 1, 2, 3, 4}, butter {1, 2, 4} and milk {0, 1, 3, 4}. In the class of the empty prefix, the AND of bread and
+    butter gives the rows {1, 2, 4}, that is, the timestamps 2, 3 and 6 and the PTL {(2, 6)}; bread and milk give
+    the PTL {(1, 6)}; butter and milk give the rows {1, 4}, whose timestamps 2 and 6 have a period of 4 > maxPer, so
+    that (butter, milk) is not local periodic. At the second level, the class of bread, {(bread, butter), (bread,
+    milk)}, yields the candidate (bread, butter, milk) with the rows {1, 4}, which is likewise not local periodic.
+    The candidates are the four items, the three pairs and the triple (bread, butter, milk), so
+    :meth:`getNumberOfCandidates` returns 8, and five local periodic patterns are found.
 
     References
     ----------

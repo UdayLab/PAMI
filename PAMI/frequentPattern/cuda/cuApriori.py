@@ -100,6 +100,19 @@ class cuApriori(CandidatePatternsMixin, _ab._frequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -115,12 +128,10 @@ class cuApriori(CandidatePatternsMixin, _ab._frequentPatterns):
     frequent pattern is frequent (the downward-closure property), a pattern with an infrequent subset is never
     extended.
 
-    The first scan builds the tid-list of every item. At every level, every pair of patterns of the level (not
-    only the pairs with a common prefix) is a candidate, the union of the two patterns. A CUDA kernel, one
-    thread per pair, counts the size of the intersection of the two tid-lists in one launch; only the
-    frequent unions that were not found before are kept, and their tid-lists are computed with
-    ``cupy.intersect1d``. The search stops when a level has at most one pattern. Every frequent pattern of
-    length *k* + 1 is the union of two of its frequent subsets of length *k*, so that the result is complete.
+    The tid-list of a pattern :math:`X`, :math:`tid(X)`, is the increasing list of the identifiers of the
+    transactions that contain :math:`X`, so that :math:`sup(X) = |tid(X)|` and
+    :math:`tid(X \cup Y) = tid(X) \cap tid(Y)`. A candidate is a pattern whose support the algorithm computes and
+    compares with minSup.
 
     The class requires an NVIDIA GPU with CUDA and the packages ``cupy`` and ``pycuda``: the module
     ``PAMI.frequentPattern.cuda.abstract`` imports both, and the class selects GPU 0 when it is defined, so
@@ -133,6 +144,50 @@ class cuApriori(CandidatePatternsMixin, _ab._frequentPatterns):
        :alt: The five transactions of the running example and their frequent patterns at minSup = 3
 
        The running example of the frequent-pattern miners: five transactions and the frequent patterns at minSup = 3.
+
+    How it works
+    ------------
+    cuApriori performs the level-wise search of Apriori, in which the frequent patterns of one level are joined
+    pairwise and the supports of all joins of a level are computed by a single kernel launch. The algorithm has
+    the following steps.
+
+    1. *Tid-lists of the items.* One scan of the database builds, in a dictionary, the tid-list of every item,
+       with the transactions counted from 0. Every item is a candidate; the items whose tid-list has fewer than
+       minSup entries are removed, and the tid-lists of the frequent items, in ascending order of the items, are
+       copied to the GPU as arrays of 32-bit unsigned integers.
+    2. *Candidate generation.* At a level with the patterns :math:`P_1, \ldots, P_n`, every pair
+       :math:`(P_i, P_j)` with :math:`i < j` yields the candidate :math:`P_i \cup P_j`, so that
+       :math:`n(n-1)/2` candidates are generated, not only the joins of patterns with a common prefix.
+    3. *Support counting on the GPU.* The tid-lists of the level are concatenated into one array with an array of
+       offsets (a compressed sparse row layout), and the kernel ``batchedIntersectCount``, one thread per pair,
+       counts the common entries of the two sorted tid-lists by a two-pointer merge. The supports of the level
+       are copied to the host in one transfer.
+    4. *Selection.* A candidate is kept if its support is at least minSup and it was not found at an earlier
+       level or from an earlier pair; only for the kept candidates is the tid-list computed, with
+       ``cupy.intersect1d``, and they form the next level.
+    5. *Termination.* The search stops when a level has at most one pattern. The frequent patterns are returned
+       by :meth:`getPatterns`, keyed by tuples of their items in ascending order.
+
+    *Pruning.* Since the support of a union never exceeds that of either part, that is,
+    :math:`sup(P_i \cup P_j) \leq \min(sup(P_i), sup(P_j))`, an infrequent pattern has no frequent superset, and
+    discarding it loses no frequent pattern. Conversely, every frequent pattern with :math:`k + 1` items is the
+    union of two of its subsets with :math:`k` items, which are frequent and are therefore joined, so that the
+    result is complete. Unlike Apriori [1]_, the code does not test, before counting, whether every subset of a
+    candidate with one item less is frequent, and the union of two patterns that differ in more than one item has
+    more than one item more than its parts; such a union is tested like any other candidate, and its support is
+    exact.
+
+    *Invariant.* Every pattern of a level is frequent and is stored with its exact tid-list, so that the support
+    of a candidate is the size of the intersection of the tid-lists of its two parts.
+
+    *Running example* (the database of the Examples, minSup = 3; the numbers were obtained by
+    executing the steps of this code on the CPU, since the example cannot be run without a GPU).
+    The tid-lists (transactions counted from 0) are bread {0, 1, 2, 3, 4}, butter {1, 2, 4}, jam {3} and
+    milk {0, 1, 3, 4}; jam is removed. The first level has the candidates (bread, butter) with support 3,
+    (bread, milk) with support 4 and (butter, milk) with support 2, of which the last is infrequent. The second
+    level joins (bread, butter) with (bread, milk), and the candidate (bread, butter, milk) has support 2, so that
+    no pattern remains. The candidates are the four items and these four unions, so that
+    :meth:`getNumberOfCandidates` returns 8, and five frequent patterns are found.
 
     References
     ----------

@@ -63,6 +63,21 @@ class PrefixSpanPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
+    seqSeq : str
+        Unused; always the empty string, and kept for compatibility with earlier versions.
 
     See Also
     --------
@@ -95,24 +110,60 @@ class PrefixSpanPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
     :math:`\langle b d \rangle` (2), :math:`\langle c d \rangle` (3), :math:`\langle (a b) c \rangle` (2),
     :math:`\langle a c d \rangle` (2) and :math:`\langle b c d \rangle` (2).
 
-    PrefixSpan grows the patterns from projected databases: for a prefix :math:`\alpha`, the projected database
-    holds the suffix of every sequence after the first occurrence of :math:`\alpha`. The frequent items of the projected
-    database, either in the same itemset as the last item of :math:`\alpha` (I-extension) or in a later itemset
-    (S-extension), extend the prefix, and the search recurses on the new projected databases. Infrequent items are
-    removed from the projected databases. No candidate sequence is generated; the candidates counted by
-    :meth:`getNumberOfCandidates` are the items of the first scan and the extensions whose support is computed in a
-    projected database, and with ``keepCandidates=True`` :meth:`getCandidatePatterns` returns them as tuples of the
-    tokens of the pattern keys.
-
-    A prefix with maxlen itemsets is not extended by an S-extension. Since a gap constraint applies to every
-    occurrence and not only to the first one, the projected database keeps, for every sequence, all the itemsets at
-    which an occurrence of the prefix ends, and an S-extension takes an itemset at most maxGap itemsets after one of
-    them.
+    A pattern :math:`\alpha'` is an I-extension of :math:`\alpha` by an item :math:`x` if :math:`x` is added to the
+    last itemset of :math:`\alpha`, and an S-extension if :math:`x` is appended as a new itemset. The length of a
+    pattern, which maxlen bounds, is its number of itemsets. An occurrence of :math:`\alpha` in a sequence
+    :math:`s` is a choice of indices :math:`j_1 < \ldots < j_m` as in the definition of containment; it satisfies
+    the gap constraint if :math:`j_{k+1} - j_k \leq maxGap` for every :math:`k`, and :math:`sup(\alpha)` then counts
+    the sequences with at least one such occurrence. For a prefix :math:`\alpha`, the pseudo-projected database
+    holds, for every such sequence, the positions of all the itemsets at which a constrained occurrence of
+    :math:`\alpha` ends.
 
     The keys of :meth:`getPatterns` are the ``str`` of a list in which every itemset is followed by
     ``sepSeq``, e.g. ``"['a', 'b', '-1', 'c', '-1']"`` for <(a b) c>.
 
     The program was written by Suzuki Shota under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    PrefixSpanPlus performs the depth-first prefix growth of PrefixSpan, in which the gap constraint is checked
+    when a prefix is S-extended and the length constraint decides whether it is S-extended at all. The algorithm
+    has the following steps.
+
+    1. *Frequent items.* One scan counts the number of sequences that contain every item; only the frequent items,
+       in sorted order, are used to extend a prefix, since every supersequence of an infrequent item is
+       infrequent.
+    2. *Projection of an item.* For every frequent item :math:`x`, the pseudo-projected database of
+       :math:`\langle x \rangle` maps every sequence that contains :math:`x` to the positions of the itemsets that
+       contain :math:`x`.
+    3. *I-extensions.* For every frequent item :math:`y` greater than the last item of the prefix :math:`\alpha`,
+       the projection of the I-extension keeps the end positions whose itemset also contains :math:`y`; the gap
+       constraint is unaffected, since no itemset is added.
+    4. *S-extensions.* If :math:`\alpha` has fewer than maxlen itemsets, for every frequent item :math:`y` the
+       projection of the S-extension keeps, in every sequence, the positions :math:`k` of the itemsets that contain
+       :math:`y` and satisfy :math:`j < k \leq j + maxGap` for some end position :math:`j` of :math:`\alpha`.
+       Since a gap constraint applies to every occurrence and not only to the first one, all end positions are
+       kept, not only the first.
+    5. *Pruning and recursion.* The support of an extension is the number of sequences of its projection. An
+       extension whose support is at least minSup is recorded and extended recursively, and any other is
+       discarded with its subtree; this is safe since every constrained occurrence of an extension extends a
+       constrained occurrence of the prefix, so that :math:`sup(\alpha') \leq sup(\alpha)`, and a prefix with
+       maxlen itemsets has no admissible S-extension.
+    6. *Termination.* A branch ends when no extension of its prefix is frequent or admissible, and the patterns
+       are returned by :meth:`getPatterns`.
+
+    *Deviation from [1]_.* PrefixSpan has no constraints; maxlen and maxGap follow the usual constrained variants.
+    As in :class:`PrefixSpan`, every globally frequent item is tested against the projection instead of the items
+    that are frequent in the projected database. The tests are not recorded, so that :meth:`getNumberOfCandidates`
+    returns 0 and :meth:`getCandidatePatterns` an empty list.
+
+    *Running example* (the database of the Examples, minSup = 2, maxlen = 2). The first scan gives the supports
+    a 3, b 3, c 4 and d 3. The projection of :math:`\langle a \rangle` is {1: [0], 2: [0], 3: [0]} (the sequence
+    ids of the table, and the itemset positions counted from 0); its I-extension by b gives :math:`(a b)` (2), and
+    its S-extensions by c and d give :math:`\langle a c \rangle` (3) and :math:`\langle a d \rangle` (2). The
+    pattern :math:`\langle a c \rangle` has two itemsets, so it is not S-extended, and :math:`\langle a c d \rangle`
+    is never formed; :math:`\langle (a b) c \rangle` (2) is still found, since it also has two itemsets. In all,
+    11 sequential patterns are found.
 
     References
     ----------

@@ -350,6 +350,19 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -372,10 +385,8 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
     :math:`w(X) = \sum_{i \in X} w(i) / |X|`, and its weighted support is :math:`ws(X) = w(X) \cdot sup(X)`.
     :math:`X` is a weighted frequent regular pattern if :math:`ws(X) \geq WS` and :math:`per(X) \leq regularity`.
 
-    The weighted support is not anti-monotone, so that the program prunes with the upper bound
-    :math:`sup(X) \cdot \max_i w(i)`, which holds for all supersets, together with the regularity, and reports a
-    pattern only if its weighted support reaches WS. Every line is one transaction; repeated items of a line are
-    dropped, and the lines are ordered by timestamp.
+    The weighted support is not anti-monotone, since adding an item of large weight can raise the average weight.
+    Every line is one transaction; repeated items of a line are dropped, and the lines are ordered by timestamp.
 
     The running example of the temporal families is the five transactions of the frequent-pattern miners with the
     timestamps 1, 2, 3, 5 and 6, so that timestamp 4 is empty. With the weights bread 0.6, milk 0.8, butter 0.9 and
@@ -383,6 +394,46 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
     :math:`(0.6 + 0.8) / 2 \cdot 4 = 2.8`.
 
     The complete program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    WFRIM grows the patterns from a WFRI-tree, a prefix tree whose nodes keep the timestamps of the transactions that
+    end at them, and replaces the weighted support, which is not anti-monotone, by an anti-monotone upper bound for the
+    pruning. The algorithm has the following steps.
+
+    1. *Items.* One scan of the database computes the support and the periodicity of every item. Let
+       :math:`w_{max}` be the largest weight of an item of the database (an item without a weight has the weight 0).
+       The items with :math:`per(i) > regularity` or :math:`sup(i) \cdot w_{max} < WS` are removed, and the remaining
+       items are ranked in descending order of support.
+    2. *Construction of the WFRI-tree.* Every transaction, reduced to its remaining items in rank order, is inserted as
+       a path from the root, and the last node of the path stores the timestamp of the transaction.
+    3. *Pattern growth.* The items of a (conditional) tree of a suffix :math:`S` are visited in increasing order of
+       support. For each item :math:`x`, the pattern :math:`\{x\} \cup S` is reported if its weighted support reaches
+       WS. The prefix paths of the nodes of :math:`x`, with the timestamps below them, form its conditional pattern
+       base, in which the support, the periodicity and the weighted support of :math:`\{y, x\} \cup S` are computed
+       for every item :math:`y`. The items with :math:`sup \cdot w_{max} < WS` or :math:`per > regularity` are removed,
+       the remaining paths form the conditional tree of :math:`\{x\} \cup S`, which is mined recursively, and the nodes
+       of :math:`x` are then removed, their timestamps being passed to their parents.
+
+    *Pruning.* Since :math:`w(X) \leq w_{max}` and the support is anti-monotone, :math:`ws(Y) \leq sup(Y) \cdot w_{max}
+    \leq sup(X) \cdot w_{max}` for every superset :math:`Y` of :math:`X`; a pattern whose bound is below WS therefore
+    has no weighted frequent superset. The periodicity is anti-monotone as well, since a superset occurs at a subset of
+    the timestamps. A pattern that passes both tests but whose weighted support is below WS is extended without being
+    reported.
+
+    *Invariant.* After the nodes below a node have been removed, the timestamps of the node are those of all the
+    transactions of the conditional database whose prefix is the path to the node, so that the supports, periodicities
+    and weighted supports computed from a conditional pattern base are exact.
+
+    *Termination.* A branch ends when a conditional pattern base is empty. As implemented, the miner records no
+    candidates, so that :meth:`getNumberOfCandidates` returns 0 and :meth:`getCandidatePatterns` is empty.
+
+    *Running example* (the database and weights of the Examples, WS = 2.5, regularity = 3). Here :math:`w_{max} = 0.9`.
+    jam has the periodicity 5 and is removed, whereas bread (support 5, periodicity 2), milk (4, 3) and butter (3, 3)
+    pass both tests. The conditional pattern base of butter holds the paths (bread, milk) with the timestamps 2 and 6
+    and (bread) with the timestamp 3; milk has the periodicity 4 there and is removed, and (butter, bread) has the
+    weighted support :math:`(0.9 + 0.6) / 2 \cdot 3 = 2.25`, so that it is extended but not reported. The base of milk
+    yields (milk, bread) with support 4, periodicity 3 and weighted support 2.8, and four patterns are reported.
 
     References
     ----------

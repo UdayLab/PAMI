@@ -70,6 +70,19 @@ class CPPG(CandidatePatternsMixin, _ab._coveragePatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -94,14 +107,54 @@ class CPPG(CandidatePatternsMixin, _ab._coveragePatterns):
     maxOR, so does every sorted pattern that extends it, whereas the coverage support only grows with more items.
     Hence maxOR prunes the search and minCS decides only which visited patterns are reported.
 
-    The items are ranked by decreasing support and every transaction is reduced to its coverage items in rank order;
-    identical projected transactions are stored once with their number of occurrences. For an extension of a pattern
-    :math:`X` with an item :math:`i`, the gain :math:`g` is the number of transactions of the projected database of
-    :math:`X` that contain :math:`i`, so that :math:`|CSet(X \cup \{i\})| = |CSet(X)| + g` and the overlap is
-    :math:`|T^{i}| - g`. Unlike the other coverage miners, the keys of :meth:`getPatterns` join the items with a
-    space. :meth:`mine` raises an exception if minRF, minCS or maxOR, as a proportion, lies outside [0, 1].
+    The projected database of a pattern :math:`X` is the multiset of the transactions that :math:`X` does not cover,
+    each reduced to the coverage items ranked after the last item of :math:`X`. Unlike the other coverage miners, the
+    keys of :meth:`getPatterns` join the items with a space. :meth:`mine` raises an exception if minRF, minCS or maxOR,
+    as a proportion, lies outside [0, 1].
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    CPPG (coverage pattern projected growth) grows the coverage patterns depth-first from projected databases that hold
+    only the transactions not yet covered, so that the coverage gained by an extension is counted without any union of
+    tid-sets. The algorithm has the following steps.
+
+    1. *Coverage items.* One scan of the database builds the tid-set of every item; every distinct item is counted as
+       a candidate, the items with :math:`RF(i) < minRF` are removed, and the remaining coverage items are ranked by
+       decreasing support. The coverage items with :math:`CS(\{i\}) \geq minCS` are reported.
+    2. *Compressed database.* Every transaction is reduced to its coverage items in rank order, and identical reduced
+       transactions are stored once with their number of occurrences.
+    3. *Projection.* The projected database of :math:`X \cup \{i\}` is obtained from that of :math:`X` by removing the
+       transactions that contain :math:`i` and the items ranked before or at :math:`i`; for a single item, the
+       projected database is built from the compressed database of step 2.
+    4. *Extension.* For a pattern :math:`X` and every later coverage item :math:`i`, the gain :math:`g` is the number of
+       transactions of the projected database of :math:`X` that contain :math:`i`. Hence
+       :math:`|CSet(X \cup \{i\})| = |CSet(X)| + g` and :math:`|CSet(X) \cap T^{i}| = |T^{i}| - g`. Every such
+       extension is a candidate; it is discarded with its branch if :math:`|T^{i}| - g > maxOR \cdot |T^{i}|`, and
+       otherwise it is reported if its coverage reaches :math:`minCS \cdot |TDB|` and is extended recursively with the
+       items after :math:`i`.
+
+    *Pruning.* An extension that violates maxOR is discarded together with its branch, as the sorted closure property
+    of the overlap ratio [1]_ prescribes. Consequently, a reported pattern is one in which every sorted prefix of two
+    or more items, and the pattern itself, satisfies maxOR; the search visits exactly these patterns. The coverage
+    support, in contrast, does not decrease when items are added,
+    so that a pattern with :math:`CS(X) < minCS` is not reported but is still extended.
+
+    *Invariant.* The projected database of :math:`X` contains exactly the transactions of :math:`TDB \setminus CSet(X)`
+    that hold an item ranked after the last item of :math:`X`, with their multiplicities.
+
+    *Termination.* A branch ends when no later item remains or every extension violates maxOR.
+
+    *Running example* (the database of the Examples, minRF = 0.2, minCS = 0.8, maxOR = 0.5). All four items are
+    coverage items, in the order bread (5), milk (4), butter (3) and jam (1). Every extension of bread overlaps too much,
+    since bread occurs in all transactions; for instance, (bread, jam) has the overlap 1 and :math:`OR = 1 > 0.5`.
+    (milk, butter) has the overlap 2 > :math:`0.5 \cdot 3`, and (milk, jam) has the overlap 1 > :math:`0.5 \cdot 1`.
+    butter and jam share no transaction, so that (butter, jam) has :math:`OR = 0` and covers the transactions 2 to 5,
+    :math:`CS = 0.8`. In the projected database of milk, {(butter):1}, butter gains 1, whereas the projected
+    database of butter is {(jam):1}, so that jam gains 1 and the overlap is 0. The candidates are the four items and
+    the six pairs, so :meth:`getNumberOfCandidates` returns 10,
+    and bread (CS = 1.0), milk (0.8) and (butter, jam) (0.8) are reported.
 
     References
     ----------

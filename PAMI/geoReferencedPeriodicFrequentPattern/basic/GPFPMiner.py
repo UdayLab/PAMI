@@ -65,6 +65,19 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -87,14 +100,52 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
     periodic-frequent pattern if :math:`sup(X) \geq minSup`, :math:`per(X) \leq maxPer` and its items are pairwise
     neighbours.
 
-    The first scan computes the support and the timestamps of every item and keeps the items that satisfy minSup and
-    maxPer, in descending order of support. Every item :math:`x` forms an equivalence class with the later items that
-    are listed as its neighbours and whose joint support reaches minSup; within a class, two members are joined only if
-    the second is a neighbour of the first, so that the patterns are pairwise neighbouring. The timestamps of a join
-    are the intersection of the two lists, and minSup prunes the search; maxPer is checked when a pattern is stored.
-    Two items are neighbours only if each lists the other (mutual rule), as the definition requires.
+    Two items are neighbours only if each lists the other in the neighbourhood file (the mutual rule), as the
+    definition requires. Both measures are anti-monotone: for :math:`X \subseteq Y`, :math:`TS^Y \subseteq TS^X`,
+    so that :math:`sup(Y) \leq sup(X)` and :math:`per(Y) \geq per(X)`.
 
     The complete program was written by P.RaviKumar under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    GPFPMiner searches the itemset lattice depth-first over equivalence classes, as ECLAT does, with the list of
+    timestamps of every pattern, and restricts every join to neighbouring items. The algorithm has the following
+    steps.
+
+    1. *Neighbourhood.* The neighbourhood file is read into a dictionary from every item to its neighbours, and a
+       neighbour is kept only if it lists the item as well (the mutual rule).
+    2. *Timestamps of the items.* One scan of the database records the timestamps of every item and its largest
+       gap, including the gap from 0 to its first timestamp, and the last timestamp :math:`ts_{max}` of the
+       database. The items whose support is below minSup or whose largest gap exceeds maxPer are removed, since no
+       superset of such an item satisfies the threshold, and the remaining items are sorted in descending order of
+       support (ties in descending order of name).
+    3. *First-level classes.* For every item :math:`x`, every later item :math:`y` that is a neighbour of
+       :math:`x` is joined with it: the timestamps of :math:`\{x, y\}` are the intersection of the two lists, and
+       :math:`y` enters the class of :math:`x` only if the intersection holds at least minSup timestamps.
+    4. *Depth-first growth.* Within the class of a prefix :math:`P`, a member :math:`a` is joined with a later
+       member :math:`b` only if :math:`b` is a neighbour of :math:`a`; the join is kept only if the intersection of
+       their timestamp lists reaches minSup, and the class of :math:`P \cup \{a\}` is searched recursively. Since
+       support is anti-monotone, a join that fails minSup is never extended.
+    5. *Periodicity test.* When the class of a pattern has been searched, the pattern itself is stored if its
+       support reaches minSup and its periodicity, computed from its sorted timestamps with the gaps to 0 and to
+       :math:`ts_{max}`, is at most maxPer. The computation stops at the first gap that exceeds maxPer. Beyond the
+       first level, maxPer is applied only to decide whether a pattern is stored, not to prune its extensions,
+       although periodicity is also anti-monotone; the result is the same, at the cost of extra joins.
+    6. *Termination.* The search ends when every class has been searched, and :meth:`getPatterns` maps every
+       pattern to its support and periodicity.
+
+    *Invariant.* Every member of the class of a prefix :math:`P` is a neighbour of every item of :math:`P`, since
+    it was a neighbour of the item added last and a member of every earlier class; the items of every reported
+    pattern are therefore pairwise neighbours.
+
+    *Running example* (the database of the Examples, minSup = 3, maxPer = 3, :math:`ts_{max} = 7`). Point(5 5) has
+    support 3 but first occurs at timestamp 4, so it is removed; the order of the other items is Point(0 0) (6),
+    Point(1 0) (5), Point(0 1) (5) and Point(2 0) (4). The class of Point(0 0) holds Point(1 0) with the timestamps
+    {1, 2, 4, 7} and Point(0 1) with {1, 2, 3, 7}. Their join has the timestamps {1, 2, 7} and the periodicity 5, and
+    {Point(0 0), Point(0 1)} has the periodicity 4, so both are rejected by maxPer, whereas
+    {Point(0 0), Point(1 0)} has the periodicity 3 and is stored. In the class of Point(1 0), the
+    join with Point(2 0) has the timestamps {1, 4} and is pruned by minSup, whereas {Point(1 0), Point(0 1)}, with
+    {1, 2, 5, 7}, has periodicity 3 and is stored. Point(2 0) is not a neighbour of Point(0 1). Six patterns are found.
 
     References
     ----------

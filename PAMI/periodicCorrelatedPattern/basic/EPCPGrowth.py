@@ -363,6 +363,19 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -387,15 +400,58 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
     :math:`allConf(X) \geq minAllConf` and :math:`perAllConf(X) \leq maxPerAllConf`. All four conditions are
     anti-monotone, so that a pattern that violates one of them is not extended.
 
-    Every line is one transaction; repeated items of a line are dropped, and the lines are ordered by timestamp. The
-    periodic-frequent items are inserted into a prefix tree in descending order of support, and a pattern is
-    extended by its conditional tree only if it satisfies all four conditions.
-
     The running example of the temporal families is the five transactions of the frequent-pattern miners with the
     timestamps 1, 2, 3, 5 and 6, so that timestamp 4 is empty. For the pattern {bread, milk}, the support is 4, the
     periodicity is 3 (from 2 to 5), :math:`allConf = 4 / 5 = 0.8` and :math:`perAllConf = 3 / \min(2, 3) = 1.5`.
 
     The complete program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    EPCP-growth extends the pattern growth of PFP-growth: the database is compressed into a prefix tree whose nodes
+    at the end of a transaction keep its timestamps, and every pattern is grown from the conditional tree of its
+    suffix, in which the four measures are computed from ts-lists. The algorithm has the following steps.
+
+    1. *Preprocessing.* Every line is one transaction; repeated items of a line are dropped, and the transactions are
+       ordered by timestamp (a stable sort), so that :math:`ts_{final}` is the timestamp of the last transaction.
+    2. *Periodic-frequent items.* One scan computes the support and the periodicity of every item. The items with
+       :math:`sup(\{i\}) < minSup` or :math:`per(\{i\}) > maxPer` are removed, since by anti-monotonicity no
+       superset of them is periodic-correlated; a single item has all-confidence and periodic-all-confidence 1. The
+       remaining items are ranked in descending order of support, and their support and periodicity are kept for the
+       two correlation measures.
+    3. *Construction of the prefix tree.* Every transaction, reduced to its ranked items in increasing rank, is
+       inserted as a path from the root, and its timestamp is appended to the ts-list of the last node of the path; a
+       header table lists the nodes of every item.
+    4. *Pattern growth.* The items of the tree of a suffix :math:`S` (initially empty) are visited in ascending order of
+       support. For an item :math:`x`, the pattern :math:`X = \{x\} \cup S` is output and extended only if it
+       satisfies all four conditions, which is safe since each condition is anti-monotone: :math:`sup` does not
+       increase and :math:`\max_{i \in X} sup(\{i\})` does not decrease with a superset, so that :math:`allConf`
+       does not increase, whereas :math:`per` does not decrease and :math:`\min_{i \in X} per(\{i\})` does not
+       increase, so that :math:`perAllConf` does not decrease. To extend :math:`X`, the prefix paths of the nodes of
+       :math:`x` form its conditional pattern base; the ts-list of every item :math:`y` of the base is the
+       concatenation of the ts-lists of the paths that contain it, from which the four measures of
+       :math:`\{y\} \cup X` are computed. The items whose support is below minSup or whose periodicity exceeds
+       maxPer are removed from the base, the remaining paths form the conditional tree of :math:`X`, whose items carry
+       their four measures, and the conditional tree is mined recursively. The two correlation measures are tested
+       only when :math:`\{y\} \cup X` itself is visited.
+    5. *Removal of a visited item.* After an item has been processed, its nodes are removed from the tree and their
+       ts-lists are appended to their parents, so that the ts-lists of the remaining items hold the timestamps of the
+       transactions that contained the removed item.
+    6. *Termination.* A branch ends when a conditional pattern base is empty. The patterns are decoded into item
+       names, joined by a tab, and returned by :meth:`getPatterns` with their support, periodicity, all-confidence and
+       periodic-all-confidence.
+
+    The code of this class does not record the patterns that it tests with the shared candidate counter, so that
+    :meth:`getNumberOfCandidates` returns 0.
+
+    *Running example* (the database of the Examples, minSup = 3, minAllConf = 0.7, maxPer = 3, maxPerAllConf = 1.5).
+    The first scan gives bread with support 5 and periodicity 2, milk with 4 and 3, butter with 3 and 3, and jam with
+    support 1, which is removed. Butter is visited first and output; its conditional pattern base is the path (bread,
+    milk) with the ts-list (2, 6) and the path (bread) with (3), so that milk, with support 2, is removed, and
+    {butter, bread} has support 3, periodicity 3, all-confidence 3 / 5 = 0.6 and periodic-all-confidence 1.5; since
+    0.6 < minAllConf, it is neither output nor extended. After the removal of butter, the ts-list of bread in the base
+    of milk is (1, 2, 5, 6), so that {milk, bread} has support 4, periodicity 3, all-confidence 0.8 and
+    periodic-all-confidence 1.5 and is output. With bread, four patterns are found.
 
     References
     ----------

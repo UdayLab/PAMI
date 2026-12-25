@@ -66,6 +66,19 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -89,12 +102,45 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
     :math:`PS = 3`.
 
     Here the threshold minPS is the parameter ``periodicSupport``. A partial periodic pattern :math:`X` is closed if
-    no :math:`Y \supset X` has :math:`PS(Y) = PS(X)`. The items are processed in ascending order of periodic
-    support; an extension with at most minPS transactions is skipped, since :math:`m` timestamps have at most
-    :math:`m - 1` gaps. After the search, a pattern is discarded if one of its supersets with one more item has the
-    same periodic support. :meth:`mine` prints a message that speaks of closed periodic-frequent patterns.
+    no :math:`Y \supset X` has :math:`PS(Y) = PS(X)`. The tid-set of a pattern is the set of the row numbers of the
+    transactions that contain it, and a candidate is a pattern whose tid-set the algorithm computes and compares
+    with minPS.
 
     The program was written by P.Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    PPPClose first enumerates the complete set of partial periodic patterns by a depth-first search over tid-sets,
+    and then removes the patterns that are not closed. The algorithm has the following steps.
+
+    1. *Tid-sets of the items.* One scan of the database stores the tid-set of every item and the timestamp of every
+       row, so that two rows with the same timestamp give an inter-arrival time of 0. Every item is a candidate; the
+       items whose periodic support reaches minPS are sorted in ascending order of periodic support (ties by name).
+    2. *Depth-first search.* Every pattern :math:`P \cup \{x_i\}` of a class is stored, with its periodic support,
+       in a table of partial periodic patterns, and is joined with every later item :math:`x_j` of the class by
+       intersecting the two tid-sets. An intersection with at most minPS rows is discarded without computing its
+       periodic support, since :math:`m` timestamps have at most :math:`m - 1` inter-arrival times; otherwise the
+       extension is kept if its periodic support reaches minPS. The kept extensions form the class of
+       :math:`P \cup \{x_i\}`, which is searched recursively.
+    3. *Closure check.* After the search, a pattern :math:`X` of the table is discarded if a pattern
+       :math:`X \cup \{i\}` of the table has the same periodic support. The remaining patterns are output with their
+       items in ascending order of name, each followed by a tab.
+
+    *Pruning and correctness.* Since the periodic support is anti-monotone (removing timestamps either drops an end
+    gap or merges two gaps, which never increases the number of gaps of at most ``period``), a discarded extension
+    has no partial periodic superset, so the table holds the complete set of partial periodic patterns. Checking the
+    supersets with one more item suffices: if :math:`Y \supset X` and :math:`PS(Y) = PS(X)`, every
+    :math:`Z = X \cup \{i\}` with :math:`i \in Y \setminus X` satisfies :math:`PS(X) \geq PS(Z) \geq PS(Y)`, so that
+    :math:`Z` is in the table with the periodic support of :math:`X`. Unlike a closed-pattern miner that checks
+    closedness during the search, this implementation keeps every partial periodic pattern in memory until the
+    check.
+
+    *Running example* (the database of the Examples, periodicSupport = 2, period = 2). The items milk
+    (:math:`PS = 3`) and bread (:math:`PS = 4`) reach minPS, whereas butter (:math:`PS = 1`) and jam
+    (:math:`PS = 0`) do not. The join of milk with bread has the tid-set {0, 1, 3, 4}, with four rows, and the
+    timestamps 1, 2, 4 and 6 give :math:`PS = 3`. The table holds {milk}: 3, {bread}: 4 and {bread, milk}: 3;
+    {milk} is not closed, since {bread, milk} has the same periodic support, so two patterns are output. The
+    candidates are the four items and {milk, bread}, so :meth:`getNumberOfCandidates` returns 5.
 
     References
     ----------
