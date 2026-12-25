@@ -44,8 +44,8 @@ class TransactionalDatabase:
         Input transactional database: the name or URL of a text file, or a data frame. In a file, every line is one
         transaction and its items are separated by ``sep``; empty fields are ignored and the transaction identifier is
         the line number, starting at 1. A data frame must have the columns ``tid`` and ``Transactions`` (or ``tid`` and
-        ``Patterns``), where every cell of ``Transactions`` is a list of items; a data frame without a ``tid`` column is
-        read as an empty database.
+        ``Patterns``), where every cell of ``Transactions`` is a list of items; for other data frames :meth:`run`
+        raises ``ValueError``.
     sep : str, default='\t'
         Separator of the items in a line of a text file.
 
@@ -70,8 +70,8 @@ class TransactionalDatabase:
     .. math:: sparsity(TDB) = 1 - \frac{\sum_{k=1}^{n} |t_k|}{n \cdot |I|},
 
     and the density, :meth:`getDensity`, is :math:`1 - sparsity(TDB)`. :meth:`getStandardDeviationTransactionLength`
-    returns the population standard deviation of the transaction lengths, whereas
-    :meth:`getVarianceTransactionLength` returns the sample variance (divisor :math:`n-1`).
+    and :meth:`getVarianceTransactionLength` return the population standard deviation and the population
+    variance (divisor :math:`n`) of the transaction lengths.
 
     Examples
     --------
@@ -89,7 +89,7 @@ class TransactionalDatabase:
     Average Transaction Size : 2.6
     Maximum Transaction Size : 3
     Standard Deviation Transaction Size : 0.4898979485566356
-    Variance in Transaction Sizes : 0.3
+    Variance in Transaction Sizes : 0.24
     Sparsity : 0.35
     >>> stats.getSortedListOfItemFrequencies()
     {'bread': 5, 'milk': 4, 'butter': 3, 'jam': 1}
@@ -139,9 +139,10 @@ class TransactionalDatabase:
         # self.creatingItemSets()
         numberOfTransaction = 0
         if isinstance(self.inputFile, pd.DataFrame):
-            if self.inputFile.empty:
-                print("its empty..")
             i = self.inputFile.columns.values.tolist()
+            if 'tid' not in i or ('Transactions' not in i and 'Patterns' not in i):
+                raise ValueError("the data frame needs the columns 'tid' and 'Transactions' (or 'Patterns'); "
+                                 "found " + str(i))
             if 'tid' in i and 'Transactions' in i:
                 self.database = self.inputFile.set_index('tid').T.to_dict(orient='records')[0]
             if 'tid' in i and 'Patterns' in i:
@@ -237,9 +238,9 @@ class TransactionalDatabase:
         Returns
         -------
         float
-            Sample variance (divisor :math:`n-1`) of the transaction lengths.
+            Population variance (divisor :math:`n`) of the transaction lengths.
         """
-        return statistics.variance(self.lengthList)
+        return statistics.pvariance(self.lengthList)
 
     def getNumberOfItems(self) -> int:
         """Return the number of distinct items.

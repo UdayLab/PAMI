@@ -44,8 +44,8 @@ class createDatabase:
     -----
     For image :math:`k`, the transaction :math:`t_k` is the set of object classes with at least one kept detection, in
     the order of their first detection. In the utility databases the utility of an object class is the number of its
-    kept detections and the transaction utility is the number of all detections of the image, including the removed
-    ones, so that it can exceed the sum of the utilities. In the uncertain databases the probability of an object class
+    kept detections and the transaction utility is the number of all kept detections of the image, i.e. the sum of the
+    utilities. In the uncertain databases the probability of an object class
     is its maximum score and the field between the colons is always ``1``. The temporal databases use the position of
     the image, starting at 0, as the timestamp. Images without kept detections are not written.
 
@@ -60,12 +60,19 @@ class createDatabase:
     dog
     >>> db.saveAsUtilityTemporalDB("utility.txt", "\t")
     >>> print(open("utility.txt").read(), end="")
-    0	car	person:4:2	1
+    0	car	person:3:2	1
     1	dog:1:1
     >>> db.saveAsUncertainTransactionalDB("uncertain.txt", "\t")
     >>> print(open("uncertain.txt").read(), end="")
     car	person:1:0.9	0.95
     dog:1:0.8
+
+    From a terminal, the program reads one image per line of ``iFile``, every detection written as
+    ``objectClass:score`` and the detections separated by ``sep``, and writes an uncertain temporal database:
+
+    .. code-block:: console
+
+       $ python -m PAMI.extras.imageProcessing.imagery2Databases iFile threshold sep oFile
     """
 
     # pass the list of detected objects and specify the minimum probability score an object must maintain.
@@ -85,8 +92,8 @@ class createDatabase:
             self.values = []
             self.supports = []
             for item in objectList:
-                supportSum = supportSum + 1
                 if item[1] >= self.threshold:
+                    supportSum = supportSum + 1
                     if item[0] not in dataDic.keys():
                         dataDic[item[0]] = [item[1]]
                     else:
@@ -257,6 +264,24 @@ class createDatabase:
                 writeFile.write(str(i) + str(sep) + writeLine + ":1:" + writeLine2 + '\n')
         writeFile.close()
 
+def _readDetections(iFile: str, sep: str) -> list:
+    """Read one image per line, every detection written as ``objectClass:score`` and the detections separated by
+    ``sep``."""
+    images = []
+    with open(iFile, 'r') as f:
+        for line in f:
+            detections = []
+            for field in line.strip().split(sep):
+                if field.strip():
+                    name, score = field.strip().rsplit(':', 1)
+                    detections.append((name, float(score)))
+            images.append(detections)
+    return images
+
+
 if __name__ == '__main__':
-    obj = createDatabase(sys.argv[1], sys.argv[2])
-    obj.saveAsUncertainTemporalDB(sys.argv[4],sys.argv[3])
+    if len(sys.argv) != 5:
+        print("Usage: python -m PAMI.extras.imageProcessing.imagery2Databases iFile threshold sep oFile")
+        sys.exit(1)
+    obj = createDatabase(_readDetections(sys.argv[1], sys.argv[3]), float(sys.argv[2]))
+    obj.saveAsUncertainTemporalDB(sys.argv[4], sys.argv[3])

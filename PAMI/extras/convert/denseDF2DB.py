@@ -160,14 +160,18 @@ class denseDF2DB:
                                    thresholdValue: Union[int, float], interval: int) -> None:
         """Write a multiple time series database.
 
-        The rows are taken in windows of ``interval`` rows. For every window, one line ``positions:items:values`` is written, where every item satisfying the condition contributes its position in the window (1 to ``interval``), its name and its value; every field is followed by a tab. Column names must be strings. The rows of an incomplete last window are not written, the condition is not validated, and the file is not closed explicitly.
+        The rows are taken in windows of ``interval`` consecutive rows; the last window may be shorter. For every
+        window that contains at least one item satisfying the condition, one line ``positions:items:values`` is
+        written, where every such item contributes its position in the window (1 to ``interval``), its name and its
+        value, each part being tab-separated.
 
         Parameters
         ----------
         outputFile : str
             Name of the output file.
         condition : str
-            Comparison of a cell value with ``thresholdValue`` that keeps an item: ``'<'``, ``'>'``, ``'<='``, ``'>='``, ``'=='`` or ``'!='``. Any other string prints ``Condition error`` and leaves the output file empty.
+            Comparison of a cell value with ``thresholdValue`` that keeps an item: ``'<'``, ``'>'``, ``'<='``,
+            ``'>='``, ``'=='`` or ``'!='``.
         thresholdValue : int or float
             Value with which every cell is compared.
         interval : int
@@ -176,50 +180,44 @@ class denseDF2DB:
         Returns
         -------
         None
+
+        Raises
+        ------
+        ValueError
+            If ``condition`` is not one of the comparisons above.
         """
+        if condition not in condition_operator:
+            raise ValueError('condition must be one of ' + ', '.join(condition_operator))
         self.outputFile = outputFile
-        writer = open(self.outputFile, 'w+')
-        # with open(self.outputFile, 'w+') as f:
-        count = 0
-        tids = []
-        items = []
-        values = []
-        for tid in self.tids:
-            count += 1
-            transaction = [item for item in self.items if
-                           condition_operator[condition](self.inputDF.at[tid, item], thresholdValue)]
-            for i in transaction:
-                tids.append(count)
-                items.append(i)
-                values.append(self.inputDF.at[tid, i])
-            if count == interval:
-                s1, s, ss = str(), str(), str()
-                if len(values) > 0:
-
-                    for j in range(len(tids)):
-                        s1 = s1 + str(tids[j]) + '\t'
-                    for j in range(len(items)):
-                        s = s + items[j] + '\t'
-                    for j in range(len(values)):
-                        ss = ss + str(values[j]) + '\t'
-
-                s2 = s1 + ':' + s + ':' + ss
-                writer.write("%s\n" % s2)
-                tids, items, values = [], [], []
-                count = 0
+        with open(self.outputFile, 'w') as writer:
+            for start in range(0, len(self.tids), interval):
+                positions, items, values = [], [], []
+                for position, tid in enumerate(self.tids[start:start + interval], start=1):
+                    for item in self.items:
+                        value = self.inputDF.at[tid, item]
+                        if condition_operator[condition](value, thresholdValue):
+                            positions.append(str(position))
+                            items.append(str(item))
+                            values.append(str(value))
+                if values:
+                    writer.write('\t'.join(positions) + ':' + '\t'.join(items) + ':' + '\t'.join(values) + '\n')
 
     def convert2UncertainTransactional(self, outputFile: str, condition: str,
                                        thresholdValue: Union[int, float]) -> None:
         r"""Write an uncertain transactional database.
 
-        Every item satisfying the condition receives the existential probability :math:`round(0.1 + 0.036 \, |25 - x|, 2)` of its value :math:`x`. A line with several items is written as ``i1<TAB>i2:<TAB>p1<TAB>p2`` (with a tab after the colon), and a line with one item as ``i1:p1``.
+        Every item satisfying the condition receives the existential probability
+        :math:`\min(1, round(0.1 + 0.036 \, |25 - x|, 2))` of its value :math:`x`, a fixed heuristic of this converter.
+        Every line is written as ``i1<TAB>i2...:p1<TAB>p2...``.
 
         Parameters
         ----------
         outputFile : str
             Name of the output file.
         condition : str
-            Comparison of a cell value with ``thresholdValue`` that keeps an item: ``'<'``, ``'>'``, ``'<='``, ``'>='``, ``'=='`` or ``'!='``. Any other string prints ``Condition error`` and leaves the output file empty.
+            Comparison of a cell value with ``thresholdValue`` that keeps an item: ``'<'``, ``'>'``, ``'<='``,
+            ``'>='``, ``'=='`` or ``'!='``. Any other string prints ``Condition error`` and leaves the output file
+            empty.
         thresholdValue : int or float
             Value with which every cell is compared.
 
@@ -235,25 +233,12 @@ class denseDF2DB:
                 for tid in self.tids:
                     transaction = [item for item in self.items if
                                    condition_operator[condition](self.inputDF.at[tid, item], thresholdValue)]
-                    uncertain = [self.inputDF.at[tid, item] for item in self.items if
-                                 condition_operator[condition](self.inputDF.at[tid, item], thresholdValue)]
-                    if len(transaction) > 1:
-                        f.write(f'{transaction[0]}')
-                        for item in transaction[1:]:
-                            f.write(f'\t{item}')
-                        f.write(f':')
-                        for value in uncertain:
-                            tt = 0.1 + 0.036 * abs(25 - value)
-                            tt = round(tt, 2)
-                            f.write(f'\t{tt}')
-                    elif len(transaction) == 1:
-                        f.write(f'{transaction[0]}')
-                        tt = 0.1 + 0.036 * abs(25 - uncertain[0])
-                        tt = round(tt, 2)
-                        f.write(f':{tt}')
-                    else:
+                    if not transaction:
                         continue
-                    f.write('\n')
+                    probabilities = [min(1.0, round(0.1 + 0.036 * abs(25 - self.inputDF.at[tid, item]), 2))
+                                     for item in transaction]
+                    f.write('\t'.join(str(item) for item in transaction) + ':'
+                            + '\t'.join(str(p) for p in probabilities) + '\n')
 
     def convert2UtilityDatabase(self, outputFile: str) -> None:
         """Write a utility database.

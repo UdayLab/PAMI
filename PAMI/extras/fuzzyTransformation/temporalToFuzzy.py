@@ -34,9 +34,9 @@ class temporalToFuzzy(_ab._convert):
     Parameters
     ----------
     iFile : str
-        Input temporal database: the name or URL of a text file. Every line is ``ts<sep>item<sep>item...:q<sep>q...``: an int timestamp, the items, a colon and one int quantity per item.
+        Input temporal database: the name or URL of a text file. Every line is ``ts<sep>item<sep>item...:q<sep>q...``: an int timestamp, the items, a colon and one quantity per item. A data frame must have the columns ``ts`` (or ``TS``), ``Transactions`` and ``fuzzyValues``.
     fuzFile : str
-        Name of the file of fuzzy regions. Every line is ``lowerBound<sep>upperBound<sep>lowerLabel<sep>upperLabel`` with int bounds; the lines are ordered by bound, and a label is known only if it is the ``upperLabel`` of some line (e.g. the first line ``0<TAB>2<TAB>L<TAB>L``).
+        Name of the file of fuzzy regions. Every line is ``lowerBound<sep>upperBound<sep>lowerLabel<sep>upperLabel`` with int bounds; the lines are ordered by bound, and the labels are numbered in the order of their first occurrence (e.g. the first line ``0<TAB>2<TAB>L<TAB>L``).
     oFile : str
         Name of the output fuzzy database.
     sep : str, default='\t'
@@ -63,10 +63,8 @@ class temporalToFuzzy(_ab._convert):
       bound.
 
     Every item :math:`i` with quantity :math:`q` is replaced by the fuzzy items ``i.label`` whose membership is non-zero,
-    and the memberships, rounded to two decimals, are written after the colon. When two labels of an item have equal
-    memberships (e.g. 0.5 and 0.5), the current code writes the first label twice. Every output line ends with
-    ``<TAB><SPACE>``. The output file is not closed explicitly, so it is complete only when the object is deleted or the
-    program ends.
+    and the memberships, rounded to two decimals, are written after the colon, both tab-separated and in the order of
+    the labels; equal memberships (e.g. 0.5 and 0.5) are written with their own labels.
 
     Examples
     --------
@@ -75,12 +73,9 @@ class temporalToFuzzy(_ab._convert):
     >>> from PAMI.extras.fuzzyTransformation.temporalToFuzzy import temporalToFuzzy
     >>> converter = temporalToFuzzy("temporal.txt", "regions.txt", "fuzzyTemporal.txt")
     >>> converter.startConvert()
-    >>> del converter
     >>> print(open("fuzzyTemporal.txt").read(), end="")
-    1a.L	a.M	b.M	b.H:0.75	0.25	0.75	0.25
-    2b.H	c.L:1	1
-
-    The timestamp is written directly before the first fuzzy item, without a separator (see the bug list).
+    1	a.L	a.M	b.M	b.H:0.75	0.25	0.75	0.25
+    2	b.H	c.L:1	1
 
     From a terminal:
 
@@ -95,7 +90,7 @@ class temporalToFuzzy(_ab._convert):
 
 
     def __init__(self, iFile: str, fuzFile: str, oFile: str, sep: str = '\t'):
-        super().__init__(iFile, fuzFile, oFile)
+        super().__init__(iFile, fuzFile, sep)
         self._iFile = iFile
         self._fuzFile = fuzFile
         self._oFile = oFile
@@ -109,47 +104,41 @@ class temporalToFuzzy(_ab._convert):
         self._transactionsDB = []
         self._fuzzyValuesDB = []
         self._tsDB = []
-        #self._fuzzyRegionReferenceMap = {}
+
+    def _parseLine(self, line: str) -> None:
+        """Store the timestamps, items and their quantities of one line of the input."""
+        parts = [part.strip() for part in line.strip().split(":")]
+        if not parts[0]:
+            return
+        items = [x for x in parts[0].split(self._sep) if x.strip()]
+        quantities = [x for x in parts[1].split(self._sep) if x.strip()]
+        self._tsDB.append(int(items[0]))
+        self._transactionsDB.append(items[1:])
+        self._fuzzyValuesDB.append(quantities)
 
     def _creatingItemSets(self) -> None:
         """
-          To process the input file and store the timestamps, items, and their values as lists respectively.
+        To process the input file and store the timestamps, items and their quantities as lists respectively.
         """
         self._transactionsDB, self._fuzzyValuesDB, self._tsDB = [], [], []
         if isinstance(self._iFile, _ab._pd.DataFrame):
-            if self._iFile.empty:
-                print("its empty..")
             i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                self._transactionsDB = self._iFile['Transactions'].tolist()
-            if 'fuzzyValues' in i:
-                self._fuzzyValuesDB = self._iFile['Utilities'].tolist()
+            if 'Transactions' not in i or 'fuzzyValues' not in i or ('ts' not in i and 'TS' not in i):
+                raise ValueError("the data frame needs the columns 'ts', 'Transactions' and 'fuzzyValues'; found " + str(i))
+            self._transactionsDB = [list(x) for x in self._iFile['Transactions']]
+            self._fuzzyValuesDB = [list(x) for x in self._iFile['fuzzyValues']]
+            self._tsDB = [int(x) for x in self._iFile['ts' if 'ts' in i else 'TS']]
 
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
                 data = _ab._urlopen(self._iFile)
                 for line in data:
-                    line = line.decode("utf-8")
-                    line = line.split("\n")[0]
-                    parts = line.split(":")
-                    items = parts[0].split(self._sep)
-                    quantities = parts[1].split(self._sep)
-                    self._tsDB.append(int(items[0]))
-                    self._transactionsDB.append([x for x in items[1:]])
-                    self._fuzzyValuesDB.append([x for x in quantities])
+                    self._parseLine(line.decode("utf-8"))
             else:
                 try:
                     with open(self._iFile, 'r', encoding='utf-8') as f:
                         for line in f:
-                            line = line.strip()
-                            parts = line.split(":")
-                            parts[0] = parts[0].strip()
-                            parts[1] = parts[1].strip()
-                            items = parts[0].split(self._sep)
-                            quantities = parts[1].split(self._sep)
-                            self._tsDB.append(int(items[0]))
-                            self._transactionsDB.append([x for x in items[1:]])
-                            self._fuzzyValuesDB.append([x for x in quantities])
+                            self._parseLine(line)
                 except IOError:
                     print("File Not Found")
                     quit()
@@ -158,11 +147,14 @@ class temporalToFuzzy(_ab._convert):
         """
         The Fuzzy file is processed and labels created according the boundaries specified in input file.
         """
+        self._RegionsCal, self._RegionsLabel, self._LabelKey = [], [], {}
         try:
             with open(self._fuzFile, 'r', encoding='utf-8') as f:
                 count = 0
                 for line in f:
                     line = line.split("\n")[0]
+                    if not line.strip():
+                        continue
                     parts = line.split(self._sep)
                     lowerBound = parts[0].strip()
                     upperBound = parts[1].strip()
@@ -170,20 +162,20 @@ class temporalToFuzzy(_ab._convert):
                     ub_Label = parts[3].strip()
                     self._RegionsCal.append([int(lowerBound), int(upperBound)])
                     self._RegionsLabel.append([lb_Label, ub_Label])
-                    for i in range(0, 2):
-                        if ub_Label not in self._LabelKey:
-                            self._LabelKey[ub_Label] = count
+                    for label in (lb_Label, ub_Label):
+                        if label not in self._LabelKey:
+                            self._LabelKey[label] = count
                             count += 1
             self._LabelKeyOne = {v: k for k, v in self._LabelKey.items()}
         except IOError:
             print("File Not Found")
             quit()
 
-    def _Regions(self, quantity: int) -> None:
+    def _Regions(self, quantity: float) -> None:
         """
         calculate the labelled region of input "quantity"
         :param quantity: represents the quantity of item
-        :type quantity: int
+        :type quantity: int or float
         :return: None
         """
         self._list = [0] * len(self._LabelKey)
@@ -208,28 +200,25 @@ class temporalToFuzzy(_ab._convert):
         -------
         None
         """
-        _writer = open(self._oFile, 'w+')
+        self._dbLen = 0
         self._creatingItemSets()
         self._fuzzyMembershipFunc()
-        for line in range(len(self._transactionsDB)):
-            item_list = self._transactionsDB[line]
-            fuzzyValues_list = self._fuzzyValuesDB[line]
-            self._dbLen += 1
-            s = str(self._tsDB[line])
-            ss = str()
-            for i in range(0, len(item_list)):
-                item = item_list[i]
-                fuzzy_ref = fuzzyValues_list[i]
-                self._Regions(int(fuzzy_ref))
-                #self._fuzzyRegionReferenceMap[fuzzy_ref] = regionsList
-                s1 = [self._list.index(i) for i in self._list if i!=0]
-                for k in s1:
-                    s = s + item + '.' + self._LabelKeyOne[k] + '\t'
-                    st = round(self._list[k], 2)
-                    ss = ss + str(st) + '\t'
-            s2 = s.strip('\t') + ":" + ss
-            _writer.write("%s \n" % s2)
-
+        with open(self._oFile, 'w') as _writer:
+            for line in range(len(self._transactionsDB)):
+                item_list = self._transactionsDB[line]
+                fuzzyValues_list = self._fuzzyValuesDB[line]
+                self._dbLen += 1
+                fuzzyItems, memberships = [], []
+                for i in range(0, len(item_list)):
+                    item = item_list[i]
+                    self._Regions(float(fuzzyValues_list[i]))
+                    for k, value in enumerate(self._list):
+                        if value != 0:
+                            fuzzyItems.append(str(item) + '.' + self._LabelKeyOne[k])
+                            memberships.append(str(round(value, 2)))
+                s = '\t'.join(fuzzyItems) + ':' + '\t'.join(memberships)
+                s = str(self._tsDB[line]) + '\t' + s
+                _writer.write("%s\n" % s)
 
 
 if __name__ == "__main__":
@@ -238,7 +227,8 @@ if __name__ == "__main__":
         if len(_ab._sys.argv) == 5:
             _ap = temporalToFuzzy(_ab._sys.argv[1], _ab._sys.argv[2], _ab._sys.argv[3], _ab._sys.argv[4])
         if len(_ab._sys.argv) == 4:
-            _ap = temporalToFuzzy(_ab._sys.argv[1], _ab._sys.argv[2],  _ab._sys.argv[3])
+            _ap = temporalToFuzzy(_ab._sys.argv[1], _ab._sys.argv[2], _ab._sys.argv[3])
         _ap.startConvert()
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.extras.fuzzyTransformation.temporalToFuzzy iFile fuzFile oFile [sep]")
+        _ab._sys.exit(1)

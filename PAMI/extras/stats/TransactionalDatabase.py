@@ -29,6 +29,7 @@ import validators
 import numpy as np
 from urllib.request import urlopen
 from typing import List, Dict, Tuple, Set, Union, Any, Generator
+from PAMI.extras.dbStats._frequencyRanges import frequencyRanges as _frequencyRanges
 import PAMI.extras.graph.plotLineGraphFromDictionary as plt
 
 
@@ -46,8 +47,8 @@ class TransactionalDatabase:
         Input transactional database: the name or URL of a text file, or a data frame. In a file, every line is one
         transaction and its items are separated by ``sep``; empty fields are ignored and the transaction identifier is
         the line number, starting at 1. A data frame must have the columns ``tid`` and ``Transactions`` (or ``tid`` and
-        ``Patterns``), where every cell of ``Transactions`` is a list of items; other data frames are read as an empty
-        database.
+        ``Patterns``), where every cell of ``Transactions`` is a list of items; for other data frames :meth:`run`
+        raises ``ValueError``.
     sep : str, default='\t'
         Separator of the items in a line of a text file.
 
@@ -70,8 +71,8 @@ class TransactionalDatabase:
 
     .. math:: sparsity(D) = 1 - \frac{\sum_{k=1}^{n} |t_k|}{n \cdot |I|}.
 
-    :meth:`getStandardDeviationTransactionLength` returns the population standard deviation of the transaction lengths,
-    whereas :meth:`getVarianceTransactionLength` returns the sample variance (divisor :math:`n-1`).
+    :meth:`getStandardDeviationTransactionLength` and :meth:`getVarianceTransactionLength` return the population
+    standard deviation and the population variance (divisor :math:`n`) of the transaction lengths.
 
     Examples
     --------
@@ -87,7 +88,7 @@ class TransactionalDatabase:
     Average Transaction Size : 2.6
     Maximum Transaction Size : 3
     Standard Deviation Transaction Size : 0.4898979485566356
-    Variance in Transaction Sizes : 0.3
+    Variance in Transaction Sizes : 0.24
     Sparsity : 0.35
     >>> stats.getTransanctionalLengthDistribution()
     {2: 2, 3: 3}
@@ -118,9 +119,10 @@ class TransactionalDatabase:
         # self.creatingItemSets()
         numberOfTransaction = 0
         if isinstance(self.inputFile, pd.DataFrame):
-            if self.inputFile.empty:
-                print("its empty..")
             i = self.inputFile.columns.values.tolist()
+            if 'tid' not in i or ('Transactions' not in i and 'Patterns' not in i):
+                raise ValueError("the data frame needs the columns 'tid' and 'Transactions' (or 'Patterns'); "
+                                 "found " + str(i))
             if 'tid' in i and 'Transactions' in i:
                 self.database = self.inputFile.set_index('tid').T.to_dict(orient='records')[0]
             if 'tid' in i and 'Patterns' in i:
@@ -216,9 +218,9 @@ class TransactionalDatabase:
         Returns
         -------
         float
-            Sample variance (divisor :math:`n-1`) of the transaction lengths.
+            Population variance (divisor :math:`n`) of the transaction lengths.
         """
-        return statistics.variance(self.lengthList)
+        return statistics.pvariance(self.lengthList)
 
     def getNumberOfItems(self) -> int:
         """Return the number of distinct items.
@@ -299,29 +301,20 @@ class TransactionalDatabase:
         self.itemFrequencies = {k: v for k, v in sorted(itemFrequencies.items(), key=lambda x: x[1], reverse=True)}
         return self.itemFrequencies
     
-    def getFrequenciesInRange(self) -> dict:
-        r"""Return the number of items in five ranges of item frequency.
+    def getFrequenciesInRange(self, numberOfRanges: int = 6) -> dict:
+        """Return the number of items in equal-width ranges of item frequency.
 
-        The bounds are :math:`b_j = \lfloor j \cdot m / 6 \rfloor`, :math:`j = 1, \ldots, 5`, where :math:`m` is the
-        maximum item frequency; the ranges are the open intervals :math:`(0, b_1)` and :math:`(b_{j-1}, b_j)`, so that a
-        value equal to a bound or greater than :math:`b_5` is not counted.
+        Parameters
+        ----------
+        numberOfRanges : int, default=6
+            Number of ranges into which (0, maximum frequency] is divided.
 
         Returns
         -------
         dict of int to int
-            Maps the number of items in a range to the upper bound :math:`b_j` of the range. Since the number is the
-            key, ranges with the same number of items overwrite one another.
+            Maps the inclusive upper bound of every range to the number of items whose frequency lies in it.
         """
-        fre = self.getSortedListOfItemFrequencies()
-        rangeFrequencies = {}
-        maximum = max([i for i in fre.values()])
-        values = [int(i*maximum/6) for i in range(1,6)]
-        va = len({key: val for key, val in fre.items() if 0 < val < values[0]})
-        rangeFrequencies[va] = values[0]
-        for i in range(1,len(values)):
-            va = len({key: val for key, val in fre.items() if values[i] > val > values[i - 1]})
-            rangeFrequencies[va] = values[i]
-        return rangeFrequencies
+        return _frequencyRanges(self.getSortedListOfItemFrequencies().values(), numberOfRanges)
 
     def getTransanctionalLengthDistribution(self) -> dict:
         """Return the distribution of the transaction lengths.

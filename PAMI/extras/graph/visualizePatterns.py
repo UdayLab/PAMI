@@ -25,6 +25,12 @@ import pandas as pd
 import sys
 
 
+def _topLinesBySupport(lines: list, k: int) -> list:
+    """Return the ``k`` lines ``<items>:<support>`` with the highest supports, highest first; lines of equal support
+    keep their order."""
+    return sorted(lines, key=lambda line: float(line.rsplit(":", 1)[-1]), reverse=True)[:k]
+
+
 class visualizePatterns:
     """Map of the spatial points of the frequent patterns in a pattern file.
 
@@ -38,7 +44,7 @@ class visualizePatterns:
         Name of a pattern file: every line is ``<items>:<support>``, where the items are separated by tabs and every
         item is a point in the well-known-text form ``Point(<longitude> <latitude>)``.
     topk : int
-        Number of patterns shown: the ``topk`` lines of the file with the most characters (not the highest supports).
+        Number of patterns shown: the ``topk`` patterns of the file with the highest supports.
 
     See Also
     --------
@@ -54,6 +60,12 @@ class visualizePatterns:
     --------
     >>> from PAMI.extras.graph.visualizePatterns import visualizePatterns
     >>> visualizePatterns("spatialPatterns.txt", 10).visualize(width=1000, height=900)  # doctest: +SKIP
+
+    From a terminal:
+
+    .. code-block:: console
+
+       $ python -m PAMI.extras.graph.visualizePatterns patternFile topk
     """
 
     def __init__(self, file: str, topk: int) -> None:
@@ -85,12 +97,9 @@ class visualizePatterns:
         color = []
         R = G = B = 0
 
-        lines = {}
         with open(self.file, "r") as f:
-            for line in f:
-                lines[line] = len(line)
-
-        lines = list(dict(sorted(lines.items(), key=lambda x: x[1])[-self.topk:]).keys())
+            lines = [line for line in f if line.strip()]
+        lines = _topLinesBySupport(lines, int(self.topk))
 
         start = 0
 
@@ -124,20 +133,26 @@ class visualizePatterns:
             points = [x.strip("Point()") for x in points]
             for i in range(len(points)):
                 temp = points[i].split()
-                lat.append(float(temp[0]))
-                long.append(float(temp[1]))
+                long.append(float(temp[0]))
+                lat.append(float(temp[1]))
                 name.append(freq)
                 color.append("#" + RHex + GHex + BHex)
         df = pd.DataFrame({"lon": long, "lat": lat, "freq": name, "col": color})
 
-        fig = px.scatter_mapbox(df, lat="lon", lon="lat", hover_name="freq", color="col", zoom=zoom, width=width,
-                                height=height)
-        fig.update_layout(mapbox_style="open-street-map")
+        if hasattr(px, "scatter_map"):  # plotly >= 5.24; scatter_mapbox was removed in plotly 6
+            fig = px.scatter_map(df, lat="lat", lon="lon", hover_name="freq", color="col", zoom=zoom, width=width,
+                                 height=height, map_style="open-street-map")
+        else:
+            fig = px.scatter_mapbox(df, lat="lat", lon="lon", hover_name="freq", color="col", zoom=zoom, width=width,
+                                    height=height)
+            fig.update_layout(mapbox_style="open-street-map")
         fig.update_traces({'marker': {'size': markerSize}})
         fig.show()
 
 
 if __name__ == "__main__":
-    #_ap = str()
-    _ap = visualizePatterns(sys.argv[1], sys.argv[2])
+    if len(sys.argv) != 3:
+        print("Usage: python -m PAMI.extras.graph.visualizePatterns patternFile topk")
+        sys.exit(1)
+    _ap = visualizePatterns(sys.argv[1], int(sys.argv[2]))
     _ap.visualize()

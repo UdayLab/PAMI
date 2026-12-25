@@ -30,13 +30,13 @@ class Parquet2CSV:
     r"""Conversion of a Parquet file into a text database.
 
     The class reads a Parquet file whose cells are strings and writes every row as one line, with the cells joined by
-    ``sep``. It is the inverse of :class:`~PAMI.extras.convert.CSV2Parquet.CSV2Parquet`, except that the empty strings
-    with which that class pads short lines are written back, so a short line ends with separators.
+    ``sep``. It is the inverse of :class:`~PAMI.extras.convert.CSV2Parquet.CSV2Parquet`: the empty strings with which
+    that class pads short lines are left out, so that a short line has no trailing separator.
 
     Parameters
     ----------
     inputFile : str
-        Name of the input Parquet file; all its cells must be str.
+        Name of the input Parquet file; all its cells must be str, and empty cells are not written.
     outputFile : str
         Name of the output text file.
     sep : str
@@ -60,8 +60,14 @@ class Parquet2CSV:
     >>> print(open("transactions.txt").read(), end="")
     a	b
     b	c
+    >>> from PAMI.extras.convert.CSV2Parquet import CSV2Parquet
+    >>> _ = open("short.txt", "w").write("a\tb\tc\nb\tc\n")
+    >>> CSV2Parquet("short.txt", "short.parquet", "\t").convert()
+    >>> Parquet2CSV("short.parquet", "roundTrip.txt", "\t").convert()
+    >>> open("roundTrip.txt").read()
+    'a\tb\tc\nb\tc\n'
 
-    From a terminal (the ``__main__`` block only creates the object; it does not call :meth:`convert`):
+    From a terminal, the program converts ``inputFile`` and prints the runtime and memory:
 
     .. code-block:: console
 
@@ -89,7 +95,7 @@ class Parquet2CSV:
 
         with open(self.outputFile, "w") as f:
             for i in range(len(df)):
-                f.write(self.sep.join(df.iloc[i]) + "\n")
+                f.write(self.sep.join(cell for cell in df.iloc[i] if cell != "") + "\n")
 
         self.end = time.time()
 
@@ -140,11 +146,9 @@ class Parquet2CSV:
         print("Runtime:", self.end - self.start)
 
 if __name__ == '__main__':
-    #sep = "\t"
-    #outputFile = "output.csv"
-    if len(sys.argv) == 4:
-        obj = Parquet2CSV(sys.argv[1], sys.argv[2], sys.argv[3])
-    else:
-        raise ValueError("Invalid number of arguments. Args: <inputFile> <outputFile> <separator>")
-    #obj.convert()
-    #obj.printStats()
+    if len(sys.argv) != 4:
+        print("Usage: python -m PAMI.extras.convert.Parquet2CSV inputFile outputFile sep")
+        sys.exit(1)
+    obj = Parquet2CSV(sys.argv[1], sys.argv[2], sys.argv[3])
+    obj.convert()
+    obj.printStats()

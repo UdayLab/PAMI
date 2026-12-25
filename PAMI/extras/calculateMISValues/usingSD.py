@@ -20,6 +20,7 @@ Copyright (C)  2021 Rage Uday Kiran
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 import sys as _sys
+import math as _math
 import pandas as _pd
 import validators as _validators
 import statistics as _statistics
@@ -36,8 +37,7 @@ class usingSD:
     ----------
     iFile : str or pandas.DataFrame
         Input transactional database: a data frame with a column ``Transactions`` whose cells are lists of items, or
-        the name or URL of a text file in which every line is a transaction whose items are separated by ``sep``. In the
-        current version a local file raises AttributeError (see the bug list), so use a data frame or a URL.
+        the name or URL of a text file in which every line is a transaction whose items are separated by ``sep``.
     threshold : int or float
         Threshold, in number of transactions, below which an item receives the smallest item support.
     sep : str
@@ -56,7 +56,7 @@ class usingSD:
     .. math:: MIS(i) = \begin{cases} sup(i) - \sigma & \text{if } sup(i) - \sigma \geq threshold, \\
               sup_{min} & \text{otherwise.} \end{cases}
 
-    The results are stored in a dictionary that is a class attribute, so it is shared by all instances of the class in a process: a second instance starts with, and adds to, the items of the first.
+    Every instance keeps its own results, which :meth:`calculateMIS` recomputes on every call.
 
     Examples
     --------
@@ -73,6 +73,12 @@ class usingSD:
     1    milk  2.292175
     2  butter  1.000000
     3     jam  1.000000
+    >>> mis.save("MIS.txt")
+    >>> print(open("MIS.txt").read(), end="")
+    bread	4
+    milk	3
+    butter	1
+    jam	1
 
     From a terminal:
 
@@ -85,7 +91,6 @@ class usingSD:
     _sd: int = int()
     _sep: str = str()
     _threshold: int = int()
-    _finalPatterns: dict = {}
 
 
     def __init__(self, iFile: str, threshold: int, sep: str):
@@ -93,6 +98,8 @@ class usingSD:
         self._threshold = threshold
         self._sep = sep
         self._oFile = str
+        self._lno = 0
+        self._finalPatterns = {}
 
     def _creatingItemSets(self) -> None:
         """
@@ -154,6 +161,7 @@ class usingSD:
         -------
         None
         """
+        self._finalPatterns = {}
         self._creatingItemSets()
         mini, frequentItems = self._creatingFrequentItems()
         for x, y in frequentItems.items():
@@ -181,7 +189,10 @@ class usingSD:
     def save(self, outFile: str) -> None:
         """Write the MIS values, one ``item<TAB>MIS`` line per item.
 
-        Every line ends with a space. The file is not closed explicitly, so it is complete only when the object is deleted or the program ends.
+        The MIS values are rounded up to whole numbers of transactions, since a support (a count) reaches
+        :math:`MIS(i)` exactly when it reaches :math:`\lceil MIS(i) \rceil`, and the miners of
+        ``PAMI.multipleMinimumSupportBasedFrequentPattern`` read a value with a decimal point as a proportion of
+        the database size.
 
         Parameters
         ----------
@@ -193,12 +204,14 @@ class usingSD:
         None
         """
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            patternsAndSupport = x + "\t" + str(y)
-            writer.write("%s \n" % patternsAndSupport)
+        with open(self._oFile, 'w') as writer:
+            for x, y in self._finalPatterns.items():
+                writer.write("%s\t%d\n" % (x, _math.ceil(y)))
 
 if __name__ == '__main__':
-    cd = usingSD(_sys.argv[1],int(_sys.argv[2]),_sys.argv[3])
+    if len(_sys.argv) != 5:
+        print("Usage: python -m PAMI.extras.calculateMISValues.usingSD inputFile threshold sep outputFile")
+        _sys.exit(1)
+    cd = usingSD(_sys.argv[1], float(_sys.argv[2]), _sys.argv[3])
     cd.calculateMIS()
     cd.save(_sys.argv[4])

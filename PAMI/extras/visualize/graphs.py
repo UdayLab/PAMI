@@ -29,8 +29,8 @@ class graphDatabase:
     -----
     A graph database in the traditional (gSpan) text format: a graph starts with the line ``t # <graph id>``,
     followed by one line ``v <vertex id> <vertex label>`` per vertex and one line
-    ``e <vertex id> <vertex id> <edge label>`` per edge; the fields are separated by single spaces. Any other line, e.g. a support line written by a miner, is ignored. The file must
-    contain at least one graph.
+    ``e <vertex id> <vertex id> <edge label>`` per edge; the fields are separated by single spaces. Any other line, e.g. a support line written by a miner, is ignored. A file
+    without any graph makes :meth:`plot` and :meth:`savefig` raise ``ValueError``.
 
     Examples
     --------
@@ -44,17 +44,13 @@ class graphDatabase:
     def __init__(self, iFile) ->  None:
         self.iFile = iFile
 
-    def plot(self, *, interactive=False):
-        """Draw all graphs of the file and show them.
+    def _readGraphs(self) -> list:
+        """Return the graphs of the file as (graph, vertex labels, edge labels) tuples.
 
-        Parameters
-        ----------
-        interactive : bool, default=False
-            If True, show every graph as an interactive plotly figure (vertex positions from a spring layout with seed 42); otherwise draw a grid of matplotlib subplots.
-
-        Returns
-        -------
-        None
+        Raises
+        ------
+        ValueError
+            If the file contains no graph.
         """
         with open(self.iFile, 'r') as file:
             lines = file.readlines()
@@ -82,6 +78,23 @@ class graphDatabase:
 
         if current_graph is not None:
             graphs.append((current_graph, vertex_labels, edge_labels))
+        if not graphs:
+            raise ValueError("the file " + str(self.iFile) + " contains no graph")
+        return graphs
+
+    def plot(self, *, interactive=False):
+        """Draw all graphs of the file and show them.
+
+        Parameters
+        ----------
+        interactive : bool, default=False
+            If True, show every graph as an interactive plotly figure (vertex positions from a spring layout with seed 42); otherwise draw a grid of matplotlib subplots.
+
+        Returns
+        -------
+        None
+        """
+        graphs = self._readGraphs()
 
         if interactive:
             import plotly.graph_objects as go
@@ -141,32 +154,7 @@ class graphDatabase:
         -------
         None
         """
-        with open(self.iFile, 'r') as file:
-            lines = file.readlines()
-
-        current_graph = None
-        graphs = []
-        vertex_labels = {}
-        edge_labels = {}
-
-        for line in lines:
-            if line.startswith('t #'):
-                if current_graph is not None:
-                    graphs.append((current_graph, vertex_labels, edge_labels))
-                current_graph = nx.Graph()
-                vertex_labels = {}
-                edge_labels = {}
-            elif line.startswith('v'):
-                _, vertex_id, label = line.split()
-                current_graph.add_node(int(vertex_id))
-                vertex_labels[int(vertex_id)] = label
-            elif line.startswith('e'):
-                _, source, target, label = line.split()
-                current_graph.add_edge(int(source), int(target))
-                edge_labels[(int(source), int(target))] = label
-
-        if current_graph is not None:
-            graphs.append((current_graph, vertex_labels, edge_labels))
+        graphs = self._readGraphs()
 
         n_rows = int(len(graphs) ** 0.5)
         n_cols = (len(graphs) // n_rows) + (len(graphs) % n_rows > 0)

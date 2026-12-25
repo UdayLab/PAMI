@@ -24,6 +24,7 @@ from statistics import stdev
 import sys
 import pandas as pd
 import plotly.express as px
+from deprecated import deprecated
 
 class convertMultipleTSIntoFuzzy:
     r"""Conversion of a multiple time series database into a fuzzy multiple time series database.
@@ -55,23 +56,21 @@ class convertMultipleTSIntoFuzzy:
     :math:`(u_j - q)/(u_j - l_j)` and the other label :math:`(q - l_j)/(u_j - l_j)`. Every output line is
     ``t<TAB>...:item.Label<TAB>...:membership<TAB>...``, with one time point and one rounded membership per fuzzy item.
 
-    In the current version the module cannot be imported, because it uses the decorator ``deprecated`` without
-    importing it (see the bug list).
-
     Examples
     --------
-    .. code-block:: python
+    >>> from PAMI.extras.convertMultiTSIntoFuzzy import convertMultipleTSIntoFuzzy
+    >>> _ = open("tsRegions.txt", "w").write("0 2 low low\n2 6 low Middle\n6 100 middle middle\n")
+    >>> _ = open("multipleTimeSeries.txt", "w").write("1\t2\t3:a\tb\ta:1\t3\t7\n")
+    >>> converter = convertMultipleTSIntoFuzzy("multipleTimeSeries.txt", "tsRegions.txt")
+    >>> converter.save("fuzzyMultipleTimeSeries.txt")
+    >>> print(open("fuzzyMultipleTimeSeries.txt").read(), end="")
+    1	2	2	3:a.Low	b.Low	b.Middle	a.Middle:1	0.75	0.25	1
 
-       from PAMI.extras.convertMultiTSIntoFuzzy import convertMultipleTSIntoFuzzy
-
-       converter = convertMultipleTSIntoFuzzy("multipleTimeSeries.txt", "regions.txt")
-       converter.save("fuzzyMultipleTimeSeries.txt")
-
-    From a terminal (the ``__main__`` block only creates the object):
+    From a terminal, the program writes the fuzzy database ``oFile``:
 
     .. code-block:: console
 
-       $ python -m PAMI.extras.convertMultiTSIntoFuzzy iFile FuzFile
+       $ python -m PAMI.extras.convertMultiTSIntoFuzzy iFile FuzFile oFile
     """
 
 
@@ -87,14 +86,16 @@ class convertMultipleTSIntoFuzzy:
         self._finalPatterns = {}
 
     def _fuzzyMembershipFunc(self) -> None:
-    
+        self._RegionsCal, self._RegionsLabel, self._LabelKey = [], [], {}
         try:
             with open(self._FuzFile, 'r', encoding='utf-8') as f:
                 count = 0
                 for line in f:
                     line = line.strip()
                     line = line.split("\n")[0]
-                    parts = line.split(" ")
+                    if not line:
+                        continue
+                    parts = line.split()
                     lowerBound = parts[0].strip()
                     upperBound = parts[1].strip()
                     lb_Label = parts[2].strip()
@@ -120,6 +121,8 @@ class convertMultipleTSIntoFuzzy:
                 for line in f:
                     line = line.strip()
                     line = line.split("\n")[0]
+                    if not line:
+                        continue
                     parts = line.split(":")
                     parts[0] = parts[0].strip()
                     parts[1] = parts[1].strip()
@@ -159,7 +162,7 @@ class convertMultipleTSIntoFuzzy:
     def save(self, outputFile: str) -> None:
         """Read the input files and write the fuzzy multiple time series database.
 
-        The method calls :meth:`mine` first. The file is not closed explicitly.
+        The method calls :meth:`mine` first.
 
         Parameters
         ----------
@@ -171,7 +174,10 @@ class convertMultipleTSIntoFuzzy:
         None
         """
         self.mine()
-        writer = open(outputFile, 'w+')
+        with open(outputFile, 'w') as writer:
+            self._write(writer)
+
+    def _write(self, writer) -> None:
         for line in range(len(self._transactionsDB)):
             item_list = self._transactionsDB[line]
             fuzzyValues_list = self._fuzzyValuesDB[line]
@@ -187,12 +193,12 @@ class convertMultipleTSIntoFuzzy:
                 # else:
                 #     self._Regions(float(fuzzy_ref))
                 self._fuzzyRegionReferenceMap[fuzzy_ref] = self.list
-                values = [self.list.index(i) for i in self.list if i!=0]
+                values = [k for k, value in enumerate(self.list) if value != 0]
                 for k in values:
                     s1 = s1 + times[i] + '\t'
                     s = s +  item + '.' + self._LabelKeyOne[k]  + '\t'
                     ss = ss + str(round(self.list[k], 2))+ '\t'
-            s2 = s1 + ':' + s + ':' + ss
+            s2 = s1.rstrip('\t') + ':' + s.rstrip('\t') + ':' + ss.rstrip('\t')
             # print(s2)
             # break
             writer.write("%s\n" %s2)
@@ -226,7 +232,10 @@ class convertMultipleTSIntoFuzzy:
         self._finalPatterns = {}
         
 if __name__ == "__main__":
-    convertMultipleTSIntoFuzzy(sys.argv[1], sys.argv[2])
+    if len(sys.argv) != 4:
+        print("Usage: python -m PAMI.extras.convertMultiTSIntoFuzzy iFile FuzFile oFile")
+        sys.exit(1)
+    convertMultipleTSIntoFuzzy(sys.argv[1], sys.argv[2]).save(sys.argv[3])
 
 
 

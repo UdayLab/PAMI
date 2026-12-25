@@ -89,6 +89,12 @@ class plotLineGraphFromDictionary:
 
     >>> graph = plotLineGraphFromDictionary({"bread": 5, "milk": 4}, interactive=True)
     >>> graph.save("frequencies.html")
+
+    The item names stay in the hover text when a threshold is shown as well:
+
+    >>> graph = plotLineGraphFromDictionary({"bread": 5, "milk": 4}, interactive=True, minSup=4)
+    >>> list(graph.figure.data[0].text)
+    ['bread', 'milk']
     """
 
     def __init__(self, data: dict, end: int = 100, start: int = 0, title: str = '', xlabel: str = '',
@@ -118,13 +124,13 @@ class plotLineGraphFromDictionary:
 
             hover = (xlabel or 'x') + ': %{x}<br>' + (ylabel or 'y') + ': %{y}'
             labels = None
+            if not numericKeys:
+                labels = [str(k) for k, _ in items[first:last]]
+                hover = 'Item: %{text}<br>' + hover
             if patternCount is not None:
                 hover = 'Pattern count: %{meta[1]}<br>' + hover
             if minSup is not None:
                 hover = 'minSup = %{meta[0]}<br>' + hover
-            elif not numericKeys:
-                labels = [str(k) for k, _ in items[first:last]]
-                hover = 'Item: %{text}<br>' + hover
             self.figure = go.Figure(go.Scatter(
                 x=self.x, y=self.y, text=labels, meta=[minSup, patternCount], mode='lines+markers',
                 marker_size=4, hovertemplate=hover + '<extra></extra>'))

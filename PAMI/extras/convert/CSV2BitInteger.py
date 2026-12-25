@@ -46,8 +46,8 @@ class csvToBitInteger:
     -----
     The items are renamed to the integers 0, 1, 2, ... in the order of their first occurrence; the rows of the Parquet
     file are labelled by these integers (index ``index``), in increasing order of the number of occurrences of the item,
-    and its columns are the strings ``'0'``, ``'1'``, ... (the timestamps). The mapping from items to integers is not
-    saved.
+    and its columns are the strings ``'0'``, ``'1'``, ... (the timestamps). The mapping from items to integers is
+    returned.
 
     Examples
     --------
@@ -55,6 +55,7 @@ class csvToBitInteger:
     >>> from PAMI.extras.convert.CSV2BitInteger import csvToBitInteger
     >>> _ = open("temporal.txt", "w").write("1\ta\tb\n2\tb\n4\ta\tc\n")
     >>> csvToBitInteger("temporal.txt").csvToBitInteger("temporal.txt", "bits.parquet", "\t")
+    {'a': 0, 'b': 1, 'c': 2}
     >>> pd.read_parquet("bits.parquet")
            0  1  2  3  4
     index
@@ -138,4 +139,5 @@ class csvToBitInteger:
 
         # print("Writing to parquet...")
         df.to_parquet(output)
+        return rename
 

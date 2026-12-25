@@ -46,17 +46,17 @@ import argparse
 import os
 
 class Fasta2CSV:
-    r"""Conversion of a FASTA file into a one-sequence CSV file.
+    r"""Conversion of a FASTA file into a CSV file of sequences.
 
     A FASTA file stores a biological sequence as a header line, which starts with ``>``, followed by lines of nucleotide
-    or amino-acid symbols. The class joins the symbol lines into one string and writes it as a CSV file with the single
-    column ``seq``, which the sequence miners of PAMI can read.
+    or amino-acid symbols. The class joins the symbol lines of every record into one string and writes the records as
+    the rows of a CSV file with the single column ``seq``, which the sequence miners of PAMI can read.
 
     Parameters
     ----------
     inputFile : str
-        Name of the input FASTA file. Only its first line is skipped as a header, so the file should hold one record;
-        the header lines of further records are joined into the sequence.
+        Name of the input FASTA file, which may hold several records; every line starting with ``>`` begins a new
+        record.
     outputFile : str
         Name of the output CSV file.
 
@@ -73,6 +73,12 @@ class Fasta2CSV:
     >>> print(open("sequence.csv").read(), end="")
     seq
     ACGTGGA
+    >>> _ = open("records.fasta", "w").write(">r1\nAC\nGT\n>r2\nTTG\n")
+    >>> Fasta2CSV("records.fasta", "records.csv").convert()
+    >>> print(open("records.csv").read(), end="")
+    seq
+    ACGT
+    TTG
 
     From a terminal:
 
@@ -102,23 +108,26 @@ class Fasta2CSV:
         Parameters
         ----------
         filename : str
-            Name of the FASTA file; its first line is skipped.
+            Name of the FASTA file; every line starting with ``>`` is a header that begins a new record.
 
         Returns
         -------
         pandas.DataFrame
-            One row and the column ``seq``, holding the concatenation of the remaining lines without white space at their ends.
+            One row per record and the column ``seq``, holding the concatenation of the symbol lines of the record
+            without white space at their ends.
         """
         self.start_time = time.time()
+        sequences = []
         with open(filename, "r") as f:
-            st = ""
-            ind = 0
             for line in f:
-                if ind != 0:
-                    line = line.strip()
-                    st += line
-                ind += 1
-        df = pd.DataFrame([st], columns=["seq"])
+                line = line.strip()
+                if line.startswith(">"):
+                    sequences.append("")
+                elif line:
+                    if not sequences:
+                        sequences.append("")
+                    sequences[-1] += line
+        df = pd.DataFrame(sequences, columns=["seq"])
 
         self.end_time = time.time()
         return df

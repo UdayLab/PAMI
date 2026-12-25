@@ -40,11 +40,12 @@ class MultipleTimeSeriesFuzzyDatabaseStats:
 
     Parameters
     ----------
-    inputFile : str
-        Name of the input text file. Every line has three parts separated by colons,
+    inputFile : str or pandas.DataFrame
+        Name or URL of the input text file, or a data frame. Every line of a file has three parts separated by colons,
         ``ts1<sep>ts2<sep>...:term1<sep>term2<sep>...:v1<sep>v2<sep>...``, the time stamps, the fuzzy terms and their
-        membership values (floats), in the same order. Only a local file is read completely; for a URL or a data frame
-        the membership values are not read, so that the statistics fail.
+        membership values (floats), in the same order; empty lines are skipped. A data frame must have the columns
+        ``Transactions``, whose cells are lists of items, and ``fuzzyValues``, whose cells are the lists of their
+        membership values; for other data frames :meth:`run` raises ``ValueError``.
     sep : str, default='\t'
         Separator of the values inside each part of a line.
 
@@ -71,8 +72,8 @@ class MultipleTimeSeriesFuzzyDatabaseStats:
 
     .. math:: sparsity(D) = 1 - \frac{\sum_{k=1}^{n} |t_k|}{n \cdot |I|}.
 
-    :meth:`getStandardDeviationTransactionLength` returns the population standard deviation of the transaction lengths,
-    whereas :meth:`getVarianceTransactionLength` returns the sample variance (divisor :math:`n-1`).
+    :meth:`getStandardDeviationTransactionLength` and :meth:`getVarianceTransactionLength` return the population
+    standard deviation and the population variance (divisor :math:`n`) of the transaction lengths.
 
     Examples
     --------
@@ -90,7 +91,7 @@ class MultipleTimeSeriesFuzzyDatabaseStats:
     Average Transaction Size : 2.5
     Maximum Transaction Size : 3
     Standard Deviation Transaction Size : 0.5
-    Variance in Transaction Sizes : 0.5
+    Variance in Transaction Sizes : 0.25
     Sparsity : 0.5
     >>> stats.getSortedListOfItemFrequencies()
     {'(2,a.H)': 1.0, '(1,b.H)': 0.8, '(2,c.M)': 0.6, '(1,a.L)': 0.5, '(2,b.L)': 0.4}
@@ -131,51 +132,38 @@ class MultipleTimeSeriesFuzzyDatabaseStats:
         self._transactions, self._fuzzyValues, self._Database, self._ts = [], [], [], []
         numberOfTransaction = 0
         if isinstance(self.inputFile, pd.DataFrame):
-            if self.inputFile.empty:
-                print("its empty..")
             i = self.inputFile.columns.values.tolist()
-            if 'tid' in i and 'Transactions' in i:
-                self.database = self.inputFile.set_index('tid').T.to_dict(orient='records')[0]
-            if 'tid' in i and 'Patterns' in i:
-                self.database = self.inputFile.set_index('tid').T.to_dict(orient='records')[0]
+            if 'Transactions' not in i or 'fuzzyValues' not in i:
+                raise ValueError("the data frame needs the columns 'Transactions' and 'fuzzyValues'; found " + str(i))
+            for items, quantities in zip(self.inputFile['Transactions'], self.inputFile['fuzzyValues']):
+                numberOfTransaction += 1
+                self._transactions.append(list(items))
+                self._fuzzyValues.append([float(x) for x in quantities])
+                self.database[numberOfTransaction] = list(items)
         if isinstance(self.inputFile, str):
             if validators.url(self.inputFile):
-                data = urlopen(self.inputFile)
-                for line in data:
-                    numberOfTransaction += 1
-                    line.strip()
-                    line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self.sep)]
-                    temp = [x for x in temp if x]
-                    self.database[numberOfTransaction] = temp
+                lines = [line.decode("utf-8") for line in urlopen(self.inputFile)]
             else:
                 try:
                     with open(self.inputFile, 'r', encoding='utf-8') as f:
-                        for line in f:
-                            line = line.strip()
-                            parts = line.split(":")
-                            numberOfTransaction += 1
-                            parts[0] = parts[0].strip()
-                            parts[1] = parts[1].strip()
-                            parts[2] = parts[2].strip()
-                            times = parts[0].split(self.sep)
-                            items = parts[1].split(self.sep)
-                            quantities = parts[2].split(self.sep)
-                            #print(times, items, quantities)
-                            _time = [x for x in times if x]
-                            items = [x for x in items if x]
-                            quantities = [float(x) for x in quantities if x]
-                            tempList = []
-                            for k in range(len(_time)):
-                                ite = "(" + _time[k] + "," + items[k] + ")"
-                                tempList.append(ite)
-                            self._ts.append([x for x in times])
-                            self._transactions.append([x for x in tempList])
-                            self._fuzzyValues.append([x for x in quantities])
-                            self.database[numberOfTransaction] = tempList
+                        lines = f.readlines()
                 except IOError:
                     print("File Not Found")
                     quit()
+            for line in lines:
+                line = line.strip()
+                if not line:
+                    continue
+                parts = [part.strip() for part in line.split(":")]
+                numberOfTransaction += 1
+                _time = [x for x in parts[0].split(self.sep) if x]
+                items = [x for x in parts[1].split(self.sep) if x]
+                quantities = [float(x) for x in parts[2].split(self.sep) if x]
+                tempList = ["(" + _time[k] + "," + items[k] + ")" for k in range(len(_time))]
+                self._ts.append(_time)
+                self._transactions.append(tempList)
+                self._fuzzyValues.append(quantities)
+                self.database[numberOfTransaction] = tempList
         self.lengthList = [len(s) for s in self._transactions]
 
     def getDatabaseSize(self) -> int:
@@ -245,9 +233,9 @@ class MultipleTimeSeriesFuzzyDatabaseStats:
         Returns
         -------
         float
-            Sample variance (divisor :math:`n-1`) of the transaction lengths.
+            Population variance (divisor :math:`n`) of the transaction lengths.
         """
-        return statistics.variance(self.lengthList)
+        return statistics.pvariance(self.lengthList)
 
     def getNumberOfItems(self) -> int:
         """Return the number of distinct items.

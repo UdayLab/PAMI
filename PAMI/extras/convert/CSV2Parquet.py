@@ -62,7 +62,7 @@ class CSV2Parquet:
     0  a  b  c
     1  b  c
 
-    From a terminal (the ``__main__`` block only creates the object; it does not call :meth:`convert`):
+    From a terminal, the program converts ``inputFile`` and prints the runtime and memory:
 
     .. code-block:: console
 
@@ -152,12 +152,9 @@ class CSV2Parquet:
 
 
 if __name__ == '__main__':
-    #file = "Transactional_T10I4D100K.csv"
-    #sep = "\t"
-    #outputFile = "output.parquet"
-    if len(sys.argv) == 4:
-        obj = CSV2Parquet(sys.argv[1], sys.argv[2], sys.argv[3])
-    else:
-        raise ValueError("Invalid number of arguments. Args: <inputFile> <outputFile> <separator>")
-    #obj.convert()
-    #obj.printStats()
+    if len(sys.argv) != 4:
+        print("Usage: python -m PAMI.extras.convert.CSV2Parquet inputFile outputFile sep")
+        sys.exit(1)
+    obj = CSV2Parquet(sys.argv[1], sys.argv[2], sys.argv[3])
+    obj.convert()
+    obj.printStats()

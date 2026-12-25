@@ -27,6 +27,8 @@ Copyright (C)  2021 Rage Uday Kiran
 import plotly.express as px
 import pandas as pd
 import sys
+from PAMI.extras.neighbours._points import parsePoint as _parsePoint
+from PAMI.extras.graph.visualizePatterns import _topLinesBySupport
 
 
 class visualizeFuzzyPatterns:
@@ -42,7 +44,7 @@ class visualizeFuzzyPatterns:
         Name of a pattern file: every line is ``<items>:<support>``, where the items are separated by tabs and every
         item is a point that contains a point ``Point(<longitude> <latitude>)`` (see Notes).
     topk : int
-        Number of patterns shown: the ``topk`` lines of the file with the most characters (not the highest supports).
+        Number of patterns shown: the ``topk`` patterns of the file with the highest supports.
 
     See Also
     --------
@@ -50,13 +52,20 @@ class visualizeFuzzyPatterns:
 
     Notes
     -----
-    The coordinates are taken from the fixed character positions 8 to 28 of every item, after the characters ``P``, ``o``, ``i``, ``n``, ``t``, ``(`` and ``)`` have been stripped from both ends of the item, so the items must have the fixed layout of the fuzzy spatial miners' output. The figure is shown with ``plotly.graph_objects.Figure.show``, i.e. in a notebook or a browser, and the
+    The coordinates of an item are its first two numbers, e.g. ``139.7`` and ``35.6`` of the fuzzy item
+    ``Point(139.7 35.6).L``; an item without two numbers is not drawn. The figure is shown with ``plotly.graph_objects.Figure.show``, i.e. in a notebook or a browser, and the
     numbers and items of the shown patterns are printed.
 
     Examples
     --------
     >>> from PAMI.extras.graph.visualizeFuzzyPatterns import visualizeFuzzyPatterns
     >>> visualizeFuzzyPatterns("spatialPatterns.txt", 10).visualize(width=1000, height=900)  # doctest: +SKIP
+
+    From a terminal:
+
+    .. code-block:: console
+
+       $ python -m PAMI.extras.graph.visualizeFuzzyPatterns patternFile topk
     """
 
     def __init__(self, file: str, topk: int) -> None:
@@ -88,12 +97,9 @@ class visualizeFuzzyPatterns:
         color = []
         R = G = B = 0
 
-        lines = {}
         with open(self.file, "r") as f:
-            for line in f:
-                lines[line] = len(line)
-
-        lines = list(dict(sorted(lines.items(), key=lambda x: x[1])[-self.topk:]).keys())
+            lines = [line for line in f if line.strip()]
+        lines = _topLinesBySupport(lines, int(self.topk))
 
         start = 0
 
@@ -123,25 +129,30 @@ class visualizeFuzzyPatterns:
             print(str(start) + "\t" + line[0])
             points = line[0].split("\t")
             points = [x for x in points if x != ""]
-            points = [x.strip("Point())") for x in points]
             for i in range(len(points)):
-                rrr = points[i][8:29]
-                temp = rrr.split()
-                temp = [i.strip("()") for i in temp]
-                lat.append(float(temp[0]))
-                long.append(float(temp[1]))
+                xy = _parsePoint(points[i])
+                if xy is None:
+                    continue
+                long.append(xy[0])
+                lat.append(xy[1])
                 name.append(freq)
                 color.append("#" + RHex + GHex + BHex)
         df = pd.DataFrame({"lon": long, "lat": lat, "freq": name, "col": color})
 
-        fig = px.scatter_mapbox(df, lat="lon", lon="lat", hover_name="freq", color="col", zoom=zoom, width=width,
-                                height=height)
-        fig.update_layout(mapbox_style="open-street-map")
+        if hasattr(px, "scatter_map"):  # plotly >= 5.24; scatter_mapbox was removed in plotly 6
+            fig = px.scatter_map(df, lat="lat", lon="lon", hover_name="freq", color="col", zoom=zoom, width=width,
+                                 height=height, map_style="open-street-map")
+        else:
+            fig = px.scatter_mapbox(df, lat="lat", lon="lon", hover_name="freq", color="col", zoom=zoom, width=width,
+                                    height=height)
+            fig.update_layout(mapbox_style="open-street-map")
         fig.update_traces({'marker': {'size': markerSize}})
         fig.show()
 
 
 if __name__ == "__main__":
-    #_ap = str()
-    _ap = visualizeFuzzyPatterns('soramame_frequentPatterns.txt', 10)
+    if len(sys.argv) != 3:
+        print("Usage: python -m PAMI.extras.graph.visualizeFuzzyPatterns patternFile topk")
+        sys.exit(1)
+    _ap = visualizeFuzzyPatterns(sys.argv[1], int(sys.argv[2]))
     _ap.visualize()

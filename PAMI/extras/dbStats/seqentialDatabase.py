@@ -11,7 +11,33 @@ import pandas as pd
 import validators
 import numpy as np
 from urllib.request import urlopen
+from PAMI.extras.dbStats._frequencyRanges import frequencyRanges as _frequencyRanges
 import PAMI.extras.graph.plotLineGraphFromDictionary as plt
+
+
+def _splitSequence(tokens, seqSep='-1'):
+    """Return the items of a sequence and its number of non-empty itemsets.
+
+    Empty tokens are ignored, a token equal to ``seqSep`` ends an itemset and the SPMF end-of-sequence marker ``-2``
+    ends the sequence.
+    """
+    items, itemsets, current = [], 0, 0
+    for token in tokens:
+        token = str(token).strip()
+        if not token:
+            continue
+        if token == '-2':
+            break
+        if token == seqSep:
+            if current:
+                itemsets += 1
+            current = 0
+        else:
+            items.append(token)
+            current += 1
+    if current:
+        itemsets += 1
+    return items, itemsets
 
 
 class sequentialDatabase:
@@ -40,7 +66,7 @@ class sequentialDatabase:
     lengthList : list of int
         The number of item occurrences of every sequence.
     NumOfSeqList : list of int
-        The number of ``-1`` tokens, i.e. of complete itemsets, of every sequence.
+        The number of non-empty itemsets of every sequence.
 
     See Also
     --------
@@ -54,12 +80,12 @@ class sequentialDatabase:
     input the itemsets are separated by the itemset separator. For every sequence the class records
 
     * its length :math:`|s|`, the number of item occurrences in it, used by the ``...TransactionLength`` methods, and
-    * its number of itemsets :math:`m`, used by the ``...SequenceLength`` methods, which is the number of ``-1`` tokens
-      of the line.
+    * its number of non-empty itemsets :math:`m`, used by the ``...SequenceLength`` methods, which equals the number of
+      ``-1`` tokens of a line in the SPMF format.
 
     :meth:`getTotalNumberOfISeq` is the sum of :math:`m` over all sequences and :meth:`getAverageItemsInSequenceLength`
     is the number of item occurrences divided by it, i.e. the average size of an itemset. The standard deviations are
-    population values and the variances sample values (divisor :math:`n-1`). The sparsity is :math:`1 - \sum_s |s| / (n
+    population values (divisor :math:`n`), and so are the variances. The sparsity is :math:`1 - \sum_s |s| / (n
     \cdot |I|)` for :math:`n` sequences over the items :math:`I`, an item counted once per occurrence.
 
     Examples
@@ -73,25 +99,25 @@ class sequentialDatabase:
     >>> stats.printStats()
     Database size (total no of transactions) : 3
     Number of items : 4
-    Number of sequence : 6
+    Total number of itemsets : 6
     Average items in sequence : 1.3333333333333333
     Minimum number of events in sequence : 1
     Average number of events in sequence : 2.0
     Maximum number of events in sequence: 3
-    Variance in sequence Sizes : 1
+    Variance in sequence Sizes : 0.6666666666666666
     Minimum Transaction Size : 1
     Average Transaction Size : 2.6666666666666665
     Maximum Transaction Size : 4
     Standard Deviation Transaction Size : 1.247219128924647
-    Variance in Transaction Sizes : 2.3333333333333335
+    Variance in Transaction Sizes : 1.5555555555555556
     Sparsity : 0.3333333333333333
 
-    From a terminal, the program prints and plots the statistics of the file ``retail.txt`` (separated by spaces) of the
-    current directory; it takes no arguments:
+    From a terminal, the program prints and plots the statistics of ``inputFile``, whose tokens are separated by ``sep``
+    (default: a tab):
 
     .. code-block:: console
 
-       $ python -m PAMI.extras.dbStats.seqentialDatabase
+       $ python -m PAMI.extras.dbStats.seqentialDatabase inputFile [sep]
     """
 
     def __init__(self, inputFile, sep='\t'):
@@ -122,62 +148,31 @@ class sequentialDatabase:
         # self.creatingItemSets()
         numberOfTransaction = 0
         if isinstance(self.inputFile, pd.DataFrame):
-            if self.inputFile.empty:
-                print("its empty..")
             i = self.inputFile.columns.values.tolist()
-            if 'tid' in i and 'Transactions' in i:
-                self.database = self.inputFile.set_index('tid').T.to_dict(orient='records')[0]
-            if 'tid' in i and 'Patterns' in i:
-                self.database = self.inputFile.set_index('tid').T.to_dict(orient='records')[0]
-            for _data in self.database.keys():
-                numberOfTransaction=numberOfTransaction+1
-                seqlist = []
-                NumOfSeq = 0
-                for i in self.database[_data]:
-                    if i == "-1":
-                        NumOfSeq = NumOfSeq + 1
-                    elif i != "-2":
-                        seqlist.append(i)
+            if 'tid' not in i or ('Transactions' not in i and 'Patterns' not in i):
+                raise ValueError("the data frame needs the columns 'tid' and 'Transactions' (or 'Patterns'); "
+                                 "found " + str(i))
+            column = 'Transactions' if 'Transactions' in i else 'Patterns'
+            for tid, tokens in zip(self.inputFile['tid'], self.inputFile[column]):
+                seqlist, NumOfSeq = _splitSequence(tokens, '-1')
                 self.NumOfSeqList.append(NumOfSeq)
-                self.database[numberOfTransaction] = seqlist
-
-
+                self.database[tid] = seqlist
         if isinstance(self.inputFile, str):
             if validators.url(self.inputFile):
-                _data = urlopen(self.inputFile)
-                for line in _data:
-                    numberOfTransaction += 1
-                    line.strip()
-                    line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self.sep)]
-                    seqlist = []
-                    NumOfSeq = 0
-                    for i in temp:
-                        if i == "-1":
-                            NumOfSeq = NumOfSeq + 1
-                        elif i != "-2":
-                            seqlist.append(i)
-                    self.NumOfSeqList.append(NumOfSeq)
-                    self.database[numberOfTransaction] = seqlist
+                lines = (line.decode("utf-8") for line in urlopen(self.inputFile))
             else:
                 try:
                     with open(self.inputFile, 'r', encoding='utf-8') as f:
-                        for line in f:
-                            numberOfTransaction += 1
-                            line.strip()
-                            temp = [i.rstrip() for i in line.split(self.sep)]
-                            seqlist=[]
-                            NumOfSeq=0
-                            for i in temp:
-                                if i=="-1":
-                                    NumOfSeq=NumOfSeq+1
-                                elif i!="-2":
-                                    seqlist.append(i)
-                            self.NumOfSeqList.append(NumOfSeq)
-                            self.database[numberOfTransaction] = seqlist
+                        lines = f.readlines()
                 except IOError:
                     print("File Not Found")
                     quit()
+            for line in lines:
+                numberOfTransaction += 1
+                seqlist, NumOfSeq = _splitSequence(line.split(self.sep), '-1')
+                if seqlist:
+                    self.NumOfSeqList.append(NumOfSeq)
+                    self.database[numberOfTransaction] = seqlist
         self.lengthList = [len(s) for s in self.database.values()]
 
     def getDatabaseSize(self):
@@ -309,9 +304,9 @@ class sequentialDatabase:
         Returns
         -------
         float
-            Sample variance (divisor :math:`n-1`) of the sequence lengths.
+            Population variance (divisor :math:`n`) of the sequence lengths.
         """
-        return statistics.variance(self.lengthList)
+        return statistics.pvariance(self.lengthList)
 
     def getVarianceSequenceLength(self):
         """Return the variance of the number of itemsets of a sequence.
@@ -319,9 +314,9 @@ class sequentialDatabase:
         Returns
         -------
         float
-            Sample variance (divisor :math:`n-1`) of the numbers of itemsets.
+            Population variance (divisor :math:`n`) of the numbers of itemsets.
         """
-        return statistics.variance(self.NumOfSeqList)
+        return statistics.pvariance(self.NumOfSeqList)
 
     def getNumberOfItems(self):
         """Return the number of distinct items.
@@ -406,29 +401,20 @@ class sequentialDatabase:
                 itemFrequencies[item] += 1
         return {k: v for k, v in sorted(itemFrequencies.items(), key=lambda x: x[1], reverse=True)}
 
-    def getFrequenciesInRange(self):
-        r"""Return the number of items in five ranges of item frequency.
+    def getFrequenciesInRange(self, numberOfRanges: int = 6) -> dict:
+        """Return the number of items in equal-width ranges of item frequency.
 
-        The bounds are :math:`b_j = \lfloor j \cdot m / 6 \rfloor`, :math:`j = 1, \ldots, 5`, where :math:`m` is the
-        maximum item frequency; the ranges are the open intervals :math:`(0, b_1)` and :math:`(b_{j-1}, b_j)`, so that a
-        value equal to a bound or greater than :math:`b_5` is not counted.
+        Parameters
+        ----------
+        numberOfRanges : int, default=6
+            Number of ranges into which (0, maximum frequency] is divided.
 
         Returns
         -------
         dict of int to int
-            Maps the number of items in a range to the upper bound :math:`b_j` of the range. Since the number is the
-            key, ranges with the same number of items overwrite one another.
+            Maps the inclusive upper bound of every range to the number of items whose frequency lies in it.
         """
-        fre = self.getSortedListOfItemFrequencies()
-        rangeFrequencies = {}
-        maximum = max([i for i in fre.values()])
-        values = [int(i * maximum / 6) for i in range(1, 6)]
-        va = len({key: val for key, val in fre.items() if 0 < val < values[0]})
-        rangeFrequencies[va] = values[0]
-        for i in range(1, len(values)):
-            va = len({key: val for key, val in fre.items() if values[i] > val > values[i - 1]})
-            rangeFrequencies[va] = values[i]
-        return rangeFrequencies
+        return _frequencyRanges(self.getSortedListOfItemFrequencies().values(), numberOfRanges)
 
     def getSequentialLengthDistribution(self):
         """Return the distribution of the sequence lengths.
@@ -472,7 +458,7 @@ class sequentialDatabase:
         """
         print(f'Database size (total no of transactions) : {self.getDatabaseSize()}')
         print(f'Number of items : {self.getNumberOfItems()}')
-        print(f'Number of sequence : {self.getTotalNumberOfISeq()}')
+        print(f'Total number of itemsets : {self.getTotalNumberOfISeq()}')
         print(f'Average items in sequence : {self.getAverageItemsInSequenceLength()}')
         print(f'Minimum number of events in sequence : {self.getMinimumSequenceLength()}')
         print(f'Average number of events in sequence : {self.getAverageSequenceLength()}')
@@ -500,19 +486,12 @@ class sequentialDatabase:
 
 
 if __name__ == '__main__':
+    import sys
 
-    data = {'tid': [1, 2, 3, 4, 5, 6, 7],
-
-            'Transactions': [['a', 'd', 'e'], ['b', 'a', 'f', 'g', 'h'], ['b', 'a', 'd', 'f'], ['b', 'a', 'c'],
-                             ['a', 'd', 'g', 'k'],
-
-                             ['b', 'd', 'g', 'c', 'i'], ['b', 'd', 'g', 'e', 'j']]}
-
-    # data = pd.DataFrame.from_dict('transactional_T10I4D100K.csv')
-    import PAMI.extras.graph.plotLineGraphFromDictionary as plt
-
-    # obj = transactionalDatabaseStats(data)
-    obj = sequentialDatabase('retail.txt', ' ')
+    if len(sys.argv) not in (2, 3):
+        print("Usage: python -m PAMI.extras.dbStats.seqentialDatabase inputFile [sep]")
+        sys.exit(1)
+    obj = sequentialDatabase(sys.argv[1], sys.argv[2] if len(sys.argv) == 3 else '\t')
     obj.run()
     obj.printStats()
     obj.plotGraphs()
