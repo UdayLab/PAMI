@@ -260,7 +260,7 @@ class CorrelatedECLAT(CandidatePatternsMixin, _ab._correlatedPatterns):
             raise Exception("Please enter the file path or file name:")
         self._finalPatterns = {}
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
+        self._minSup = self._convert(self._minSupInput)
 
         # Build the vertical representation: tidset (set of transaction ids) of every item.
         tidsets: Dict[str, set] = {}
@@ -324,7 +324,7 @@ class CorrelatedECLAT(CandidatePatternsMixin, _ab._correlatedPatterns):
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern, each preceded and followed by a space) and ``Support``, ``Confidence``:
+            Columns ``Patterns`` (the items of the pattern, separated by a space) and ``Support``, ``Confidence``:
 
             * ``Support`` (int) -- number of transactions that contain the pattern
             * ``Confidence`` (float) -- all-confidence of the pattern
@@ -335,7 +335,7 @@ class CorrelatedECLAT(CandidatePatternsMixin, _ab._correlatedPatterns):
             pat = " "
             for i in a:
                 pat += str(i) + " "
-            data.append([pat, b[0], b[1]])
+            data.append([pat.strip(), b[0], b[1]])
         dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Confidence'])
         return dataframe
 
@@ -353,13 +353,13 @@ class CorrelatedECLAT(CandidatePatternsMixin, _ab._correlatedPatterns):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            pat = ""
-            for i in x:
-                pat += str(i) + "\t"
-            patternsAndSupport = pat.strip() + ":" + str(y[0]) + ":" + str(y[1])
-            writer.write("%s \n" % patternsAndSupport)
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self._finalPatterns.items():
+                pat = ""
+                for i in x:
+                    pat += str(i) + "\t"
+                patternsAndSupport = pat.strip() + ":" + str(y[0]) + ":" + str(y[1])
+                writer.write("%s \n" % patternsAndSupport)
 
     def getPatterns(self) -> Dict[Tuple[str, ...], List[Union[int, float]]]:
         """Return the correlated patterns found by the last call of :meth:`mine`.
@@ -394,3 +394,5 @@ if __name__ == "__main__":
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.correlatedPattern.basic.CorrelatedECLAT inputFile outputFile minSup minAllConf [sep]")
+        _ab._sys.exit(1)

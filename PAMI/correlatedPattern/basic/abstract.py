@@ -97,6 +97,8 @@ class _correlatedPatterns(_ABC):
         self._iFile = iFile
         self._sep = sep
         self._minSup = minSup
+        # the user's minSup; mine() converts it again at every run, so that a float is not scaled twice
+        self._minSupInput = minSup
         self._minAllConf = minAllConf
         self._finalPatterns = {}
         self._oFile = str()

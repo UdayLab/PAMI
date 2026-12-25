@@ -56,8 +56,8 @@ class FTECLAT(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
         proportion of the number of transactions. A str is read as a float if it contains a decimal point and as an
         int otherwise.
     itemSup : int, float or str
-        Minimum support of an item (itemSup): only the items that occur in at least itemSup transactions are items
-        of a pattern. It is converted like minSup.
+        Minimum item support (itemSup): every item of a pattern must occur in at least itemSup of the transactions
+        that fault-tolerantly contain the pattern. It is converted like minSup.
     minLength : int
         Minimum number of items of a reported pattern (minLength). Shorter patterns are still used to grow longer
         ones but are not reported.
@@ -83,12 +83,13 @@ class FTECLAT(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
     subset of :math:`I`. For a fault tolerance :math:`\delta \geq 0`, a transaction :math:`T` fault-tolerantly contains a
     pattern :math:`X \subseteq I` if :math:`|X \cap T| \geq |X| - \delta`, i.e., if it misses at most :math:`\delta`
     items of :math:`X`. The fault-tolerant support :math:`sup_{\delta}(X)` is the number of transactions that
-    fault-tolerantly contain :math:`X`. Only the items whose (exact) support is at least itemSup are considered, and
-    :math:`X` is a fault-tolerant frequent pattern if :math:`sup_{\delta}(X) \geq minSup` and
-    :math:`|X| \geq minLength`. Removing an item from :math:`X` cannot decrease the fault-tolerant support, which is
-    therefore anti-monotone and prunes the search. In the problem of [1]_, itemSup is also required of every item within
-    the transactions that support :math:`X`; this implementation applies itemSup to the support of the item in the whole
-    database only. A pattern with at most :math:`\delta` items is contained by every transaction.
+    fault-tolerantly contain :math:`X`, and the item support of an item :math:`i \in X` is the number of these
+    transactions that contain :math:`i`. As in [1]_, :math:`X` is a fault-tolerant frequent pattern if
+    :math:`sup_{\delta}(X) \geq minSup`, the item support of every item of :math:`X` is at least itemSup, and
+    :math:`|X| \geq minLength`. Removing an item from :math:`X` cannot remove a transaction that fault-tolerantly
+    contains it, so both the fault-tolerant support and the item supports are anti-monotone and prune the search. A
+    pattern with at most :math:`\delta` items is contained by every transaction, so that the item support of its items
+    is their support in the whole database.
 
     The items that satisfy itemSup are ordered by ascending support (ties by item) and stored as the columns of a binary
     transaction-by-item matrix. Two members of a prefix equivalence class are joined into a candidate, whose vector of
@@ -260,12 +261,21 @@ class FTECLAT(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
                 self._recordCandidate(tuple(items[col] for col in candidate))
                 presentCount = members[i][1] + matrix[:, candidate[-1]]
                 support = int((presentCount >= len(candidate) - c).sum())
-                if support >= minSup:
+                if support >= minSup and self._itemSupported(candidate, presentCount, len(candidate), matrix):
                     if len(candidate) >= self._minLength:
                         self._finalPatterns[tuple(items[col] for col in candidate)] = support
                     children.append((candidate, presentCount))
             if len(children) > 1:
                 self._recursive(children, items, matrix)
+
+    def _itemSupported(self, columns, presentCount, length: int, matrix: _np.ndarray) -> bool:
+        """
+        Checks the item-support constraint: every item of the pattern must occur in at least ``itemSup`` of the
+        transactions that fault-tolerantly contain the pattern. Since these transactions can only become fewer when
+        items are added, a pattern that fails the check has no fault-tolerant frequent superset.
+        """
+        mask = presentCount >= length - self._faultTolerance
+        return bool((matrix[mask][:, list(columns)].sum(axis=0) >= self._itemSup).all())
 
     @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self) -> None:
@@ -296,8 +306,8 @@ class FTECLAT(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
         self._finalPatterns = {}
         self._startTime = _ab._time.time()
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
-        self._itemSup = self._convert(self._itemSup)
+        self._minSup = self._convert(self._minSupInput)
+        self._itemSup = self._convert(self._itemSupInput)
         self._minLength = int(self._minLength)
         self._faultTolerance = int(self._faultTolerance)
         self._oneLengthFrequentItems()
@@ -321,7 +331,7 @@ class FTECLAT(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
         process = _ab._psutil.Process(_ab._os.getpid())
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
-        print("Fault-Tolerant Frequent patterns were generated successfully using FTECLAT algorithm ")
+        print("Fault-Tolerant Frequent patterns were generated successfully using FTECLAT algorithm")
 
     def getMemoryUSS(self) -> float:
         """Return the unique set size (USS) memory of the process after the last mining run.
@@ -389,10 +399,10 @@ class FTECLAT(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = '\t'.join(x) + ":" + str(y)
-            writer.write("%s \n" % s1)
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self._finalPatterns.items():
+                s1 = '\t'.join(x) + ":" + str(y)
+                writer.write("%s \n" % s1)
 
     def getPatterns(self) -> Dict[Tuple[str, ...], int]:
         """Return the fault-tolerant frequent patterns found by the last call of :meth:`mine`.
@@ -428,3 +438,5 @@ if __name__ == "__main__":
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.faultTolerantFrequentPattern.basic.FTECLAT inputFile outputFile minSup itemSup minLength faultTolerance [sep]")
+        _ab._sys.exit(1)

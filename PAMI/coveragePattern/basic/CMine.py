@@ -30,6 +30,7 @@ from typing import List, Dict, Tuple, Set, Union, Any, Generator
 from deprecated import deprecated
 
 
+import numbers as _numbers
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
@@ -51,12 +52,12 @@ class CMine(CandidatePatternsMixin, _ab._coveragePatterns):
         txt, parquet, feather, json, jsonl or xlsx) is detected from its extension; any other extension is read as
         text.
     minRF : int, float or str
-        Minimum relative frequency (minRF) of an item: an item is a coverage item if the proportion of transactions
-        that contain it is at least minRF. The value is compared with a proportion in [0, 1] whatever its type, so
-        give a float; a str is converted to a float if it contains a decimal point and to an int otherwise.
+        Minimum relative frequency (minRF) of an item: an item is a coverage item if it occurs in at least minRF of
+        the transactions. An int is a number of transactions, and a float in [0, 1] is a proportion of the number of
+        transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
     minCS : int, float or str
-        Minimum coverage support (minCS): a pattern is reported if the proportion of transactions that contain at
-        least one of its items is at least minCS. As for minRF, the value is a proportion in [0, 1].
+        Minimum coverage support (minCS): a pattern is reported if at least minCS of the transactions contain at
+        least one of its items. It is converted like minRF.
     maxOR : int, float or str
         Maximum overlap ratio (maxOR), a proportion in [0, 1]: a pattern is extended with an item only if at most
         maxOR of the transactions of the item are already covered by the pattern.
@@ -95,8 +96,7 @@ class CMine(CandidatePatternsMixin, _ab._coveragePatterns):
     This implementation keeps the coverage items sorted by decreasing support and stores the tid-set of each item as
     an integer bit vector. A pattern is extended depth-first with every later item; the overlap is the number of set
     bits of the bitwise AND of the coverage set of the pattern and the bit vector of the item, and the coverage set of
-    the extension is their bitwise OR. Since every threshold is compared with a proportion, all three thresholds
-    should be floats in [0, 1].
+    the extension is their bitwise OR.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
@@ -117,7 +117,7 @@ class CMine(CandidatePatternsMixin, _ab._coveragePatterns):
     >>> from PAMI.coveragePattern.basic.CMine import CMine
     >>> miner = CMine(db, minRF=0.2, minCS=0.8, maxOR=0.5)
     >>> miner.mine()
-    Coverage patterns were generated successfully using CMine  algorithm
+    Coverage patterns were generated successfully using CMine algorithm
     >>> for pattern, support in sorted(miner.getPatterns().items()):
     ...     print(pattern.split("\t"), support)
     ['bread'] 5
@@ -172,6 +172,20 @@ class CMine(CandidatePatternsMixin, _ab._coveragePatterns):
                 value = float(value)
             else:
                 value = int(value)
+        return value
+
+    def _proportion(self, value) -> float:
+        """
+        To convert a user-specified minRF or minCS to a proportion of the database: an int is a number of
+        transactions, a float a proportion, and a str is parsed as an int or a float
+
+        :param value: user specified value
+        :return: the value as a proportion of the number of transactions
+        :rtype: float
+        """
+        value = self._convert(value)
+        if isinstance(value, _numbers.Integral) and len(self._Database) > 0:
+            return value / len(self._Database)
         return value
 
     def _creatingItemSets(self) -> None:
@@ -316,8 +330,8 @@ class CMine(CandidatePatternsMixin, _ab._coveragePatterns):
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
         self._creatingItemSets()
-        self._minCS = self._convert(self._minCS)
-        self._minRF =  self._convert(self._minRF)
+        self._minCS = self._proportion(self._minCS)
+        self._minRF = self._proportion(self._minRF)
         self._maxOR = self._convert(self._maxOR)
         coverageItems = self.creatingCoverageItems()
         self._mapSupport = {k: len(v) for k, v in coverageItems.items()}
@@ -331,7 +345,7 @@ class CMine(CandidatePatternsMixin, _ab._coveragePatterns):
         self._memoryRSS = float()
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
-        print("Coverage patterns were generated successfully using CMine  algorithm")
+        print("Coverage patterns were generated successfully using CMine algorithm")
 
     def getMemoryUSS(self) -> float:
         """Return the unique set size (USS) memory of the process after the last mining run.
@@ -398,10 +412,10 @@ class CMine(CandidatePatternsMixin, _ab._coveragePatterns):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            patternsAndSupport = x.strip() + ":" + str(y)
-            writer.write("%s \n" % patternsAndSupport)
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self._finalPatterns.items():
+                patternsAndSupport = x.strip() + ":" + str(y)
+                writer.write("%s \n" % patternsAndSupport)
 
     def getPatterns(self) -> Dict[str, int]:
         """Return the coverage patterns found by the last call of :meth:`mine`.
@@ -436,3 +450,5 @@ if __name__=="__main__":
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.coveragePattern.basic.CMine inputFile outputFile minRF minCS maxOR [sep]")
+        _ab._sys.exit(1)

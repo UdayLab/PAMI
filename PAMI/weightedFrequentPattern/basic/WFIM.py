@@ -27,12 +27,6 @@ from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 
 
-_minSup = str()
-_minWeight = int()
-_miniWeight = int()
-_maxWeight = int()
-_weights = {}
-_rankWeights = {}
 _fp._sys.setrecursionlimit(20000)
 
 
@@ -109,6 +103,11 @@ class _Tree:
         self.root = _Node(None, {})
         self.summaries = {}
         self.info = {}
+        # thresholds and weights of the run, set by the miner and shared with the conditional trees
+        self.minSup = 0
+        self.minWeight = 0
+        self.maxWeight = 0
+        self.rankWeights = {}
 
     def addTransaction(self, transaction: List[str], count: int) -> None:
         """
@@ -155,11 +154,13 @@ class _Tree:
                 set2.reverse()
                 finalPatterns.append(set2)
                 finalFreq.append(set1)
-        finalPatterns, finalFreq, info = self.getConditionalTransactions(finalPatterns, finalFreq)
+        finalPatterns, finalFreq, info = self.getConditionalTransactions(finalPatterns, finalFreq, self.minSup,
+                                                                         self.maxWeight)
         return finalPatterns, finalFreq, info
 
     @staticmethod
-    def getConditionalTransactions(ConditionalPatterns: List[List[str]], conditionalFreq: List[int]) -> Tuple[List[List[str]], List[int], Dict[str, int]]:
+    def getConditionalTransactions(ConditionalPatterns: List[List[str]], conditionalFreq: List[int], minSup: float,
+                                   maxWeight: float) -> Tuple[List[List[str]], List[int], Dict[str, int]]:
         """
         To calculate the frequency of items in conditional patterns and sorting the patterns
 
@@ -167,7 +168,6 @@ class _Tree:
         :param conditionalFreq: frequency of each item in the path
         :return: conditional patterns and frequency of each item in transactions
         """
-        global _minSup, _maxWeight
         pat = []
         freq = []
         data1 = {}
@@ -179,7 +179,7 @@ class _Tree:
                     data1[j] = conditionalFreq[i]
         # the weighted support is not anti-monotone: an item is kept while support * MaxW, an anti-monotone upper
         # bound of the weighted support of every pattern that contains it, reaches minSup
-        up_dict = {k: v for k, v in data1.items() if v * _maxWeight >= _minSup}
+        up_dict = {k: v for k, v in data1.items() if v * maxWeight >= minSup}
         count = 0
         for p in ConditionalPatterns:
             p1 = [v for v in p if v in up_dict]
@@ -197,19 +197,20 @@ class _Tree:
         :param prefix: an empty list
         :return: Frequent patterns that are extracted from fp-tree
         """
-        global _maxWeight, _minWeight, _minSup, _rankWeights
         for i in sorted(self.summaries, key=lambda x: (self.info.get(x), -x)):
             pattern = prefix[:]
             pattern.append(i)
             support = self.info[i]
-            weight = sum(_rankWeights[x] for x in pattern) / len(pattern)
+            weight = sum(self.rankWeights[x] for x in pattern) / len(pattern)
             # weighted frequent: weighted support (average weight * support) >= minSup, and not pruned by the
             # minimum-weight condition of WFIM (support < minSup and weight < minWeight)
-            if weight * support >= _minSup and not (support < _minSup and weight < _minWeight):
+            if weight * support >= self.minSup and not (support < self.minSup and weight < self.minWeight):
                 yield pattern, support
             patterns, freq, info = self.getFinalConditionalPatterns(i)
             conditionalTree = _Tree()
             conditionalTree.info = info.copy()
+            conditionalTree.minSup, conditionalTree.minWeight = self.minSup, self.minWeight
+            conditionalTree.maxWeight, conditionalTree.rankWeights = self.maxWeight, self.rankWeights
             for pat in range(len(patterns)):
                 conditionalTree.addTransaction(patterns[pat], freq[pat])
             if len(patterns) > 0:
@@ -291,7 +292,7 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
     >>> from PAMI.weightedFrequentPattern.basic.WFIM import WFIM
     >>> miner = WFIM(db, "weights.txt", minSup=2, minWeight=0.5)
     >>> miner.mine()
-    Weighted Frequent patterns were generated successfully using basic algorithm
+    Weighted Frequent patterns were generated successfully using WFIM algorithm
     >>> for pattern, support in sorted(miner.getPatterns().items()):
     ...     print(pattern.split(), support)
     ['bread'] 5
@@ -330,7 +331,8 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
     __rank = {}
     __rankDup = {}
 
-    def __init__(self, iFile: str, wFile: str, minSup: str, minWeight: int, sep: str='\t') -> None:
+    def __init__(self, iFile: Union[str, pd.DataFrame], wFile: Union[str, pd.DataFrame], minSup: Union[int, float, str],
+                 minWeight: Union[int, float, str], sep: str='\t') -> None:
         super().__init__(iFile, wFile, minSup, minWeight, sep)
         self._minSupInput, self._minWeightInput = minSup, minWeight
 
@@ -372,12 +374,10 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
 
         :return: None
         """
-        global _weights
         _weights = {}
+        self._weights = _weights
         if isinstance(self._wFile, _fp._pd.DataFrame):
             items, weights = [], []
-            if self._wFile.empty:
-                print("its empty..")
             i = self._wFile.columns.values.tolist()
             if 'items' in i:
                 items = self._wFile['items'].tolist()
@@ -435,7 +435,7 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
 
         :return: list
         """
-        global _maxWeight, _weights
+        _weights = self._weights
         self.__mapSupport = {}
         for tr in self.__Database:
             for item in set(tr):
@@ -444,8 +444,8 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
                 else:
                     self.__mapSupport[item] += 1
         # MaxW: the largest weight of the items of the database (an item without a weight has weight 0)
-        _maxWeight = max((_weights.get(item, 0) for item in self.__mapSupport), default=0)
-        self.__mapSupport = {k: v for k, v in self.__mapSupport.items() if v * _maxWeight >= self._minSup}
+        self._maxWeight = max((_weights.get(item, 0) for item in self.__mapSupport), default=0)
+        self.__mapSupport = {k: v for k, v in self.__mapSupport.items() if v * self._maxWeight >= self._minSup}
         genList = [k for k, v in sorted(self.__mapSupport.items(), key=lambda x: x[1], reverse=True)]
         self.__rank = dict([(index, item) for (item, index) in enumerate(genList)])
         return genList
@@ -524,7 +524,6 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
-        global _minSup, _minWeight, _maxWeight, _weights, _rankWeights
         self.__startTime = _fp._time.time()
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
@@ -535,21 +534,21 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
         # minSup: a count or a fraction of the transactions; minWeight: a weight, compared with the average item weight
         self._minSup = self.__convert(self._minSupInput)
         self._minWeight = float(self._minWeightInput)
-        _minSup, _minWeight = self._minSup, self._minWeight
         itemSet = self.__frequentOneItem()
         updatedTransactions = self.__updateTransactions(itemSet)
         self.__rankDup = {}
         for x, y in self.__rank.items():
             self.__rankDup[y] = x
-        _rankWeights = {y: _weights.get(x, 0) for x, y in self.__rank.items()}
         info = {self.__rank[k]: v for k, v in self.__mapSupport.items()}
         __Tree = self.__buildTree(updatedTransactions, info)
+        __Tree.minSup, __Tree.minWeight, __Tree.maxWeight = self._minSup, self._minWeight, self._maxWeight
+        __Tree.rankWeights = {y: self._weights.get(x, 0) for x, y in self.__rank.items()}
         patterns = __Tree.generatePatterns([])
         self.__finalPatterns = {}
         for k in patterns:
             s = self.__savePeriodic(k[0])
             self.__finalPatterns[str(s)] = k[1]
-        print("Weighted Frequent patterns were generated successfully using basic algorithm")
+        print("Weighted Frequent patterns were generated successfully using WFIM algorithm")
         self.__endTime = _fp._time.time()
         self.__memoryUSS = float()
         self.__memoryRSS = float()
@@ -597,7 +596,7 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern, each followed by a space) and ``Support``:
+            Columns ``Patterns`` (the items of the pattern, separated by a space) and ``Support``:
 
             * ``Support`` (int) -- number of transactions that contain the pattern
         """
@@ -605,7 +604,7 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
         dataframe = {}
         data = []
         for a, b in self.__finalPatterns.items():
-            data.append([a.replace('\t', ' '), b])
+            data.append([a.replace('\t', ' ').strip(), b])
         dataframe = _fp._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataframe
 
@@ -656,7 +655,6 @@ if __name__ == "__main__":
         if len(_fp._sys.argv) == 6:
             _ap = WFIM(_fp._sys.argv[1], _fp._sys.argv[3], _fp._sys.argv[4], _fp._sys.argv[5])
         _ap.mine()
-        _ap.mine()
         print("Total number of Weighted Frequent Patterns:", len(_ap.getPatterns()))
         _ap.save(_fp._sys.argv[2])
         print("Total Memory in USS:",  _ap.getMemoryUSS())
@@ -664,3 +662,5 @@ if __name__ == "__main__":
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.weightedFrequentPattern.basic.WFIM inputFile outputFile weightFile minSup minWeight [sep]")
+        _fp._sys.exit(1)

@@ -27,6 +27,7 @@ from typing import List, Dict, Tuple, Union
 from deprecated import deprecated
 
 
+import numbers as _numbers
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
@@ -47,12 +48,12 @@ class cuCMine(CandidatePatternsMixin, _ab._coveragePatterns):
         txt, parquet, feather, json, jsonl or xlsx) is detected from its extension; any other extension is read as
         text.
     minRF : int, float or str
-        Minimum relative frequency (minRF) of an item: an item is a coverage item if the proportion of transactions
-        that contain it is at least minRF. The value is compared with a proportion in [0, 1] whatever its type, so
-        give a float; a str is converted to a float if it contains a decimal point and to an int otherwise.
+        Minimum relative frequency (minRF) of an item: an item is a coverage item if it occurs in at least minRF of
+        the transactions. An int is a number of transactions, and a float in [0, 1] is a proportion of the number of
+        transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
     minCS : int, float or str
-        Minimum coverage support (minCS): a pattern is reported if the proportion of transactions that contain at
-        least one of its items is at least minCS. As for minRF, the value is a proportion in [0, 1].
+        Minimum coverage support (minCS): a pattern is reported if at least minCS of the transactions contain at
+        least one of its items. It is converted like minRF.
     maxOR : int, float or str
         Maximum overlap ratio (maxOR), a proportion in [0, 1]: a pattern is extended with an item only if at most
         maxOR of the transactions of the item are already covered by the pattern.
@@ -89,9 +90,8 @@ class cuCMine(CandidatePatternsMixin, _ab._coveragePatterns):
 
     The union is never counted directly: since :math:`|A \cup B| = |A| + |B| - |A \cap B|`, the coverage of an
     extension follows from the overlap count that the pruning test needs, so one population count per candidate
-    suffices. Candidates are processed in chunks of :math:`2^{20}`. A data frame is read from its ``Transactions``
-    column, whose cells must be lists of items. Unlike CMine, every coverage item is reported as a pattern of length
-    one whatever its coverage support, so the output of the example below contains ``butter`` and ``jam``.
+    suffices. Candidates are processed in chunks of :math:`2^{20}`. A data frame holds one transaction per row, as a
+    list of items or as a string of items joined by ``sep``.
 
     The program requires an NVIDIA GPU with CUDA and the package ``cupy``; it compiles its kernels with NVRTC when the
     module is imported. The output below was derived from the code, not from a run, since the examples are skipped
@@ -117,9 +117,7 @@ class cuCMine(CandidatePatternsMixin, _ab._coveragePatterns):
     >>> for pattern, support in sorted(miner.getPatterns().items()):  # doctest: +SKIP
     ...     print(pattern.split("\t"), support)
     ['bread'] 5
-    ['butter'] 3
     ['butter', 'jam'] 4
-    ['jam'] 1
     ['milk'] 4
 
     From a terminal, the program reads ``inputFile``, mines it with ``minRF``, ``minCS`` and ``maxOR`` and writes the
@@ -199,6 +197,20 @@ extern "C" __global__ void unionBits(
     _overlapCounts = _kernels.get_function("overlapCounts")
     _unionBits = _kernels.get_function("unionBits")
 
+    def _proportion(self, value) -> float:
+        """
+        To convert a user-specified minRF or minCS to a proportion of the database: an int is a number of
+        transactions, a float a proportion, and a str is parsed as an int or a float
+
+        :param value: user specified value
+        :return: the value as a proportion of the number of transactions
+        :rtype: float
+        """
+        value = self._convert(value)
+        if isinstance(value, _numbers.Integral) and len(self._Database) > 0:
+            return value / len(self._Database)
+        return value
+
     def _creatingItemSets(self) -> None:
         """
         Storing the complete transactions of the database/input file in a database variable
@@ -206,11 +218,8 @@ extern "C" __global__ void unionBits(
         self._Database = []
         self._lno = 0
         if isinstance(self._iFile, _ab._pd.DataFrame):
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                self._Database = self._iFile['Transactions'].tolist()
+            # the shared reader accepts a column of item lists or of strings of items joined by sep
+            self._Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
             self._lno = len(self._Database)
 
         if isinstance(self._iFile, str):
@@ -403,11 +412,12 @@ extern "C" __global__ void unionBits(
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
         self._creatingItemSets()
-        self._minCS = self._convert(self._minCS)
-        self._minRF = self._convert(self._minRF)
+        self._minCS = self._proportion(self._minCS)
+        self._minRF = self._proportion(self._minRF)
         self._maxOR = self._convert(self._maxOR)
         coverageItems = self.creatingCoverageItems()
-        self._finalPatterns = {k: len(v) for k, v in coverageItems.items()}
+        self._finalPatterns = {k: len(v) for k, v in coverageItems.items()
+                               if len(v) / len(self._Database) >= self._minCS}
 
         if coverageItems:
             itemNames = list(coverageItems.keys())
@@ -506,10 +516,10 @@ extern "C" __global__ void unionBits(
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            patternsAndSupport = x.strip() + ":" + str(y)
-            writer.write("%s \n" % patternsAndSupport)
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self._finalPatterns.items():
+                patternsAndSupport = x.strip() + ":" + str(y)
+                writer.write("%s \n" % patternsAndSupport)
 
     def getPatterns(self) -> Dict[str, int]:
         """Return the coverage patterns found by the last call of :meth:`mine`.
@@ -544,3 +554,5 @@ if __name__ == "__main__":
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.coveragePattern.cuda.cuCMine inputFile outputFile minRF minCS maxOR [sep]")
+        _ab._sys.exit(1)

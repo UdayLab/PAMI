@@ -42,6 +42,20 @@ from urllib.request import urlopen as _urlopen
 import functools as _functools
 
 
+def _convertMIS(value, dbSize):
+    """Convert a minimum item support to a number of transactions.
+
+    An int is a number of transactions, a float a proportion of the ``dbSize`` transactions, and a str is read as a
+    float if it contains a decimal point and as an int otherwise.
+    """
+    if isinstance(value, str):
+        value = value.strip()
+        value = float(value) if '.' in value else int(value)
+    if isinstance(value, float):
+        return dbSize * value
+    return int(value)
+
+
 class _frequentPatterns(_ABC):
     """
     :Description:   This abstract base class defines the variables and methods that every frequent pattern mining algorithm must

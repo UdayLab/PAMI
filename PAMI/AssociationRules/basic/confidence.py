@@ -37,6 +37,26 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
 
+def _subsetSupport(patterns, subset):
+    """Return the support of ``subset``, which must be one of the input patterns."""
+    try:
+        return patterns[subset]
+    except KeyError:
+        raise KeyError("The pattern %r, a subset of an input pattern, is not in the input; the input must hold every "
+                       "subset of its patterns, e.g. the complete set of frequent patterns, not only the closed, "
+                       "maximal or top-k ones" % (subset,)) from None
+
+
+def _readSupport(value):
+    """Return a support read from a file or a data frame: an int if it is written as an integer, else a float."""
+    if isinstance(value, str):
+        value = value.strip()
+        return float(value) if any(c in value for c in '.eE') else int(value)
+    if float(value).is_integer() and not isinstance(value, float):
+        return int(value)
+    return float(value)
+
+
 class confidence(CandidatePatternsMixin):
     r"""Association rule mining with the confidence measure.
 
@@ -85,7 +105,7 @@ class confidence(CandidatePatternsMixin):
     For every input pattern :math:`X` of two or more items, every non-empty proper subset :math:`A \subset X` is taken as
     the antecedent and :math:`C = X \setminus A` as the consequent; the supports of :math:`A` and :math:`C` are looked up
     in the input, so that the database itself is not read. The supports are used as read, so that counts and proportions give the same rules. The results of a
-    call of :meth:`mine` are appended to those of earlier calls.
+    call of :meth:`mine` replace those of earlier calls.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
@@ -167,7 +187,7 @@ class confidence(CandidatePatternsMixin):
             sup_col = next(c for c in self._iFile.columns if 'support' in c.lower())
             for pat, sup in zip(self._iFile[pat_col], self._iFile[sup_col]):
                 pat = tuple(sorted(str(pat).split(self._sep)))
-                fp[pat] = int(sup)
+                fp[pat] = _readSupport(sup)
 
         # ▸ URL / local file input ---------------------------------------------
         else:
@@ -178,20 +198,21 @@ class confidence(CandidatePatternsMixin):
                     line = line.decode() if not isinstance(line, str) else line
                     items, sup = line.strip().split(':')
                     pat = tuple(sorted(x.strip() for x in items.split(self._sep) if x))
-                    fp[pat] = int(sup)
+                    fp[pat] = _readSupport(sup)
 
         self._frequentPatterns = fp
 
     def mine(self):
         """Derive the association rules whose confidence reaches the threshold from the input patterns.
 
-        The rules are appended to those of earlier calls and are read with :meth:`getAssociationRules`,
+        The rules replace those of any earlier call and are read with :meth:`getAssociationRules`,
         :meth:`getAssociationRulesAsDataFrame` or :meth:`save`.
 
         Raises
         ------
         KeyError
-            If a subset of an input pattern is not in the input.
+            If a subset of an input pattern is not in the input (e.g. if the input holds only the closed, maximal or
+            top-k patterns).
         TimeoutError
             If mining runs longer than ``timeout`` seconds.
         MemoryError
@@ -200,6 +221,7 @@ class confidence(CandidatePatternsMixin):
         self._resetCandidatePatterns()
         self._startTime = time.time()
         self._readPatterns()
+        self._associationRules = []
 
         for itemset, sup in self._frequentPatterns.items():
             k = len(itemset)
@@ -213,7 +235,7 @@ class confidence(CandidatePatternsMixin):
                     consequent = tuple(sorted(set(itemset) - set(antecedent)))
                     self._recordCandidate((antecedent, consequent))
 
-                    conf = sup / self._frequentPatterns[antecedent]
+                    conf = sup / _subsetSupport(self._frequentPatterns, antecedent)
                     if conf >= self._minConf:
                         self._associationRules.append(
                             (antecedent, consequent, sup, conf)
@@ -333,7 +355,6 @@ if __name__ == "__main__":
         if len(_ab._sys.argv) == 4:
             _ap = confidence(_ab._sys.argv[1], float(_ab._sys.argv[3]))
         _ap.mine()
-        _ap.mine()
         print("Total number of Association Rules:", len(_ap.getAssociationRules()))
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
@@ -341,3 +362,5 @@ if __name__ == "__main__":
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.AssociationRules.basic.confidence inputFile outputFile minConf [sep]")
+        _ab._sys.exit(1)

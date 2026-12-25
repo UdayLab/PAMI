@@ -53,8 +53,9 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
         or xlsx) is detected from its extension.
     MIS : str, os.PathLike or pandas.DataFrame
         Minimum item supports (MIS): the name or URL of a file with one line ``item<sep>MIS`` per item, or a data
-        frame with the columns ``items`` and ``MIS``. Each MIS is a number of transactions. Every value is converted
-        to an int.
+        frame with the columns ``items`` and ``MIS``. An int MIS is a number of transactions, and a float a proportion of
+        the number of transactions; a str (e.g. a value read from a file) is read as a float if it contains a decimal
+        point and as an int otherwise.
     sep : str, default='\t'
         Separator of the items in a line of the database file, and of the item and its MIS in a line of the MIS
         file.
@@ -160,8 +161,6 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
         """
         self._Database = []
         if isinstance(self._iFile, _fp._pd.DataFrame):
-            if self._iFile.empty:
-                print("its empty..")
             i = self._iFile.columns.values.tolist()
             if 'Transactions' in i:
                 self._Database = self._iFile['Transactions'].tolist()
@@ -194,15 +193,13 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
         self._MISValues = {}
         if isinstance(self._MIS, _fp._pd.DataFrame):
             items, mis = [], []
-            if self._MIS.empty:
-                print("its empty..")
             i = self._MIS.columns.values.tolist()
             if 'items' in i:
                 items = self._MIS['items'].tolist()
             if 'MIS' in i:
                 mis = self._MIS['MIS'].tolist()
             for i in range(len(items)):
-                self._MISValues[items[i]] = int(mis[i])
+                self._MISValues[items[i]] = mis[i]
         if isinstance(self._MIS, str):
             if _fp._validators.url(self._MIS):
                 data = _dbIO.openUrl(self._MIS, self._sep)
@@ -211,7 +208,7 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._sep)]
                     temp = [x for x in temp if x]
-                    self._MISValues[temp[0]] = int(temp[1])
+                    self._MISValues[temp[0]] = temp[1]
             else:
                 try:
                     with _dbIO.openDatabase(self._MIS, self._sep) as f:
@@ -219,7 +216,7 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
                             line = line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
-                            self._MISValues[temp[0]] = int(temp[1])
+                            self._MISValues[temp[0]] = temp[1]
                 except IOError:
                     print("File Not Found")
                     quit()
@@ -282,6 +279,8 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
         self._finalPatterns = {}
         self._creatingItemSets()
         self._getMISValues()
+        # an MIS is a number of transactions (int) or a proportion of the database (float)
+        self._MISValues = {k: _fp._convertMIS(v, len(self._Database)) for k, v in self._MISValues.items()}
 
         # an empty database (or MIS file) has no patterns; min() fails on an empty sequence
         minMIS = min(self._MISValues.values(), default=0)
@@ -376,10 +375,10 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = x.strip() + ":" + str(y)
-            writer.write("%s \n" % s1)
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self._finalPatterns.items():
+                s1 = x.strip() + ":" + str(y)
+                writer.write("%s \n" % s1)
 
     def getPatterns(self) -> Dict[str, int]:
         """Return the frequent patterns found by the last call of :meth:`mine`.
@@ -414,3 +413,5 @@ if __name__ == "__main__":
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.multipleMinimumSupportBasedFrequentPattern.basic.MSECLAT inputFile outputFile MISFile [sep]")
+        _fp._sys.exit(1)
