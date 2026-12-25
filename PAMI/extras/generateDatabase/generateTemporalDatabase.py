@@ -25,6 +25,7 @@ import pandas as pd
 import numpy as np
 import random
 import sys
+from PAMI.extras.syntheticDataGenerator._generatorUtils import boundedLengths
 import os
 
 class generateTemporalDatabase:
@@ -39,23 +40,21 @@ class generateTemporalDatabase:
     numOfTransactions : int
         Number of timestamps 1, ..., ``numOfTransactions``.
     avgLenOfTransactions : int
-        Average length; the lengths of the non-empty transactions sum to ``avgLenOfTransactions * numOfTransactions``.
+        Average length of a non-empty transaction: the lengths of the :math:`m` non-empty transactions sum to
+        ``avgLenOfTransactions * m``, rounded to an integer.
     numItems : int
         Number of items; the items are the integers 1, ..., ``numItems``.
     outputFile : str
-        Name of an output file; it is stored and returned by :meth:`getFileName`, but nothing is written to it.
+        Name of the file written by :meth:`createTemporalFile` if ``typeOfFile`` is ``'database'``; it is also
+        returned by :meth:`getFileName`.
     percentage : int or float, default=50
-        Probability that a timestamp holds a transaction: a value above 1 is a percentage (divided by 100), a value
-        of at most 1 is a proportion (so that 1 means 100%).
+        Probability that a timestamp holds a transaction: an int is a percentage (so that 1 means 1%), a float of
+        at most 1 is a proportion, and a float above 1 is a percentage.
     sep : str, default='\t'
         Separator of the items of a transaction in the data frame.
     typeOfFile : str, default='Database'
-        Stored in lower case but not used.
-
-    Warnings
-    --------
-    :meth:`createTemporalFile` sorts the item list with ``list.sort()``, which returns None, and then joins None, so
-    that it raises ``TypeError`` as soon as one timestamp is selected; no database can be generated with this class.
+        ``'database'`` (in any case) writes the non-empty transactions to ``outputFile``; any other value only
+        stores the data frame.
 
     See Also
     --------
@@ -64,10 +63,13 @@ class generateTemporalDatabase:
 
     Notes
     -----
-    Every timestamp is selected with probability ``percentage`` by a coin flip. The lengths of the selected
-    transactions are drawn by :meth:`generateArray` with the sum ``avgLenOfTransactions * numOfTransactions``, so that
-    the average length of a non-empty transaction is about ``avgLenOfTransactions / percentage``; if this exceeds
-    ``numItems``, :meth:`generateArray` does not terminate.
+    Every timestamp is selected with probability ``percentage`` by a coin flip. The lengths of the :math:`m` selected
+    transactions are drawn by :meth:`generateArray` in [1, ``numItems``] with the sum ``avgLenOfTransactions * m``, so
+    that ``avgLenOfTransactions`` is the average length of a non-empty transaction; if it exceeds ``numItems``,
+    :meth:`createTemporalFile` raises ``ValueError``. The items of a transaction are chosen uniformly without
+    replacement and sorted. A line of the output file is ``timestamp<sep>item<sep>...<sep>item``; a timestamp without a
+    transaction has no line. The generator uses ``numpy.random``, so that ``numpy.random.seed`` makes the output
+    reproducible.
 
     Examples
     --------
@@ -78,15 +80,20 @@ class generateTemporalDatabase:
     >>> generator.percentage, generator.getFileName()
     (0.5, 'temporal.txt')
     >>> generator.createTemporalFile()
-    Traceback (most recent call last):
-        ...
-    TypeError: 'NoneType' object is not iterable
+    >>> print(open("temporal.txt").read())
+    1	3	4	6
+    2	3	4	5	6	7	8
+    3	5
+    4	3	5
+    <BLANKLINE>
+    >>> generator.getDatabaseAsDataFrame().shape
+    (5, 2)
 
-    From a terminal, the program runs a demonstration with 100 timestamps, which fails with the same error:
+    From a terminal, the program generates a database from the arguments and writes it to ``outputFile``:
 
     .. code-block:: console
 
-       $ python -m PAMI.extras.generateDatabase.generateTemporalDatabase
+       $ python -m PAMI.extras.generateDatabase.generateTemporalDatabase numOfTransactions avgLenOfTransactions numItems outputFile [percentage] [sep]
     """
     def __init__(self, numOfTransactions: int, avgLenOfTransactions: int, 
                  numItems: int, outputFile: str, percentage: int=50,
@@ -98,7 +105,8 @@ class generateTemporalDatabase:
         self.numItems = numItems
         self.outputFile = outputFile
         self.df = None
-        if percentage > 1:
+        # an int is a percentage, a float a proportion unless it exceeds 1
+        if isinstance(percentage, int) or percentage > 1:
             self.percentage = percentage / 100
         else:
             self.percentage = percentage
@@ -176,7 +184,7 @@ class generateTemporalDatabase:
     def generateArray(self, nums,maxItems, sumRes) -> list:
         """Return ``nums`` random integers in [1, ``maxItems``] whose sum is ``sumRes``.
 
-        The values are drawn from [1, ``maxItems``), tuned with :meth:`tuning`, and corrected until every value lies in [1, ``maxItems``] and not all values are equal. The loop does not end if no such array exists, i.e. if ``sumRes > nums * maxItems`` or ``sumRes < nums``.
+        The values are drawn from [1, ``maxItems``] and adjusted by single units, within these bounds, until their sum is ``sumRes`` (rounded to an integer); if all values are equal although they need not be, one is increased and another decreased.
 
         Parameters
         ----------
@@ -191,40 +199,18 @@ class generateTemporalDatabase:
         -------
         numpy.ndarray of int
             The ``nums`` values.
+
+        Raises
+        ------
+        ValueError
+            If no such array exists, i.e. if ``sumRes > nums * maxItems`` or ``sumRes < nums``.
         """
-
-        # generate n random values
-        values = np.random.randint(1, maxItems, nums)
-
-        # sumRes = nums * avg
-
-        self.tuning(values, sumRes)
-
-        # if any value is less than 1, increase it and tune the array again
-        while np.any(values < 1):
-            for i in range(nums):
-                if values[i] < 1:
-                    values[i] += 1
-            self.tuning(values, sumRes)
-
-        while np.any(values > maxItems):
-            for i in range(nums):
-                if values[i] > maxItems:
-                    values[i] -= 1
-            self.tuning(values, sumRes)
-
-
-        # if all values are same then randomly increase one value and decrease another
-        while np.all(values == values[0]):
-            values[np.random.randint(0, nums)] += 1
-            self.tuning(values, sumRes)
-
-        return values
+        return boundedLengths(nums, sumRes, 1, maxItems)
 
     def createTemporalFile(self) -> None:
-        """Generate the temporal database and print it; currently raises ``TypeError``.
+        """Generate the temporal database, store it in :attr:`df` and, if ``typeOfFile`` is ``'database'``, write it.
 
-        The intended result is a data frame with the columns ``Timestamp`` (1, ..., numOfTransactions) and ``Transactions`` (the items joined by ``sep``, or an empty list for an empty timestamp), stored in :attr:`df`.
+        The data frame has the columns ``Timestamp`` (1, ..., numOfTransactions) and ``Transactions`` (the sorted items joined by ``sep``, or an empty list for an empty timestamp); the file holds one line per non-empty timestamp.
 
         Returns
         -------
@@ -232,12 +218,12 @@ class generateTemporalDatabase:
 
         Raises
         ------
-        TypeError
-            If at least one timestamp is selected (see the class documentation).
+        ValueError
+            If ``avgLenOfTransactions`` exceeds ``numItems``.
         """
 
         lines = [i for i in range(self.numOfTransactions) if self.performCoinFlip(self.percentage)]
-        values = self.generateArray(len(lines), self.numItems, self.avgLenOfTransactions * self.numOfTransactions)
+        values = self.generateArray(len(lines), self.numItems, self.avgLenOfTransactions * len(lines))
         # print(values, sum(values), self.avgLenOfTransactions * self.numOfTransactions, sum(values)/self.numOfTransactions)
         # print(lines)
 
@@ -246,34 +232,27 @@ class generateTemporalDatabase:
         database = [[] for _ in range(self.numOfTransactions)]
 
         for i in range(len(form)):
-            database[form[i][0]] = np.random.choice(range(1, self.numItems + 1), form[i][1], replace=False).tolist().sort()
+            database[form[i][0]] = sorted(np.random.choice(range(1, self.numItems + 1), form[i][1],
+                                                           replace=False).tolist())
             database[form[i][0]] = self.sep.join([str(i) for i in database[form[i][0]]])
         self.df = pd.DataFrame({'Timestamp': [i+1 for i in range(self.numOfTransactions)], 'Transactions': database})
-        print(self.df)
+        if self.typeOfFile == "database":
+            with open(self.outputFile, "w") as f:
+                for timestamp, transaction in zip(self.df['Timestamp'], self.df['Transactions']):
+                    if len(transaction) > 0:
+                        f.write(str(timestamp) + self.sep + transaction + "\n")
+
+def _number(text):
+    # a value without a decimal point is an int (a percentage), else a float
+    return float(text) if '.' in text else int(text)
+
 
 if __name__ == '__main__':
-    numOfTransactions_ = 100
-    numItems_ = 20
-    avgTransactionLength = 6
-    outFileName = 'temporal_out.txt'
-    sep_ = '\t'
-    frameOrBase = "database"
-
-    temporalDB = generateTemporalDatabase(numOfTransactions_, avgTransactionLength, numItems_, outFileName)
-
+    if len(sys.argv) not in (5, 6, 7):
+        print("Usage: python generateTemporalDatabase.py numOfTransactions avgLenOfTransactions numItems outputFile "
+              "[percentage] [sep]")
+        sys.exit(1)
+    temporalDB = generateTemporalDatabase(int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]), sys.argv[4],
+                                          _number(sys.argv[5]) if len(sys.argv) > 5 else 50,
+                                          sys.argv[6] if len(sys.argv) > 6 else '\t')
     temporalDB.createTemporalFile()
-
-    # numOfTransactions = 100
-    # numItems = 15
-    # avgTransactionLength = 6
-    # outFileName = 'temporal_ot.txt'
-    # sep = '\t'
-    # percent = 75
-    # frameOrBase = "dataframe"
-
-    # temporalDB = generateTemporalDatabase(numOfTransactions, avgTransactionLength, numItems, outFileName, percent, sep, frameOrBase )
-    # temporalDB.createTemporalFile()
-    # print(temporalDB.getDatabaseAsDataFrame())
-
-    # obj = generateTemporalDatabase(sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4])
-    # obj.createTemporalFile(sys.argv[5])

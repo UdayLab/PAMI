@@ -24,7 +24,8 @@ Copyright (C)  2024 Rage Uday Kiran
 
 import numpy as np
 import pandas as pd
-#import sys
+from PAMI.extras.syntheticDataGenerator._generatorUtils import boundedLengths
+import sys
 
 
 class GeoReferentialSequentialDatabase:
@@ -71,14 +72,9 @@ class GeoReferentialSequentialDatabase:
     Notes
     -----
     Every item is mapped to a distinct point drawn uniformly from :math:`[x1, x2) \times [y1, y2)` (``itemPoint``).
-    :meth:`create` draws the number of itemsets of every sequence with :meth:`generateArray` and the size of every
-    itemset in the same way, and samples the items of an itemset without replacement; :meth:`save` writes every
+    :meth:`create` draws the number of itemsets of every sequence with :meth:`generateArray`, in [1, ``maxItemset``]
+    with the average ``avgItemsetPerSeq``, and the size of every itemset in the same way, in [1, ``maxItem``], and samples the items of an itemset without replacement; :meth:`save` writes every
     sequence on one line, with the items and the ``seqSep`` tokens separated by ``sep``.
-
-    .. warning::
-
-       With the default ``item``, :meth:`create` passes the dictionary ``itemPoint`` to ``numpy.random.choice``,
-       which raises ValueError, so that no database is generated.
 
     Examples
     --------
@@ -89,16 +85,18 @@ class GeoReferentialSequentialDatabase:
     >>> len(generator.itemPoint)
     10
     >>> generator.create()
-    Traceback (most recent call last):
-        ...
-    ValueError: a must be 1-dimensional or an integer
+    >>> generator.save("geoSequences.txt")
+    >>> print(open("geoSequences.txt").read())
+    (44, 47)	-1	(83, 21)	(88, 12)	(36, 87)
+    (67, 9)	(83, 21)	(88, 12)	-1	(70, 88)	-1	(58, 65)	(88, 12)
+    (67, 9)	(36, 87)	-1	(83, 21)	-1	(36, 87)	(88, 12)	(83, 21)	-1	(46, 88)	(44, 47)
+    <BLANKLINE>
 
-    From a terminal, the module generates a demonstration database of 10 sequences, writes it to ``db.txt`` and prints
-    it:
+    From a terminal, the module generates a database from the arguments and writes it to ``outputFile``:
 
     .. code-block:: console
 
-       $ python -m PAMI.extras.syntheticDataGenerator.GeoReferentialSequentialDatabase
+       $ python -m PAMI.extras.syntheticDataGenerator.GeoReferentialSequentialDatabase numSeq avgItemsetPerSeq avgItemsPerItemset numItems outputFile
     """
 
     def __init__(self, numSeq, avgItemsetPerSeq, avgItemsPerItemset, numItems,x1=0,y1=0,x2=100,y2=100, maxItem=0, maxItemset=0,
@@ -120,16 +118,16 @@ class GeoReferentialSequentialDatabase:
         self.db = []
         numPoints = (x2 - x1) * (y2 - y1)
         if numItems > numPoints:
-            raise ValueError("Number of points is less than the number of lines * average items per line")
+            raise ValueError("numItems exceeds the number of grid points (x2 - x1) * (y2 - y1)")
 
         self.itemPoint = {}
-
-
+        usedPoints = set()
         for i in (range(1, numItems + 1)):
             # self.itemPoint[i] = (np.random.randint(x1, x2), np.random.randint(y1, y2))
             point = self.getPoint(x1, y1, x2, y2)
-            while point in self.itemPoint:
+            while point in usedPoints:
                 point = self.getPoint(x1, y1, x2, y2)
+            usedPoints.add(point)
             self.itemPoint[i] = point
 
     @staticmethod
@@ -189,7 +187,7 @@ class GeoReferentialSequentialDatabase:
     def generateArray(self, nums, avg, maxItems) -> list:
         """Return random transaction lengths whose sum is ``nums * avg``.
 
-        The values are drawn uniformly from [1, maxItems), adjusted by :meth:`tuning`, raised to at least 1 and lowered to at most ``maxItems``, and, if all values are equal, one value is increased and the array is tuned again.
+        The values are drawn uniformly around ``avg`` within [1, ``maxItems``] and adjusted by single units, within these bounds, until their sum is ``nums * avg``; if all values are equal although they need not be, one is increased and another decreased.
 
         Parameters
         ----------
@@ -204,33 +202,13 @@ class GeoReferentialSequentialDatabase:
         -------
         numpy.ndarray of int
             ``nums`` values in [1, ``maxItems``] whose sum is ``nums * avg``.
+
+        Raises
+        ------
+        ValueError
+            If ``avg`` lies outside [1, ``maxItems``], so that no such values exist.
         """
-
-        # generate n random values
-        values = np.random.randint(1, maxItems, nums)
-        sumRes = nums * avg
-
-        values = self.tuning(values, sumRes)
-
-        # if any value is less than 1, increase it and tune the array again
-        while np.any(values < 1):
-            for i in range(nums):
-                if values[i] < 1:
-                    values[i] += 1
-            values = self.tuning(values, sumRes)
-
-        while np.any(values > maxItems):
-            for i in range(nums):
-                if values[i] > maxItems:
-                    values[i] -= 1
-            values = self.tuning(values, sumRes)
-
-        # if all values are same then randomly increase one value and decrease another
-        while np.all(values == values[0]):
-            values[np.random.randint(0, nums)] += 1
-            values = self.tuning(values, sumRes)
-
-        return values
+        return boundedLengths(nums, nums * avg, 1, maxItems)
 
     def create(self, item="") -> None:
         """Generate the sequences.
@@ -238,24 +216,24 @@ class GeoReferentialSequentialDatabase:
         Parameters
         ----------
         item : sequence or str, default=''
-            The items to draw from; ``''`` means ``itemPoint`` (see the warning of the class).
+            The items to draw from; ``''`` means the points of ``itemPoint``.
 
         Returns
         -------
         None
         """
-        if item == "":
-            item=self.itemPoint
-
-        #db = set()
-        sequences = self.generateArray(self.numSeq, self.avgItemsetPerSeq - 1, self.maxItemset)
-
+        if isinstance(item, str) and item == "":
+            item = list(self.itemPoint.values())
+        else:
+            item = list(item)
+        self.db = []
+        sequences = self.generateArray(self.numSeq, self.avgItemsetPerSeq, self.maxItemset)
         for numItemset in sequences:
             seq = []
-            values = self.generateArray(numItemset + 1, self.avgItemsPerItemset, self.maxItem)
-
+            values = self.generateArray(numItemset, self.avgItemsPerItemset, min(self.maxItem, len(item)))
             for value in values:
-                line = list(set(np.random.choice(item, value, replace=False)))
+                # choose positions, so that the items may be tuples (points)
+                line = [item[i] for i in np.random.choice(len(item), value, replace=False)]
                 seq = seq + line
                 seq = seq + [self.seqSep]
             seq.pop()
@@ -294,8 +272,10 @@ class GeoReferentialSequentialDatabase:
 
 
 if __name__ == "__main__":
-    # test the class
-    db = GeoReferentialSequentialDatabase(10, 5, 5, 10)
+    if len(sys.argv) != 6:
+        print("Usage: python GeoReferentialSequentialDatabase.py numSeq avgItemsetPerSeq avgItemsPerItemset numItems "
+              "outputFile")
+        sys.exit(1)
+    db = GeoReferentialSequentialDatabase(*[int(value) for value in sys.argv[1:5]])
     db.create()
-    db.save('db.txt')
-    print(db.getSequence())
+    db.save(sys.argv[5])

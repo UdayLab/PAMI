@@ -24,6 +24,7 @@ Copyright (C)  2021 Rage Uday Kiran
 import numpy as np
 import pandas as pd
 import sys
+from PAMI.extras.syntheticDataGenerator._generatorUtils import boundedLengths
 
 
 class generateTransactionalDatabase:
@@ -42,38 +43,38 @@ class generateTransactionalDatabase:
     numItems : int
         Number of items; the items are the integers 1, ..., ``numItems``.
 
-    Warnings
-    --------
-    :meth:`create` calls the non-existent method ``generate_array`` (the method is named :meth:`generateArray`), so that
-    it raises ``AttributeError`` and no database can be generated with this class; use
-    :class:`~PAMI.extras.syntheticDataGenerator.TransactionalDatabase.TransactionalDatabase` instead.
-
     See Also
     --------
-    PAMI.extras.syntheticDataGenerator.TransactionalDatabase.TransactionalDatabase : Working transactional generator.
+    PAMI.extras.syntheticDataGenerator.TransactionalDatabase.TransactionalDatabase : Transactional generator with weighted lengths.
 
     Notes
     -----
-    The lengths are drawn from [1, ``numItems``), tuned by single units until their sum is
-    ``numLines * avgItemsPerLine``, and corrected until all lie in [1, ``numItems``] and are not all equal. The items of
-    a transaction would be chosen uniformly without replacement.
+    The lengths are drawn from [1, ``numItems``] and adjusted by single units, within these bounds, until their sum is
+    ``numLines * avgItemsPerLine``; they are not all equal unless they must be. The items of a transaction are chosen
+    uniformly without replacement. The generator uses ``numpy.random``, so that ``numpy.random.seed`` makes the output
+    reproducible.
 
     Examples
     --------
     >>> import numpy as np
     >>> from PAMI.extras.generateDatabase.generateTransactionalDatabase import generateTransactionalDatabase
+    >>> np.random.seed(0)
     >>> generator = generateTransactionalDatabase(5, 3, 8)
     >>> generator.create()
-    Traceback (most recent call last):
-        ...
-    AttributeError: 'generateTransactionalDatabase' object has no attribute 'generate_array'
-    >>> np.random.seed(0)
+    >>> generator.save("\t", "transactional.txt")
+    >>> print(open("transactional.txt").read())
+    2        7        4        8
+    6
+    3        6        7
+    5        6        2
+    5        3        8        2
+    <BLANKLINE>
     >>> lengths = generator.generateArray(5, 3, 8)
-    >>> lengths.tolist(), int(lengths.sum())
-    ([4, 5, 1, 2, 3], 15)
+    >>> int(lengths.sum()), bool(lengths.min() >= 1 and lengths.max() <= 8)
+    (15, True)
 
-    From a terminal, the program first writes a demonstration database and then generates ``outputFile``; both steps
-    fail with the error above:
+    From a terminal, the program generates a database from the arguments and writes it to ``outputFile``, with the
+    items separated by ``sep``:
 
     .. code-block:: console
 
@@ -121,7 +122,7 @@ class generateTransactionalDatabase:
     def generateArray(self, nums, avg, maxItems) -> list:
         """Return ``nums`` random integers whose average is ``avg``.
 
-        The values are drawn from [1, ``maxItems``), tuned to the sum ``nums * avg`` with :meth:`tuning`, and corrected until every value lies in [1, ``maxItems``] and not all values are equal. The loop does not end if no such array exists (e.g. ``avg > maxItems``).
+        The values are drawn from [1, ``maxItems``] and adjusted by single units, within these bounds, until their sum is ``nums * avg`` (rounded to an integer); if all values are equal although they need not be, one is increased and another decreased.
 
         Parameters
         ----------
@@ -136,51 +137,23 @@ class generateTransactionalDatabase:
         -------
         numpy.ndarray of int
             The ``nums`` values.
+
+        Raises
+        ------
+        ValueError
+            If ``avg`` lies outside [1, ``maxItems``], so that no such values exist.
         """
-
-        # generate n random values
-        values = np.random.randint(1, maxItems, nums)
-
-        sumRes = nums * avg
-
-        self.tuning(values, sumRes)
-
-        # if any value is less than 1, increase it and tune the array again
-        while np.any(values < 1):
-            for i in range(nums):
-                if values[i] < 1:
-                    values[i] += 1
-            self.tuning(values, sumRes)
-
-        while np.any(values > maxItems):
-            for i in range(nums):
-                if values[i] > maxItems:
-                    values[i] -= 1
-            self.tuning(values, sumRes)
-
-
-        # if all values are same then randomly increase one value and decrease another
-        while np.all(values == values[0]):
-            values[np.random.randint(0, nums)] += 1
-            self.tuning(values, sumRes)
-
-        return values
+        return boundedLengths(nums, nums * avg, 1, maxItems)
 
     def create(self) -> None:
-        """Generate the transactions; currently raises ``AttributeError``.
+        """Generate the transactions and store them in :attr:`db`, replacing those of an earlier call.
 
         Returns
         -------
         None
-
-        Raises
-        ------
-        AttributeError
-            Always, because the method calls the non-existent ``generate_array``.
         """
-        #db = set()
-
-        values = self.generate_array(self.numLines, self.avgItemsPerLine, self.numItems)
+        self.db = []
+        values = self.generateArray(self.numLines, self.avgItemsPerLine, self.numItems)
 
         for value in values:
             line = np.random.choice(range(1, self.numItems + 1), value, replace=False)
@@ -218,12 +191,9 @@ class generateTransactionalDatabase:
         
 
 if __name__ == "__main__":
-    # test the class
-    db = generateTransactionalDatabase(10, 5, 10)
-    db.create()
-    db.save('\t', 'db1.txt')
-    #print(db.getTransactions())
-
+    if len(sys.argv) != 6:
+        print("Usage: python generateTransactionalDatabase.py numLines avgItemsPerLine numItems outputFile sep")
+        sys.exit(1)
     obj = generateTransactionalDatabase(int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]))
     obj.create()
     obj.save(sys.argv[5], sys.argv[4])

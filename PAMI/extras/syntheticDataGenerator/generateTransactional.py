@@ -24,6 +24,7 @@ Copyright (C)  2021 Rage Uday Kiran
 import numpy as np
 import pandas as pd
 import sys
+from PAMI.extras.syntheticDataGenerator._generatorUtils import boundedLengths
 
 
 class generateTransactional:
@@ -48,29 +49,32 @@ class generateTransactional:
 
     Notes
     -----
-    :meth:`generateArray` draws the lengths and :meth:`tuning` adjusts them to the sum
-    ``numLines * avgItemsPerLine``; the items of a transaction are a uniform sample without replacement.
-
-    .. warning::
-
-       :meth:`create` replaces the list of transactions by a set and then appends to it, so that it raises
-       AttributeError and no database can be generated.
+    :meth:`generateArray` draws the lengths in [1, ``numItems``] with the sum ``numLines * avgItemsPerLine``; the
+    items of a transaction are a uniform sample without replacement. The generator uses ``numpy.random``, so that
+    ``numpy.random.seed`` makes the output reproducible.
 
     Examples
     --------
+    >>> import numpy as np
     >>> from PAMI.extras.syntheticDataGenerator.generateTransactional import generateTransactional
+    >>> np.random.seed(0)
     >>> generator = generateTransactional(5, 2, 5)
     >>> generator.create()
-    Traceback (most recent call last):
-        ...
-    AttributeError: 'set' object has no attribute 'append'
+    >>> generator.save("\t", "transactional.txt")
+    >>> print(open("transactional.txt").read())
+    4
+    5        3        4
+    3
+    3        5        2
+    4        2
+    <BLANKLINE>
 
-    From a terminal, the module writes a demonstration database of 10 transactions to ``4.txt``, prints it, and then
-    creates (without saving) a database from the arguments:
+    From a terminal, the module generates a database from the arguments and writes it to ``outputFile``, with the
+    items separated by ``sep`` (default a tab):
 
     .. code-block:: console
 
-       $ python -m PAMI.extras.syntheticDataGenerator.generateTransactional numLines avgItemsPerLine numItems
+       $ python -m PAMI.extras.syntheticDataGenerator.generateTransactional numLines avgItemsPerLine numItems outputFile [sep]
     """
 
     def __init__(self, numLines, avgItemsPerLine, numItems) -> None:
@@ -115,7 +119,9 @@ class generateTransactional:
     def generateArray(self, nums, avg, maxItems) -> np.ndarray:
         """Return random transaction lengths whose sum is ``nums * avg``.
 
-        The values are drawn uniformly from [1, maxItems), adjusted by :meth:`tuning`, raised to at least 1 and lowered to at most ``maxItems``, and, if all values are equal, one value is increased and the array is tuned again.
+        The values are drawn uniformly from [1, ``maxItems``] and adjusted by single units, within these bounds,
+        until their sum is ``nums * avg`` (rounded to an integer); if all values are equal although they need not be,
+        one is increased and another decreased.
 
         Parameters
         ----------
@@ -130,46 +136,24 @@ class generateTransactional:
         -------
         numpy.ndarray of int
             ``nums`` values in [1, ``maxItems``] whose sum is ``nums * avg``.
+
+        Raises
+        ------
+        ValueError
+            If ``avg`` lies outside [1, ``maxItems``], so that no such values exist.
         """
-
-        # generate n random values
-        values = np.random.randint(1, maxItems, nums)
-
-        sumRes = nums * avg
-
-        self.tuning(values, sumRes)
-
-        # if any value is less than 1, increase it and tune the array again
-        while np.any(values < 1):
-            for i in range(nums):
-                if values[i] < 1:
-                    values[i] += 1
-            self.tuning(values, sumRes)
-
-        while np.any(values > maxItems):
-            for i in range(nums):
-                if values[i] > maxItems:
-                    values[i] -= 1
-            self.tuning(values, sumRes)
-
-
-        # if all values are same then randomly increase one value and decrease another
-        while np.all(values == values[0]):
-            values[np.random.randint(0, nums)] += 1
-            self.tuning(values, sumRes)
-
-        return values
+        return boundedLengths(nums, nums * avg, 1, maxItems)
 
     def create(self) -> None:
         """Generate the transactions.
 
-        Raises AttributeError (see the warning of the class).
+        The transactions replace those of an earlier call.
 
         Returns
         -------
         None
         """
-        self.db = set()
+        self.db = []
 
         values = self.generateArray(self.numLines, self.avgItemsPerLine, self.numItems)
 
@@ -211,14 +195,10 @@ class generateTransactional:
         
 
 if __name__ == "__main__":
-    # test the class
-    db = generateTransactional(10, 5, 10)
-    db.create()
-    db.save("\t", '4.txt')
-    print(db.getTransactions())
-
+    if len(sys.argv) not in (5, 6):
+        print("Usage: python generateTransactional.py numLines avgItemsPerLine numItems outputFile [sep]")
+        sys.exit(1)
     obj = generateTransactional(int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]))
     obj.create()
-    #obj.save(sys.argv[4])
-    # print(obj.getTransactions())
+    obj.save(sys.argv[5] if len(sys.argv) == 6 else "\t", sys.argv[4])
     

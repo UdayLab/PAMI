@@ -25,6 +25,7 @@ import pandas as pd
 import numpy as np
 #import random
 import sys
+from PAMI.extras.syntheticDataGenerator._generatorUtils import boundedLengths
 #import os
 
 class generateSpatioTemporal:
@@ -39,11 +40,12 @@ class generateSpatioTemporal:
     numOfTransactions : int
         Number of timestamps (lines) of the database.
     avgLenOfTransactions : float
-        Average transaction length over all ``numOfTransactions`` timestamps.
+        Average length of a non-empty transaction: the lengths of the :math:`m` non-empty transactions sum to
+        ``avgLenOfTransactions * m``, rounded to an integer.
     numItems : int
         Number of distinct items; items are the integers 1, ..., numItems.
     outputFile : str
-        File name returned by :meth:`getFileName`; :meth:`save` takes its own file name.
+        File name returned by :meth:`getFileName` and written by :meth:`save` when no file name is given.
     x1 : int
         Smallest x coordinate of the rectangle.
     y1 : int
@@ -53,11 +55,12 @@ class generateSpatioTemporal:
     y2 : int
         Exclusive upper bound of the y coordinate.
     percentage : float, default=50
-        Probability that a timestamp has a transaction: a value greater than 1 is a percentage, a value up to 1 a proportion.
+        Probability that a timestamp has a transaction: an int is a percentage (so that 1 means 1%), a float of at
+        most 1 is a proportion, and a float above 1 is a percentage.
     sep : str, default='\t'
         Separator of the items in a transaction.
     typeOfFile : str, default='Database'
-        Stored in lower case; not used.
+        Stored in lower case; not used (kept for compatibility).
 
     Raises
     ------
@@ -73,12 +76,12 @@ class generateSpatioTemporal:
     Notes
     -----
     Every item :math:`1, \ldots, numItems` is mapped to a point drawn uniformly from the grid
-    :math:`[x1, x2) \times [y1, y2)`; because the set of used points is never updated, two items may share a point. A
+    :math:`[x1, x2) \times [y1, y2)` without repetition, so that every item has its own point. A
     point is written as the text of a Python tuple, e.g. ``(3, 1)``. Every timestamp :math:`1, \ldots, numOfTransactions` receives a transaction with probability
-    ``percentage``. The lengths of the :math:`m` non-empty transactions are drawn by :meth:`generateArray` so that they
-    sum to :math:`\lfloor avgLenOfTransactions \cdot numOfTransactions \rfloor`, so that the average length is taken
-    over all timestamps and the non-empty transactions are longer when ``percentage`` is below 100. The items of a
-    transaction are a uniform sample without replacement. :meth:`save` writes one line per timestamp,
+    ``percentage``. The lengths of the :math:`m` non-empty transactions are drawn by :meth:`generateArray` in
+    [1, ``numItems``] so that they sum to :math:`avgLenOfTransactions \cdot m`, so that ``avgLenOfTransactions`` is the
+    average length of a non-empty transaction; if it exceeds ``numItems``, :meth:`createTemporalFile` raises
+    ``ValueError``. The items of a transaction are a uniform sample without replacement. :meth:`save` writes one line per timestamp,
     ``timestamp<sep>items``; a timestamp without a transaction is written as ``timestamp<sep>``.
 
     Examples
@@ -90,19 +93,18 @@ class generateSpatioTemporal:
     >>> generator.createTemporalFile()
     >>> generator.save("\t", "spatioTemporal.txt")
     >>> print(open("spatioTemporal.txt").read())
-    1	(3, 1)	(4, 0)
-    2	(3, 2)	(3, 3)
-    3	(4, 0)	(4, 0)
-    4	(4, 0)
-    5	(3, 3)	(4, 0)	(3, 1)
+    1	(3, 2)	(3, 3)	(0, 4)
+    2	(4, 0)
+    3	(0, 4)	(3, 1)	(3, 2)
+    4	(3, 3)
+    5	(4, 0)	(3, 3)
     <BLANKLINE>
 
-    From a terminal, the module writes a demonstration database of 100 timestamps to ``1.txt``, prints it, and then
-    creates (without saving) a database from the arguments:
+    From a terminal, the module generates a database from the arguments and writes it to ``outputFile``:
 
     .. code-block:: console
 
-       $ python -m PAMI.extras.syntheticDataGenerator.generateSpatioTemporal numOfTransactions avgLenOfTransactions numItems outputFile x1 y1 x2 y2
+       $ python -m PAMI.extras.syntheticDataGenerator.generateSpatioTemporal numOfTransactions avgLenOfTransactions numItems outputFile x1 y1 x2 y2 [percentage] [sep]
     """
 
     @staticmethod
@@ -137,7 +139,8 @@ class generateSpatioTemporal:
         self.avgLenOfTransactions = avgLenOfTransactions
         self.numItems = numItems
         self.outputFile = outputFile
-        if percentage > 1:
+        # an int is a percentage, a float a proportion unless it exceeds 1
+        if isinstance(percentage, int) or percentage > 1:
             self.percentage = percentage / 100
         else:
             self.percentage = percentage
@@ -150,7 +153,7 @@ class generateSpatioTemporal:
 
         numPoints = (x2 - x1) * (y2 - y1)
         if numItems > numPoints:
-            raise ValueError("Number of points is less than the number of lines * average items per line")
+            raise ValueError("numItems exceeds the number of grid points (x2 - x1) * (y2 - y1)")
         
         self.itemPoint = {}
         usedPoints = set()
@@ -160,6 +163,7 @@ class generateSpatioTemporal:
             point = self.getPoint(x1, y1, x2, y2)
             while point in usedPoints:
                 point = self.getPoint(x1, y1, x2, y2)
+            usedPoints.add(point)
             self.itemPoint[i] = point
 
     def getFileName(self) -> str:
@@ -247,41 +251,19 @@ class generateSpatioTemporal:
         Returns
         -------
         numpy.ndarray of int
-            ``nums`` values whose sum is ``sumRes``.
+            ``nums`` values in [1, ``maxItems``] whose sum is ``sumRes``.
+
+        Raises
+        ------
+        ValueError
+            If ``sumRes > nums * maxItems`` or ``sumRes < nums``.
         """
-
-        # generate n random values
-        values = np.random.randint(1, maxItems, nums)
-
-        # sumRes = nums * avg
-
-        self.tuning(values, sumRes)
-
-        # if any value is less than 1, increase it and tune the array again
-        while np.any(values < 1):
-            for i in range(nums):
-                if values[i] < 1:
-                    values[i] += 1
-            self.tuning(values, sumRes)
-
-        while np.any(values > maxItems):
-            for i in range(nums):
-                if values[i] > maxItems:
-                    values[i] -= 1
-            self.tuning(values, sumRes)
-
-
-        # if all values are same then randomly increase one value and decrease another
-        while np.all(values == values[0]):
-            values[np.random.randint(0, nums)] += 1
-            self.tuning(values, sumRes)
-
-        return values
+        return boundedLengths(nums, sumRes, 1, maxItems)
 
     def createTemporalFile(self) -> None:
         """Generate the database and store it as a data frame.
 
-        Despite its name, the method writes no file.
+        Despite its name, the method writes no file; :meth:`save` writes it.
 
         Returns
         -------
@@ -289,7 +271,7 @@ class generateSpatioTemporal:
         """
 
         lines = [i for i in range(self.numOfTransactions) if self.performCoinFlip(self.percentage)]
-        values = self.generateArray(len(lines), self.numItems, int(self.avgLenOfTransactions * self.numOfTransactions))
+        values = self.generateArray(len(lines), self.numItems, self.avgLenOfTransactions * len(lines))
         # print(values, sum(values), self.avgLenOfTransactions * self.numOfTransactions, sum(values)/self.numOfTransactions)
         # print(lines)
 
@@ -306,7 +288,7 @@ class generateSpatioTemporal:
 
     def getTransactions(self):
         # self.df change header name to Transactions
-        """Return the database as a data frame; the same as :meth:`getDatabaseAsDataFrame`.
+        """Return the database as a data frame.
 
         Returns
         -------
@@ -315,21 +297,23 @@ class generateSpatioTemporal:
         """
         return self.df
 
-    def save(self, sep, filename) -> None:
+    def save(self, sep, filename=None) -> None:
         """Write the database to a file, one line per timestamp.
 
         Parameters
         ----------
         sep : str
             Separator of the items (or points) in a line.
-        filename : str
-            Name of the output file.
+        filename : str or None, default=None
+            Name of the output file; None writes ``outputFile``.
 
         Returns
         -------
         None
         """
 
+        if filename is None:
+            filename = self.outputFile
         with open(filename, 'w') as f:
             for row in self.df.iterrows():
                 # f.write(str(row[1]['TS']) + sep + row[1]['Transactions'] + '\n')
@@ -341,21 +325,19 @@ class generateSpatioTemporal:
                     f.write(str(row[1]['TS']) + sep + '\n')
 
 
+def _number(text):
+    # a value without a decimal point is an int (a percentage), else a float
+    return float(text) if '.' in text else int(text)
+
+
 if __name__ == '__main__':
-    numOfTransactions_ = 100
-    numItems_ = 20
-    avgTransactionLength_ = 6
-    outFileName = '1.txt'
-    sep_ = '\t'
-
-    temporalDB = generateSpatioTemporal(numOfTransactions_, avgTransactionLength_, numItems_, outFileName,1,1,10,10)
-
-    temporalDB.createTemporalFile()
-    temporalDB.save(sep_, outFileName)
-    print(temporalDB.getTransactions())
-
-
-
-    obj = generateSpatioTemporal(int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]), sys.argv[4], int(sys.argv[5]), int(sys.argv[6]), int(sys.argv[7]), int(sys.argv[8]))
+    if len(sys.argv) not in (9, 10, 11):
+        print("Usage: python generateSpatioTemporal.py numOfTransactions avgLenOfTransactions numItems outputFile "
+              "x1 y1 x2 y2 [percentage] [sep]")
+        sys.exit(1)
+    obj = generateSpatioTemporal(int(sys.argv[1]), _number(sys.argv[2]), int(sys.argv[3]), sys.argv[4],
+                                 *[int(value) for value in sys.argv[5:9]],
+                                 _number(sys.argv[9]) if len(sys.argv) > 9 else 50,
+                                 sys.argv[10] if len(sys.argv) > 10 else '\t')
     obj.createTemporalFile()
-    obj.getFileName()
+    obj.save(obj.sep, sys.argv[4])

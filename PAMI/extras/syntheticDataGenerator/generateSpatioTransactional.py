@@ -24,6 +24,7 @@ Copyright (C)  2021 Rage Uday Kiran
 import numpy as np
 import pandas as pd
 import sys
+from PAMI.extras.syntheticDataGenerator._generatorUtils import boundedLengths
 
 
 class generateSpatioTransactional:
@@ -63,8 +64,8 @@ class generateSpatioTransactional:
 
     Notes
     -----
-    Every item is mapped to a point drawn uniformly from the grid :math:`[x1, x2) \times [y1, y2)`; because the set of
-    used points is never updated, two items may share a point. :meth:`generateArray` draws the lengths, which sum to
+    Every item is mapped to a point drawn uniformly from the grid :math:`[x1, x2) \times [y1, y2)` without repetition,
+    so that every item has its own point. :meth:`generateArray` draws the lengths in [1, ``numItems``], which sum to
     ``numLines * avgItemsPerLine``, and the items of a transaction are a uniform sample without replacement. A point is
     written as the text of a Python tuple, e.g. ``(3, 1)``.
 
@@ -75,22 +76,21 @@ class generateSpatioTransactional:
     >>> np.random.seed(0)
     >>> generator = generateSpatioTransactional(4, 2, 5, 0, 0, 5, 5)
     >>> generator.itemPoint
-    {1: (4, 0), 2: (3, 3), 3: (3, 1), 4: (3, 2), 5: (4, 0)}
+    {1: (4, 0), 2: (3, 3), 3: (3, 1), 4: (3, 2), 5: (0, 4)}
     >>> generator.create()
     >>> generator.save("\t", "spatial.txt")
     >>> print(open("spatial.txt").read())
-    (4, 0)
+    (3, 1)	(3, 2)	(4, 0)
     (3, 1)
-    (3, 1)	(4, 0)	(3, 3)	(3, 2)
     (3, 2)	(3, 3)
+    (4, 0)	(0, 4)
     <BLANKLINE>
 
-    From a terminal, the module writes a demonstration database of 10 transactions to ``2.txt``, prints it, and then
-    creates (without saving) a database from the arguments:
+    From a terminal, the module generates a database from the arguments and writes it to ``outputFile``:
 
     .. code-block:: console
 
-       $ python -m PAMI.extras.syntheticDataGenerator.generateSpatioTransactional numLines avgItemsPerLine numItems x1 y1 x2 y2
+       $ python -m PAMI.extras.syntheticDataGenerator.generateSpatioTransactional numLines avgItemsPerLine numItems x1 y1 x2 y2 outputFile [sep]
     """
     @staticmethod
     def getPoint(x1, y1, x2, y2):
@@ -128,7 +128,7 @@ class generateSpatioTransactional:
 
         numPoints = (x2 - x1) * (y2 - y1)
         if numItems > numPoints:
-            raise ValueError("Number of points is less than the number of lines * average items per line")
+            raise ValueError("numItems exceeds the number of grid points (x2 - x1) * (y2 - y1)")
         
         self.itemPoint = {}
         usedPoints = set()
@@ -138,6 +138,7 @@ class generateSpatioTransactional:
             point = self.getPoint(x1, y1, x2, y2)
             while point in usedPoints:
                 point = self.getPoint(x1, y1, x2, y2)
+            usedPoints.add(point)
             self.itemPoint[i] = point
     
     @staticmethod
@@ -175,7 +176,7 @@ class generateSpatioTransactional:
     def generateArray(self, nums, avg, maxItems):
         """Return random transaction lengths whose sum is ``nums * avg``.
 
-        The values are drawn uniformly from [1, maxItems), adjusted by :meth:`tuning`, raised to at least 1 and lowered to at most ``maxItems``, and, if all values are equal, one value is increased and the array is tuned again.
+        The values are drawn uniformly from [1, ``maxItems``] and adjusted by single units, within these bounds, until their sum is ``nums * avg``; if all values are equal although they need not be, one is increased and another decreased.
 
         Parameters
         ----------
@@ -191,34 +192,7 @@ class generateSpatioTransactional:
         numpy.ndarray of int
             ``nums`` values in [1, ``maxItems``] whose sum is ``nums * avg``.
         """
-
-        # generate n random values
-        values = np.random.randint(1, maxItems, nums)
-
-        sumRes = nums * avg
-
-        self.tuning(values, sumRes)
-
-        # if any value is less than 1, increase it and tune the array again
-        while np.any(values < 1):
-            for i in range(nums):
-                if values[i] < 1:
-                    values[i] += 1
-            self.tuning(values, sumRes)
-
-        while np.any(values > maxItems):
-            for i in range(nums):
-                if values[i] > maxItems:
-                    values[i] -= 1
-            self.tuning(values, sumRes)
-
-
-        # if all values are same then randomly increase one value and decrease another
-        while np.all(values == values[0]):
-            values[np.random.randint(0, nums)] += 1
-            self.tuning(values, sumRes)
-
-        return values
+        return boundedLengths(nums, nums * avg, 1, maxItems)
 
     def create(self) -> None:
         """Generate the transactions.
@@ -227,7 +201,7 @@ class generateSpatioTransactional:
         -------
         None
         """
-        #db = set()
+        self.db = []
 
         values = self.generateArray(self.numLines, self.avgItemsPerLine, self.numItems)
 
@@ -275,14 +249,10 @@ class generateSpatioTransactional:
         
 
 if __name__ == "__main__":
-    # test the class
-    db = generateSpatioTransactional(10, 5, 10, 1,5,5,10)
-    db.create()
-    db.save('\t','2.txt')
-    print(db.getTransactions())
-
-    obj = generateSpatioTransactional(int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5]), int(sys.argv[6]), int(sys.argv[7]))
+    if len(sys.argv) not in (9, 10):
+        print("Usage: python generateSpatioTransactional.py numLines avgItemsPerLine numItems x1 y1 x2 y2 "
+              "outputFile [sep]")
+        sys.exit(1)
+    obj = generateSpatioTransactional(*[int(value) for value in sys.argv[1:8]])
     obj.create()
-    #obj.save('\t',sys.argv[8])
-    # print(obj.getTransactions())
-    
+    obj.save(sys.argv[9] if len(sys.argv) == 10 else '\t', sys.argv[8])

@@ -24,6 +24,7 @@ import numpy as np
 import pandas as pd
 #import time
 import psutil, os, time, tqdm
+from PAMI.extras.syntheticDataGenerator._generatorUtils import boundedLengths, chooseItemPoints
 #from matplotlib import pyplot as plt
 import random
 class GeoReferentialTransactionalDatabaseByTriangle:
@@ -38,7 +39,7 @@ class GeoReferentialTransactionalDatabaseByTriangle:
     databaseSize : int
         Number of transactions.
     avgItemsPerTransaction : int
-        Average number of items in a transaction (see the warning).
+        Average number of items in a transaction; it must lie in [1, ``numItems``].
     numItems : int
         Number of distinct items.
     maxDis : float
@@ -48,8 +49,8 @@ class GeoReferentialTransactionalDatabaseByTriangle:
 
     Attributes
     ----------
-    itemPoint : list of tuple of float
-        The generated points; item :math:`i` is ``itemPoint[i]``.
+    itemPoint : dict of int to tuple of float
+        Maps every item to its point.
 
     See Also
     --------
@@ -62,13 +63,9 @@ class GeoReferentialTransactionalDatabaseByTriangle:
     obtained from the previous point :math:`p` by one of the maps :math:`p/2`, :math:`p/2 + (maxDis/4, maxDis/4)` and
     :math:`p/2 + (maxDis/2, 0)`, chosen with equal probability, so that the points approach the Sierpinski triangle with
     the corners :math:`(0, 0)`, :math:`(maxDis/2, maxDis/2)` and :math:`(maxDis, 0)`. Ten points per item are drawn,
-    and item :math:`i` is the :math:`i`-th point (counted from 0, which is :math:`(0, 0)`), so that the coordinates are
-    floats and the items are spatially clustered. The lengths sum to ``databaseSize * avgItemsPerTransaction`` and the items of a transaction are a
-    uniform sample without replacement. The module imports ``tqdm``, which is not a dependency of PAMI; install it with ``pip install tqdm``. :meth:`create` shows a progress bar on the standard error.
-
-    .. warning::
-
-       The lengths are drawn from [1, 1.5 avg) and tuned by :meth:`tuning`, which always changes the largest or the smallest value. If the tuned lengths are all equal, :meth:`generateArray` increases one of them and tunes again, which decreases the same value, so that it never returns; this happens, e.g., for avg <= 3. Use an average of at least 4.
+    and every item gets a distinct point chosen at random among them (the start :math:`(0, 0)` excluded), so that the
+    coordinates are floats and the items spread over the triangle. The lengths sum to ``databaseSize * avgItemsPerTransaction`` and the items of a transaction are a
+    uniform sample without replacement. :meth:`create` shows a progress bar (``tqdm``) on the standard error.
 
     Examples
     --------
@@ -78,17 +75,15 @@ class GeoReferentialTransactionalDatabaseByTriangle:
     ...     GeoReferentialTransactionalDatabaseByTriangle
     >>> random.seed(0)
     >>> np.random.seed(0)
-    >>> generator = GeoReferentialTransactionalDatabaseByTriangle(5, 4, 10, maxDis=8)
-    >>> generator.itemPoint[:4]
-    [(0, 0), (4.0, 0.0), (6.0, 0.0), (5.0, 2.0)]
+    >>> generator = GeoReferentialTransactionalDatabaseByTriangle(3, 2, 4, maxDis=8)
+    >>> sorted(generator.itemPoint), len(set(generator.itemPoint.values()))
+    ([1, 2, 3, 4], 4)
     >>> generator.create()
     >>> generator.save("triangle.txt")
     >>> print(open("triangle.txt").read())
-    (6.0, 0.0)	(5.8125, 1.625)	(3.453125, 2.40625)	(3.7265625, 3.203125)	(4.0, 0.0)
-    (3.625, 3.25)	(5.0, 2.0)	(2.5, 1.0)
-    (3.625, 3.25)	(6.0, 0.0)	(3.7265625, 3.203125)	(5.0, 2.0)
-    (3.625, 3.25)	(5.0, 2.0)	(2.90625, 0.8125)	(3.25, 2.5)
-    (6.0, 0.0)	(3.453125, 2.40625)	(3.7265625, 3.203125)	(3.625, 3.25)
+    (3.822132110595703, 0.03672027587890625)	(3.25, 2.5)
+    (3.822132110595703, 0.03672027587890625)	(2.8694416284561157, 1.0011475086212158)	(3.25, 2.5)
+    (2.8694416284561157, 1.0011475086212158)
     <BLANKLINE>
     """
     @staticmethod
@@ -179,9 +174,8 @@ class GeoReferentialTransactionalDatabaseByTriangle:
 
         numPoints = numItems*10
 
-        self.itemPoint = {}
-
-        self.itemPoint= self.draw(numPoints)
+        # the items get distinct points chosen at random among the drawn points (without the start (0, 0))
+        self.itemPoint = chooseItemPoints(self.draw(numPoints + 1)[1:], numItems)
         self._startTime = float()
         self._endTime = float()
         self._memoryUSS = float()
@@ -219,7 +213,7 @@ class GeoReferentialTransactionalDatabaseByTriangle:
     def generateArray(self, nums, avg, maxItems) -> list:
         """Return random transaction lengths whose sum is ``nums * avg``.
 
-        The values are drawn uniformly from [1, 1.5 avg), adjusted by :meth:`tuning`, raised to at least 1 and lowered to at most ``maxItems``, and, if all values are equal, one value is increased and the array is tuned again.
+        The values are drawn uniformly around ``avg`` within [1, ``maxItems``] and adjusted by single units, within these bounds, until their sum is ``nums * avg``; if all values are equal although they need not be, one is increased and another decreased.
 
         Parameters
         ----------
@@ -234,34 +228,13 @@ class GeoReferentialTransactionalDatabaseByTriangle:
         -------
         numpy.ndarray of int
             ``nums`` values in [1, ``maxItems``] whose sum is ``nums * avg``.
+
+        Raises
+        ------
+        ValueError
+            If ``avg`` lies outside [1, ``maxItems``], so that no such values exist.
         """
-
-        # generate n random values
-        values = np.random.randint(1, avg*1.5, nums)
-
-        sumRes = nums * avg
-
-        self.tuning(values, sumRes)
-
-        # if any value is less than 1, increase it and tune the array again
-        while np.any(values < 1):
-            for i in range(nums):
-                if values[i] < 1:
-                    values[i] += 1
-            self.tuning(values, sumRes)
-
-        while np.any(values > maxItems):
-            for i in range(nums):
-                if values[i] > maxItems:
-                    values[i] -= 1
-            self.tuning(values, sumRes)
-
-        # if all values are same then randomly increase one value and decrease another
-        while np.all(values == values[0]):
-            values[np.random.randint(0, nums)] += 1
-            self.tuning(values, sumRes)
-
-        return values
+        return boundedLengths(nums, nums * avg, 1, maxItems)
 
     def create(self) -> None:
         """Generate the transactions.
@@ -271,7 +244,7 @@ class GeoReferentialTransactionalDatabaseByTriangle:
         None
         """
         self._startTime = time.time()
-        #db = set()
+        self.db = []
 
         values = self.generateArray(self.databaseSize, self.avgItemsPerTransaction, self.numItems)
 
@@ -285,6 +258,9 @@ class GeoReferentialTransactionalDatabaseByTriangle:
             self.db.append(nline)
             # self.db.append(line)
         self._endTime = time.time()
+        process = psutil.Process(os.getpid())
+        self._memoryUSS = process.memory_full_info().uss
+        self._memoryRSS = process.memory_info().rss
 
     def save(self,filename, sep='\t') -> None:
         r"""Write the database to a file, one transaction per line.
@@ -335,10 +311,8 @@ class GeoReferentialTransactionalDatabaseByTriangle:
         Returns
         -------
         int
-            USS of the current process, in bytes, measured when this method is called.
+            USS of the current process, in bytes, measured at the end of the last call of ``create``.
         """
-        process = psutil.Process(os.getpid())
-        self._memoryUSS = process.memory_full_info().uss
         return self._memoryUSS
 
     def getMemoryRSS(self) -> float:
@@ -348,8 +322,6 @@ class GeoReferentialTransactionalDatabaseByTriangle:
         Returns
         -------
         int
-            RSS of the current process, in bytes, measured when this method is called.
+            RSS of the current process, in bytes, measured at the end of the last call of ``create``.
         """
-        process = psutil.Process(os.getpid())
-        self._memoryRSS = process.memory_info().rss
         return self._memoryRSS
