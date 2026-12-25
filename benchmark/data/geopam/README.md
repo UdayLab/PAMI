@@ -15,6 +15,10 @@ cell (80 km; 500 km for ENSO).
 | GSMaP | JAXA GSMaP hourly rainfall over Japan | 10.5281/zenodo.25624787 |
 | ENSO | NOAA ERSST v6 sea-surface temperature anomalies (warmSSTA) | 10.5281/zenodo.25623494 |
 
-Licence: CC BY-NC 4.0, the licence of the processed files of the records. Cite the records by their DOIs. The
+Licence: the samples have the licence of the processed files of their records. The `Drought_*` samples are derived from
+CRU TS and are therefore made available under the Open Database License (ODbL) v1.0
+(http://opendatacommons.org/licenses/odbl/1.0/), with their contents under the Database Contents License (DbCL) v1.0
+(http://opendatacommons.org/licenses/dbcl/1.0/); the samples of the other five records are licensed under CC BY-NC 4.0.
+Cite the records by their DOIs. The
 neighbourhood files are those of version 1.1 of the records, which corrects missing neighbours near the poles in version
 1.0 of the ENSO and AOD records.

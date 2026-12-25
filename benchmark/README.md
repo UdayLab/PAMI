@@ -107,5 +107,6 @@ type are never overwritten by `register.py` without `--replace`, which a maintai
 ## Data and licence
 
 The GEOPAM samples in `data/geopam/` are derived from the GEOPAM records on Zenodo and are distributed under the licence
-of their processed files, CC BY-NC 4.0 (see `data/geopam/README.md`). The code in this folder is part of PAMI and has its
+of the processed files of their records: ODbL v1.0 with DbCL v1.0 for the Drought samples, which are derived from CRU TS,
+and CC BY-NC 4.0 for the others (see `data/geopam/README.md`). The code in this folder is part of PAMI and has its
 licence (GPL-3.0).
