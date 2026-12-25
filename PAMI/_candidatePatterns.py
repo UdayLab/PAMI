@@ -66,7 +66,8 @@ class CandidatePatternsMixin(MiningTimeoutMixin):
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
-        if not any(name in cls.__dict__ for name in ('mine', 'Mine', 'startMine', 'run')):
+        # a miner defines its entry point or its own constructor; a constructor that is inherited is wrapped already
+        if not any(name in cls.__dict__ for name in ('__init__', 'mine', 'Mine', 'startMine', 'run')):
             return
         original = cls.__init__
         if original is object.__init__ or getattr(original, '_acceptsKeepCandidates', False):

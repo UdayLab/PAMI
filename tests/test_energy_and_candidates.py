@@ -140,3 +140,25 @@ def test_every_public_miner_offers_the_two_apis():
     from PAMI._candidatePatterns import CandidatePatternsMixin
     for name in names:
         assert callable(getattr(CandidatePatternsMixin, name))
+
+
+def test_keepCandidates_reaches_a_miner_that_inherits_its_entry_point():
+    """A miner that defines its own constructor but inherits mine() (as parallelFPGrowth does) accepts it too."""
+    from PAMI._candidatePatterns import CandidatePatternsMixin
+
+    class Base(CandidatePatternsMixin):
+        def __init__(self, minSup, **kwargs):
+            self.minSup = minSup
+
+        def mine(self):
+            self._resetCandidatePatterns()
+            self._recordCandidate(("a",))
+
+    class Child(Base):
+        def __init__(self, minSup, **kwargs):
+            Base.__init__(self, minSup, **kwargs)
+
+    miner = Child(2, keepCandidates=True)
+    miner.mine()
+    assert miner.getCandidatePatterns() == [("a",)] and miner.getNumberOfCandidates() == 1
+    assert "keepCandidates" in inspect.signature(Child).parameters

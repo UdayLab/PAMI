@@ -204,7 +204,7 @@ class parallelFPGrowth(_engine._DistributedFrequentPatternMiner, _ab._frequentPa
                  maxSubSplits=None, costSampleFraction=1.0, scheduling='lpt', numPartitions=None, seed=42,
                  aggregatePrefixes=False, costFeedback=None, pilotFraction=0.0, pilotBudget=1.0, graphSample=20000,
                  graphBalance=0.05, outputDir=None, unitVolumeBudget=None, maxUnitNodes=None, maxRetries=3,
-                 maxRefinements=8, stopContext=None, sparkConf=None, **kwargs):
+                 maxRefinements=8, keepCandidates=False, stopContext=None, sparkConf=None, **kwargs):
         _engine._DistributedFrequentPatternMiner.__init__(
             self, iFile, minSup, numWorkers, sep, distribution=distribution, numGroups=numGroups,
             heavyFactor=heavyFactor, maxSubSplits=maxSubSplits, costSampleFraction=costSampleFraction,
@@ -212,7 +212,7 @@ class parallelFPGrowth(_engine._DistributedFrequentPatternMiner, _ab._frequentPa
             costFeedback=costFeedback, pilotFraction=pilotFraction, pilotBudget=pilotBudget, graphSample=graphSample,
             graphBalance=graphBalance, outputDir=outputDir, unitVolumeBudget=unitVolumeBudget,
             maxUnitNodes=maxUnitNodes, maxRetries=maxRetries, maxRefinements=maxRefinements,
-            keepCandidates=False, stopContext=stopContext, sparkConf=sparkConf, **kwargs)
+            keepCandidates=keepCandidates, stopContext=stopContext, sparkConf=sparkConf, **kwargs)
 
 
 if __name__ == "__main__":
