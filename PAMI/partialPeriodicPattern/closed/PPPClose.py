@@ -266,7 +266,7 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
             if classItemSets:
                 self._processEquivalenceClass(pattern, classItemSets, classTidSets, classValues)
 
-    @deprecated("It is recommended to use mine() instead of mine() for mining process")
+    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
     def startMine(self):
         """Mine the complete set of closed partial periodic patterns.
 

@@ -261,7 +261,7 @@ class PPPGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         return value
 
 
-    @deprecated("It is recommended to use mine() instead of mine() for mining process")
+    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
     def startMine(self) -> None:
         """Mine the complete set of partial periodic patterns.
 

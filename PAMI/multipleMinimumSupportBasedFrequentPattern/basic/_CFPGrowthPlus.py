@@ -503,7 +503,7 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
             temp = temp + self.__rankDup[i] + " "
         return temp
 
-    @deprecated("It is recommended to use mine() instead of mine() for mining process")
+    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
     def startMine(self):
         """
         main program to start the operation

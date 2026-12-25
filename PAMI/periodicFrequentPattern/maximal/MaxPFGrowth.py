@@ -608,7 +608,7 @@ class MaxPFGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                 value = int(value)
         return value
 
-    @deprecated("It is recommended to use mine() instead of mine() for mining process")
+    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
     def startMine(self) -> None:
         """Mine the complete set of maximal periodic-frequent patterns.
 

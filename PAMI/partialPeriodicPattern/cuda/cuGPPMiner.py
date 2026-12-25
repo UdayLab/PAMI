@@ -320,7 +320,7 @@ class cuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
                 number += 1
         return newArraysAndItems
 
-    @deprecated("It is recommended to use mine() instead of mine() for mining process")
+    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
     def startMine(self):
 
         """Mine the complete set of partial periodic patterns.

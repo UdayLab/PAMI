@@ -346,7 +346,7 @@ class PFECLAT(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         if len(newCandidates) > 0:
             self._generateEclat(newCandidates)
 
-    @deprecated("It is recommended to use mine() instead of mine() for mining process")
+    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
     def startMine(self) -> None:
         """
         Mining process will start from this function

@@ -508,7 +508,7 @@ class SPPGrowth(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
                 value = int(value)
         return value
 
-    @deprecated("It is recommended to use mine() instead of mine() for mining process")
+    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
     def startMine(self):
         """Mine the complete set of stable periodic-frequent patterns.
 

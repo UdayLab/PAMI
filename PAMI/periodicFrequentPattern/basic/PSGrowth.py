@@ -740,7 +740,7 @@ class PSGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                 rootNode.addTransaction(list2[1:], list2[0])
         return rootNode
 
-    @deprecated("It is recommended to use mine() instead of mine() for mining process")
+    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
     def startMine(self) -> None:
         """Mine the complete set of periodic-frequent patterns.
 

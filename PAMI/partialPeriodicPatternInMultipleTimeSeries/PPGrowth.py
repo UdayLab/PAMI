@@ -531,7 +531,7 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         self._Database=newDatabase
         return rechangeDic
 
-    @deprecated("It is recommended to use mine() instead of mine() for mining process")
+    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
     def startMine(self):
         """Mine the complete set of partial periodic patterns.
 

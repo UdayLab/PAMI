@@ -277,7 +277,7 @@ class SPPEclat(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
         la = max(0, la + self._last - previous - self._maxPer)
         return max(maxla, la)
 
-    @deprecated("It is recommended to use mine() instead of mine() for mining process")
+    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
     def startMine(self):
         """Mine the complete set of stable periodic-frequent patterns.
 

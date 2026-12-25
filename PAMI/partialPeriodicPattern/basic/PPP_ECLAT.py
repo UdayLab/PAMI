@@ -230,7 +230,7 @@ class PPP_ECLAT(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
                     print("File Not Found")
                     quit()
 
-    @deprecated("It is recommended to use mine() instead of mine() for mining process")
+    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
     def startMine(self) -> None:
         """Mine the complete set of partial periodic patterns.
 
