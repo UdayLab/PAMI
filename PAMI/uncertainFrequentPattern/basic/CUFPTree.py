@@ -28,10 +28,8 @@ from typing import List, Tuple
 from PAMI import _databaseIO as _dbIO
 
 
-_minSup = str()
+
 _ab._sys.setrecursionlimit(20000)
-_finalPatterns = {}
-global minSup
 
 
 class _Item:
@@ -127,10 +125,13 @@ class _Tree(object):
             starts from the root node of the tree and mines the frequent patterns
     """
 
-    def __init__(self) -> None:
+    def __init__(self, minSup=0, patterns=None) -> None:
         self.root = _Node(None, {})
         self.summaries = {}
         self.info = {}
+        # the threshold and the store of candidates of the miner that builds the tree
+        self.minSup = minSup
+        self.patterns = {} if patterns is None else patterns
 
     def addTransaction(self, transaction) -> None:
         """
@@ -247,8 +248,7 @@ class _Tree(object):
         :return: Tuple consist of patterns,support and updated Dictionary
         :rtype: Tuple
         """
-
-
+        minSup = self.minSup
         pat = []
         sup = []
         count = {}
@@ -260,14 +260,12 @@ class _Tree(object):
                     count[j] = support[i]
         updatedDict = {}
         updatedDict = {k: v for k, v in count.items() if v >= minSup}
-        count = 0
-        for p in condPatterns:
+        for count, p in enumerate(condPatterns):
             p1 = [v for v in p if v in updatedDict]
             trans = sorted(p1, key=lambda x: updatedDict[x], reverse=True)
             if len(trans) > 0:
                 pat.append(trans)
                 sup.append(support[count])
-                count += 1
         return pat, sup, updatedDict
 
     def generatePatterns(self, prefix) -> None:
@@ -278,18 +276,17 @@ class _Tree(object):
         :type prefix : list
         :return: None
         """
-
-        global _finalPatterns
+        minSup = self.minSup
         for i in sorted(self.summaries, key=lambda x_: (self.info.get(x_))):
             pattern = prefix[:]
             pattern.append(i)
             s = 0
             for x in self.summaries[i]:
                 s += x.probability
-            _finalPatterns[tuple(pattern)] = self.info[i]
+            self.patterns[tuple(pattern)] = self.info[i]
             if s >= minSup:
                 patterns, support, info = self.conditionalPatterns(i)
-                conditionalTree = _Tree()
+                conditionalTree = _Tree(self.minSup, self.patterns)
                 conditionalTree.info = info.copy()
                 for pat in range(len(patterns)):
                     conditionalTree.addConditionalPattern(patterns[pat], support[pat])
@@ -313,15 +310,15 @@ class CUFPTree(CandidatePatternsMixin, _ab._frequentPatterns):
     Parameters
     ----------
     iFile : str or os.PathLike
-        Input uncertain transactional database: the name or URL of a file. In a text file every line is one
+        Input uncertain transactional database: the name or URL of a file, or a data frame. In a text file every line is one
         transaction, ``item(probability)<sep>item(probability)...``, e.g. ``a(0.9)\tb(0.8)``. The format of a file
         (csv, tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from its extension; any other extension
-        is read as text. A data frame is accepted by the signature but not read correctly by the current code (see
-        Notes), so use a file.
-    minSup : int or float
-        Minimum expected support (minSup). An int is an expected support, and a float is multiplied by the number of
-        transactions, so that a float in (0, 1) is a proportion of the database. A str with a decimal point is not
-        converted correctly by the current code.
+        is read as text. A data frame needs a column ``Transactions`` with the items of each transaction written
+        ``item(probability)``, or a column ``Transactions`` with the items and a column ``uncertain`` with their
+        probabilities.
+    minSup : int, float or str
+        Minimum expected support (minSup). An int is an expected support, and a float is a proportion of the number
+        of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
     sep : str, default='\t'
         Separator of the items, and of the probabilities, in a line of a text file.
     timeout : float or None, default=2700
@@ -380,7 +377,7 @@ class CUFPTree(CandidatePatternsMixin, _ab._frequentPatterns):
     As implemented, the tree is the prefix-capped tree of :class:`PUFGrowth`; the CUFP-tree of [1]_, which
     stores the probabilities of item combinations in each node, is not built. The keys of
     :meth:`getPatterns` are the items of a pattern, each followed by a tab, in the order of the conditional
-    trees (suffix first). The data-frame and URL branches of the reader do not build the transactions, and a module-level store of candidates is not cleared between two calls of :meth:`mine` (patterns of an earlier database can reappear); these are recorded as known defects.
+    trees (suffix first).
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
@@ -441,58 +438,8 @@ class CUFPTree(CandidatePatternsMixin, _ab._frequentPatterns):
 
         :return: None
         """
-        self._Database = []
-        if isinstance(self._iFile, _ab._pd.DataFrame):
-            uncertain, data = [], []
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                self._Database = self._iFile['Transactions'].tolist()
-            if 'uncertain' in i:
-                uncertain = self._iFile['uncertain'].tolist()
-            for k in range(len(data)):
-                tr = []
-                for j in range(len(data[k])):
-                    product = _Item(data[k][j], uncertain[k][j])
-                    tr.append(product)
-                self._Database.append(tr)
-
-            # print(self.Database)
-        if isinstance(self._iFile, str):
-            if _ab._validators.url(self._iFile):
-                data = _dbIO.openUrl(self._iFile, self._sep)
-                for line in data:
-                    line.strip()
-                    line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self._sep)]
-                    temp = [x for x in temp if x]
-                    tr = []
-                    for i in temp:
-                        i1 = i.index('(')
-                        i2 = i.index(')')
-                        item = i[0:i1]
-                        probability = float(i[i1 + 1:i2])
-                        product = _Item(item, probability)
-                        tr.append(product)
-                    self._Database.append(temp)
-            else:
-                try:
-                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
-                        for line in f:
-                            temp = [i.rstrip() for i in line.split(self._sep)]
-                            temp = [x for x in temp if x]
-                            tr = []
-                            for i in temp:
-                                i1 = i.index('(')
-                                i2 = i.index(')')
-                                item = i[0:i1]
-                                probability = float(i[i1 + 1:i2])
-                                product = _Item(item, probability)
-                                tr.append(product)
-                            self._Database.append(tr)
-                except IOError:
-                    print("File Not Found")
+        self._Database = [[_Item(item, probability) for item, probability in transaction]
+                          for transaction in _ab._readUncertainDatabase(self._iFile, self._sep, bracketFormat=True)]
 
     def _frequentOneItem(self) -> Tuple[dict, List]:
         """
@@ -515,8 +462,7 @@ class CUFPTree(CandidatePatternsMixin, _ab._frequentPatterns):
         self.rank = dict([(index, item) for (item, index) in enumerate(plist)])
         return mapSupport, plist
 
-    @staticmethod
-    def _buildTree(data, info) -> '_Tree':
+    def _buildTree(self, data, info) -> '_Tree':
         """
         It takes the self.Database and support of each item and construct the main tree with setting root node as null
 
@@ -527,7 +473,7 @@ class CUFPTree(CandidatePatternsMixin, _ab._frequentPatterns):
         :return: Dictionary
         """
 
-        rootNode = _Tree()
+        rootNode = _Tree(self._minSup, self._candidates)
         rootNode.info = info.copy()
         for i in range(len(data)):
             rootNode.addTransaction(data[i])
@@ -576,16 +522,7 @@ class CUFPTree(CandidatePatternsMixin, _ab._frequentPatterns):
         :param value: user specified minSup value
         :return: converted type minSup value
         """
-        if type(value) is int:
-            value = int(value)
-        if type(value) is float:
-            value = (len(self._Database) * value)
-        if type(value) is str:
-            if '.' in value:
-                value = (len(self._Database) * value)
-            else:
-                value = int(value)
-        return value
+        return _ab._convertMinSup(value, len(self._Database))
 
     def _removeFalsePositives(self) -> None:
         """
@@ -593,11 +530,10 @@ class CUFPTree(CandidatePatternsMixin, _ab._frequentPatterns):
 
         :return: patterns with accurate probability
         """
-        global _finalPatterns
-        self._recordCandidates(_finalPatterns)
+        self._recordCandidates(self._candidates)
         periods = {}
         for i in self._Database:
-            for x, y in _finalPatterns.items():
+            for x, y in self._candidates.items():
                 if len(x) == 1:
                     periods[x] = y
                 else:
@@ -645,15 +581,13 @@ class CUFPTree(CandidatePatternsMixin, _ab._frequentPatterns):
         """
 
         self._resetCandidatePatterns()
-        global minSup
         self._startTime = _ab._time.time()
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
-        # the tree reads the threshold from the module, and collects its candidates there
-        minSup = self._minSup
-        _finalPatterns.clear()
+        self._minSup = self._convert(self._userMinSup)
         self._finalPatterns = {}
         mapSupport, plist = self._frequentOneItem()
+        # the frequent items are patterns even if no transaction holds two of them, so that the tree omits them
+        self._candidates = {(item,): support for item, support in mapSupport.items()}
         self.Database1 = self._updateTransactions(mapSupport)
         info = {k: v for k, v in mapSupport.items()}
         Tree1 = self._buildTree(self.Database1, info)
@@ -707,7 +641,7 @@ class CUFPTree(CandidatePatternsMixin, _ab._frequentPatterns):
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern, each followed by a space) and ``Support``:
+            Columns ``Patterns`` (the items of the pattern separated by a space) and ``Support``:
 
             * ``Support`` (float) -- expected support of the pattern
         """
@@ -715,7 +649,7 @@ class CUFPTree(CandidatePatternsMixin, _ab._frequentPatterns):
         dataframe = {}
         data = []
         for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' '), b])
+            data.append([a.replace('\t', ' ').strip(), b])
         dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataframe
 
@@ -764,11 +698,11 @@ if __name__ == "__main__":
         if len(_ab._sys.argv) == 4:
             _ap = CUFPTree(_ab._sys.argv[1], _ab._sys.argv[3])
         _ap.mine()
-        _ap.mine()
         print("Total number of Uncertain Frequent Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python CUFPTree.py inputFile outputFile minSup [sep]")
+        _ab._sys.exit(1)

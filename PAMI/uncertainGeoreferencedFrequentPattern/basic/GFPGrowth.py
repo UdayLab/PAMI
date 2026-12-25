@@ -24,11 +24,9 @@ from PAMI.uncertainGeoreferencedFrequentPattern.basic import abstract as _ab
 import pandas as pd
 from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
+from PAMI.uncertainFrequentPattern.basic import abstract as _uncertain
 
-_minSup = str()
-_neighbourList = {}
 _ab._sys.setrecursionlimit(20000)
-_finalPatterns = {}
 
 
 class _Item:
@@ -124,10 +122,14 @@ class _Tree(object):
             starts from the root node of the tree and mines the frequent patterns
     """
 
-    def __init__(self):
+    def __init__(self, minSup=0, patterns=None, neighbours=None):
         self.root = _Node(None, {})
         self.summaries = {}
         self.info = {}
+        # the threshold, the store of candidates and the (mutual) neighbours of the miner that builds the tree
+        self.minSup = minSup
+        self.patterns = {} if patterns is None else patterns
+        self.neighbours = {} if neighbours is None else neighbours
 
     def addTransaction(self, transaction):
         """
@@ -136,12 +138,11 @@ class _Tree(object):
         :param transaction : it represents the one self.Database in database
         :type transaction : list
         """
-        global _neighbourList
         currentNode = self.root
         for i in range(len(transaction)):
             if transaction[i].item not in currentNode.children:
                 newNode = _Node(transaction[i].item, {})
-                nei = _neighbourList.get(transaction[i].item)
+                nei = self.neighbours.get(transaction[i].item)
                 l1 = i - 1
                 lp = []
                 while l1 >= 0:
@@ -207,7 +208,6 @@ class _Tree(object):
         """
 
         # This method generates conditional patterns of node by traversing the tree
-        global _neighbourList
         finalPatterns = []
         sup = []
         for i in self.summaries[alpha]:
@@ -215,9 +215,9 @@ class _Tree(object):
             s = i.probability
             set2 = []
             while i.parent.item is not None:
-                if _neighbourList.get(j) is not None:
+                if self.neighbours.get(j) is not None:
                     #print(_neighbourList.get(j))
-                    if i.parent.item in _neighbourList[j]:
+                    if i.parent.item in self.neighbours[j]:
                         set2.append(i.parent.item)
                 i = i.parent
             if len(set2) > 0:
@@ -248,7 +248,7 @@ class _Tree(object):
         :type support : int
         """
 
-        global minSup
+        minSup = self.minSup
         pat = []
         sup = []
         count = {}
@@ -260,14 +260,12 @@ class _Tree(object):
                     count[j] = support[i]
         updatedDict = {}
         updatedDict = {k: v for k, v in count.items() if v >= minSup}
-        count = 0
-        for p in condPatterns:
+        for count, p in enumerate(condPatterns):
             p1 = [v for v in p if v in updatedDict]
             trans = sorted(p1, key=lambda x: updatedDict[x], reverse=True)
             if len(trans) > 0:
                 pat.append(trans)
                 sup.append(support[count])
-                count += 1
         return pat, sup, updatedDict
 
     def generatePatterns(self, prefix):
@@ -278,17 +276,17 @@ class _Tree(object):
         :type prefix : list
         """
 
-        global _finalPatterns, minSup
+        minSup = self.minSup
         for i in sorted(self.summaries, key=lambda x: (self.info.get(x))):
             pattern = prefix[:]
             pattern.append(i)
             s = 0
             for x in self.summaries[i]:
                 s += x.probability
-            _finalPatterns[tuple(pattern)] = self.info[i]
+            self.patterns[tuple(pattern)] = self.info[i]
             if s >= minSup:
                 patterns, support, info = self.conditionalPatterns(i)
-                conditionalTree = _Tree()
+                conditionalTree = _Tree(self.minSup, self.patterns, self.neighbours)
                 conditionalTree.info = info.copy()
                 for pat in range(len(patterns)):
                     conditionalTree.addConditionalPattern(patterns[pat], support[pat])
@@ -312,18 +310,20 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
     Parameters
     ----------
     iFile : str or os.PathLike
-        Input uncertain transactional database: the name or URL of a file. In a text file every line is one
+        Input uncertain transactional database: the name or URL of a file, or a data frame. In a text file every line is one
         transaction, ``item<sep>item...:probability<sep>probability...``: the items, a colon, and the existential
         probabilities of the items in the same order, e.g. ``a\tb:0.9\t0.8``. The format of a file (csv, tsv, txt,
         parquet, feather, json, jsonl or xlsx) is detected from its extension; any other extension is read as text.
-        A data frame is accepted by the signature but not read correctly by the current code (see Notes), so use a
-        file.
-    nFile : str or os.PathLike
-        Neighbourhood file. Every line is ``item<sep>neighbour<sep>neighbour...``: an item followed by the items
-        that are its neighbours. An item without a line has no neighbours.
-    minSup : int or float
-        Minimum expected support (minSup), used as it is: the conversion of a proportion is disabled in the current
-        code, so a float is an absolute expected support and a str makes :meth:`mine` fail.
+        A data frame needs a column ``Transactions`` with the items of each transaction and a column
+        ``uncertain`` with their probabilities (a list per row, or a str of values separated by ``sep``).
+    nFile : str or os.PathLike or pandas.DataFrame
+        Neighbourhood file: the name or URL of a file in which every line is ``item<sep>neighbour<sep>neighbour...``,
+        an item followed by the items that are its neighbours, or a data frame with the columns ``items`` and
+        ``Neighbours`` (a list of the neighbours of the item in every row). An item without a line has no neighbours,
+        and two items are neighbours only if each lists the other.
+    minSup : int, float or str
+        Minimum expected support (minSup). An int is an expected support, and a float is a proportion of the number
+        of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
     sep : str, default='\t'
         Separator of the items and probabilities in a line of the database, and of the items in a line of the
         neighbourhood file.
@@ -353,14 +353,14 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
     the expected support is anti-monotone, so that no superset of an infrequent pattern is frequent.
 
     Let :math:`N(i) \subseteq I` be the neighbours of item :math:`i`. A geo-referenced frequent pattern is a
-    frequent pattern whose items are neighbours. As implemented, the neighbourhood is checked between the item
-    of each conditional tree and the items of its prefix paths, and the cap of a node uses only the earlier
-    items of the path that are neighbours of its item. The candidates are verified by an exact count of their
-    expected support. The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
+    frequent pattern whose items are pairwise neighbours. The conditional pattern base of an item keeps only the
+    items of the prefix paths that are neighbours of the item, so that every candidate consists of pairwise
+    neighbours, and the cap of a node uses only the earlier items of the path that are neighbours of its item. The
+    candidates are verified by an exact count of their expected support, and a final check keeps only the patterns
+    whose items are pairwise neighbours. The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
 
-    The keys of :meth:`getPatterns` are the items of a pattern, each followed by a tab, suffix first; the
-    :meth:`getPatternsAsDataFrame` keeps these tabs. :meth:`printResults` also writes the patterns to
-    ``patterns.txt`` in the current directory. The data-frame and URL branches of the reader do not build the transactions, and a module-level store of candidates is not cleared between two calls of :meth:`mine` (patterns of an earlier database can reappear); these are recorded as known defects.
+    The keys of :meth:`getPatterns` are the items of a pattern, each followed by a tab, suffix first;
+    in :meth:`getPatternsAsDataFrame` they are separated by a space.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
@@ -376,7 +376,7 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
     ...     "a\tc:0.9\t0.7\nb\tc:0.8\t0.9\na\tb:1.0\t0.7\n")
     >>> _ = open("neighbours.txt", "w").write("a\tb\nb\ta\tc\nc\tb\n")
     >>> from PAMI.uncertainGeoreferencedFrequentPattern.basic.GFPGrowth import GFPGrowth
-    >>> miner = GFPGrowth("uncertainDB.txt", "neighbours.txt", minSup=1.5)
+    >>> miner = GFPGrowth("uncertainDB.txt", "neighbours.txt", minSup=0.25)
     >>> miner.mine()
     Geo-Referenced Frequent patterns were generated from uncertain databases successfully using GFP algorithm
     >>> for pattern, support in sorted(miner.getPatterns().items()):
@@ -421,107 +421,37 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         """
         Scans the uncertain transactional dataset
         """
-        self._Database = []
-        if isinstance(self._iFile, _ab._pd.DataFrame):
-            uncertain, data = [], []
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                self._Database = self._iFile['Transactions'].tolist()
-            if 'uncertain' in i:
-                uncertain = self._iFile['uncertain'].tolist()
-            for k in range(len(data)):
-                tr = []
-                for j in range(len(data[k])):
-                    product = _Item(data[k][j], uncertain[k][j])
-                    tr.append(product)
-                self._Database.append(tr)
+        self._Database = [[_Item(item, probability) for item, probability in transaction]
+                          for transaction in _uncertain._readUncertainDatabase(self._iFile, self._sep)]
 
-            # print(self.Database)
-        if isinstance(self._iFile, str):
-            if _ab._validators.url(self._iFile):
-                data = _dbIO.openUrl(self._iFile, self._sep)
-                for line in data:
-                    temp1 = line.strip()
-                    temp1 = temp1.split(':')
-                    temp = [i.rstrip() for i in temp1[0].split(self._sep)]
-                    uncertain = [float(i.rstrip()) for i in temp1[1].split(self._sep)]
-                    tr = []
-                    for i in range(len(temp)):
-                        item = temp[i]
-                        probability = uncertain[i]
-                        product = _Item(item, probability)
-                        tr.append(product)
-                    self._Database.append(tr)
-            else:
-                try:
-                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
-                        for line in f:
-                            temp1 = line.strip()
-                            temp1 = temp1.split(':')
-                            #temp1[0], temp1[1] = [i for i in temp1[0] if i], [i for i in temp1[1] if i]
-                            temp = [i.rstrip() for i in temp1[0].split(self._sep) if i]
-                            uncertain = [float(i.rstrip()) for i in temp1[1].split(self._sep) if i]
-                            tr = []
-                            for i in range(len(temp)):
-                                item = temp[i]
-                                probability = uncertain[i]
-                                product = _Item(item, probability)
-                                tr.append(product)
-                            self._Database.append(tr)
-                except IOError:
-                    print("File Not Found")
-                    
     def _creatingNeighbours(self):
         """
         Scans the uncertain transactional dataset
         """
-        global _neighbourList
-        _neighbourList = {}
+        listed = {}
         if isinstance(self._nFile, _ab._pd.DataFrame):
-            uncertain, data = [], []
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                self._Database = self._iFile['Transactions'].tolist()
-            if 'uncertain' in i:
-                uncertain = self._iFile['uncertain'].tolist()
-            for k in range(len(data)):
-                tr = []
-                for j in range(len(data[k])):
-                    product = _Item(data[k][j], uncertain[k][j])
-                    tr.append(product)
-                self._Database.append(tr)
-
-            # print(self.Database)
-        if isinstance(self._nFile, str):
-            if _ab._validators.url(self._iFile):
-                data = _dbIO.openUrl(self._iFile, self._sep)
-                for line in data:
-                    line.strip()
-                    line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self._sep)]
-                    temp = [x for x in temp if x]
-                    tr = []
-                    for i in temp:
-                        i1 = i.index('(')
-                        i2 = i.index(')')
-                        item = i[0:i1]
-                        probability = float(i[i1 + 1:i2])
-                        product = _Item(item, probability)
-                        tr.append(product)
-                    self._Database.append(temp)
+            columns = self._nFile.columns.values.tolist()
+            if 'items' in columns and 'Neighbours' in columns:
+                for item, neighbours in zip(self._nFile['items'].tolist(), self._nFile['Neighbours'].tolist()):
+                    listed[str(item)] = {str(n) for n in _uncertain._splitValues(neighbours, self._sep)}
+        else:
+            if isinstance(self._nFile, str) and _ab._validators.url(self._nFile):
+                lines = [line.decode("utf-8") for line in _dbIO.openUrl(self._nFile, self._sep)]
             else:
                 try:
                     with _dbIO.openDatabase(self._nFile, self._sep) as f:
-                        for line in f:
-                            temp = [i.rstrip() for i in line.split(self._sep)]
-                            temp = [x for x in temp if x]
-                            _neighbourList[temp[0]] = temp[1:]
+                        lines = list(f)
                 except IOError:
                     print("File Not Found")
+                    lines = []
+            for line in lines:
+                temp = [i.strip() for i in line.split(self._sep)]
+                temp = [x for x in temp if x]
+                if temp:
+                    listed[temp[0]] = set(temp[1:])
+        # two items are neighbours only if each lists the other
+        self._neighbourList = {item: [n for n in neighbours if item in listed.get(n, ())]
+                               for item, neighbours in listed.items()}
 
     def _frequentOneItem(self):
         """
@@ -543,8 +473,7 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         self.rank = dict([(index, item) for (item, index) in enumerate(plist)])
         return mapSupport, plist
 
-    @staticmethod
-    def _buildTree(data, info):
+    def _buildTree(self, data, info):
         """
         It takes the self.Database and support of each item and construct the main tree with setting root node as null
 
@@ -554,7 +483,7 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         :type info : dictionary
         """
 
-        rootNode = _Tree()
+        rootNode = _Tree(self._minSup, self._candidates, self._neighbourList)
         rootNode.info = info.copy()
         for i in range(len(data)):
             rootNode.addTransaction(data[i])
@@ -602,16 +531,7 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         :param value: user specified minSup value
         :return: converted type minSup value
         """
-        if type(value) is int:
-            value = int(value)
-        if type(value) is float:
-            value = (len(self._Database) * value)
-        if type(value) is str:
-            if '.' in value:
-                value = (len(self._Database) * value)
-            else:
-                value = int(value)
-        return value
+        return _uncertain._convertMinSup(value, len(self._Database))
 
     def _removeFalsePositives(self):
         """
@@ -619,11 +539,10 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
 
         :return: patterns with accurate probability
         """
-        global _finalPatterns
-        self._recordCandidates(_finalPatterns)
+        self._recordCandidates(self._candidates)
         periods = {}
         for i in self._Database:
-            for x, y in _finalPatterns.items():
+            for x, y in self._candidates.items():
                 if len(x) == 1:
                     periods[x] = y
                 else:
@@ -638,6 +557,9 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
                         else:
                             periods[x] = s
         for x, y in periods.items():
+            # the items of a pattern must be pairwise neighbours
+            if len(x) > 1 and any(b not in self._neighbourList.get(a, ()) for a, b in _ab._c(x, 2)):
+                continue
             if y >= self._minSup:
                 sample = str()
                 for i in x:
@@ -670,14 +592,14 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
-        global minSup
         self._startTime = _ab._time.time()
         self._creatingItemSets()
         self._creatingNeighbours()
-        # self._minSup = self._convert(self._minSup)
-        minSup = self._minSup
+        self._minSup = self._convert(self._userMinSup)
         self._finalPatterns = {}
         mapSupport, plist = self._frequentOneItem()
+        # the frequent items are patterns even if no transaction holds two of them, so that the tree omits them
+        self._candidates = {(item,): support for item, support in mapSupport.items()}
         self.Database1 = self._updateTransactions(mapSupport)
         info = {k: v for k, v in mapSupport.items()}
         Tree1 = self._buildTree(self.Database1, info)
@@ -730,7 +652,7 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns`` (the key of :meth:`getPatterns`, with its tabs) and ``Support``:
+            Columns ``Patterns`` (the items of the pattern separated by a space) and ``Support``:
 
             * ``Support`` (float) -- expected support of the pattern
         """
@@ -738,7 +660,7 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         dataframe = {}
         data = []
         for a, b in self._finalPatterns.items():
-            data.append([a, b])
+            data.append([a.replace('\t', ' ').strip(), b])
         dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataframe
 
@@ -772,9 +694,8 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         return self._finalPatterns
     
     def printResults(self):
-        """Print the number of geo-referenced frequent patterns, the memory (USS and RSS) and the runtime of the last mining run, and write the patterns to ``patterns.txt``."""
+        """Print the number of geo-referenced frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Patterns:", len(self.getPatterns()))
-        self.save("patterns.txt")
         memUSS = self.getMemoryUSS()
         print("Total Memory in USS:", memUSS)
         memRSS = self.getMemoryRSS()
@@ -791,7 +712,6 @@ if __name__ == "__main__":
         if len(_ab._sys.argv) == 5:
             _ap = GFPGrowth(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4])
         _ap.mine()
-        _ap.mine()
         _Patterns = _ap.getPatterns()
         print("Total number of Patterns:", len(_Patterns))
         _ap.save(_ab._sys.argv[2])
@@ -802,4 +722,5 @@ if __name__ == "__main__":
         _run = _ap.getRuntime()
         print("Total ExecutionTime in seconds:", _run)
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python GFPGrowth.py inputFile outputFile neighbourFile minSup [sep]")
+        _ab._sys.exit(1)

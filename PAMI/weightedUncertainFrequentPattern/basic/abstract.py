@@ -80,6 +80,9 @@ class _weightedFrequentPatterns(_ABC):
         self._wFile = wFile
         self._expSup = expSup
         self._expWSup = expWSup
+        # the thresholds as given by the user, so that every call of mine() converts the same values
+        self._userExpSup = expSup
+        self._userExpWSup = expWSup
         self._sep = sep
         self._oFile = " "
         self._finalPatterns = {}

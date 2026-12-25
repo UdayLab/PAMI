@@ -40,25 +40,29 @@ class PrefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
     PrefixSpan (Prefix-projected Sequential pattern mining) [1]_ discovers the complete set of sequential
     patterns of a sequence database by pattern growth: each frequent prefix projects the database onto the
     suffixes that follow it, and the prefix is extended only by the items that are frequent in its projected
-    database, so that no candidate sequences are generated. Unlike the other sequential miners of PAMI, this
-    implementation separates the itemsets of a line by a colon.
+    database, so that no candidate sequences are generated. For compatibility with earlier versions, a file in
+    which ``sepSeq`` does not occur and whose itemsets are separated by a colon is also read.
 
     Parameters
     ----------
-    iFile : str or os.PathLike
-        Input sequence database: the name or URL of a file. In a text file every line is one sequence; its itemsets
-        are separated by a colon ``:`` (the parameter ``sepSeq`` is ignored), and the items of an itemset by white
-        space, e.g. ``a b:c:d`` for the sequence <(a b) c d>. The format of a file (csv, tsv, txt, parquet, feather,
-        json, jsonl or xlsx) is detected from its extension; any other extension is read as text. The data-frame
-        branch of the reader does not build sequences correctly, so use a file.
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input sequence database: the name or URL of a file, or a data frame. In a text file every line is one
+        sequence; its itemsets are separated by the token ``sepSeq`` (default ``'-1'``), and the items of an itemset
+        by ``sep`` (by any white space if ``sep`` is white space), e.g. ``a b -1 c -1 d`` for the sequence
+        <(a b) c d>. An SPMF end marker ``-2`` at the end of a line is ignored. The format of a file (csv, tsv, txt,
+        parquet, feather, json, jsonl or xlsx) is detected from its extension; any other extension is read as text.
+        A data frame has a column ``Transactions``: without a column ``tid`` every row is one sequence (a line as
+        above, a list of itemsets, or a list of items and ``sepSeq`` tokens), and with a column ``tid`` every row is
+        one itemset and the consecutive rows with the same tid form one sequence.
     minSup : int, float or str
         Minimum support (minSup). An int is a number of sequences, and a float in (0, 1) is a proportion of the
         number of sequences. A str is read as a float if it contains a decimal point and as an int otherwise.
     sep : str, default='\t'
-        Passed to the reader of non-text formats; the items of an itemset in a text file are always split on white
-        space.
+        Separator of the items of an itemset in a line of a text file; white space (the default tab) splits on any
+        white space.
     sepSeq : str, default='-1'
-        Separator of the itemsets of a sequence in a line of a text file.
+        Separator of the itemsets of a sequence in a line of a text file. If it occurs in no line of a text file but
+        ``:`` does, the itemsets are separated by ``:``, e.g. ``a b:c:d`` for <(a b) c d>.
     timeout : float or None, default=2700
         Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
@@ -96,11 +100,12 @@ class PrefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
     :math:`\langle b d \rangle` (2), :math:`\langle c d \rangle` (3), :math:`\langle (a b) c \rangle` (2),
     :math:`\langle a c d \rangle` (2) and :math:`\langle b c d \rangle` (2).
 
-    PrefixSpan grows the patterns from projected databases: for a prefix :math:`\alpha`, the projected database
-    holds the suffix of every sequence after the first occurrence of :math:`\alpha`. The frequent items of the projected
-    database, either in the same itemset as the last item of :math:`\alpha` (I-extension) or in a later itemset
-    (S-extension), extend the prefix, and the search recurses on the new projected databases. Infrequent items are
-    removed from the projected databases. No candidate is generated, and :meth:`getCandidatePatterns` returns an empty
+    PrefixSpan grows the patterns from projected databases: for a prefix :math:`\alpha`, the (pseudo-)projected
+    database holds, for every sequence that contains :math:`\alpha`, the itemsets at which an occurrence of
+    :math:`\alpha` ends, which marks the suffixes that follow it. The frequent items, either in the same itemset as the
+    last item of :math:`\alpha` (I-extension) or in a later itemset (S-extension), extend the prefix, and the search
+    recurses on the new projected databases; since the support never increases along an extension, it stops at an
+    infrequent prefix. Infrequent items are never tried. No candidate is generated, and :meth:`getCandidatePatterns` returns an empty
     list.
 
     The keys of :meth:`getPatterns` are the ``str`` of a list in which every itemset is followed by ``':'``,
@@ -163,50 +168,9 @@ class PrefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
         Storing the complete transactions of the database/input file in a database variable
         """
         self._Database = []
-
-        if isinstance(self._iFile, _ab._pd.DataFrame):
-            temp = []
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                temp = self._iFile['Transactions'].tolist()
-
-            for k in temp:
-                self._Database.append(set(k))
-        if isinstance(self._iFile, str):
-            if _ab._validators.url(self._iFile):
-                data = _dbIO.openUrl(self._iFile, self._sep)
-                for line in data:
-                    line.strip()
-                    line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self._sep)]
-                    temp = [x for x in temp if x]
-                    self._Database.append(set(temp))
-            else:
-                try:
-                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
-                        for line in f:
-                            line.strip()
-                            temp = [i.rstrip() for i in line.split(':')]
-                            temp = [x for x in temp if x ]
-
-                            seq = []
-                            for i in temp:
-                                if len(i)>1:
-                                   for j in list(sorted(set(i.split()))):
-                                       seq.append(j)
-                                   seq.append(":")
-
-                                else:
-                                    seq.append(i)
-                                    seq.append(":")
-                            self._Database.append(seq)
-
-
-                except IOError:
-                    print("File Not Found")
-                    quit()
+        # a sequence is stored as the list of its itemsets, each a sorted list of items
+        # files of earlier versions separate the itemsets by ':', which is used when sepSeq does not occur
+        self._Database = _ab._readSequences(self._iFile, self._sep, self._sepSeq, fallbackSepSeq=":")
 
     def _convert(self, value):
         """
@@ -226,255 +190,6 @@ class PrefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
             else:
                 value = int(value)
         return value
-    def makeNext(self,sepDatabase,startrow):
-        """
-        To get next pattern by adding head word to next sequence of startrow
-
-        :param sepDatabase: dict
-            what words and rows startrow have to add it.
-        :param startrow:
-            the patterns get before
-        """
-        for head in sepDatabase.keys():
-            newrow=[i for i in startrow]
-
-            if len(sepDatabase[head])>=self._minSup:
-                if newrow:
-                    newrow.append(":")
-                newrow.append(head)
-                newrow.append(":")
-                if str(newrow) not in self._finalPatterns:
-                    self._finalPatterns[str(newrow)]=len(sepDatabase[head])
-                    give = [head]
-                    sepDatabase[head] = self.makeSupDatabase(sepDatabase[head], give)
-                    newrow.pop()
-                    self.makeSeqDatabaseSame(sepDatabase[head], newrow)
-                elif len(sepDatabase[head]) > self._finalPatterns[str(newrow)]:
-                    self._finalPatterns[str(newrow)] = len(sepDatabase[head])
-                    give = [head]
-                    sepDatabase[head] = self.makeSupDatabase(sepDatabase[head], give)
-                    newrow.pop()
-                    self.makeSeqDatabaseSame(sepDatabase[head], newrow)
-
-
-
-    def makeSupDatabase(self,database,head):
-        """To delete not frequent words without words in the latest sequence.
-
-        Parameters
-        ----------
-        database : list
-            Database of lines having same startrow and head word.
-        head : list
-            Words in the latest sequence.
-
-        Returns
-        -------
-        object
-            Changed database.
-        """
-
-        supDatabase={}
-        alreadyInData=[]
-        newDatabase = []
-        for line in database:
-            alreadyInLine = []
-            for data in line:
-                    if data not in alreadyInLine:
-                        if data not in alreadyInData:
-                            supDatabase[data]=1
-                            alreadyInData.append(data)
-                        else:
-                            supDatabase[data]+=1
-                        alreadyInLine.append(data)
-        for line in database:
-                newLine=[]
-                for i in line:
-                    if supDatabase[i]>=self._minSup or i in head:
-                        if len(newLine)>1:
-                            if newLine[-1]!= ":" or i!= ":":
-                                newLine.append(i)
-                        else:
-                            newLine.append(i)
-                newDatabase.append(newLine)
-
-        return newDatabase
-
-    def makeNextSame(self,sepDatabase,startrow):
-        """
-         To get next pattern by adding head word to the latest sequence of startrow
-
-        :param sepDatabase: dict
-            what words and rows startrow have to add it
-        :param startrow:
-            the patterns get before
-        """
-        for head in sepDatabase.keys():
-
-            if len(sepDatabase[head])>=self._minSup:
-                newrow = startrow.copy()
-                newrow.append(head)
-                newrow.append(":")
-                if str(newrow) not in self._finalPatterns.keys():
-                    self._finalPatterns[str(newrow)]=len(sepDatabase[head])
-                    if ":" in startrow:
-                        give = self.getSameSeq(startrow)
-                    else:
-                        give = startrow.copy()
-                    give.append(head)
-                    sepDatabase[head] = self.makeSupDatabase(sepDatabase[head], give)
-                    newrow.pop()
-                    self.makeSeqDatabaseSame(sepDatabase[head], newrow)
-                elif len(sepDatabase[head])>self._finalPatterns[str(newrow)]:
-                    self._finalPatterns[str(newrow)] = len(sepDatabase[head])
-                    if ":" in startrow:
-                        give = self.getSameSeq(startrow)
-                    else:
-                        give = startrow.copy()
-                    give.append(head)
-                    sepDatabase[head] = self.makeSupDatabase(sepDatabase[head], give)
-                    newrow.pop()
-                    self.makeSeqDatabaseSame(sepDatabase[head], newrow)
-    def makeSeqDatabaseFirst(self,database):
-        """
-        To make 1 length sequence dataset list which start from same word. It was stored only 1 from 1 line.
-
-        :param database:
-            To store the transactions of a database in list
-        """
-        startrow=[]
-        seqDatabase={}
-
-        for line in database:
-            alreadyInLine=[]
-            for data in range(len(line)):
-                if line[data] not in alreadyInLine and line[data]!=":":
-                    if line[data] not in seqDatabase.keys():
-                        seqDatabase[line[data]]=[]
-                        seqDatabase[line[data]].append(line[data+1:])
-                        alreadyInLine.append(line[data])
-                    else:
-                        seqDatabase[line[data]].append(line[data+1:])
-                        alreadyInLine.append(line[data])
-
-        if len(seqDatabase)>0:
-            self.makeNext(seqDatabase,startrow)
-
-    def serchSame(self,database,startrow,give):
-        """
-        To get 2 or more length patterns in same sequence.
-
-        :param database: list
-            To store the transactions of a database in list which have same startrow and head word
-        :param startrow: list
-            the patterns get before
-        :param give: list
-            the word in the latest sequence of startrow
-        """
-        sepDatabaseSame= {startrow[-1]: []}
-        for line in database:
-            addLine=0
-            i=0
-            if len(line)>1:
-                while line[i]!=":":
-                    if line[i]==startrow[-1]:
-                        sepDatabaseSame[startrow[-1]].append(line[i+1:])
-                        addLine=1
-                        break
-                    i+=1
-                if addLine!=1:
-                    ok=[]
-                    while i <len(line):
-                        if line[i]==":":
-                            ok=[]
-                        elif line[i]==startrow[-1]:
-                            ok.append("sk1")
-                        for x in give:
-                            if x==line[i]:
-                                ok.append(x)
-                        if len(ok)==1+len(give):
-                            sepDatabaseSame[startrow[-1]].append(line[i+1:])
-                            break
-                        i+=1
-        startrow2=[startrow[0]]
-        startrow.append(":")
-        if str(startrow) not in self._finalPatterns.keys():
-                self.makeNextSame(sepDatabaseSame,startrow2)
-        elif self._finalPatterns[str(startrow)]<len(sepDatabaseSame[startrow[-2]]):
-            self.makeNextSame(sepDatabaseSame,startrow2)
-        return sepDatabaseSame[startrow[-2]]
-
-    def getSameSeq(self,startrow):
-        """To get words in the latest sequence.
-
-        Parameters
-        ----------
-        startrow
-            The patterns get before.
-        """
-        give = []
-        newrow = startrow.copy()
-        while newrow[-1] != ":":
-            y = newrow.pop()
-            give.append(y)
-        return give
-
-    def makeSeqDatabaseSame(self,database,startrow):
-        """
-        To make sequence dataset list which start from same word(head). It was stored only 1 from 1 line.
-        And it separated by having head in the latest sequence of startrow or not.
-
-        :param database:
-                To store the transactions of a database in list
-        :param startrow: the patterns get before
-
-        """
-        seqDatabase={}
-        seqDatabaseSame={}
-        for line in database:
-            if len(line)>1:
-                alreadyInLine=[]
-                i = 0
-                while line[i] != ":":
-                        if line[i] not in seqDatabaseSame:
-                            if ":" in startrow:
-                                give=self.getSameSeq(startrow)
-                            else:
-                                give=startrow.copy()
-                            newrow= [startrow[-1], line[i]]
-                            seqDatabaseSame[line[i]] = self.serchSame(database, newrow,give)
-
-                        i += 1
-                same=0
-                while len(line)>i:
-                    if line[i]!=":":
-                        if line[i] not in alreadyInLine:
-                            if line[i] not in seqDatabase:
-                                seqDatabase[line[i]]=[]
-                            seqDatabase[line[i]].append(line[i + 1:])
-                            alreadyInLine.append(line[i])
-                        if line[i]==startrow[-1]:
-                            same=1
-
-                        elif same==1 and line[i] not in seqDatabaseSame:
-                            if ":" in startrow:
-                                give=self.getSameSeq(startrow)
-                            else:
-                                give=startrow.copy()
-                            newrow= [startrow[-1], line[i]]
-                            seqDatabaseSame[line[i]] = self.serchSame(database, newrow,give)
-
-                    else:
-                        same=0
-                    i+=1
-
-
-        if len(seqDatabase)!=0:
-            self.makeNext(seqDatabase,startrow)
-        if len(seqDatabaseSame)!=0:
-            self.makeNextSame(seqDatabaseSame,startrow)
-
-
     def startMine(self):
         """Mine the complete set of sequential patterns.
 
@@ -482,19 +197,7 @@ class PrefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
             Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
-        self._Database = []
-        self._startTime = _ab._time.time()
-        self._creatingItemSets()
-        self._Database=self.makeSupDatabase(self._Database,"")
-        self._minSup = self._convert(self._minSup)
-        self.makeSeqDatabaseFirst(self._Database)
-        self._endTime = _ab._time.time()
-        process = _ab._psutil.Process(_ab._os.getpid())
-        self._memoryUSS = float()
-        self._memoryRSS = float()
-        self._memoryUSS = process.memory_full_info().uss
-        self._memoryRSS = process.memory_info().rss
-        print("Frequent patterns were generated successfully using prefixSpan algorithm ")
+        self.mine()
 
     def mine(self):
         """Mine the complete set of sequential patterns from the input database.
@@ -514,9 +217,11 @@ class PrefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
         self._Database = []
         self._startTime = _ab._time.time()
         self._creatingItemSets()
-        self._Database=self.makeSupDatabase(self._Database,"")
-        self._minSup = self._convert(self._minSup)
-        self.makeSeqDatabaseFirst(self._Database)
+        self._finalPatterns = {}
+        self._minSup = self._convert(self._userMinSup)
+        for pattern, support in _ab._prefixSpan(self._Database, self._minSup).items():
+            # every itemset of the pattern is followed by the marker ":"
+            self._finalPatterns[str([token for itemset in pattern for token in list(itemset) + [":"]])] = support
         self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
         self._memoryUSS = float()
@@ -619,21 +324,17 @@ class PrefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
 
 
 if __name__ == "__main__":
-    _ap = str()
     if len(_ab._sys.argv) == 4 or len(_ab._sys.argv) == 5:
         if len(_ab._sys.argv) == 5:
             _ap = PrefixSpan(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4])
-        if len(_ab._sys.argv) == 4:
+        else:
             _ap = PrefixSpan(_ab._sys.argv[1], _ab._sys.argv[3])
         _ap.mine()
-        _Patterns = _ap.getPatterns()
-        print("Total number of Frequent Patterns:", len(_Patterns))
+        print("Total number of Frequent Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
-        _memUSS = _ap.getMemoryUSS()
-        print("Total Memory in USS:", _memUSS)
-        _memRSS = _ap.getMemoryRSS()
-        print("Total Memory in RSS", _memRSS)
-        _run = _ap.getRuntime()
-        print("Total ExecutionTime in seconds:", _run)
+        print("Total Memory in USS:", _ap.getMemoryUSS())
+        print("Total Memory in RSS", _ap.getMemoryRSS())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python PrefixSpan.py inputFile outputFile minSup [sep]")
+        _ab._sys.exit(1)

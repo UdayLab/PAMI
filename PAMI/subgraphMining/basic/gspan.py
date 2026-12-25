@@ -23,10 +23,12 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
         Input graph database: the name of a text file. In the text file every graph starts with a line ``t # <graph
         id>``, followed by one line ``v <vertex id> <label>`` per vertex and one line ``e <vertex id> <vertex id>
         <label>`` per undirected edge; the fields are separated by single spaces. Vertex and edge labels that are
-        not digits are mapped to integers; :meth:`save` maps them back.
-    minSupport : float
-        Minimum support (minSup) as a proportion of the graphs: :meth:`mine` uses ``ceil(minSupport * number of
-        graphs)``. An int is multiplied in the same way, so 2 means twice the number of graphs.
+        not digits are mapped to integers that no other label uses; :meth:`save` and :meth:`getFrequentSubgraphs`
+        map them back.
+    minSupport : int, float or str
+        Minimum support (minSup). An int is a number of graphs, and a float a proportion of the graphs, for which
+        :meth:`mine` uses ``ceil(minSupport * number of graphs)``. A str is read as a float if it contains a
+        decimal point and as an int otherwise.
     outputSingleVertices : bool, default=True
         If True, frequent single vertices are reported as subgraphs.
     maxNumberOfEdges : int or float, default=inf
@@ -64,8 +66,9 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
     graphs. The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
 
     The results are read with :meth:`getFrequentSubgraphs` (text), :meth:`getSubgraphGraphMapping` (the graphs
-    that contain each subgraph) and :meth:`save`; there is no ``getPatterns``. :meth:`mine` overwrites
-    ``minSup`` with the count, so a second call of :meth:`mine` multiplies it again and finds no subgraph.
+    that contain each subgraph) and :meth:`save`; there is no ``getPatterns``. In both texts every subgraph is a
+    block ``t # <id> * <support>`` followed by its ``v`` and ``e`` lines; :meth:`save` writes one blank line after
+    every block.
 
     References
     ----------
@@ -100,6 +103,22 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
     >>> [m["GIDs"] for m in miner.getSubgraphGraphMapping()]
     [[0, 1, 2], [0, 1, 2], [0, 2], [0, 1, 2]]
     >>> miner.save("frequentSubgraphs.txt")  # doctest: +SKIP
+
+    An int minimum support is a number of graphs, and labels need not be digits:
+
+    >>> _ = open("labelled.txt", "w").write(
+    ...     "t # 0\nv 0 x\nv 1 0\ne 0 1 p\nt # 1\nv 0 x\nv 1 0\ne 0 1 p\nt # 2\nv 0 0\nv 1 0\ne 0 1 0\n")
+    >>> miner = GSpan("labelled.txt", minSupport=2)
+    >>> miner.mine()
+    >>> print(miner.getFrequentSubgraphs())
+    t # 0 * 2
+    v 0 x
+    t # 1 * 3
+    v 0 0
+    t # 2 * 2
+    v 0 0
+    v 1 x
+    e 0 1 p
     """
     eliminate_infrequent_vertices = True
     eliminate_infrequent_vertex_pairs = True
@@ -112,6 +131,8 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
         """
         
         self.minSup = minSupport
+        # the threshold as given by the user, so that every call of mine() converts the same value
+        self._userMinSup = minSupport
         self.frequentSubgraphs = []
         self._runtime = 0
         self.maxMem = 0
@@ -142,8 +163,8 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
 
         """Mine the complete set of frequent subgraphs from the input database.
 
-        The results replace those of any earlier call and are read with :meth:`getPatterns`,
-        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+        The results replace those of any earlier call and are read with :meth:`getFrequentSubgraphs`,
+        :meth:`getSubgraphGraphMapping` or :meth:`save`.
 
 
         Raises
@@ -167,8 +188,8 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
         # Read graphs
         graphDb = self.readGraphs(self.inPath)
 
-        # Calculate minimum support as a number of graphs
-        self.minSup = _ab.math.ceil(self.minSup * len(graphDb))
+        # an int is a number of graphs, a float a proportion of the graphs (a str is read as one of them)
+        self.minSup = self._convert(self._userMinSup, len(graphDb))
 
         # Mining
         self.gSpan(graphDb, self.outputSingleVertices)
@@ -194,6 +215,37 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
         self.patternCount = len(self.frequentSubgraphs)
 
 
+    @staticmethod
+    def _convert(value, size):
+        """
+        Minimum support as a number of graphs: an int is a count, a float the proportion ``ceil(value * size)``,
+        and a str is read as a float if it contains a decimal point and as an int otherwise.
+        """
+        if isinstance(value, str):
+            value = float(value) if '.' in value else int(value)
+        if isinstance(value, float):
+            return _ab.math.ceil(value * size)
+        return value
+
+    def _subgraphLines(self, subgraph):
+        """Lines of one subgraph: its vertices and edges with the labels of the input file."""
+        vertexLabel = {v: k for k, v in self.label_mapping.items()}
+        edgeLabel = {v: k for k, v in self.edge_label_mapping.items()}
+        lines = []
+        dfsCode = subgraph.dfsCode
+        if dfsCode.size == 1:
+            ee = dfsCode.getEeList()[0]
+            lines.append(f"v 0 {vertexLabel.get(ee.vLabel1, ee.vLabel1)}")
+            if ee.edgeLabel != -1:
+                lines.append(f"v 1 {vertexLabel.get(ee.vLabel2, ee.vLabel2)}")
+                lines.append(f"e 0 1 {edgeLabel.get(ee.edgeLabel, ee.edgeLabel)}")
+        else:
+            for j, vLabel in enumerate(dfsCode.getAllVLabels()):
+                lines.append(f"v {j} {vertexLabel.get(vLabel, vLabel)}")
+            for ee in dfsCode.getEeList():
+                lines.append(f"e {ee.v1} {ee.v2} {edgeLabel.get(ee.edgeLabel, ee.edgeLabel)}")
+        return lines
+
     def save(self, oFile):
         """Write the frequent subgraphs to a file.
 
@@ -202,39 +254,13 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
         oFile : str or os.PathLike
             Name of the output file.
         """
-        reverse_label_mapping = {v: k for k, v in self.label_mapping.items()}
-        reverse_edge_label_mapping = {v: k for k, v in self.edge_label_mapping.items()}
-
         with open(oFile, 'w') as bw:
-            i = 0
-            for subgraph in self.frequentSubgraphs:
-                sb = []
-
-                dfsCode = subgraph.dfsCode
-                sb.append(f"t # {i} * {subgraph.support}\n")
-                if dfsCode.size == 1:
-                    ee = dfsCode.getEeList()[0]
-                    vLabel1 = reverse_label_mapping.get(ee.vLabel1, ee.vLabel1)
-                    sb.append(f"v 0 {vLabel1}\n")
-                    if ee.edgeLabel != -1:
-                        vLabel2 = reverse_label_mapping.get(ee.vLabel2, ee.vLabel2)
-                        edgeLabel = reverse_edge_label_mapping.get(ee.edgeLabel, ee.edgeLabel)
-                        sb.append(f"v 1 {vLabel2}\n")
-                        sb.append(f"e 0 1 {edgeLabel}\n")
-                else:
-                    vLabels = [reverse_label_mapping.get(label, label) for label in dfsCode.getAllVLabels()]
-                    for j, vLabel in enumerate(vLabels):
-                        sb.append(f"v {j} {vLabel}\n")
-                    for ee in dfsCode.getEeList():
-                        edgeLabel = reverse_edge_label_mapping.get(ee.edgeLabel, ee.edgeLabel)
-                        sb.append(f"e {ee.v1} {ee.v2} {edgeLabel}\n")
-
+            for i, subgraph in enumerate(self.frequentSubgraphs):
+                lines = [f"t # {i} * {subgraph.support}"] + self._subgraphLines(subgraph)
                 if self.outputGraphIds:
-                    sb.append("x " + " ".join(str(iD) for iD in subgraph.setOfGraphsIds))
-
-                sb.append("\n\n")
-                bw.write("".join(sb))
-                i += 1
+                    lines.append("x " + " ".join(str(iD) for iD in subgraph.setOfGraphsIds))
+                # one blank line after every subgraph
+                bw.write("\n".join(lines) + "\n\n")
 
     def readGraphs(self, path):
         """The ``readGraphs`` function reads graph data from a file and constructs a list of graphs with vertices and edges.
@@ -249,44 +275,14 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
         object
             The ``readGraphs`` method reads graph data from a file specified by the ``path`` parameter. It parses the data to create a list of graph objects and returns this list. Each graph object contains information about vertices and edges within the graph.
         """
-        with open(path, 'r') as br:
-            graphDatabase = []
-            vMap = {}
-            gId = None
-
-            for line in br:
-                line = line.strip()
-
-                if line.startswith("t"):
-                    if vMap:  # If vMap is not empty, it means a graph was read
-                        graphDatabase.append(_ab.Graph(gId, vMap))
-                        vMap = {}  # Reset for the next graph
-
-                    gId = int(line.split(" ")[2])
-
-                elif line.startswith("v"):
-                    items = line.split(" ")
-                    vId = int(items[1])
-                    # Map vertex label
-                    if items[2].isdigit():
-                        vLabel = int(items[2])
-                    else:
-                        vLabel = self.get_label(items[2])
-                    vMap[vId] = _ab.Vertex(vId, vLabel)
-
-                elif line.startswith("e"):
-                    items = line.split(" ")
-                    v1 = int(items[1])
-                    v2 = int(items[2])
-                    # Map edge label
-                    if items[3].isdigit():
-                        eLabel = int(items[3])
-                    else:
-                        eLabel = self.get_edge_label(items[3])
-                    e = _ab.Edge(v1, v2, eLabel)
-                    vMap[v1].addEdge(e)
-                    vMap[v2].addEdge(e)
-
+        graphs, self.label_mapping, self.edge_label_mapping = _ab._readGraphLines(path)
+        graphDatabase = []
+        for gId, vertices, edges in graphs:
+            vMap = {vId: _ab.Vertex(vId, vLabel) for vId, vLabel in vertices}
+            for v1, v2, eLabel in edges:
+                e = _ab.Edge(v1, v2, eLabel)
+                vMap[v1].addEdge(e)
+                vMap[v2].addEdge(e)
             if vMap:
                 graphDatabase.append(_ab.Graph(gId, vMap))
 
@@ -776,28 +772,12 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
         -------
         str
             One block per subgraph, ``t # <id> * <support>`` followed by ``v <vertex> <label>`` and
-            ``e <vertex> <vertex> <label>`` lines; the labels are the integer codes used internally.
+            ``e <vertex> <vertex> <label>`` lines, with the labels of the input file.
         """
-        sb = []  
-        for i, subgraph in enumerate(self.frequentSubgraphs):  
-            dfsCode = subgraph.dfsCode
-            subgraphDescription = [f"t # {i} * {subgraph.support}"]  
-            
-            if dfsCode.size == 1:
-                ee = dfsCode.getEeList()[0]
-                subgraphDescription.append(f"v 0 {ee.vLabel1}")
-                if ee.edgeLabel != -1:
-                    subgraphDescription.append(f"v 1 {ee.vLabel2}")
-                    subgraphDescription.append(f"e 0 1 {ee.edgeLabel}")
-            else:
-                vLabels = dfsCode.getAllVLabels()
-                for j, vLabel in enumerate(vLabels):
-                    subgraphDescription.append(f"v {j} {vLabel}")
-                for ee in dfsCode.getEeList():
-                    subgraphDescription.append(f"e {ee.v1} {ee.v2} {ee.edgeLabel}")
-            
-            sb.append('\n'.join(subgraphDescription))  
-        return '\n'.join(sb)  
+        blocks = []
+        for i, subgraph in enumerate(self.frequentSubgraphs):
+            blocks.append('\n'.join([f"t # {i} * {subgraph.support}"] + self._subgraphLines(subgraph)))
+        return '\n'.join(blocks)
 
     def getSubgraphGraphMapping(self):
         """
@@ -831,3 +811,17 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
             for _, subgraphIds in graphToSubgraphs.items():
                 f.write(f"{' '.join(map(str, subgraphIds))}\n")
 
+
+if __name__ == "__main__":
+    import sys as _sys
+    if len(_sys.argv) == 4:
+        _ap = GSpan(_sys.argv[1], _sys.argv[3])
+        _ap.mine()
+        print("Total number of Frequent Subgraphs:", len(_ap.frequentSubgraphs))
+        _ap.save(_sys.argv[2])
+        print("Total Memory in USS:", _ap.getMemoryUSS())
+        print("Total Memory in RSS", _ap.getMemoryRSS())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
+    else:
+        print("Usage: python gspan.py inputFile outputFile minSup")
+        _sys.exit(1)

@@ -83,11 +83,12 @@ class TestTKG(unittest.TestCase):
         self.assertEqual(tkg.iFile, self.input_file)
         self.assertEqual(tkg.k, 4)
 
-    @patch("builtins.open", new_callable=mock_open)
-    def test_save(self, mock_file):
+    def test_save(self):
+        # mine before open() is replaced, since psutil reads /proc with open() while mining
         tkg = TKG(iFile=self.input_file, k=4)
         tkg.mine()
-        tkg.save(self.output_file)
+        with patch("builtins.open", new_callable=mock_open) as mock_file:
+            tkg.save(self.output_file)
 
         # Ensure save method writes data to the output file
         mock_file.assert_called_with(self.output_file, 'w')
