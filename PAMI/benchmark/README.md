@@ -54,15 +54,29 @@ reported but does not block a pull request; a change to their own file must make
 
 ```bash
 pip install -e ".[fast]"
-python benchmark/check.py PAMI/frequentPattern/basic/MyMiner.py          # one algorithm, by file or class name
-python benchmark/check.py --changed origin/main                          # what the workflow checks for your branch
-python benchmark/check.py --all                                          # every registered algorithm
+python -m PAMI.benchmark.check PAMI/frequentPattern/basic/MyMiner.py          # one algorithm, by file or class name
+python -m PAMI.benchmark.check --changed origin/main                          # what the workflow checks for your branch
+python -m PAMI.benchmark.check --all                                          # every registered algorithm
 ```
 
 The constructor of an algorithm receives the case parameters by name: `iFile` (the database), `nFile` (the
 neighbourhood file), `minSup`, `maxPer` and `sep` (a tab). Use these names; a type may map other names in `aliases` (for
 example `period` to `maxPer`). `getPatterns()` must return a dictionary from patterns (a tuple of items or a string of
 items separated by tabs or spaces) to the support, or to a list of the values of the type in the order of `values`.
+
+## Checking an installed PAMI
+
+The benchmark is part of the PAMI package, so that the algorithms of an installed PAMI can be checked without the
+repository:
+
+```
+pip install pami
+python -m PAMI.benchmark.check PAMI.frequentPattern.basic.FPGrowth.FPGrowth   # one algorithm
+python -m PAMI.benchmark.check --all                                         # every registered algorithm
+```
+
+`--changed` needs the git repository, and new pattern types are registered in the repository (see below), not in an
+installed copy.
 
 ## How a pull request is checked
 
@@ -73,7 +87,7 @@ The workflow runs `check.py --changed origin/main`, which selects the algorithms
    known failure, which is only reported.
 3. A new algorithm in a package that no pattern type covers fails the check, with a request to register its pattern
    type (next section).
-4. A change of `benchmark/` checks every registered algorithm, and a change of the expected results or of the registry
+4. A change of `PAMI/benchmark/` checks every registered algorithm, and a change of the expected results or of the registry
    is flagged for the review of a maintainer (see `.github/CODEOWNERS`).
 
 The results appear in the summary of the workflow run, and the details are kept as the artifact `benchmark-results`.
@@ -83,7 +97,7 @@ The results appear in the summary of the workflow run, and the details are kept 
 If your algorithm mines a pattern type for which no benchmark exists, register the type in the same pull request:
 
 ```bash
-python benchmark/register.py --type highUtility --description "High-utility itemsets" \
+python -m PAMI.benchmark.register --type highUtility --description "High-utility itemsets" \
     --packages PAMI/highUtilityPattern/basic --algorithm PAMI.highUtilityPattern.basic.EFIM.EFIM \
     --values utility --case name=retail,database=path/to/retail_sample.txt.gz,minUtil=30000 \
     --reference my_reference:high_utility          # or --from-algorithm
@@ -94,7 +108,7 @@ python benchmark/register.py --type highUtility --description "High-utility item
   the type reads one of the GEOPAM forms, use `--geopam tr|te|ftr|fte` (with `--neighbours` and `--periodic` when the type
   needs them) instead.
 * `--reference module:function` computes the expected results with an independent implementation, preferably a
-  brute-force miner written from the definitions, placed in `benchmark/` (see `reference.py`); the function receives the
+  brute-force miner written from the definitions, placed in `PAMI/benchmark/` (see `reference.py`); the function receives the
   paths of the case files and the case parameters and returns `{tuple(sorted items): [values]}`. The algorithm is then
   checked against it, and the type is recorded as *verified*.
 * `--from-algorithm` takes the expected results from the algorithm itself, for a new type without an independent

@@ -24,8 +24,12 @@ import itertools
 import json
 from collections import Counter
 
-import _common as c
-import reference as ref
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _common as c  # noqa: E402
+import reference as ref  # noqa: E402
 
 SIZES = ((200, 12), (400, 20))
 TYPES = {  # pattern type: (database form, neighbours, maxPer, fuzzy, values)

@@ -135,5 +135,5 @@ def mine_case(files, params, form, periodic=False, spatial=False, labels="best")
 
 
 def multiple_fuzzy_frequent(files, params):
-    """Reference of the multiple fuzzy frequent pattern type (MFFI-Miner), for benchmark/register.py --reference."""
+    """Reference of the multiple fuzzy frequent pattern type (MFFI-Miner), for PAMI/benchmark/register.py --reference."""
     return mine_case(files, params, "ftr", labels="all")

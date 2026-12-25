@@ -1,9 +1,9 @@
 """Check PAMI algorithms against the expected results of the correctness benchmark.
 
 Usage
-  python benchmark/check.py PAMI.frequentPattern.basic.FPGrowth [more algorithms or .py files]
-  python benchmark/check.py --all                 every algorithm of every registered pattern type
-  python benchmark/check.py --changed origin/main  the algorithms that a change (git diff BASE...HEAD) can affect
+  python -m PAMI.benchmark.check PAMI.frequentPattern.basic.FPGrowth [more algorithms or .py files]
+  python -m PAMI.benchmark.check --all                 every algorithm of every registered pattern type
+  python -m PAMI.benchmark.check --changed origin/main  the algorithms that a change (git diff BASE...HEAD) can affect
 
 An algorithm is given by its qualified class name or by its source file. Its pattern type is that of its package in
 registry.json, or the one given with --type. The check fails (exit status 1) if an algorithm returns other patterns or
@@ -13,7 +13,7 @@ With --changed, the algorithms are selected as follows. (i) An algorithm whose o
 even if it is listed among the known failures of its type. (ii) An algorithm that imports a changed module (for example
 an abstract class or PAMI/_databaseIO.py) must pass unless it is a known failure, which is only reported. (iii) A new
 algorithm in a package without a registered pattern type fails the check: its pattern type must first be registered with
-benchmark/register.py (see README.md). (iv) A change of the benchmark itself checks every algorithm.
+PAMI/benchmark/register.py (see README.md). (iv) A change of the benchmark itself checks every algorithm.
 """
 import argparse
 import json
@@ -101,15 +101,15 @@ def select_changed(reg, base):
     changed = {p for s, p in changes if s != "D"}
     algs = c.registered_algorithms(reg)
     must, known_ok, errors, notes = set(), set(), [], []
-    if any(p.startswith("benchmark/") for p in changed):
+    if any(p.startswith(c.PREFIX) for p in changed):
         notes.append("The benchmark itself changed, so every registered algorithm is checked.")
         for a, t in algs.items():
             (known_ok if c.is_known_failure(reg, a, t) else must).add(a)
-        if any(p.startswith("benchmark/expected/") or p == "benchmark/registry.json" for p in changed):
+        if any(p.startswith(c.PREFIX + "expected/") or p == c.PREFIX + "registry.json" for p in changed):
             notes.append("**Expected results or the registry changed: a maintainer must review the new reference results "
                          "(for a new pattern type, check how they were produced).**")
     for status, path in changes:
-        if status == "D" or not path.startswith("PAMI/") or not path.endswith(".py"):
+        if status == "D" or not path.startswith("PAMI/") or path.startswith(c.PREFIX) or not path.endswith(".py"):
             continue
         names = c.algorithms_in_file(c.REPO / path)
         if not names:
@@ -121,10 +121,11 @@ def select_changed(reg, base):
         elif status == "A":
             package = str(Path(path).parent)
             errors.append(f"{path} adds the algorithm {a.rsplit('.', 1)[1]} to {package}, which has no registered "
-                          f"pattern type. Register its pattern type with benchmark/register.py (see benchmark/README.md).")
+                          f"pattern type. Register its pattern type with PAMI/benchmark/register.py "
+                          f"(see PAMI/benchmark/README.md).")
         else:
             notes.append(f"{path}: no benchmark exists for its pattern type yet, so it was not checked.")
-    shared = {p for p in changed if p.startswith("PAMI/") and p.endswith(".py")} - \
+    shared = {p for p in changed if p.startswith("PAMI/") and not p.startswith(c.PREFIX) and p.endswith(".py")} - \
         {p for p in changed if c.algorithms_in_file(c.REPO / p) and c.algorithms_in_file(c.REPO / p)[0] in algs}
     if shared:
         for a, t in algs.items():
@@ -172,7 +173,7 @@ def main():
             t = a.type or c.type_of_algorithm(reg, alg)
             if t is None:
                 errors.append(f"{alg}: its package has no registered pattern type; give --type or register one with "
-                              "benchmark/register.py")
+                              "PAMI/benchmark/register.py")
                 continue
             required[alg] = t
     rows = []

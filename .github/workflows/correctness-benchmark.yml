@@ -1,5 +1,5 @@
 # Correctness gate of PAMI: every algorithm that a pull request adds, changes or affects must return exactly the
-# expected patterns of the benchmark in benchmark/ (see benchmark/README.md). Make the job "correctness" a required
+# expected patterns of the benchmark in PAMI/benchmark/ (see PAMI/benchmark/README.md). Make the job "correctness" a required
 # status check of the main branch so that a pull request can be merged only when it passes.
 name: Correctness benchmark
 
@@ -40,11 +40,11 @@ jobs:
 
       - name: Check the algorithms that the pull request adds, changes or affects
         if: github.event_name == 'pull_request'
-        run: python benchmark/check.py --changed "origin/${{ github.base_ref }}" --json benchmark-results.json
+        run: python -m PAMI.benchmark.check --changed "origin/${{ github.base_ref }}" --json benchmark-results.json
 
       - name: Check every registered algorithm
         if: github.event_name != 'pull_request'
-        run: python benchmark/check.py --all --json benchmark-results.json
+        run: python -m PAMI.benchmark.check --all --json benchmark-results.json
 
       - name: Keep the detailed results
         if: always()

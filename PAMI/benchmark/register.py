@@ -14,12 +14,12 @@ when the type needs a neighbourhood file and maxPer), whose thresholds are those
 your own (--case, repeated). Every database must be small enough to be mined in seconds; compress it with gzip.
 
 Examples
-  python benchmark/register.py --type multipleFuzzyFrequent \\
+  python -m PAMI.benchmark.register --type multipleFuzzyFrequent \\
       --algorithms PAMI.fuzzyFrequentPattern.basic.MFFIMiner.MFFIMiner --values support --geopam ftr \\
       --reference reference:multiple_fuzzy_frequent \\
       --description "Fuzzy frequent patterns over every linguistic label of an item (MFFI-Miner)"
 
-  python benchmark/register.py --type highUtility --packages PAMI/highUtilityPattern/basic \\
+  python -m PAMI.benchmark.register --type highUtility --packages PAMI/highUtilityPattern/basic \\
       --algorithm PAMI.highUtilityPattern.basic.EFIM.EFIM --values utility --from-algorithm \\
       --case name=retail,database=my_data/retail_utility.txt.gz,minUtil=30000 \\
       --description "High-utility itemsets"
@@ -102,7 +102,7 @@ def main():
     ap.add_argument("--required-values", type=int, default=1, help="how many of the values every miner must report")
     ap.add_argument("--aliases", nargs="*", default=[], help="constructor parameter=case parameter, e.g. period=maxPer")
     src = ap.add_mutually_exclusive_group(required=True)
-    src.add_argument("--reference", help="module:function computing the expected patterns (module in benchmark/)")
+    src.add_argument("--reference", help="module:function computing the expected patterns (module in PAMI/benchmark/)")
     src.add_argument("--from-algorithm", action="store_true")
     ap.add_argument("--geopam", choices=("tr", "te", "ftr", "fte"))
     ap.add_argument("--neighbours", action="store_true")
@@ -160,7 +160,7 @@ def main():
     if not ok:
         raise SystemExit(f"{algorithm} does not reproduce the expected results of {a.type}: fix the algorithm or the "
                          "reference before committing")
-    print("done: commit benchmark/registry.json, benchmark/expected/ and benchmark/data/ with your algorithm")
+    print("done: commit PAMI/benchmark/registry.json, PAMI/benchmark/expected/ and PAMI/benchmark/data/ with your algorithm")
 
 
 if __name__ == "__main__":
