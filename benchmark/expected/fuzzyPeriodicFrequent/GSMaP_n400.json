@@ -1,0 +1,1 @@
+{"type":"fuzzyPeriodicFrequent","case":"geopam/GSMaP_n400","params":{"minSup":50,"maxPer":155},"values":["support","periodicity"],"source":"reference.py (brute force, independent of PAMI)","record":"GSMaP","doi":"10.5281/zenodo.25592954","transactions":400,"keep":0.5,"bbox":null,"neighbourDistance":null,"n_patterns":0,"patterns":[]}

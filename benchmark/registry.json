@@ -1,0 +1,1154 @@
+{
+  "version": 1,
+  "description": "Pattern types of the PAMI correctness benchmark. Every algorithm in one of the packages of a type must return the expected patterns of every case of that type. See README.md.",
+  "types": {
+    "frequent": {
+      "description": "Frequent patterns (itemsets): support >= minSup.",
+      "packages": [
+        "PAMI/frequentPattern/basic"
+      ],
+      "values": [
+        "support"
+      ],
+      "requiredValues": 1,
+      "aliases": {},
+      "exclude": {},
+      "knownFailures": {},
+      "provenance": "brute-force reference miner (benchmark/reference.py), independent of PAMI",
+      "cases": [
+        {
+          "name": "geopam/Wildfire_n200",
+          "database": "geopam/Wildfire_n200_tr.txt.gz",
+          "params": {
+            "minSup": 23
+          },
+          "expected": "frequent/Wildfire_n200.json"
+        },
+        {
+          "name": "geopam/Wildfire_n400",
+          "database": "geopam/Wildfire_n400_tr.txt.gz",
+          "params": {
+            "minSup": 36
+          },
+          "expected": "frequent/Wildfire_n400.json"
+        },
+        {
+          "name": "geopam/NDVI_n200",
+          "database": "geopam/NDVI_n200_tr.txt.gz",
+          "params": {
+            "minSup": 142
+          },
+          "expected": "frequent/NDVI_n200.json"
+        },
+        {
+          "name": "geopam/NDVI_n400",
+          "database": "geopam/NDVI_n400_tr.txt.gz",
+          "params": {
+            "minSup": 257
+          },
+          "expected": "frequent/NDVI_n400.json"
+        },
+        {
+          "name": "geopam/AOD_n200",
+          "database": "geopam/AOD_n200_tr.txt.gz",
+          "params": {
+            "minSup": 116
+          },
+          "expected": "frequent/AOD_n200.json"
+        },
+        {
+          "name": "geopam/AOD_n400",
+          "database": "geopam/AOD_n400_tr.txt.gz",
+          "params": {
+            "minSup": 191
+          },
+          "expected": "frequent/AOD_n400.json"
+        },
+        {
+          "name": "geopam/Drought_n200",
+          "database": "geopam/Drought_n200_tr.txt.gz",
+          "params": {
+            "minSup": 127
+          },
+          "expected": "frequent/Drought_n200.json"
+        },
+        {
+          "name": "geopam/Drought_n400",
+          "database": "geopam/Drought_n400_tr.txt.gz",
+          "params": {
+            "minSup": 246
+          },
+          "expected": "frequent/Drought_n400.json"
+        },
+        {
+          "name": "geopam/GSMaP_n200",
+          "database": "geopam/GSMaP_n200_tr.txt.gz",
+          "params": {
+            "minSup": 37
+          },
+          "expected": "frequent/GSMaP_n200.json"
+        },
+        {
+          "name": "geopam/GSMaP_n400",
+          "database": "geopam/GSMaP_n400_tr.txt.gz",
+          "params": {
+            "minSup": 59
+          },
+          "expected": "frequent/GSMaP_n400.json"
+        },
+        {
+          "name": "geopam/ENSO_n200",
+          "database": "geopam/ENSO_n200_tr.txt.gz",
+          "params": {
+            "minSup": 91
+          },
+          "expected": "frequent/ENSO_n200.json"
+        },
+        {
+          "name": "geopam/ENSO_n400",
+          "database": "geopam/ENSO_n400_tr.txt.gz",
+          "params": {
+            "minSup": 184
+          },
+          "expected": "frequent/ENSO_n400.json"
+        }
+      ],
+      "verified": true,
+      "algorithms": []
+    },
+    "periodicFrequent": {
+      "description": "Periodic-frequent patterns: support >= minSup and periodicity <= maxPer.",
+      "packages": [
+        "PAMI/periodicFrequentPattern/basic"
+      ],
+      "values": [
+        "support",
+        "periodicity"
+      ],
+      "requiredValues": 1,
+      "aliases": {
+        "period": "maxPer"
+      },
+      "exclude": {},
+      "knownFailures": {
+        "parallelPFPGrowth": "Parses every item as an integer (int(y) in the Spark map), so it cannot read databases whose items are names, such as the GEOPAM cases; it also needs Apache Spark."
+      },
+      "provenance": "brute-force reference miner (benchmark/reference.py), independent of PAMI",
+      "cases": [
+        {
+          "name": "geopam/Wildfire_n200",
+          "database": "geopam/Wildfire_n200_te.txt.gz",
+          "params": {
+            "minSup": 23,
+            "maxPer": 43
+          },
+          "expected": "periodicFrequent/Wildfire_n200.json"
+        },
+        {
+          "name": "geopam/Wildfire_n400",
+          "database": "geopam/Wildfire_n400_te.txt.gz",
+          "params": {
+            "minSup": 36,
+            "maxPer": 94
+          },
+          "expected": "periodicFrequent/Wildfire_n400.json"
+        },
+        {
+          "name": "geopam/NDVI_n200",
+          "database": "geopam/NDVI_n200_te.txt.gz",
+          "params": {
+            "minSup": 142,
+            "maxPer": 16
+          },
+          "expected": "periodicFrequent/NDVI_n200.json"
+        },
+        {
+          "name": "geopam/NDVI_n400",
+          "database": "geopam/NDVI_n400_te.txt.gz",
+          "params": {
+            "minSup": 257,
+            "maxPer": 23
+          },
+          "expected": "periodicFrequent/NDVI_n400.json"
+        },
+        {
+          "name": "geopam/AOD_n200",
+          "database": "geopam/AOD_n200_te.txt.gz",
+          "params": {
+            "minSup": 116,
+            "maxPer": 14
+          },
+          "expected": "periodicFrequent/AOD_n200.json"
+        },
+        {
+          "name": "geopam/AOD_n400",
+          "database": "geopam/AOD_n400_te.txt.gz",
+          "params": {
+            "minSup": 191,
+            "maxPer": 14
+          },
+          "expected": "periodicFrequent/AOD_n400.json"
+        },
+        {
+          "name": "geopam/Drought_n200",
+          "database": "geopam/Drought_n200_te.txt.gz",
+          "params": {
+            "minSup": 127,
+            "maxPer": 11
+          },
+          "expected": "periodicFrequent/Drought_n200.json"
+        },
+        {
+          "name": "geopam/Drought_n400",
+          "database": "geopam/Drought_n400_te.txt.gz",
+          "params": {
+            "minSup": 246,
+            "maxPer": 13
+          },
+          "expected": "periodicFrequent/Drought_n400.json"
+        },
+        {
+          "name": "geopam/GSMaP_n200",
+          "database": "geopam/GSMaP_n200_te.txt.gz",
+          "params": {
+            "minSup": 37,
+            "maxPer": 177
+          },
+          "expected": "periodicFrequent/GSMaP_n200.json"
+        },
+        {
+          "name": "geopam/GSMaP_n400",
+          "database": "geopam/GSMaP_n400_te.txt.gz",
+          "params": {
+            "minSup": 59,
+            "maxPer": 155
+          },
+          "expected": "periodicFrequent/GSMaP_n400.json"
+        },
+        {
+          "name": "geopam/ENSO_n200",
+          "database": "geopam/ENSO_n200_te.txt.gz",
+          "params": {
+            "minSup": 91,
+            "maxPer": 12
+          },
+          "expected": "periodicFrequent/ENSO_n200.json"
+        },
+        {
+          "name": "geopam/ENSO_n400",
+          "database": "geopam/ENSO_n400_te.txt.gz",
+          "params": {
+            "minSup": 184,
+            "maxPer": 15
+          },
+          "expected": "periodicFrequent/ENSO_n400.json"
+        }
+      ],
+      "verified": true,
+      "algorithms": []
+    },
+    "georeferencedFrequent": {
+      "description": "Georeferenced frequent patterns: frequent patterns whose items are pairwise neighbours.",
+      "packages": [
+        "PAMI/georeferencedFrequentPattern/basic"
+      ],
+      "values": [
+        "support"
+      ],
+      "requiredValues": 1,
+      "aliases": {},
+      "exclude": {},
+      "knownFailures": {
+        "SpatialECLAT_old": "Legacy copy kept for reference; superseded by SpatialECLAT, which passes. It returns wrong supports on all cases."
+      },
+      "provenance": "brute-force reference miner (benchmark/reference.py), independent of PAMI",
+      "cases": [
+        {
+          "name": "geopam/Wildfire_n200",
+          "database": "geopam/Wildfire_n200_tr.txt.gz",
+          "params": {
+            "minSup": 23
+          },
+          "expected": "georeferencedFrequent/Wildfire_n200.json",
+          "neighbours": "geopam/Wildfire_n200_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/Wildfire_n400",
+          "database": "geopam/Wildfire_n400_tr.txt.gz",
+          "params": {
+            "minSup": 36
+          },
+          "expected": "georeferencedFrequent/Wildfire_n400.json",
+          "neighbours": "geopam/Wildfire_n400_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/NDVI_n200",
+          "database": "geopam/NDVI_n200_tr.txt.gz",
+          "params": {
+            "minSup": 142
+          },
+          "expected": "georeferencedFrequent/NDVI_n200.json",
+          "neighbours": "geopam/NDVI_n200_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/NDVI_n400",
+          "database": "geopam/NDVI_n400_tr.txt.gz",
+          "params": {
+            "minSup": 257
+          },
+          "expected": "georeferencedFrequent/NDVI_n400.json",
+          "neighbours": "geopam/NDVI_n400_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/AOD_n200",
+          "database": "geopam/AOD_n200_tr.txt.gz",
+          "params": {
+            "minSup": 116
+          },
+          "expected": "georeferencedFrequent/AOD_n200.json",
+          "neighbours": "geopam/AOD_n200_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/AOD_n400",
+          "database": "geopam/AOD_n400_tr.txt.gz",
+          "params": {
+            "minSup": 191
+          },
+          "expected": "georeferencedFrequent/AOD_n400.json",
+          "neighbours": "geopam/AOD_n400_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/Drought_n200",
+          "database": "geopam/Drought_n200_tr.txt.gz",
+          "params": {
+            "minSup": 127
+          },
+          "expected": "georeferencedFrequent/Drought_n200.json",
+          "neighbours": "geopam/Drought_n200_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/Drought_n400",
+          "database": "geopam/Drought_n400_tr.txt.gz",
+          "params": {
+            "minSup": 246
+          },
+          "expected": "georeferencedFrequent/Drought_n400.json",
+          "neighbours": "geopam/Drought_n400_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/GSMaP_n200",
+          "database": "geopam/GSMaP_n200_tr.txt.gz",
+          "params": {
+            "minSup": 37
+          },
+          "expected": "georeferencedFrequent/GSMaP_n200.json",
+          "neighbours": "geopam/GSMaP_n200_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/GSMaP_n400",
+          "database": "geopam/GSMaP_n400_tr.txt.gz",
+          "params": {
+            "minSup": 59
+          },
+          "expected": "georeferencedFrequent/GSMaP_n400.json",
+          "neighbours": "geopam/GSMaP_n400_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/ENSO_n200",
+          "database": "geopam/ENSO_n200_tr.txt.gz",
+          "params": {
+            "minSup": 91
+          },
+          "expected": "georeferencedFrequent/ENSO_n200.json",
+          "neighbours": "geopam/ENSO_n200_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/ENSO_n400",
+          "database": "geopam/ENSO_n400_tr.txt.gz",
+          "params": {
+            "minSup": 184
+          },
+          "expected": "georeferencedFrequent/ENSO_n400.json",
+          "neighbours": "geopam/ENSO_n400_neighbours.txt.gz"
+        }
+      ],
+      "verified": true,
+      "algorithms": []
+    },
+    "georeferencedPeriodicFrequent": {
+      "description": "Georeferenced periodic-frequent patterns.",
+      "packages": [
+        "PAMI/geoReferencedPeriodicFrequentPattern/basic"
+      ],
+      "values": [
+        "support",
+        "periodicity"
+      ],
+      "requiredValues": 1,
+      "aliases": {
+        "period": "maxPer"
+      },
+      "exclude": {},
+      "knownFailures": {},
+      "provenance": "brute-force reference miner (benchmark/reference.py), independent of PAMI",
+      "cases": [
+        {
+          "name": "geopam/Wildfire_n200",
+          "database": "geopam/Wildfire_n200_te.txt.gz",
+          "params": {
+            "minSup": 23,
+            "maxPer": 43
+          },
+          "expected": "georeferencedPeriodicFrequent/Wildfire_n200.json",
+          "neighbours": "geopam/Wildfire_n200_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/Wildfire_n400",
+          "database": "geopam/Wildfire_n400_te.txt.gz",
+          "params": {
+            "minSup": 36,
+            "maxPer": 94
+          },
+          "expected": "georeferencedPeriodicFrequent/Wildfire_n400.json",
+          "neighbours": "geopam/Wildfire_n400_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/NDVI_n200",
+          "database": "geopam/NDVI_n200_te.txt.gz",
+          "params": {
+            "minSup": 142,
+            "maxPer": 16
+          },
+          "expected": "georeferencedPeriodicFrequent/NDVI_n200.json",
+          "neighbours": "geopam/NDVI_n200_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/NDVI_n400",
+          "database": "geopam/NDVI_n400_te.txt.gz",
+          "params": {
+            "minSup": 257,
+            "maxPer": 23
+          },
+          "expected": "georeferencedPeriodicFrequent/NDVI_n400.json",
+          "neighbours": "geopam/NDVI_n400_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/AOD_n200",
+          "database": "geopam/AOD_n200_te.txt.gz",
+          "params": {
+            "minSup": 116,
+            "maxPer": 14
+          },
+          "expected": "georeferencedPeriodicFrequent/AOD_n200.json",
+          "neighbours": "geopam/AOD_n200_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/AOD_n400",
+          "database": "geopam/AOD_n400_te.txt.gz",
+          "params": {
+            "minSup": 191,
+            "maxPer": 14
+          },
+          "expected": "georeferencedPeriodicFrequent/AOD_n400.json",
+          "neighbours": "geopam/AOD_n400_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/Drought_n200",
+          "database": "geopam/Drought_n200_te.txt.gz",
+          "params": {
+            "minSup": 127,
+            "maxPer": 11
+          },
+          "expected": "georeferencedPeriodicFrequent/Drought_n200.json",
+          "neighbours": "geopam/Drought_n200_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/Drought_n400",
+          "database": "geopam/Drought_n400_te.txt.gz",
+          "params": {
+            "minSup": 246,
+            "maxPer": 13
+          },
+          "expected": "georeferencedPeriodicFrequent/Drought_n400.json",
+          "neighbours": "geopam/Drought_n400_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/GSMaP_n200",
+          "database": "geopam/GSMaP_n200_te.txt.gz",
+          "params": {
+            "minSup": 37,
+            "maxPer": 177
+          },
+          "expected": "georeferencedPeriodicFrequent/GSMaP_n200.json",
+          "neighbours": "geopam/GSMaP_n200_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/GSMaP_n400",
+          "database": "geopam/GSMaP_n400_te.txt.gz",
+          "params": {
+            "minSup": 59,
+            "maxPer": 155
+          },
+          "expected": "georeferencedPeriodicFrequent/GSMaP_n400.json",
+          "neighbours": "geopam/GSMaP_n400_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/ENSO_n200",
+          "database": "geopam/ENSO_n200_te.txt.gz",
+          "params": {
+            "minSup": 91,
+            "maxPer": 12
+          },
+          "expected": "georeferencedPeriodicFrequent/ENSO_n200.json",
+          "neighbours": "geopam/ENSO_n200_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/ENSO_n400",
+          "database": "geopam/ENSO_n400_te.txt.gz",
+          "params": {
+            "minSup": 184,
+            "maxPer": 15
+          },
+          "expected": "georeferencedPeriodicFrequent/ENSO_n400.json",
+          "neighbours": "geopam/ENSO_n400_neighbours.txt.gz"
+        }
+      ],
+      "verified": true,
+      "algorithms": []
+    },
+    "fuzzyFrequent": {
+      "description": "Fuzzy frequent patterns with one representative label per item (the label with the largest fuzzy support).",
+      "packages": [
+        "PAMI/fuzzyFrequentPattern/basic"
+      ],
+      "values": [
+        "support"
+      ],
+      "requiredValues": 1,
+      "aliases": {},
+      "exclude": {
+        "MFFIMiner": "Mines another pattern type (multipleFuzzyFrequent): it keeps every label of an item."
+      },
+      "knownFailures": {
+        "FFIMiner_old": "Legacy copy kept for reference; superseded by FFIMiner, which passes. Its constructor needs a separate membership-function file (fuzFile), an older input format."
+      },
+      "provenance": "brute-force reference miner (benchmark/reference.py), independent of PAMI",
+      "cases": [
+        {
+          "name": "geopam/Wildfire_n200",
+          "database": "geopam/Wildfire_n200_ftr.txt.gz",
+          "params": {
+            "minSup": 13
+          },
+          "expected": "fuzzyFrequent/Wildfire_n200.json"
+        },
+        {
+          "name": "geopam/Wildfire_n400",
+          "database": "geopam/Wildfire_n400_ftr.txt.gz",
+          "params": {
+            "minSup": 19
+          },
+          "expected": "fuzzyFrequent/Wildfire_n400.json"
+        },
+        {
+          "name": "geopam/NDVI_n200",
+          "database": "geopam/NDVI_n200_ftr.txt.gz",
+          "params": {
+            "minSup": 77
+          },
+          "expected": "fuzzyFrequent/NDVI_n200.json"
+        },
+        {
+          "name": "geopam/NDVI_n400",
+          "database": "geopam/NDVI_n400_ftr.txt.gz",
+          "params": {
+            "minSup": 140
+          },
+          "expected": "fuzzyFrequent/NDVI_n400.json"
+        },
+        {
+          "name": "geopam/AOD_n200",
+          "database": "geopam/AOD_n200_ftr.txt.gz",
+          "params": {
+            "minSup": 87
+          },
+          "expected": "fuzzyFrequent/AOD_n200.json"
+        },
+        {
+          "name": "geopam/AOD_n400",
+          "database": "geopam/AOD_n400_ftr.txt.gz",
+          "params": {
+            "minSup": 136
+          },
+          "expected": "fuzzyFrequent/AOD_n400.json"
+        },
+        {
+          "name": "geopam/Drought_n200",
+          "database": "geopam/Drought_n200_ftr.txt.gz",
+          "params": {
+            "minSup": 84
+          },
+          "expected": "fuzzyFrequent/Drought_n200.json"
+        },
+        {
+          "name": "geopam/Drought_n400",
+          "database": "geopam/Drought_n400_ftr.txt.gz",
+          "params": {
+            "minSup": 155
+          },
+          "expected": "fuzzyFrequent/Drought_n400.json"
+        },
+        {
+          "name": "geopam/GSMaP_n200",
+          "database": "geopam/GSMaP_n200_ftr.txt.gz",
+          "params": {
+            "minSup": 33
+          },
+          "expected": "fuzzyFrequent/GSMaP_n200.json"
+        },
+        {
+          "name": "geopam/GSMaP_n400",
+          "database": "geopam/GSMaP_n400_ftr.txt.gz",
+          "params": {
+            "minSup": 50
+          },
+          "expected": "fuzzyFrequent/GSMaP_n400.json"
+        },
+        {
+          "name": "geopam/ENSO_n200",
+          "database": "geopam/ENSO_n200_ftr.txt.gz",
+          "params": {
+            "minSup": 39
+          },
+          "expected": "fuzzyFrequent/ENSO_n200.json"
+        },
+        {
+          "name": "geopam/ENSO_n400",
+          "database": "geopam/ENSO_n400_ftr.txt.gz",
+          "params": {
+            "minSup": 88
+          },
+          "expected": "fuzzyFrequent/ENSO_n400.json"
+        }
+      ],
+      "verified": true,
+      "algorithms": []
+    },
+    "fuzzyPeriodicFrequent": {
+      "description": "Fuzzy periodic-frequent patterns with one representative label per item.",
+      "packages": [
+        "PAMI/fuzzyPeriodicFrequentPattern/basic"
+      ],
+      "values": [
+        "support",
+        "periodicity"
+      ],
+      "requiredValues": 1,
+      "aliases": {
+        "period": "maxPer"
+      },
+      "exclude": {},
+      "knownFailures": {
+        "FPFPMiner_old": "Legacy copy kept for reference; superseded by FPFPMiner, which passes. It fails with IndexError on the GEOPAM cases."
+      },
+      "provenance": "brute-force reference miner (benchmark/reference.py), independent of PAMI",
+      "cases": [
+        {
+          "name": "geopam/Wildfire_n200",
+          "database": "geopam/Wildfire_n200_fte.txt.gz",
+          "params": {
+            "minSup": 13,
+            "maxPer": 43
+          },
+          "expected": "fuzzyPeriodicFrequent/Wildfire_n200.json"
+        },
+        {
+          "name": "geopam/Wildfire_n400",
+          "database": "geopam/Wildfire_n400_fte.txt.gz",
+          "params": {
+            "minSup": 19,
+            "maxPer": 94
+          },
+          "expected": "fuzzyPeriodicFrequent/Wildfire_n400.json"
+        },
+        {
+          "name": "geopam/NDVI_n200",
+          "database": "geopam/NDVI_n200_fte.txt.gz",
+          "params": {
+            "minSup": 77,
+            "maxPer": 16
+          },
+          "expected": "fuzzyPeriodicFrequent/NDVI_n200.json"
+        },
+        {
+          "name": "geopam/NDVI_n400",
+          "database": "geopam/NDVI_n400_fte.txt.gz",
+          "params": {
+            "minSup": 140,
+            "maxPer": 23
+          },
+          "expected": "fuzzyPeriodicFrequent/NDVI_n400.json"
+        },
+        {
+          "name": "geopam/AOD_n200",
+          "database": "geopam/AOD_n200_fte.txt.gz",
+          "params": {
+            "minSup": 87,
+            "maxPer": 14
+          },
+          "expected": "fuzzyPeriodicFrequent/AOD_n200.json"
+        },
+        {
+          "name": "geopam/AOD_n400",
+          "database": "geopam/AOD_n400_fte.txt.gz",
+          "params": {
+            "minSup": 136,
+            "maxPer": 14
+          },
+          "expected": "fuzzyPeriodicFrequent/AOD_n400.json"
+        },
+        {
+          "name": "geopam/Drought_n200",
+          "database": "geopam/Drought_n200_fte.txt.gz",
+          "params": {
+            "minSup": 84,
+            "maxPer": 11
+          },
+          "expected": "fuzzyPeriodicFrequent/Drought_n200.json"
+        },
+        {
+          "name": "geopam/Drought_n400",
+          "database": "geopam/Drought_n400_fte.txt.gz",
+          "params": {
+            "minSup": 155,
+            "maxPer": 13
+          },
+          "expected": "fuzzyPeriodicFrequent/Drought_n400.json"
+        },
+        {
+          "name": "geopam/GSMaP_n200",
+          "database": "geopam/GSMaP_n200_fte.txt.gz",
+          "params": {
+            "minSup": 33,
+            "maxPer": 177
+          },
+          "expected": "fuzzyPeriodicFrequent/GSMaP_n200.json"
+        },
+        {
+          "name": "geopam/GSMaP_n400",
+          "database": "geopam/GSMaP_n400_fte.txt.gz",
+          "params": {
+            "minSup": 50,
+            "maxPer": 155
+          },
+          "expected": "fuzzyPeriodicFrequent/GSMaP_n400.json"
+        },
+        {
+          "name": "geopam/ENSO_n200",
+          "database": "geopam/ENSO_n200_fte.txt.gz",
+          "params": {
+            "minSup": 39,
+            "maxPer": 12
+          },
+          "expected": "fuzzyPeriodicFrequent/ENSO_n200.json"
+        },
+        {
+          "name": "geopam/ENSO_n400",
+          "database": "geopam/ENSO_n400_fte.txt.gz",
+          "params": {
+            "minSup": 88,
+            "maxPer": 15
+          },
+          "expected": "fuzzyPeriodicFrequent/ENSO_n400.json"
+        }
+      ],
+      "verified": true,
+      "algorithms": []
+    },
+    "fuzzyGeoreferencedFrequent": {
+      "description": "Fuzzy georeferenced frequent patterns with one representative label per item.",
+      "packages": [
+        "PAMI/fuzzyGeoreferencedFrequentPattern/basic"
+      ],
+      "values": [
+        "support"
+      ],
+      "requiredValues": 1,
+      "aliases": {},
+      "exclude": {},
+      "knownFailures": {
+        "FFSPMiner_old": "Legacy copy kept for reference; superseded by FFSPMiner, which passes. It fails with IndexError on the GEOPAM cases."
+      },
+      "provenance": "brute-force reference miner (benchmark/reference.py), independent of PAMI",
+      "cases": [
+        {
+          "name": "geopam/Wildfire_n200",
+          "database": "geopam/Wildfire_n200_ftr.txt.gz",
+          "params": {
+            "minSup": 13
+          },
+          "expected": "fuzzyGeoreferencedFrequent/Wildfire_n200.json",
+          "neighbours": "geopam/Wildfire_n200_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/Wildfire_n400",
+          "database": "geopam/Wildfire_n400_ftr.txt.gz",
+          "params": {
+            "minSup": 19
+          },
+          "expected": "fuzzyGeoreferencedFrequent/Wildfire_n400.json",
+          "neighbours": "geopam/Wildfire_n400_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/NDVI_n200",
+          "database": "geopam/NDVI_n200_ftr.txt.gz",
+          "params": {
+            "minSup": 77
+          },
+          "expected": "fuzzyGeoreferencedFrequent/NDVI_n200.json",
+          "neighbours": "geopam/NDVI_n200_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/NDVI_n400",
+          "database": "geopam/NDVI_n400_ftr.txt.gz",
+          "params": {
+            "minSup": 140
+          },
+          "expected": "fuzzyGeoreferencedFrequent/NDVI_n400.json",
+          "neighbours": "geopam/NDVI_n400_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/AOD_n200",
+          "database": "geopam/AOD_n200_ftr.txt.gz",
+          "params": {
+            "minSup": 87
+          },
+          "expected": "fuzzyGeoreferencedFrequent/AOD_n200.json",
+          "neighbours": "geopam/AOD_n200_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/AOD_n400",
+          "database": "geopam/AOD_n400_ftr.txt.gz",
+          "params": {
+            "minSup": 136
+          },
+          "expected": "fuzzyGeoreferencedFrequent/AOD_n400.json",
+          "neighbours": "geopam/AOD_n400_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/Drought_n200",
+          "database": "geopam/Drought_n200_ftr.txt.gz",
+          "params": {
+            "minSup": 84
+          },
+          "expected": "fuzzyGeoreferencedFrequent/Drought_n200.json",
+          "neighbours": "geopam/Drought_n200_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/Drought_n400",
+          "database": "geopam/Drought_n400_ftr.txt.gz",
+          "params": {
+            "minSup": 155
+          },
+          "expected": "fuzzyGeoreferencedFrequent/Drought_n400.json",
+          "neighbours": "geopam/Drought_n400_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/GSMaP_n200",
+          "database": "geopam/GSMaP_n200_ftr.txt.gz",
+          "params": {
+            "minSup": 33
+          },
+          "expected": "fuzzyGeoreferencedFrequent/GSMaP_n200.json",
+          "neighbours": "geopam/GSMaP_n200_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/GSMaP_n400",
+          "database": "geopam/GSMaP_n400_ftr.txt.gz",
+          "params": {
+            "minSup": 50
+          },
+          "expected": "fuzzyGeoreferencedFrequent/GSMaP_n400.json",
+          "neighbours": "geopam/GSMaP_n400_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/ENSO_n200",
+          "database": "geopam/ENSO_n200_ftr.txt.gz",
+          "params": {
+            "minSup": 39
+          },
+          "expected": "fuzzyGeoreferencedFrequent/ENSO_n200.json",
+          "neighbours": "geopam/ENSO_n200_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/ENSO_n400",
+          "database": "geopam/ENSO_n400_ftr.txt.gz",
+          "params": {
+            "minSup": 88
+          },
+          "expected": "fuzzyGeoreferencedFrequent/ENSO_n400.json",
+          "neighbours": "geopam/ENSO_n400_neighbours.txt.gz"
+        }
+      ],
+      "verified": true,
+      "algorithms": []
+    },
+    "fuzzyGeoreferencedPeriodicFrequent": {
+      "description": "Fuzzy georeferenced periodic-frequent patterns with one representative label per item.",
+      "packages": [
+        "PAMI/fuzzyGeoreferencedPeriodicFrequentPattern/basic"
+      ],
+      "values": [
+        "support",
+        "periodicity"
+      ],
+      "requiredValues": 1,
+      "aliases": {
+        "period": "maxPer"
+      },
+      "exclude": {},
+      "knownFailures": {
+        "FGPFPMiner_old": "Legacy copy kept for reference; superseded by FGPFPMiner, which passes. Its constructor needs a separate membership-function file (FuzFile), an older input format."
+      },
+      "provenance": "brute-force reference miner (benchmark/reference.py), independent of PAMI",
+      "cases": [
+        {
+          "name": "geopam/Wildfire_n200",
+          "database": "geopam/Wildfire_n200_fte.txt.gz",
+          "params": {
+            "minSup": 13,
+            "maxPer": 43
+          },
+          "expected": "fuzzyGeoreferencedPeriodicFrequent/Wildfire_n200.json",
+          "neighbours": "geopam/Wildfire_n200_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/Wildfire_n400",
+          "database": "geopam/Wildfire_n400_fte.txt.gz",
+          "params": {
+            "minSup": 19,
+            "maxPer": 94
+          },
+          "expected": "fuzzyGeoreferencedPeriodicFrequent/Wildfire_n400.json",
+          "neighbours": "geopam/Wildfire_n400_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/NDVI_n200",
+          "database": "geopam/NDVI_n200_fte.txt.gz",
+          "params": {
+            "minSup": 77,
+            "maxPer": 16
+          },
+          "expected": "fuzzyGeoreferencedPeriodicFrequent/NDVI_n200.json",
+          "neighbours": "geopam/NDVI_n200_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/NDVI_n400",
+          "database": "geopam/NDVI_n400_fte.txt.gz",
+          "params": {
+            "minSup": 140,
+            "maxPer": 23
+          },
+          "expected": "fuzzyGeoreferencedPeriodicFrequent/NDVI_n400.json",
+          "neighbours": "geopam/NDVI_n400_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/AOD_n200",
+          "database": "geopam/AOD_n200_fte.txt.gz",
+          "params": {
+            "minSup": 87,
+            "maxPer": 14
+          },
+          "expected": "fuzzyGeoreferencedPeriodicFrequent/AOD_n200.json",
+          "neighbours": "geopam/AOD_n200_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/AOD_n400",
+          "database": "geopam/AOD_n400_fte.txt.gz",
+          "params": {
+            "minSup": 136,
+            "maxPer": 14
+          },
+          "expected": "fuzzyGeoreferencedPeriodicFrequent/AOD_n400.json",
+          "neighbours": "geopam/AOD_n400_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/Drought_n200",
+          "database": "geopam/Drought_n200_fte.txt.gz",
+          "params": {
+            "minSup": 84,
+            "maxPer": 11
+          },
+          "expected": "fuzzyGeoreferencedPeriodicFrequent/Drought_n200.json",
+          "neighbours": "geopam/Drought_n200_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/Drought_n400",
+          "database": "geopam/Drought_n400_fte.txt.gz",
+          "params": {
+            "minSup": 155,
+            "maxPer": 13
+          },
+          "expected": "fuzzyGeoreferencedPeriodicFrequent/Drought_n400.json",
+          "neighbours": "geopam/Drought_n400_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/GSMaP_n200",
+          "database": "geopam/GSMaP_n200_fte.txt.gz",
+          "params": {
+            "minSup": 33,
+            "maxPer": 177
+          },
+          "expected": "fuzzyGeoreferencedPeriodicFrequent/GSMaP_n200.json",
+          "neighbours": "geopam/GSMaP_n200_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/GSMaP_n400",
+          "database": "geopam/GSMaP_n400_fte.txt.gz",
+          "params": {
+            "minSup": 50,
+            "maxPer": 155
+          },
+          "expected": "fuzzyGeoreferencedPeriodicFrequent/GSMaP_n400.json",
+          "neighbours": "geopam/GSMaP_n400_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/ENSO_n200",
+          "database": "geopam/ENSO_n200_fte.txt.gz",
+          "params": {
+            "minSup": 39,
+            "maxPer": 12
+          },
+          "expected": "fuzzyGeoreferencedPeriodicFrequent/ENSO_n200.json",
+          "neighbours": "geopam/ENSO_n200_neighbours.txt.gz"
+        },
+        {
+          "name": "geopam/ENSO_n400",
+          "database": "geopam/ENSO_n400_fte.txt.gz",
+          "params": {
+            "minSup": 88,
+            "maxPer": 15
+          },
+          "expected": "fuzzyGeoreferencedPeriodicFrequent/ENSO_n400.json",
+          "neighbours": "geopam/ENSO_n400_neighbours.txt.gz"
+        }
+      ],
+      "verified": true,
+      "algorithms": []
+    },
+    "multipleFuzzyFrequent": {
+      "description": "Multiple fuzzy frequent patterns: every label of an item is a candidate, and a pattern contains at most one label of an item (MFFI-Miner).",
+      "packages": [],
+      "algorithms": [
+        "PAMI.fuzzyFrequentPattern.basic.MFFIMiner.MFFIMiner"
+      ],
+      "values": [
+        "support"
+      ],
+      "requiredValues": 1,
+      "aliases": {},
+      "exclude": {},
+      "knownFailures": {},
+      "provenance": "reference reference:multiple_fuzzy_frequent (independent of the algorithms)",
+      "verified": true,
+      "cases": [
+        {
+          "name": "geopam/AOD_n200",
+          "database": "geopam/AOD_n200_ftr.txt.gz",
+          "params": {
+            "minSup": 87
+          },
+          "expected": "multipleFuzzyFrequent/AOD_n200.json"
+        },
+        {
+          "name": "geopam/AOD_n400",
+          "database": "geopam/AOD_n400_ftr.txt.gz",
+          "params": {
+            "minSup": 136
+          },
+          "expected": "multipleFuzzyFrequent/AOD_n400.json"
+        },
+        {
+          "name": "geopam/Drought_n200",
+          "database": "geopam/Drought_n200_ftr.txt.gz",
+          "params": {
+            "minSup": 84
+          },
+          "expected": "multipleFuzzyFrequent/Drought_n200.json"
+        },
+        {
+          "name": "geopam/Drought_n400",
+          "database": "geopam/Drought_n400_ftr.txt.gz",
+          "params": {
+            "minSup": 155
+          },
+          "expected": "multipleFuzzyFrequent/Drought_n400.json"
+        },
+        {
+          "name": "geopam/ENSO_n200",
+          "database": "geopam/ENSO_n200_ftr.txt.gz",
+          "params": {
+            "minSup": 39
+          },
+          "expected": "multipleFuzzyFrequent/ENSO_n200.json"
+        },
+        {
+          "name": "geopam/ENSO_n400",
+          "database": "geopam/ENSO_n400_ftr.txt.gz",
+          "params": {
+            "minSup": 88
+          },
+          "expected": "multipleFuzzyFrequent/ENSO_n400.json"
+        },
+        {
+          "name": "geopam/GSMaP_n200",
+          "database": "geopam/GSMaP_n200_ftr.txt.gz",
+          "params": {
+            "minSup": 33
+          },
+          "expected": "multipleFuzzyFrequent/GSMaP_n200.json"
+        },
+        {
+          "name": "geopam/GSMaP_n400",
+          "database": "geopam/GSMaP_n400_ftr.txt.gz",
+          "params": {
+            "minSup": 50
+          },
+          "expected": "multipleFuzzyFrequent/GSMaP_n400.json"
+        },
+        {
+          "name": "geopam/NDVI_n200",
+          "database": "geopam/NDVI_n200_ftr.txt.gz",
+          "params": {
+            "minSup": 77
+          },
+          "expected": "multipleFuzzyFrequent/NDVI_n200.json"
+        },
+        {
+          "name": "geopam/NDVI_n400",
+          "database": "geopam/NDVI_n400_ftr.txt.gz",
+          "params": {
+            "minSup": 140
+          },
+          "expected": "multipleFuzzyFrequent/NDVI_n400.json"
+        },
+        {
+          "name": "geopam/Wildfire_n200",
+          "database": "geopam/Wildfire_n200_ftr.txt.gz",
+          "params": {
+            "minSup": 13
+          },
+          "expected": "multipleFuzzyFrequent/Wildfire_n200.json"
+        },
+        {
+          "name": "geopam/Wildfire_n400",
+          "database": "geopam/Wildfire_n400_ftr.txt.gz",
+          "params": {
+            "minSup": 19
+          },
+          "expected": "multipleFuzzyFrequent/Wildfire_n400.json"
+        }
+      ]
+    }
+  }
+}
