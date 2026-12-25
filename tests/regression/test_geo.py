@@ -37,6 +37,13 @@ INF = float('inf')
 
 
 # ---------------------------------------------------------------- helpers
+
+@pytest.fixture(autouse=True)
+def _keepCandidates(monkeypatch):
+    """These tests inspect the candidates themselves, which miners keep only on request (keepCandidates=True)."""
+    from PAMI._candidatePatterns import CandidatePatternsMixin
+    monkeypatch.setattr(CandidatePatternsMixin, 'keepCandidates', True)
+
 def quiet(function, *args):
     out = io.StringIO()
     with contextlib.redirect_stdout(out):

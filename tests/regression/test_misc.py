@@ -23,6 +23,13 @@ import pandas as pd
 import pytest
 
 
+
+@pytest.fixture(autouse=True)
+def _keepCandidates(monkeypatch):
+    """These tests inspect the candidates themselves, which miners keep only on request (keepCandidates=True)."""
+    from PAMI._candidatePatterns import CandidatePatternsMixin
+    monkeypatch.setattr(CandidatePatternsMixin, 'keepCandidates', True)
+
 def quiet(function, *args, **kwargs):
     """Call a function without its console output."""
     with contextlib.redirect_stdout(io.StringIO()):

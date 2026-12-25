@@ -25,6 +25,13 @@ MINERS = [
 ]
 
 
+
+@pytest.fixture(autouse=True)
+def _keepCandidates(monkeypatch):
+    """These tests inspect the candidates themselves, which miners keep only on request (keepCandidates=True)."""
+    from PAMI._candidatePatterns import CandidatePatternsMixin
+    monkeypatch.setattr(CandidatePatternsMixin, 'keepCandidates', True)
+
 def miner_class(module, name):
     return getattr(importlib.import_module('PAMI.' + module), name)
 

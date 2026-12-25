@@ -25,6 +25,13 @@ CASES = [(seed, density) for seed in (1, 2, 3) for density in ('sparse', 'dense'
 REPRESENTATIONS = {'sets': 0, 'automatic': _tidsets._bitsetRatio, 'bitsets': 10 ** 12}
 
 
+
+@pytest.fixture(autouse=True)
+def _keepCandidates(monkeypatch):
+    """These tests inspect the candidates themselves, which miners keep only on request (keepCandidates=True)."""
+    from PAMI._candidatePatterns import CandidatePatternsMixin
+    monkeypatch.setattr(CandidatePatternsMixin, 'keepCandidates', True)
+
 def database(seed, density):
     rng = random.Random(seed)
     sizes = (2, 5) if density == 'sparse' else (5, 8)
