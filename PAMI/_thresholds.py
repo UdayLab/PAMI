@@ -1,0 +1,104 @@
+"""Validation of the user-specified thresholds of the mining algorithms.
+
+Every parameter of an algorithm whose name starts with ``min`` or ``max`` (minSup, maxPer, minPS, minPR, minUtil,
+maxIAT, minLength, ...) is a threshold that must be greater than 0. A threshold that is a ratio (minAllConf, minPR,
+minConf, ...) must in addition be at most 1. A violation raises :class:`InvalidThresholdError` when the algorithm
+is constructed, before any data is read.
+"""
+
+import functools
+import inspect
+import math
+import re
+
+
+class InvalidThresholdError(ValueError):
+    """A user-specified threshold is 0, negative, not a number, or a ratio above 1.
+
+    It is a subclass of :class:`ValueError`, so that code catching ``ValueError`` also catches it.
+    """
+
+
+# thresholds that are ratios in [0, 1] in every algorithm that takes them
+_RATIOS = frozenset({'minAllConf', 'minPR', 'minConf', 'minRS', 'maxOR', 'minGTC', 'minGTPC'})
+# parameters named min... or max... that may be 0 or negative
+_EXEMPT = frozenset({'minLev'})            # leverage lies in [-0.25, 0.25]; 0 means independence
+_NAME = re.compile(r'^(min|max)[A-Za-z]')
+
+
+def isThreshold(name):
+    """Return True if the parameter ``name`` is a threshold that must be greater than 0."""
+    return bool(_NAME.match(name)) and name not in _EXEMPT
+
+
+def checkThreshold(name, value, algorithm='The algorithm'):
+    """Raise :class:`InvalidThresholdError` unless ``value`` is a valid value of the threshold ``name``.
+
+    ``None`` is accepted, so that a threshold that an algorithm leaves optional can stay unset.
+
+    :param name: name of the threshold, e.g. ``'minSup'``
+    :param value: the value given by the user: an int, a float, or a str holding a number or a percentage ('40%')
+    :param algorithm: name of the algorithm, used in the message
+    """
+    if value is None:
+        return
+    if isinstance(value, bool):
+        raise InvalidThresholdError(f"{algorithm}: {name} must be a number, but {value!r} was given.")
+    try:
+        if isinstance(value, str) and value.strip().endswith('%'):       # a percentage, as GThreePGrowth accepts
+            number = float(value.strip()[:-1]) / 100
+        else:
+            number = float(value.strip()) if isinstance(value, str) else float(value)
+    except (TypeError, ValueError):
+        raise InvalidThresholdError(f"{algorithm}: {name} must be a number, but {value!r} was given.") from None
+    if math.isnan(number):
+        raise InvalidThresholdError(f"{algorithm}: {name} must be a number, but {value!r} was given.")
+    if name in _RATIOS:
+        if not 0 < number <= 1:
+            raise InvalidThresholdError(
+                f"{algorithm}: {name} is a ratio and must lie in the range (0, 1], that is, be greater than 0 and at "
+                f"most 1, but {value!r} was given.")
+    elif number <= 0:
+        raise InvalidThresholdError(
+            f"{algorithm}: {name} must be greater than 0, but {value!r} was given. Use a value of at least 1, "
+            f"or, where {algorithm} reads {name} as a proportion of the database, a decimal number between 0 and 1.")
+
+
+def checkingThresholds(init, names=None):
+    """Wrap the constructor ``init`` of an algorithm so that it checks the thresholds it is given.
+
+    :param names: the parameters to check; by default every parameter whose name starts with ``min`` or ``max``
+
+    Only the outermost constructor of an object checks, so that a subclass may pass internal values to the
+    constructor of its base class. If the arguments do not fit the signature, the original constructor is called
+    unchecked and raises its own TypeError.
+    """
+    if getattr(init, '_checksThresholds', False):
+        return init
+    signature = inspect.signature(init)
+    explicit = names is not None
+    if not explicit:
+        names = [p.name for p in signature.parameters.values() if isThreshold(p.name)]
+    keywords = not explicit and any(p.kind is inspect.Parameter.VAR_KEYWORD for p in signature.parameters.values())
+
+    @functools.wraps(init)
+    def checked(self, *args, **kwargs):
+        if not self.__dict__.get('_thresholdsChecked', False):
+            object.__setattr__(self, '_thresholdsChecked', True)
+            try:
+                bound = signature.bind(self, *args, **kwargs)
+            except TypeError:
+                bound = None
+            if bound is not None:
+                algorithm = type(self).__name__
+                for name in names:
+                    if name in bound.arguments:
+                        checkThreshold(name, bound.arguments[name], algorithm)
+                if keywords:
+                    for name, value in kwargs.items():
+                        if name not in signature.parameters and isThreshold(name):
+                            checkThreshold(name, value, algorithm)
+        init(self, *args, **kwargs)
+
+    checked._checksThresholds = True
+    return checked
