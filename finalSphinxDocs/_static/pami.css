@@ -15,3 +15,9 @@ html[data-theme="dark"] {
 /* Algorithm tables of the API reference */
 table.autosummary td:first-child { white-space: nowrap; }
 dl.py.class > dt { font-size: 1.05rem; }
+
+/* right panel of the algorithm pages (_ext/pami_sections.py) */
+.pami-panel { margin-top: 1rem; font-size: 0.85rem; }
+.pami-panel .tocsection { font-weight: 600; margin-bottom: 0.25rem; }
+.pami-panel-text { margin: 0.25rem 0 0.5rem; line-height: 1.35; }
+.pami-panel-link { display: block; margin: 0.25rem 0; }

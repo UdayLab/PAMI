@@ -5,7 +5,8 @@
 
 For each public algorithm (as found by ``tools/docs/generate_api.py``) the program checks the sections of the template of
 ``finalSphinxDocs/contributing/docstrings.rst``: a summary line ending with a full stop, an extended summary, and the
-sections Parameters, See Also, Notes, References and Examples, that every argument of the constructor is documented,
+sections Parameters, Attributes, See Also, Notes, How it works (with numbered steps), References and Examples, in
+this order, that every argument of the constructor is documented,
 that the example is a doctest, and that the standard methods have docstrings. It prints a table per family and, with
 ``--details``, the problems of every class. ``--strict`` exits with status 1 if any algorithm does not comply.
 """
@@ -20,7 +21,7 @@ sys.path.insert(0, str(ROOT / "tools" / "docs"))
 from families import FAMILIES  # noqa: E402
 from generate_api import algorithms, modules  # noqa: E402
 
-SECTIONS = ["Parameters", "See Also", "Notes", "References", "Examples"]
+SECTIONS = ["Parameters", "Attributes", "See Also", "Notes", "How it works", "References", "Examples"]
 METHODS = ["mine", "getPatterns", "getPatternsAsDataFrame", "save", "getMemoryUSS", "getMemoryRSS", "getRuntime"]
 
 
@@ -40,6 +41,14 @@ def check(path, name):
         problems.append("extended summary")
     have = sections(doc)
     problems += [f"section {s}" for s in SECTIONS if s not in have]
+    # the sections appear in the order of the template, which is also the order of the right panel
+    found = [m.group(1) for m in re.finditer(r"^([A-Z][A-Za-z ]+)\n-{3,}\s*$", doc, re.M) if m.group(1) in SECTIONS]
+    if found != sorted(found, key=SECTIONS.index):
+        problems.append("order of the sections")
+    if "How it works" in have:
+        steps = re.split(r"^[A-Z][A-Za-z ]+\n-{3,}\s*$", doc.split("How it works\n------------", 1)[1], 1, flags=re.M)[0]
+        if not re.search(r"^\s*1\. ", steps, re.M):
+            problems.append("steps of How it works")
     if "Examples" in have and ">>>" not in doc.split("Examples\n--------", 1)[-1]:
         problems.append("doctest example")
     init = next((n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == "__init__"), None)
