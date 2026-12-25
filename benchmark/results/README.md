@@ -16,5 +16,5 @@ Python 3.10.12), with up to four runs at a time.
 | `confirmedBy` | the other miner of the same type that returned the same counts, or null |
 
 `check_full.py` uses these results to check an algorithm on the full databases. Runtimes vary between runs: three sequential
-repetitions of the rank-100 runs differed by at most 11.8 % (median 2.3 %), and the concurrent runs of the benchmark were a
+repetitions of the rank-100 runs differed by at most 11.8 % (median 2.4 %), and the concurrent runs of the benchmark were a
 median 1.22 times slower than sequential ones.
