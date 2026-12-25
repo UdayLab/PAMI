@@ -460,6 +460,8 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
         """
         self.__mapSupport = {}
         for tr in self.__Database:
+            # an item repeated in a transaction is counted once
+            tr = list(dict.fromkeys(tr))
             for i in range(len(tr)):
                 if tr[i] not in self.__mapSupport:
                     self.__mapSupport[tr[i]] = 1
@@ -496,6 +498,8 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
         list1 = []
         for tr in self.__Database:
             list2 = []
+            # an item repeated in a transaction is counted once
+            tr = list(dict.fromkeys(tr))
             for i in range(len(tr)):
                 if tr[i] in itemSet:
                     list2.append(self.__rank[tr[i]])

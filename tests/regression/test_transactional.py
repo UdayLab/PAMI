@@ -310,6 +310,15 @@ def test_cfmr12_item_without_MIS_and_float_MIS():
         assert {_norm(k): v for k, v in _mined(cls, _db(), proportions).getPatterns().items()} == expected
 
 
+def test_cfmr12_CFPGrowth_counts_a_repeated_item_once(tmp_path):
+    # found while fixing cfmr 1 and 12: an item repeated in a line of a file was counted twice
+    path = _writeTransactions(tmp_path / "db.txt", [["a", "a", "b"], ["a", "b"], ["c"]])
+    mis = pd.DataFrame({"items": ["a", "b", "c"], "MIS": [1, 1, 1]})
+    expected = {frozenset("a"): 2, frozenset("b"): 2, frozenset("ab"): 2, frozenset("c"): 1}
+    for cls in (CFPGrowth, CFPGrowthPlus, MSECLAT):
+        assert {_norm(k): v for k, v in _mined(cls, str(path), mis).getPatterns().items()} == expected, cls.__name__
+
+
 # ----------------------------------------------------------------------------------------------------------------
 # faultTolerantFrequentPattern
 # ----------------------------------------------------------------------------------------------------------------
