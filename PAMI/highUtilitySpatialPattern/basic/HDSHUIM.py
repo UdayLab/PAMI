@@ -311,7 +311,7 @@ class HDSHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
         else:
             return compare
 
-    @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self) -> None:
         """Mine the complete set of spatial high utility patterns.
 
@@ -766,7 +766,7 @@ if __name__ == "__main__":
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         for i in [100000, 500000]:
             _ap = HDSHUIM('/Users/Likhitha/Downloads/mushroom_main_2000.txt',

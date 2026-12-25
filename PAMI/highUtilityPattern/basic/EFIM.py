@@ -445,7 +445,7 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
         self._memoryUSS = float()
         self._memoryRSS = float()
 
-    @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self) -> None:
         """Mine the complete set of high utility patterns.
 
@@ -844,5 +844,5 @@ if __name__ == '__main__':
         _ap.save('/Users/likhitha/Downloads/UPGrowth_output.txt')
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
         print("Error! The number of input parameters do not match the total number of parameters provided")

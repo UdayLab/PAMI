@@ -19,7 +19,6 @@ setuptools.setup(
         'pandas',
         'plotly',
         'matplotlib',
-        'resource',
         'validators',
         'urllib3',
         'Pillow',
@@ -27,6 +26,9 @@ setuptools.setup(
         'discord.py',
         'networkx',
         'deprecated',
+        'tqdm',
+        'joblib',
+        'bitarray',
         'fastparquet',
     ],
     extras_require={
@@ -34,8 +36,11 @@ setuptools.setup(
         'spark': ['pyspark'],
         'dev': ['twine', 'setuptools', 'build'],
         'docs': ['sphinx', 'pydata-sphinx-theme', 'sphinx-design', 'sphinx-copybutton'],
-        'formats': ['pyarrow', 'openpyxl'],  # parquet, feather and Excel input/output files
-        'all': ['cupy', 'pycuda', 'pyspark', 'twine', 'setuptools', 'build', 'sphinx', 'pydata-sphinx-theme', 'sphinx-design', 'sphinx-copybutton', 'pyarrow', 'openpyxl']
+        'formats': ['pyarrow', 'openpyxl', 'fastavro'],  # parquet, feather, Excel and Avro input/output files
+        'fast': ['numba'],             # compiled, multi-threaded geo-referenced miners (GFP*DFSPlus, PGeoBitGrowth)
+        'maps': ['folium', 'geopy'],   # map plots and geodesic neighbourhoods in PAMI.extras
+        'notebook': ['ipython'],       # display helpers in PAMI.extras.graph
+        'all': ['cupy', 'pycuda', 'pyspark', 'twine', 'setuptools', 'build', 'sphinx', 'pydata-sphinx-theme', 'sphinx-design', 'sphinx-copybutton', 'pyarrow', 'openpyxl', 'fastavro', 'numba', 'folium', 'geopy', 'ipython']
     },
     classifiers=[
         'Development Status :: 5 - Production/Stable',

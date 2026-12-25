@@ -201,6 +201,6 @@ if __name__ == "__main__":
     print("create SyntheticUtilityDatabase is complete.")
     print("Total Memory in USS:", obj.getMemoryUSS())
     print("Total Memory in RSS", obj.getMemoryRSS())
-    print("Total ExecutionTime in ms:", obj.getRuntime())
+    print("Total ExecutionTime in seconds:", obj.getRuntime())
 else:
     print("Error! The number of input parameters does not match the total number of parameters provided")

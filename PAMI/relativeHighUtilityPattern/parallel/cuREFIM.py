@@ -111,7 +111,7 @@ class GPUEFIM(CandidatePatternsMixin):
 
     The class GPUEFIM of the module cuREFIM discovers the relative high utility itemsets (RHUIs) of RHUIM [1]_ in a
     transactional utility database with the level-wise, GPU-based search of
-    :class:`~PAMI.highUtilityPatterns.parallel.GPUEFIM.GPUEFIM`, which uses the bounds of EFIM [2]_. The utility
+    :class:`~PAMI.highUtilityPattern.parallel.GPUEFIM.GPUEFIM`, which uses the bounds of EFIM [2]_. The utility
     ratio of every high utility itemset is computed from the utilities of its single items, which are recorded at
     the first level, and is compared with a threshold given as a fraction.
 
@@ -139,7 +139,7 @@ class GPUEFIM(CandidatePatternsMixin):
     See Also
     --------
     RHUIM : Relative high utility itemsets on the CPU.
-    GPUEFIM : High utility itemsets on a GPU (:mod:`PAMI.highUtilityPatterns.parallel.GPUEFIM`).
+    GPUEFIM : High utility itemsets on a GPU (:mod:`PAMI.highUtilityPattern.parallel.GPUEFIM`).
 
     Notes
     -----

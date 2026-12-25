@@ -266,7 +266,7 @@ class cuEclat(CandidatePatternsMixin, _ab._frequentPatterns):
 
         return newArraysAndItems
 
-    @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self):
         """Mine the complete set of frequent patterns.
 

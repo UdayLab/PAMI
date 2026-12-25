@@ -482,7 +482,7 @@ if __name__ == '__main__':
         ap.save(sys.argv[2])
         print("Total Memory in USS:", ap.getMemoryUSS())
         print("Total Memory in RSS", ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", ap.getRuntime())
+        print("Total ExecutionTime in seconds:", ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
 

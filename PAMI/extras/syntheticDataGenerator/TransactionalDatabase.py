@@ -228,20 +228,20 @@ if __name__ == "__main__":
         obj.save(sys.argv[4])
         print("Total Memory in USS:", obj.getMemoryUSS())
         print("Total Memory in RSS", obj.getMemoryRSS())
-        print("Total ExecutionTime in ms:", obj.getRuntime())
+        print("Total ExecutionTime in seconds:", obj.getRuntime())
     elif len(sys.argv) == 6:
         obj = TransactionalDatabase(int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]), sys.argv[4])
         obj.create()
         obj.save(sys.argv[5])
         print("Total Memory in USS:", obj.getMemoryUSS())
         print("Total Memory in RSS", obj.getMemoryRSS())
-        print("Total ExecutionTime in ms:", obj.getRuntime())
+        print("Total ExecutionTime in seconds:", obj.getRuntime())
     elif len(sys.argv) == 4:
         obj = TransactionalDatabase(int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]))
         obj.create()
         print("Total Memory in USS:", obj.getMemoryUSS())
         print("Total Memory in RSS", obj.getMemoryRSS())
-        print("Total ExecutionTime in ms:", obj.getRuntime())
+        print("Total ExecutionTime in seconds:", obj.getRuntime())
     else:
         raise ValueError(
             "Invalid number of arguments. Args: <databaseSize> <avgItemsPerTransaction> <noOfItems> <filename> or Args: <databaseSize> <avgItemsPerTransaction> <noOfItems> <sep> <filename>")

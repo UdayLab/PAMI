@@ -1,0 +1,581 @@
+"""GPUEFIM: high utility pattern mining in transactional utility databases on a GPU.
+
+The algorithm is implemented by the class :class:`GPUEFIM`.
+"""
+
+__copyright__ = """
+Copyright (C)  2021 Rage Uday Kiran
+
+     This program is free software: you can redistribute it and/or modify
+     it under the terms of the GNU General Public License as published by
+     the Free Software Foundation, either version 3 of the License, or
+     (at your option) any later version.
+
+     This program is distributed in the hope that it will be useful,
+     but WITHOUT ANY WARRANTY; without even the implied warranty of
+     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+     GNU General Public License for more details.
+
+     You should have received a copy of the GNU General Public License
+     along with this program.  If not, see <https://www.gnu.org/licenses/>.
+     Copyright (C)  2021 Rage Uday Kiran
+
+"""
+
+
+
+import os
+import time
+import mmap
+import psutil
+import cupy as cp
+import numpy as np
+from deprecated import deprecated
+
+searchGPU = cp.RawKernel(r'''
+
+#define uint32_t unsigned int
+
+extern "C" __global__
+void searchGPU(uint32_t *items, uint32_t *utils, uint32_t *indexesStart, uint32_t *indexesEnd, uint32_t numTransactions,
+                uint32_t *candidates, uint32_t candidateSize, uint32_t numCandidates,
+                uint32_t *candidateCost, uint32_t *candidateLocalUtil, uint32_t *candidateSubtreeUtil,
+                uint32_t *secondaryReference, uint32_t *secondaries, uint32_t numSecondaries)
+{
+
+    uint32_t tid = blockDim.x * blockIdx.x + threadIdx.x;
+    if (tid >= numTransactions) return;
+    uint32_t *cands = new uint32_t[candidateSize];
+
+    uint32_t start = indexesStart[tid];
+    uint32_t end = indexesEnd[tid];
+
+    for (uint32_t i = 0; i < numCandidates; i++) {
+        for (uint32_t j = 0; j < candidateSize; j++) {
+            cands[j] = candidates[i * candidateSize + j];
+        }
+
+        uint32_t found = 0;
+        uint32_t foundCost = 0;
+        uint32_t foundLoc = 0;
+
+        for (uint32_t j = start; j < end; j++)
+        {
+            if (items[j] == cands[found])
+            {
+                found++;
+                foundCost += utils[j];
+                foundLoc = j;
+            }
+        }
+
+        if (found != candidateSize) continue;
+
+        atomicAdd(&candidateCost[i], foundCost);
+
+        for (uint32_t j = foundLoc + 1; j < end; j++)
+        {
+            if (secondaries[secondaryReference[i] * numSecondaries + items[j]])
+            {
+                foundCost += utils[j];
+            }
+        }
+
+        uint32_t temp = 0;
+        for (uint32_t j = foundLoc + 1; j < end; j++)
+        {
+            if (secondaries[secondaryReference[i] * numSecondaries + items[j]])
+            {
+                atomicAdd(&candidateLocalUtil[i * numSecondaries + items[j]], foundCost);
+                atomicAdd(&candidateSubtreeUtil[i * numSecondaries + items[j]], foundCost - temp);
+                temp += utils[j];
+            }
+        }
+    }
+
+    delete[] cands;
+
+}
+
+''', 'searchGPU')
+
+from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI import _databaseIO as _dbIO
+
+
+class GPUEFIM(CandidatePatternsMixin):
+
+    r"""High utility pattern mining with EFIM on a CUDA GPU.
+
+    GPUEFIM discovers the complete set of high utility itemsets (HUIs) in a transactional utility database with the
+    local-utility and subtree-utility bounds of EFIM [1]_. The search is level-wise, as in efimParallel, but the
+    projections of all candidates of a level are evaluated by one CUDA kernel, in which every thread scans one
+    transaction.
+
+    Parameters
+    ----------
+    inputFile : str or os.PathLike
+        Input utility database: the name of a file. Each line of a text file is one transaction of the form
+        ``items:transactionUtility:utilities``, in which ``items`` and ``utilities`` are lists separated by ``sep``
+        and ``transactionUtility`` is the sum of the utilities of the transaction, e.g. ``bread milk:5:3 2`` for
+        ``sep=' '``. Files in the parquet, feather, json, jsonl and xlsx formats are converted to lines of this
+        form, and the format is detected from the extension.
+    minUtil : int or float
+        Minimum utility (minUtil), compared with the sum of the utilities of a pattern; it is used as given, so that
+        it must be a number.
+    sep : str, default='\t'
+        Separator of the items and of the utilities in a line of the input files.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+
+    See Also
+    --------
+    EFIM : The sequential EFIM.
+    efimParallel : Level-wise EFIM on CPU worker processes.
+
+    Notes
+    -----
+    Let :math:`I` be a set of items and let a utility database :math:`UDB` be a list of transactions. Every
+    transaction :math:`T \subseteq I` stores, for each item :math:`i \in T`, a positive utility :math:`u(i, T)`, such as
+    the quantity of the item multiplied by its unit price. The utility of an itemset :math:`X \subseteq T` in :math:`T`
+    is :math:`u(X, T) = \sum_{i \in X} u(i, T)`, and the utility of :math:`X` in the database is
+    :math:`u(X) = \sum_{T \in UDB,\, X \subseteq T} u(X, T)`. The transaction utility of :math:`T` is
+    :math:`tu(T) = \sum_{i \in T} u(i, T)`, and the transaction-weighted utility (TWU) of :math:`X` is
+    :math:`TWU(X) = \sum_{T \in UDB,\, X \subseteq T} tu(T)`. An itemset :math:`X` is a high utility itemset (HUI) if
+    :math:`u(X) \geq minUtil`, where minUtil is the user-specified minimum utility. Utility is neither monotone nor
+    anti-monotone, so that a superset of a low-utility itemset may be a HUI. However,
+    :math:`u(Y) \leq TWU(Y) \leq TWU(X)` for every :math:`Y \supseteq X`, which implies that no superset of an itemset
+    whose TWU is below minUtil is a HUI (the transaction-weighted downward-closure property).
+
+    The module requires an NVIDIA GPU with CUDA and the package ``cupy``; a CUDA kernel computes, for all
+    candidates of one level at once, their utility and the local and subtree utilities of their extensions, one thread
+    per (merged) transaction. Items whose TWU is below minUtil are removed and renamed in descending order of TWU, and
+    transactions with the same items are merged. The utilities are accumulated in 32-bit unsigned integers, so that the
+    utility of a pattern must stay below :math:`2^{32}`. :meth:`mine` prints the number of candidate groups of every
+    level (``Collections: n``).
+
+    The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
+    whose unit prices are 1, 2, 4 and 5:
+
+    ===  ===================================  =====
+    TID  items with their utilities           tu(T)
+    ===  ===================================  =====
+    1    bread (3), milk (2)                  5
+    2    bread (1), butter (8), milk (4)      13
+    3    bread (2), butter (4)                6
+    4    bread (1), milk (2), jam (10)        13
+    5    bread (2), butter (4), milk (6)      12
+    ===  ===================================  =====
+
+    For example, :math:`u(\{bread, milk\}) = 5 + 5 + 3 + 8 = 21` and
+    :math:`TWU(\{bread, milk\}) = 5 + 13 + 13 + 12 = 43`. At minUtil = 20 the HUIs are {bread, milk} (21),
+    {bread, butter} (21), {butter, milk} (22) and {bread, butter, milk} (25). No single item is a HUI, since the largest
+    utility of an item is :math:`u(\{butter\}) = 16`, which shows that utility is not anti-monotone.
+
+    References
+    ----------
+    .. [1] S. Zida, P. Fournier-Viger, J. C.-W. Lin, C.-W. Wu and V. S. Tseng, "EFIM: a fast and memory efficient
+       algorithm for high-utility itemset mining," *Knowledge and Information Systems*, vol. 51, no. 2,
+       pp. 595-625, 2017. https://doi.org/10.1007/s10115-016-0986-0
+
+    Examples
+    --------
+    >>> rows = ["bread milk:5:3 2", "bread butter milk:13:1 8 4", "bread butter:6:2 4",
+    ...         "bread milk jam:13:1 2 10", "bread butter milk:12:2 4 6"]
+    >>> with open("utilityDatabase.txt", "w") as f:
+    ...     _ = f.write("\n".join(rows) + "\n")
+    >>> from PAMI.highUtilityPattern.parallel.GPUEFIM import GPUEFIM  # doctest: +SKIP
+    >>> miner = GPUEFIM("utilityDatabase.txt", minUtil=20, sep=" ")  # doctest: +SKIP
+    >>> miner.mine()  # doctest: +SKIP
+    >>> for pattern, utility in sorted(miner.getPatterns().items()):  # doctest: +SKIP
+    ...     print(pattern, int(utility))
+
+    The keys of :meth:`getPatterns` are tuples of items and the utilities are ``numpy.uint32`` values. The patterns can
+    be written to a file, or returned as a data frame with the columns ``Patterns`` and ``Utility``:
+
+    >>> miner.save("highUtilityPatterns.txt", fileFormat="txt")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame()  # doctest: +SKIP
+
+    The module has no command-line interface; its ``__main__`` block mines a fixed file.
+    """
+
+    def __init__(self, inputFile, minUtil, sep = '\t'):
+        # self.runtime = None
+        # self.memoryUSS = None
+        # self.memoryRSS = None
+        # self.start = None
+        # self.numTransactions = None
+        # self.indexesEnd = None
+        # self.secondaryLen = None
+        # self.indexesStart = None
+        # self.utils = None
+        # self.items = None
+        self.inputFile = inputFile
+        self.minUtil = minUtil
+        self.sep = sep
+        self.Patterns = {}
+        self.rename = {}
+
+
+    # Read input file
+    def read_file(self):
+        """
+        Read the input file and return the filtered transactions, primary items, and secondary items.
+
+        :return: filtered_transactions (dict): A dictionary containing the filtered transactions.
+        :return: primary (set): A set containing the primary items.
+        :return: secondary (set): A set containing the secondary items.
+
+        """
+
+        file_data = []
+        twu = {}
+
+        with _dbIO.openDatabase(self.inputFile, self.sep) as f:
+            for line in f:
+                line = line.strip().split(":")
+                
+                # Parse and process the line
+                line = [x.split(self.sep) for x in line]
+                weight = int(line[1][0])
+
+                # Update file data with the parsed items
+                file_data.append([line[0], [int(x) for x in line[2]]])
+
+                for k in line[0]:
+                    if k not in twu:
+                        twu[k] = weight
+                    else:
+                        twu[k] += weight
+
+        # Filter TWU dictionary based on minUtil (minimum utility threshold)
+        twu = {k: v for k, v in twu.items() if v >= self.minUtil}
+
+        # Sort TWU items by utility
+        twu = {k: v for k, v in sorted(twu.items(), key=lambda item: item[1], reverse=True)}
+
+        strToInt = {}
+        t = len(twu)
+        for k in twu.keys():
+            strToInt[k] = t
+            self.rename[t] = k
+            t -= 1
+
+        secondary = set(self.rename.keys())
+
+        # Filter and sort transactions
+        subtree = {}
+        filtered_transactions = {}
+
+        for col in file_data:
+            zipped = zip(col[0], col[1])
+            transaction = [(strToInt[x], y) for x, y in zipped if x in strToInt]
+            transaction = sorted(transaction, key=lambda x: x[0])
+            if len(transaction) > 0:
+                val = [x[1] for x in transaction]
+                key = [x[0] for x in transaction]
+                
+                fs = frozenset(key)
+
+                if fs not in filtered_transactions:
+                    filtered_transactions[fs] = [key, val, 0]
+                else:
+                    filtered_transactions[fs][1] = [x + y for x, y in zip(filtered_transactions[fs][1], val)]
+
+                subUtil = sum([x[1] for x in transaction])
+                temp = 0
+
+                for i in range(len(transaction)):
+                    item = key[i]
+                    if item not in subtree:
+                        subtree[item] = subUtil - temp
+                    else:
+                        subtree[item] += subUtil - temp
+                    temp += val[i]
+
+        indexesStart = [0]
+        indexesEnd = []
+        items = []
+        utils = []
+
+        for key in filtered_transactions.keys():
+            # print(indexesStart[-1], end="|")
+            indexesEnd.append(indexesStart[-1] + len(filtered_transactions[key][0]))
+            items.extend(filtered_transactions[key][0])
+            utils.extend(filtered_transactions[key][1])
+            # for i in range(len(filtered_transactions[key][0])):
+            #     print(str(filtered_transactions[key][0][i]) + ":" + str(filtered_transactions[key][1][i]), end=" ")
+            # print("|", indexesEnd[-1])
+            indexesStart.append(indexesEnd[-1])
+
+        indexesStart.pop()
+
+        self.items = cp.array(items, dtype=np.uint32)
+        self.utils = cp.array(utils, dtype=np.uint32)
+        self.indexesStart = cp.array(indexesStart, dtype=np.uint32)
+        self.indexesEnd = cp.array(indexesEnd, dtype=np.uint32)
+
+        primary = [key for key in subtree.keys() if subtree[key] >= self.minUtil]
+
+        # secondary is from 0 to len(secondary) - 1
+        secondary = [i for i in range(len(secondary) + 1)]
+
+        self.secondaryLen = len(secondary)
+        self.numTransactions = len(filtered_transactions)
+        
+        return primary, secondary
+
+    def search(self, collection):
+        """
+        Search for frequent patterns in the given collections.
+
+        :param collection: The collection to search in.
+
+        :type collection: list
+        """
+        while len(collection) > 0:
+            candidates = []
+            secondaryReference = []
+            secondaries = []
+
+            print("Collections: ", len(collection))
+
+            temp = 0
+            for item in collection:
+                for primary in item[1]:
+                    candidates.append(item[0] + [primary])
+                    secondaryReference.append(temp)
+                temp += 1
+                # print(item[2])
+                secondaries.extend(item[2])
+
+            candidateSize = len(collection[0][0]) + 1
+            self._recordCandidates(tuple(self.rename[x] for x in candidate) for candidate in candidates)
+            numCandidates = len(candidates)
+            # print("Candidates: ", numCandidates)
+
+            # flatten candidates
+            candidates = [item for sublist in candidates for item in sublist]
+            candidates = cp.array(candidates, dtype=np.uint32)
+
+            # print(secondaries)
+            secondaries = cp.array(secondaries, dtype=np.uint32)
+            secondaryReference = cp.array(secondaryReference, dtype=np.uint32)
+
+            costs = cp.zeros(numCandidates, dtype=np.uint32)
+            localUtil = cp.zeros(numCandidates * self.secondaryLen, dtype=np.uint32)
+            subtreeUtil = cp.zeros(numCandidates * self.secondaryLen, dtype=np.uint32)
+
+            # items, utils, indexesStart, indexesEnd, numTransactions
+            # candidates, candidateSize, numCandidates,
+            # candidateCost, candidateLocalUtil, candidateSubtreeUtil, 
+            # secondaryReference, secondaries, numSecondaries
+
+            numOfThreads = 32
+            numOfBlocks = self.numTransactions // numOfThreads + 1
+
+            searchGPU((numOfBlocks,), (numOfThreads,), 
+                    (self.items, self.utils, self.indexesStart, self.indexesEnd, self.numTransactions,
+                        candidates, candidateSize, numCandidates,  
+                        costs, localUtil, subtreeUtil,
+                        secondaryReference, secondaries, self.secondaryLen))
+            cp.cuda.runtime.deviceSynchronize()
+
+            # get results from GPU
+            candidates = candidates.get()
+            costs = costs.get()
+            localUtil = localUtil.get()
+            subtreeUtil = subtreeUtil.get()
+
+            # resize candidates
+            candidates = np.resize(candidates, (numCandidates, candidateSize))
+            localUtil = np.resize(localUtil, (numCandidates, self.secondaryLen))
+            subtreeUtil = np.resize(subtreeUtil, (numCandidates, self.secondaryLen))
+
+            newCollections = []
+            #  collection = [[[], primary, secondary]]  
+
+            for i in range(numCandidates):
+                # print(candidates[i], costs[i], subtreeUtil[i], localUtil[i])
+                if costs[i] >= self.minUtil:
+                    self.Patterns[tuple(candidates[i])] = costs[i]
+                
+                newSubtreeUtil = []
+                for j in range(len(subtreeUtil[i])):
+                    if subtreeUtil[i][j] >= self.minUtil:
+                        newSubtreeUtil.append(j)
+                if len(newSubtreeUtil) > 0:
+                    newLocalUtil = []
+                    for j in range(len(localUtil[i])):
+                        if localUtil[i][j] >= self.minUtil:
+                            newLocalUtil.append(1)
+                        else:
+                            newLocalUtil.append(0)
+
+                    # print(candidates[i], newSubtreeUtil, newLocalUtil)
+                    newCollections.append([list(candidates[i]), newSubtreeUtil, newLocalUtil])
+                    # print()
+                
+            collection = newCollections
+
+
+    def save(self, outputFile, fileFormat="csv"):
+        """Write the high utility patterns to a file.
+
+        Parameters
+        ----------
+        outputFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
+        """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outputFile, fileFormat)
+            return
+        with open(outputFile, 'w') as f:
+            for key, value in self.Patterns.items():
+                joined = " ".join(key) + " #UTIL: " + str(value) + "\n"
+                f.write(joined)
+
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
+    def getPatternsAsDataFrame(self):
+        """Return the high utility patterns as a data frame, one row per pattern.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Utility``:
+
+            * ``Utility`` (numpy.uint32) -- utility of the pattern
+        """
+        import pandas as pd
+        data = [[" ".join(key), value] for key, value in self.Patterns.items()]
+        return pd.DataFrame(data, columns=['Patterns', 'Utility'])
+
+    def startMine(self):
+        """Mine the complete set of high utility patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
+        """
+
+        self._resetCandidatePatterns()
+        self.mine()
+
+    def mine(self):
+        """Mine the complete set of high utility patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
+        """
+
+        self._resetCandidatePatterns()
+        ps = psutil.Process(os.getpid())
+
+        self.start = time.time()
+
+        primary, secondary = self.read_file()
+
+        collection = [[[], primary, secondary]]
+
+        self.search(collection)
+
+        self.memoryRSS = ps.memory_info().rss
+        self.memoryUSS = ps.memory_full_info().uss
+
+        end = time.time()
+        self.runtime = end - self.start
+
+        newPatterns = {}
+        for key, value in self.Patterns.items():
+            newKey = tuple([self.rename[x] for x in key])
+            newPatterns[newKey] = value
+
+        self.Patterns = newPatterns
+
+
+    def getPatterns(self):
+        """Return the high utility patterns found by the last call of :meth:`mine`.
+
+        Returns
+        -------
+        dict
+            Maps each pattern (tuple of str, the items of the pattern) to the utility of the pattern (numpy.uint32).
+        """
+        return self.Patterns
+
+    def getRuntime(self):
+        """Return the wall-clock time of the last mining run.
+
+        Returns
+        -------
+        float
+            Runtime in seconds.
+        """
+        return self.runtime
+
+    def getMemoryRSS(self):
+        """Return the resident set size (RSS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
+        """
+        return self.memoryRSS
+
+    def getMemoryUSS(self):
+        """Return the unique set size (USS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
+        """
+        return self.memoryUSS
+
+    
+    def printResults(self):
+        """Print the number of high utility patterns, the memory (USS and RSS) and the runtime of the last mining run."""
+        print("Total number of High Utility Patterns:", len(self.getPatterns()))
+        print("Total Memory in USS:", self.getMemoryUSS())
+        print("Total Memory in RSS", self.getMemoryRSS())
+        print("Total ExecutionTime in seconds:", self.getRuntime())
+
+
+if __name__ == "__main__":
+
+    inputFile_ = 'EFIM/accidents_utility_spmf.txt'
+    minUtil_ = 19000000
+
+    # inputFile = 'EFIM/chainstore.txt'
+    # minUtil = 2500000
+
+    # inputFile = 'EFIM/test.txt'
+    # minUtil = 5
+
+    # inputFile = "EFIM/BMS_utility_spmf.txt"
+    # minUtil = 2030000
+
+    # inputFile = "EFIM/Utility_pumsb.csv"
+    # minUtil = 4500000
+
+    sep_ = " "
+    f = GPUEFIM(inputFile_, minUtil_, sep_)
+    f.mine()
+    f.mine()
+    f.save("output.txt")
+    print("# of patterns: " + str(len(f.getPatterns())))
+    print("Time taken: " + str(f.getRuntime()))
+

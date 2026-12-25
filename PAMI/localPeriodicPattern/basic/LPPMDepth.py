@@ -379,7 +379,7 @@ class LPPMDepth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
             if len(extensions) > 1:
                 self.__LPPMDepthSearch(pattern, extensions)
 
-    @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self) -> None:
         """Mine the complete set of local periodic patterns.
 
@@ -502,7 +502,7 @@ class LPPMDepth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
         print("Total number of Local Periodic Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:",  self.getRuntime())
+        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 

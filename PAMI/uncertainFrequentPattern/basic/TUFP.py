@@ -357,7 +357,7 @@ class TUFP(CandidatePatternsMixin, _ab._frequentPatterns):
             self._Generation(newPrefix, classItemSets, classTidSets)
             # self.save(prefix, list(set(itemSetX)), tidSetI)
 
-    @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self) -> None:
         """Mine the complete set of top-k frequent patterns.
 
@@ -496,7 +496,7 @@ class TUFP(CandidatePatternsMixin, _ab._frequentPatterns):
         print("Total number of  Uncertain Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:", self.getRuntime())
+        print("Total ExecutionTime in seconds:", self.getRuntime())
 
     if __name__ == "__main__":
         _ap = str()
@@ -515,7 +515,7 @@ class TUFP(CandidatePatternsMixin, _ab._frequentPatterns):
             _memRSS = _ap.getMemoryRSS()
             print("Total Memory in RSS", _memRSS)
             _run = _ap.getRuntime()
-            print("Total ExecutionTime in ms:", _run)
+            print("Total ExecutionTime in seconds:", _run)
         else:
             '''ap = TUFP("/home/apiiit-rkv/Desktop/uncertain/tubeSample", 10, ' ')
             ap.mine()
@@ -527,6 +527,6 @@ class TUFP(CandidatePatternsMixin, _ab._frequentPatterns):
             memRSS = ap.getMemoryRSS()
             print("Total Memory in RSS", memRSS)
             run = ap.getRuntime()
-            print("Total ExecutionTime in ms:", run)'''
+            print("Total ExecutionTime in seconds:", run)'''
             print("Error! The number of input parameters do not match the total number of parameters provided")
 
