@@ -42,10 +42,20 @@ def _splitValues(values, sep):
 
 
 def _bracketItem(token):
-    """Split a token ``item(probability)`` into the item and its probability."""
-    i1 = token.index('(')
-    i2 = token.index(')')
+    """
+    Split a token ``item(probability)`` into the item and its probability.
+
+    The probability is the text between the last pair of parentheses, so that an item may itself contain
+    parentheses, as in ``Point(139.75 35.79)(0.95)``.
+    """
+    i1 = token.rindex('(')
+    i2 = token.rindex(')')
     return token[0:i1], float(token[i1 + 1:i2])
+
+
+def _occurring(pairs):
+    """Keep the (item, probability) pairs whose probability is above 0: an item of probability 0 does not occur."""
+    return [(item, probability) for item, probability in pairs if probability > 0]
 
 
 def _parseUncertainLine(line, sep, bracketFormat):
@@ -54,17 +64,17 @@ def _parseUncertainLine(line, sep, bracketFormat):
 
     :param line: the line, either ``item<sep>item...:probability<sep>probability...`` or, if bracketFormat is
         True, ``item(probability)<sep>item(probability)...``
-    :return: list of (item, probability) pairs; an empty list for a blank line
+    :return: list of (item, probability) pairs, without the items of probability 0; None for a blank line
     """
     line = line.strip()
     if not line:
-        return []
+        return None
     if bracketFormat:
-        return [_bracketItem(token.strip()) for token in line.split(sep) if token.strip()]
+        return _occurring(_bracketItem(token.strip()) for token in line.split(sep) if token.strip())
     sections = line.split(':')
     items = [item.strip() for item in sections[0].split(sep) if item.strip()]
     probabilities = [float(value) for value in sections[1].split(sep) if value.strip()]
-    return list(zip(items, probabilities))
+    return _occurring(zip(items, probabilities))
 
 
 def _readUncertainDatabase(iFile, sep, bracketFormat=False):
@@ -92,23 +102,26 @@ def _readUncertainDatabase(iFile, sep, bracketFormat=False):
             for items, probabilities in zip(transactions, uncertain):
                 items = [str(item) for item in _splitValues(items, sep)]
                 probabilities = [float(value) for value in _splitValues(probabilities, sep)]
-                database.append(list(zip(items, probabilities)))
+                if items:                      # a row without items is no transaction
+                    database.append(_occurring(zip(items, probabilities)))
         else:
             for items in transactions:
-                database.append([_bracketItem(str(token)) for token in _splitValues(items, sep)])
-        return [transaction for transaction in database if transaction]
+                tokens = _splitValues(items, sep)
+                if tokens:
+                    database.append(_occurring(_bracketItem(str(token)) for token in tokens))
+        return database
     if isinstance(iFile, str) and _validators.url(iFile):
         lines = (line.decode("utf-8") for line in _dbIO.openUrl(iFile, sep))
         for line in lines:
             transaction = _parseUncertainLine(line, sep, bracketFormat)
-            if transaction:
+            if transaction is not None:
                 database.append(transaction)
         return database
     try:
         with _dbIO.openDatabase(iFile, sep) as f:
             for line in f:
                 transaction = _parseUncertainLine(line, sep, bracketFormat)
-                if transaction:
+                if transaction is not None:
                     database.append(transaction)
     except IOError:
         print("File Not Found")

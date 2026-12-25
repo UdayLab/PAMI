@@ -927,3 +927,82 @@ def test_bug47_gtcp_second_run(tmp_path):
     (tmp_path / "g.txt").write_text(GRAPHS)
     obj = mine(gtcp(tmp_path / "g.txt", minsup=0.3, minGTC=0.4, minGTPC=1.0, maxOR=0.5))
     assert mine(obj).getPatterns() == [([0, 2], 1.0)]
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# uncertain readers: item names with parentheses and items of probability 0
+# ---------------------------------------------------------------------------------------------------------------
+
+STATIONS = [[("Point(139.75 35.79)", p), ("Point(139.38 36.22)", q)] + extra
+            for p, q, extra in [(0.9, 0.8, [("c", 0.6)]), (0.8, 0.9, []), (0.7, 0.9, [("c", 0.8)]),
+                                (0.6, 0.5, [("c", 0.9)]), (0.9, 0.1, [])]]
+
+
+def tabSets(patterns):
+    """Patterns keyed by tab-separated items (item names may contain spaces)."""
+    return {frozenset(k.strip().split("\t")): round(v, 6) for k, v in patterns.items()}
+
+
+@pytest.mark.parametrize("module", sorted(UFP))
+def test_bug48_uncertain_item_names_with_parentheses(module, tmp_path):
+    # Point(139.75 35.79)(0.9) was split at its first "(" and could not be read in the item(probability) format
+    path = tmp_path / "db.txt"
+    writeUncertain(STATIONS, path, module in BRACKET)
+    got = tabSets(mine(ufpClass(module)(str(path), 2)).getPatterns())
+    want = {c: round(float(v), 6) for c, v in bruteExpectedSupports(STATIONS).items() if v >= 2}
+    assert got == want
+
+
+def test_bug48_tufp_item_names_with_parentheses(tmp_path):
+    path = tmp_path / "db.txt"
+    writeUncertain(STATIONS, path, True)
+    got = mine(ufpClass("TUFP")(str(path), 3)).getPatterns()
+    top, _ = bruteTopK(STATIONS, 3)
+    assert sorted((round(v, 6) for v in got.values()), reverse=True) == [round(float(v), 6) for v, _ in top]
+    assert "Point(139.75 35.79) Point(139.38 36.22) " in got or "Point(139.38 36.22) Point(139.75 35.79) " in got
+
+
+ZERO = [[("a", 0.9), ("b", 0.8), ("c", 0)], [("a", 0.8), ("b", 0)], [("a", 0.7), ("b", 0.9), ("c", 0.8)],
+        [("a", 0), ("b", 0)], [("a", 0.9), ("b", 0.6), ("c", 0.5)]]
+
+
+@pytest.mark.parametrize("module", sorted(UFP) + ["TUFP"])
+@pytest.mark.parametrize("dataFrame", [False, True])
+def test_bug49_uncertain_probability_zero(module, dataFrame, tmp_path):
+    # an item of probability 0 does not occur; TubeS divided by 0 when it met one
+    path = tmp_path / "db.txt"
+    writeUncertain(ZERO, path, module in BRACKET)
+    source = uncertainFrame(ZERO) if dataFrame and module not in BRACKET else str(path)
+    occurring = [[(i, p) for i, p in t if p > 0] for t in ZERO]
+    exact = {c: round(float(v), 6) for c, v in bruteExpectedSupports(occurring).items()}
+    if module == "TUFP":
+        got = mine(ufpClass(module)(source, 4)).getPatterns()
+        assert sorted((round(v, 6) for v in got.values()), reverse=True) == sorted(exact.values(), reverse=True)[:4]
+        return
+    # 0.4 of the 5 transactions is 2: the transaction whose items all have probability 0 still counts
+    got = tabSets(mine(ufpClass(module)(source, 0.4)).getPatterns())
+    assert got == {c: v for c, v in exact.items() if v >= 2}
+
+
+@pytest.mark.parametrize("module", sorted(UFP))
+def test_bug49_tubes_last_item_of_probability_zero(module, tmp_path):
+    # the smallest database found on which TubeS raised ZeroDivisionError
+    db = [[("c", 1.0)], [("a", 1.0)], [("a", 1.0), ("b", 1.0), ("c", 0)]]
+    path = tmp_path / "db.txt"
+    writeUncertain(db, path, module in BRACKET)
+    got = tabSets(mine(ufpClass(module)(str(path), 1)).getPatterns())
+    assert got == {frozenset("a"): 2.0, frozenset("b"): 1.0, frozenset("c"): 1.0, frozenset("ab"): 1.0}
+
+
+@pytest.mark.parametrize("name", UPFP)
+@pytest.mark.parametrize("dataFrame", [False, True])
+def test_bug50_upfp_probability_zero_is_no_occurrence(name, dataFrame, tmp_path):
+    # b has probability 0 at timestamp 3, so its occurrences are 1, 5 and 6 and its periodicity is 4, not 2
+    db = [(1, [("a", 0.9), ("b", 0.8)]), (2, [("a", 0.8)]), (3, [("a", 0.7), ("b", 0)]), (4, [("a", 0.9)]),
+          (5, [("a", 0.6), ("b", 0.9)]), (6, [("b", 0.7)])]
+    path = tmp_path / "temporal.txt"
+    writeTemporal(db, path)
+    source = temporalFrame(db) if dataFrame else str(path)
+    got = periodicValues(mine(upfpClass(name)(source, 1, 4)).getPatterns())
+    assert got[frozenset("b")] == (2.4, 4)
+    assert frozenset("b") not in periodicValues(mine(upfpClass(name)(source, 1, 3)).getPatterns())
