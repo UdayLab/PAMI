@@ -35,7 +35,7 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
     (level-wise) search on a GPU. Every fuzzy item is stored as a dense vector of its degrees at all timestamps; CUDA
     kernels compute the fuzzy support of each candidate (the sum of the element-wise minimum of two vectors) and its
     largest period. Unlike :class:`~PAMI.fuzzyPeriodicFrequentPattern.basic.FPFPMiner.FPFPMiner`, it keeps every region
-    and computes the periods differently (see Notes).
+    of every item.
 
     Parameters
     ----------
@@ -47,9 +47,9 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
         ``Transactions`` (lists of labels) and ``fuzzyValues`` (lists of degrees). The transactions must be sorted
         by timestamp.
     minSup : int, float or str
-        Minimum fuzzy support (minSup). The value is converted with ``float()`` and compared with the fuzzy support
-        directly, so it is always a sum of membership degrees; a proportion of the number of transactions is not
-        supported.
+        Minimum fuzzy support (minSup), a sum of membership degrees. An int is used as it is, and a float is
+        multiplied by the number of transactions. A str is read as a float (and multiplied) if it contains a decimal
+        point and as an int otherwise.
     maxPer : int, float or str
         Maximum periodicity (maxPer), in the unit of the timestamps. An int is used as it is, and a float is
         multiplied by the number of transactions. A str is read as a float (and multiplied) if it contains a decimal
@@ -82,15 +82,14 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
     Since :math:`\mu_{X \cup Y}(T) \leq \mu_X(T)`, the fuzzy support is anti-monotone: no superset of a pattern whose
     fuzzy support is below minSup can reach minSup.
 
-    The periodicity is computed in two ways. For a single fuzzy item it is the largest gap between two consecutive
-    timestamps at which the degree is positive, where a gap that ends at the last timestamp of the database is ignored;
-    for a pattern of two or more items it is the largest of the gaps :math:`ts_1 - 0` and :math:`ts_{j+1} - ts_j`. In
-    neither case is the time from the last occurrence to the end of the database counted, unlike
-    :class:`~PAMI.fuzzyPeriodicFrequentPattern.basic.FPFPMiner.FPFPMiner` (see the bugs report). A pattern is reported
-    if :math:`fsup(X) \geq minSup` and its periodicity does not exceed maxPer, and every pattern that reaches minSup is
-    extended, whatever its periodicity.
+    Let :math:`ts_1 < ts_2 < \dots < ts_m` be the timestamps at which the degree of a pattern :math:`X` is positive,
+    and let :math:`ts_{max}` be the largest timestamp of the database. As in
+    :class:`~PAMI.fuzzyPeriodicFrequentPattern.basic.FPFPMiner.FPFPMiner`, the periods of :math:`X` are
+    :math:`ts_1 - 0`, the inter-arrival times :math:`ts_{j+1} - ts_j`, and :math:`ts_{max} - ts_m`, and the
+    periodicity :math:`per(X)` is the largest of them. A pattern is reported if :math:`fsup(X) \geq minSup` and
+    :math:`per(X) \leq maxPer`, and every pattern that reaches minSup is extended, whatever its periodicity.
 
-    Every label is a fuzzy item of its own, so that two regions of one item may appear in a pattern. At each level, two
+    Every label is a fuzzy item of its own, but a pattern never contains two regions of one item. At each level, two
     patterns are joined if their union has one item more, the fuzzy supports of all candidates are computed in one
     kernel launch, and the candidates that reach minSup form the next level. The keys of :meth:`getPatterns` are sorted
     tuples.
@@ -128,7 +127,7 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
     Fuzzy periodic frequent patterns were generated successfully using cuFPFPMiner algorithm
     >>> for pattern, (support, periodicity) in sorted(miner.getPatterns().items()):  # doctest: +SKIP
     ...     print(pattern, round(support, 2), periodicity)
-    ('a.L',) 2.6 1
+    ('a.L',) 2.6 3
     ('a.L', 'c.L') 2.2 3
     ('b.M',) 2.2 3
     ('b.M', 'c.L') 2.0 3
@@ -194,7 +193,7 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
     extern "C" __global__
 
     void periodKernel(const float *matrix, const float *ts, float *maxPeriods,
-                      unsigned int numElements, unsigned int numRows)
+                      unsigned int numElements, unsigned int numRows, float lastTs)
     {
         unsigned int r = blockIdx.x * blockDim.x + threadIdx.x;
         if (r >= numRows) return;
@@ -210,6 +209,7 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
                 prev = ts[t];
             }
         }
+        if (lastTs - prev > maxGap) maxGap = lastTs - prev;
         maxPeriods[r] = maxGap;
     }
 
@@ -285,8 +285,17 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
                 value = int(value)
         return value
 
-    def arraysAndItems(self):
+    @staticmethod
+    def _baseItem(label):
+        """Return the item of a fuzzy item label, the part before its last ``.``."""
+        return label.rsplit('.', 1)[0] if '.' in label else label
+
+    def arraysAndItems(self, minSup=None, maxPer=None):
         """Build the degree vector of every fuzzy item and return those of the items that reach minSup."""
+        if minSup is None:
+            minSup = self._convert(self._minSup)
+        if maxPer is None:
+            maxPer = self._convert(self._maxPer)
         ArraysAndItems = {}
 
         for i in range(self._dbLen):
@@ -296,21 +305,22 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
                     ArraysAndItems[j] = _ab._np.zeros(self._dbLen, dtype=_ab._np.float32)
                 ArraysAndItems[j][i] = fuzzyValue
 
-        lastTs = self._ts[-1]
+        lastTs = max(self._ts, default=0)
         newArraysAndItems = {}
 
         self._recordCandidates(ArraysAndItems)
         for k, v in ArraysAndItems.items():
             support = float(v.sum())
-            if support >= self._minSup:
+            if support >= minSup:
+                # periods: from 0 to the first occurrence, between occurrences, and to the end of the database
                 maxPeriod = 0
-                prev = None
+                prev = 0
                 for idx in _ab._np.nonzero(v)[0]:
                     t = self._ts[idx]
-                    if prev is not None and t != lastTs:
-                        maxPeriod = max(maxPeriod, t - prev)
+                    maxPeriod = max(maxPeriod, t - prev)
                     prev = t
-                if maxPeriod <= self._maxPer:
+                maxPeriod = max(maxPeriod, lastTs - prev)
+                if maxPeriod <= maxPer:
                     self._finalPatterns[k] = [support, maxPeriod]
                 newArraysAndItems[k] = _ab._cp.array(v)
 
@@ -320,7 +330,8 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
         """
         Computes the maximum periodicity of every row of a fuzzy value matrix on the GPU.
         A row's periods are the gaps between the timestamps of its consecutive non-zero
-        entries, including the gap from time 0 to the first occurrence.
+        entries, including the gap from time 0 to the first occurrence and the gap from the
+        last occurrence to the last timestamp of the database.
 
         :param matrix: cupy matrix of fuzzy values, one candidate pattern per row
         :return: numpy array with the maximum period of each row
@@ -332,7 +343,8 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
         blocks = (numRows + threads - 1) // threads
         self._periodKernel((blocks,), (threads,),
                            (matrix, tsArr, maxPeriods,
-                            _ab._np.uint32(self._dbLen), _ab._np.uint32(numRows)))
+                            _ab._np.uint32(self._dbLen), _ab._np.uint32(numRows),
+                            _ab._np.float32(max(self._ts, default=0))))
         return maxPeriods.get()
 
     @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
@@ -364,10 +376,11 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
         self._startTime = _ab._time.time()
         self._creatingItemSets()
         self._dbLen = len(self._transactions)
-        self._minSup = float(self._minSup)
-        self._maxPer = self._convert(self._maxPer)
+        self._finalPatterns = {}
+        minSup = self._convert(self._minSup)
+        maxPer = self._convert(self._maxPer)
 
-        ArraysAndItems = self.arraysAndItems()
+        ArraysAndItems = self.arraysAndItems(minSup, maxPer)
 
         while len(ArraysAndItems) > 0:
             newArraysAndItems = {}
@@ -381,6 +394,9 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
                     jList = list(keys[j])
                     union = tuple(sorted(set(iList + jList)))
                     if len(union) != len(iList) + 1 or union in seen:
+                        continue
+                    if len({self._baseItem(label) for label in union}) < len(union):
+                        # a pattern holds at most one region of an item
                         continue
                     seen.add(union)
                     pairsA.append(i)
@@ -399,7 +415,7 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
                                      _ab._np.uint32(self._dbLen), _ab._np.uint32(numPairs)))
                 supports = supports.get()
 
-                survivors = _ab._np.where(supports >= self._minSup)[0]
+                survivors = _ab._np.where(supports >= minSup)[0]
                 if len(survivors) > 0:
                     survA = _ab._cp.array(pairsA[survivors])
                     survB = _ab._cp.array(pairsB[survivors])
@@ -407,7 +423,7 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
                     maxPeriods = self._maxPeriods(newMatrix)
                     for row, idx in enumerate(survivors):
                         union = unions[idx]
-                        if maxPeriods[row] <= self._maxPer:
+                        if maxPeriods[row] <= maxPer:
                             self._finalPatterns[union] = [float(supports[idx]), int(maxPeriods[row])]
                         newArraysAndItems[union] = newMatrix[row]
 
@@ -523,4 +539,6 @@ if __name__ == "__main__":
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in s:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.fuzzyPeriodicFrequentPattern.cuda.cuFPFPMiner "
+              "inputFile outputFile minSup maxPer [sep]")
+        _ab._sys.exit(1)

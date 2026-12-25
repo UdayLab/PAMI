@@ -42,8 +42,8 @@ class cuF3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
         Input database: the name or URL of a file, or a data frame. Each line of a text file is one transaction (a
         period of the series), written ``times:labels:degrees``: the time of every event, the fuzzy item of every
         event (``item.region``) and its membership degree, each list separated by ``sep`` and in the same order.
-        Every event becomes the label ``(time,item.region)``. If an event occurs twice in a line, its degrees are
-        added. A data frame has the columns ``Transactions`` (lists of labels, used as they are) and ``fuzzyValues``
+        Every event becomes the label ``(time,item.region)``. If an event occurs twice in a line, the larger of its
+        degrees is used. A data frame has the columns ``Transactions`` (lists of labels, used as they are) and ``fuzzyValues``
         (lists of degrees).
     minSup : int, float or str
         Minimum fuzzy support (minSup), a sum of membership degrees. An int is used as it is, and a float is
@@ -77,7 +77,8 @@ class cuF3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
 
     The events that reach minSup form the first level. At each level, every pair of patterns is joined into the union of
     their events, unless the union is already known, the fuzzy supports of all unions are computed in one kernel launch,
-    and the unions that reach minSup form the next level. The keys of :meth:`getPatterns` are sorted tuples.
+    and the unions that reach minSup form the next level. A pattern never contains two regions of one timed item (the
+    part of a label before its last ``.``). The keys of :meth:`getPatterns` are sorted tuples.
 
     The class needs an NVIDIA GPU and the package ``cupy``; it uses device 0. Without ``cupy`` the module cannot be
     imported, so that the example below is not run by the tests. Its output was produced with a CPU stand-in for the
@@ -230,8 +231,15 @@ class cuF3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
                 value = int(value)
         return value
 
-    def arraysAndItems(self):
+    @staticmethod
+    def _baseItem(label):
+        """Return the timed item of an event label, the part before its last ``.``."""
+        return label.rsplit('.', 1)[0] if '.' in label else label
+
+    def arraysAndItems(self, minSup=None):
         """Build the degree vector of every event and return those of the events that reach minSup."""
+        if minSup is None:
+            minSup = self._convert(self._minSup)
         ArraysAndItems = {}
 
         for i in range(self._dbLen):
@@ -239,14 +247,15 @@ class cuF3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
                 j = tuple([item])
                 if j not in ArraysAndItems:
                     ArraysAndItems[j] = _ab._np.zeros(self._dbLen, dtype=_ab._np.float32)
-                ArraysAndItems[j][i] += fuzzyValue
+                # an event that occurs twice in a line keeps its larger degree
+                ArraysAndItems[j][i] = max(ArraysAndItems[j][i], fuzzyValue)
 
         newArraysAndItems = {}
 
         self._recordCandidates(ArraysAndItems)
         for k, v in ArraysAndItems.items():
             support = float(v.sum())
-            if support >= self._minSup:
+            if support >= minSup:
                 self._finalPatterns[k] = support
                 newArraysAndItems[k] = _ab._cp.array(v)
 
@@ -281,9 +290,10 @@ class cuF3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
         self._startTime = _ab._time.time()
         self._creatingItemSets()
         self._dbLen = len(self._transactions)
-        self._minSup = self._convert(self._minSup)
+        self._finalPatterns = {}
+        minSup = self._convert(self._minSup)
 
-        ArraysAndItems = self.arraysAndItems()
+        ArraysAndItems = self.arraysAndItems(minSup)
 
         while len(ArraysAndItems) > 0:
             # print("Total number of ArraysAndItems:", len(ArraysAndItems))
@@ -299,6 +309,9 @@ class cuF3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
                     jList = list(keys[j])
                     union = tuple(sorted(set(iList + jList)))
                     if union in self._finalPatterns or union in seen:
+                        continue
+                    if len({self._baseItem(label) for label in union}) < len(union):
+                        # a pattern holds at most one region of a timed item
                         continue
                     seen.add(union)
                     pairsA.append(i)
@@ -317,7 +330,7 @@ class cuF3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
                                      _ab._np.uint32(self._dbLen), _ab._np.uint32(numPairs)))
                 supports = supports.get()
 
-                survivors = _ab._np.where(supports >= self._minSup)[0]
+                survivors = _ab._np.where(supports >= minSup)[0]
                 if len(survivors) > 0:
                     survA = _ab._cp.array(pairsA[survivors])
                     survB = _ab._cp.array(pairsB[survivors])
@@ -440,4 +453,5 @@ if __name__ == "__main__":
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in s:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.fuzzyPartialPeriodicPatterns.cuda.cuF3PMiner inputFile outputFile minSup [sep]")
+        _ab._sys.exit(1)

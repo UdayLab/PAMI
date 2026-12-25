@@ -139,9 +139,9 @@ class FFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         ``a.L``); a data frame has the columns ``items`` and ``Neighbours`` (lists of base items). An item is never
         its own neighbour.
     minSup : int, float or str
-        Minimum fuzzy support (minSup). The value is converted with ``float()`` and compared with the fuzzy support
-        directly, so it is always a sum of membership degrees; a proportion of the number of transactions is not
-        supported.
+        Minimum fuzzy support (minSup), a sum of membership degrees. An int is used as it is, and a float is
+        multiplied by the number of transactions. A str is read as a float (and multiplied) if it contains a decimal
+        point and as an int otherwise.
     sep : str, default='\t'
         Separator of the labels and of the degrees in a line of a text file.
     k : int, default=1
@@ -291,7 +291,7 @@ class FFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
             value = (self._dbLen * value)
         if type(value) is str:
             if '.' in value:
-                value = (self._dbLen * value)
+                value = (self._dbLen * float(value))
             else:
                 value = int(value)
         return value
@@ -413,7 +413,6 @@ class FFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         self._creatingItemSets()
         self._finalPatterns = {}
         self._mapItemSum, self._itemSetBuffer, self._dbLen = {}, [], 0
-        self._minSup = float(self._minSup)
         self._mapNeighbours()
         self._mapItemNeighbours = {item: set(n) - {item} for item, n in self._mapItemNeighbours.items()}
         for line in range(len(self._transactions)):
@@ -442,10 +441,10 @@ class FFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
 
         listOfFFList = []
         mapItemsToFFLIST = {}
-        #self._minSup = self._convert(self._minSup)
+        minSup = self._convert(self._minSup)
         for item1 in self._mapItemSum.keys():
             item = item1
-            if self._mapItemSum[item] >= self._minSup:
+            if self._mapItemSum[item] >= minSup:
                 fuList = _FFList(item)
                 mapItemsToFFLIST[item] = fuList
                 listOfFFList.append(fuList)
@@ -460,7 +459,7 @@ class FFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                 pair.item = items[i]
                 pair.quantity = quantities[i]
                 item = pair.item
-                if self._mapItemSum.get(item, 0) >= self._minSup:
+                if self._mapItemSum.get(item, 0) >= minSup:
                     if pair.quantity > 0:
                         revisedTransaction.append(pair)
             revisedTransaction.sort(key=_ab._functools.cmp_to_key(self._compareItems))
@@ -476,7 +475,7 @@ class FFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                     FFListOfItem.addElement(element)
             tid += 1
         itemNeighbours = set().union(*self._mapItemNeighbours.values())
-        self._FSFIMining(self._itemSetBuffer, 0, listOfFFList, self._minSup, itemNeighbours)
+        self._FSFIMining(self._itemSetBuffer, 0, listOfFFList, minSup, itemNeighbours)
         self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
         self._memoryUSS = float()
@@ -686,9 +685,11 @@ class FFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
 if __name__ == "__main__":
     _a = _ab._sys.argv
     if len(_a) in (5, 6):
-        _ap = FFSPMiner(_a[1], _a[3], float(_a[4]), _a[5] if len(_a) == 6 else "\t")
+        _ap = FFSPMiner(_a[1], _a[3], _a[4], _a[5] if len(_a) == 6 else "\t")
         _ap.mine()
         _ap.save(_a[2])
         _ap.printResults()
     else:
-        print("Usage: python3 FFSPMiner.py <inputFile> <outputFile> <neighbourFile> <minSup> [<sep>]")
+        print("Usage: python -m PAMI.fuzzyGeoreferencedFrequentPattern.basic.FFSPMiner "
+              "inputFile outputFile neighbourFile minSup [sep]")
+        _ab._sys.exit(1)

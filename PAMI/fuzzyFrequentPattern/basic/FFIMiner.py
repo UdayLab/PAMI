@@ -38,7 +38,7 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
     if the sum of its degrees (the minimum degree of its fuzzy items in each transaction) reaches minSup. This
     implementation keeps only the ``k`` strongest regions of every item and searches the patterns depth-first over
     vertical lists that map each transaction to the degree of the pattern, unlike :class:`MFFIMiner`, which keeps every
-    region and forbids two regions of one item in a pattern.
+    region. In both miners a pattern contains at most one region of each item.
 
     Parameters
     ----------
@@ -89,7 +89,8 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
     Before mining, the label of every fuzzy item is split at its last ``.`` into the item and the region, and only the
     ``k`` regions of each item with the largest fuzzy support are kept (``k=1`` is the maximum scalar cardinality
     strategy of the fuzzy-mining literature: one representative region per item). Every other label is a fuzzy item of
-    its own; when ``k`` is 2 or more, two regions of one item can appear in the same pattern.
+    its own. When ``k`` is 2 or more, several regions of an item are kept, but a pattern never joins two regions of
+    the same item.
 
     The first scan builds, for every fuzzy item, the map from transaction to degree, and the items whose fuzzy support
     reaches minSup are sorted in descending order of fuzzy support. The search is depth-first: two patterns that share
@@ -169,6 +170,7 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
         self._endTime = 0
         self._dbLen = 0
         self._minSup = minSup
+        self._minSupInput = minSup
         self._iFile = iFile
         self._sep = sep
         self._k = k
@@ -250,13 +252,22 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
                 value = int(value)
         return value
 
+    @staticmethod
+    def _baseItem(label):
+        """Return the item of a fuzzy item label, the part before its last ``.``."""
+        return label.rsplit('.', 1)[0] if '.' in label else label
+
     def dfs(self, cands):
         """Extend each candidate pattern depth-first and record the fuzzy frequent ones."""
         for i in range(len(cands)):
             newCands = []
             cand_i_db = self._Database[cands[i]]
             cand_i_keys = cand_i_db.keys()
+            baseItems = {self._baseItem(label) for label in cands[i]}
             for j in range(i + 1, len(cands)):
+                if self._baseItem(cands[j][-1]) in baseItems:
+                    # a pattern holds at most one region of an item
+                    continue
                 cand_j_db = self._Database[cands[j]]
                 self._recordCandidate(cands[i] + (cands[j][-1],))
                 keys = cand_i_keys & cand_j_db.keys()
@@ -316,7 +327,7 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
                 for lbl in ranked[self._k:]:
                     del items[lbl]
 
-        self._minSup = self._convert(self._minSup)
+        self._minSup = self._convert(self._minSupInput)
         self._Database = items.copy()
 
         supports = {k:sum(v.values()) for k,v in items.items()}
@@ -437,21 +448,11 @@ if __name__ == "__main__":
         if len(_ab._sys.argv) == 4:
             _ap = FFIMiner(_ab._sys.argv[1], _ab._sys.argv[3])
         _ap.mine()
-        _ap.mine()
         print("Total number of Fuzzy-Frequent Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        _ap = FFIMiner('/Users/tarunsreepada/Downloads/Fuzzy_T10I4D100K.csv', 400, '\t')
-        # _ap.mine()
-        _ap.mine()
-        print("Total number of Fuzzy-Frequent Patterns:", len(_ap.getPatterns()))
-        _ap.save('output.txt')
-        print(_ap.getPatternsAsDataFrame())
-        print("Total Memory in USS:", _ap.getMemoryUSS())
-        print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", _ap.getRuntime())
-        print("Error! The number of input parameters do not match the total number of parameters provided")
-
+        print("Usage: python -m PAMI.fuzzyFrequentPattern.basic.FFIMiner inputFile outputFile minSup [sep]")
+        _ab._sys.exit(1)

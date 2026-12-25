@@ -81,59 +81,22 @@ class _Regions:
         self.middle = 0
         self.high = 0
         if regionsNumber == 3:
-            if 0 < quantity <= 1:
+            if quantity <= 0:
+                pass
+            elif quantity <= 1:
                 self.low = 1
-                self.high = 0
-                self.middle = 0
-                t1 = (item, 'L')
-                if t1 not in mapOfRegions.keys():
-                    mapOfRegions[t1] = 1
-                else:
-                    temp = mapOfRegions[t1]
-                    mapOfRegions[t1] = temp + 1
-            elif 1 <= quantity < 6:
-                self.low = float((-0.2 * quantity) + 1.2)
-                self.middle = float((0.2 * quantity) - 0.2)
-                self.high = 0
-                t1 = (item, 'L')
-                if t1 not in mapOfRegions.keys():
-                    mapOfRegions[t1] = 1
-                else:
-                    temp = mapOfRegions[t1]
-                    mapOfRegions[t1] = temp + 1
-                t1 = (item, 'M')
-                if t1 not in mapOfRegions.keys():
-                    mapOfRegions[t1] = 1
-                else:
-                    temp = mapOfRegions[t1]
-                    mapOfRegions[t1] = temp + 1
-            elif 6 <= quantity <= 11:
-                self.low = 0
-                self.middle = float((-0.2 * quantity) + 2.2)
-                self.high = float((0.2 * quantity) - 1.2)
-                t1 = (item, 'M')
-                if t1 not in mapOfRegions.keys():
-                    mapOfRegions[t1] = 1
-                else:
-                    temp = mapOfRegions[t1]
-                    mapOfRegions[t1] = temp + 1
-                t1 = (item, 'H')
-                if t1 not in mapOfRegions.keys():
-                    mapOfRegions[t1] = 1
-                else:
-                    temp = mapOfRegions[t1]
-                    mapOfRegions[t1] = temp + 1
-
+            elif quantity < 6:
+                self.low = float(0.2 * (6 - quantity))
+                self.middle = float(0.2 * (quantity - 1))
+            elif quantity <= 11:
+                self.middle = float(0.2 * (11 - quantity))
+                self.high = float(0.2 * (quantity - 6))
             else:
-                self.low = 0
-                self.middle = 0
                 self.high = 1
-                t1 = (item, 'H')
-                if t1 not in mapOfRegions.keys():
-                    mapOfRegions[t1] = 1
-                else:
-                    temp = mapOfRegions[t1]
-                    mapOfRegions[t1] = temp + 1
+            # a region is counted only in the transactions in which its degree is positive
+            for region, degree in (('L', self.low), ('M', self.middle), ('H', self.high)):
+                if degree > 0:
+                    mapOfRegions[(item, region)] = mapOfRegions.get((item, region), 0) + 1
 
 
 class _Pair:
@@ -165,11 +128,11 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
 
     Parameters
     ----------
-    iFile : str or os.PathLike
-        Input quantitative transactional database: the name or URL of a file. Each line is ``items:quantities``, the
-        items and then their quantities in the same order. In a local file both lists are split at white space,
-        whatever ``sep`` is; in a file read from a URL they are split at ``sep``. A data frame is not accepted (see
-        Notes).
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input quantitative transactional database: the name or URL of a file, or a data frame. Each line of a file
+        is ``items:quantities``, the items separated by ``sep``, a colon, and their quantities in the same order,
+        separated by ``sep``. A data frame has the columns ``Transactions`` (lists of items) and ``fuzzyValues``
+        (lists of quantities).
     minSup : int, float or str
         Minimum fuzzy support (minSup), a sum of membership degrees. An int is used as it is, and a float is
         multiplied by the number of transactions. A str is read as a float (and multiplied) if it contains a decimal
@@ -177,10 +140,11 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
     minAllConf : float or str
         Minimum all-confidence ratio (minAllConf), in [0, 1]; converted with ``float()``.
     sep : str, default='\t'
-        Separator of the items and of the quantities in a line of a file read from a URL.
+        Separator of the items and of the quantities in a line of a file.
     k : int, default=1
         Number of fuzzy regions kept per item: for every item, only the k regions (of L, M and H) with the largest
-        fuzzy support are kept. A k smaller than 1 keeps the three regions.
+        fuzzy support are kept. A k smaller than 1 keeps the three regions. A pattern never contains two regions of
+        one item.
     timeout : float or None, default=2700
         Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
@@ -216,10 +180,14 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
          - 0
          - :math:`2.2 - 0.2q`
          - :math:`0.2q - 1.2`
-       * - otherwise (including :math:`q \leq 0`)
+       * - :math:`q > 11`
          - 0
          - 0
          - 1
+       * - :math:`q \leq 0`
+         - 0
+         - 0
+         - 0
 
     Let :math:`I` be a set of items, each of which is described by a set of fuzzy regions (linguistic terms, such as L,
     M and H for low, middle and high). A fuzzy item :math:`i.R` is an item together with one of its regions. In a fuzzy
@@ -234,15 +202,13 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
     Since :math:`\mu_{X \cup Y}(T) \leq \mu_X(T)`, the fuzzy support is anti-monotone: no superset of a pattern whose
     fuzzy support is below minSup can reach minSup.
 
-    Let :math:`n(i.R)` be the number of transactions in which the quantity of :math:`i` falls into an interval in which
-    region :math:`R` is counted (the intervals of the table; at :math:`q = 6` and :math:`q = 11` a region with degree 0
-    is counted as well). The ratio of a pattern is computed as
+    Let :math:`n(i.R)` be the number of transactions in which the degree of the fuzzy item :math:`i.R` is positive.
+    The ratio of a pattern is computed as
 
-    .. math:: ratio(X) = \frac{fsup(X)}{\max(1, \max_{i.R} n(i.R))},
+    .. math:: ratio(X) = \frac{fsup(X)}{\max(1, \max_{i.R \in X} n(i.R))},
 
-    where the maximum is taken over the fuzzy items of the search buffer, which holds the fuzzy items of :math:`X` but
-    can also hold items of earlier branches of the search (see the bugs report); :math:`X` is reported if :math:`fsup(X)
-    \geq minSup` and :math:`ratio(X) \geq minAllConf`.
+    and :math:`X` is reported if :math:`fsup(X) \geq minSup` and :math:`ratio(X) \geq minAllConf`. A pattern contains
+    at most one region of each item, also when ``k`` is 2 or more.
 
     The kept fuzzy items that reach minSup are sorted in ascending order of fuzzy support, and the patterns are grown
     depth-first over fuzzy lists, which store for every transaction the degree of the pattern and a resting value that
@@ -266,7 +232,7 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
     Fuzzy Correlated Patterns Successfully generated using FCPGrowth algorithms
     >>> for pattern, (support, ratio) in sorted(miner.getPatterns().items()):
     ...     print(pattern.split("\t"), round(support, 2), round(ratio, 2))
-    ['a.L'] 2.6 0.52
+    ['a.L'] 2.6 0.65
     ['a.L', 'c.L'] 2.2 0.44
     ['b.M'] 2.2 0.55
     ['b.M', 'c.L'] 2.0 0.4
@@ -280,8 +246,6 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
     .. code-block:: console
 
        $ python -m PAMI.fuzzyCorrelatedPattern.basic.FCPGrowth inputFile outputFile minSup minAllConf [sep]
-
-    The terminal program first runs a built-in example on a remote file (see the bugs report).
     """
     _startTime = float()
     _endTime = float()
@@ -397,7 +361,7 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
             if 'Transactions' in i:
                 self._transactions = self._iFile['Transactions'].tolist()
             if 'fuzzyValues' in i:
-                self._fuzzyValues = self._iFile['Utilities'].tolist()
+                self._fuzzyValues = self._iFile['fuzzyValues'].tolist()
             # print(self.Database)
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
@@ -418,8 +382,8 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
                         for line in f:
                             line = line.split("\n")[0]
                             parts = line.split(":")
-                            items = parts[0].split()
-                            quantities = parts[1].split()
+                            items = parts[0].strip().split(self._sep)
+                            quantities = parts[1].strip().split(self._sep)
                             self._transactions.append([x for x in items])
                             self._fuzzyValues.append([x for x in quantities])
                 except IOError:
@@ -453,7 +417,19 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
         """
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
+        self._temp = {}
+        self._mapItemRegionSum = {}
+        self._itemsCnt = 0
+        self._mapItemsLowSum = {}
+        self._mapItemsMidSum = {}
+        self._mapItemsHighSum = {}
+        self._mapItemSum = {}
+        self._mapItemRegions = {}
+        self._joinsCnt = 0
+        self._itemSetBuffer = []
+        self._finalPatterns = {}
         self._creatingItemSets()
+        self._dbLen = len(self._transactions)
         for tr in range(len(self._transactions)):
             items = self._transactions[tr]
             quantities = self._fuzzyValues[tr]
@@ -480,8 +456,7 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
                     self._mapItemsHighSum[item] = regions.high
         listOfFFIList = []
         mapItemsToFFLIST = {}
-        self._minSup = self._convert(self._minSup)
-        #minSup = self._minSup
+        minSup = self._convert(self._minSup)
         self._minAllConf = float(self._minAllConf)
         for item1 in self._mapItemsLowSum.keys():
             item = item1
@@ -499,7 +474,7 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
             for region, regionSum in ranked:
                 self._mapItemSum[(item, region)] = regionSum
                 self._mapItemRegions[item].append(region)
-                if regionSum >= self._minSup:
+                if regionSum >= minSup:
                     fuList = _FFList(item, region)
                     mapItemsToFFLIST[(item, region)] = fuList
                     listOfFFIList.append(fuList)
@@ -514,7 +489,7 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
                 regions = _Regions(item, float(quantities[i]), 3, self._temp)
                 regionValue = {'L': regions.low, 'M': regions.middle, 'H': regions.high}
                 for region in self._mapItemRegions.get(item, []):
-                    if self._mapItemSum.get((item, region), 0) >= self._minSup:
+                    if self._mapItemSum.get((item, region), 0) >= minSup:
                         pair = _Pair()
                         pair.item = item
                         pair.region = region
@@ -535,7 +510,7 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
                     element = Element(tid, pair.quantity, remainingUtility)
                     FFListOfItem.addElement(element)
             tid += 1
-        self._FSFIMining(self._itemSetBuffer, 0, listOfFFIList, self._minSup)
+        self._FSFIMining(self._itemSetBuffer, 0, listOfFFIList, minSup)
         self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
         self._memoryUSS = float()
@@ -561,16 +536,19 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
             X = FSFIM[i]
             self._recordCandidate(tuple((item.item, item.region) for item in prefix[:prefixLen]) + ((X.item, X.region),))
             if X.sumIUtil >= minSup:
-                ratio = self._getRatio(prefix, X)
+                ratio = self._getRatio(prefix[:prefixLen], X)
                 if ratio >= self._minAllConf:
                     self._WriteOut(prefix, prefixLen, X, ratio)
             if X.sumRUtil >= minSup:
                 exULs = []
                 for j in range(i + 1, len(FSFIM)):
                     Y = FSFIM[j]
+                    if Y.item == X.item:
+                        # a pattern holds at most one region of an item
+                        continue
                     exULs.append(self._construct(X, Y))
                     self._joinsCnt += 1
-                self._itemSetBuffer.insert(prefixLen, X)
+                self._itemSetBuffer[prefixLen:] = [X]
                 self._FSFIMining(self._itemSetBuffer, prefixLen + 1, exULs, minSup)
 
     def _construct(self, px: _FFList, py: _FFList) -> _FFList:
@@ -720,26 +698,13 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
         print("Total Memory in RSS", self.getMemoryRSS())
         print("Total ExecutionTime in seconds:",  self.getRuntime())
 
-def main():
-    inputFile = 'https://u-aizu.ac.jp/~udayrage/datasets/fuzzyDatabases/Fuzzy_T10I4D100K.csv'
-
-    minimumSupportCount=1200  #Users can also specify this constraint between 0 to 1.
-    ratioExample=0.8
-    seperator='\t' 
-
-    obj = FCPGrowth(inputFile, minimumSupportCount,ratioExample,seperator)    #initialize
-    obj.mine()
-
-
 if __name__ == "__main__":
-    main()
     _ap = str()
     if len(_ab._sys.argv) == 5 or len(_ab._sys.argv) == 6:
         if len(_ab._sys.argv) == 6:
-            _ap = FCPGrowth(_ab._sys.argv[1], int(_ab._sys.argv[3]), float(_ab._sys.argv[4]), _ab._sys.argv[5])
+            _ap = FCPGrowth(_ab._sys.argv[1], _ab._sys.argv[3], float(_ab._sys.argv[4]), _ab._sys.argv[5])
         if len(_ab._sys.argv) == 5:
             _ap = FCPGrowth(_ab._sys.argv[1], _ab._sys.argv[3], float(_ab._sys.argv[4]))
-        _ap.mine()
         _ap.mine()
         print("Total number of Fuzzy Correlated Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
@@ -747,4 +712,5 @@ if __name__ == "__main__":
         print("Total Memory in RSS",  _ap.getMemoryRSS())
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.fuzzyCorrelatedPattern.basic.FCPGrowth inputFile outputFile minSup minAllConf [sep]")
+        _ab._sys.exit(1)

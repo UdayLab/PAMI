@@ -59,7 +59,7 @@ class cuFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
     See Also
     --------
     FFIMiner : Depth-first CPU version with region selection.
-    cuMFFIMiner : GPU version with at most one region per item.
+    cuMFFIMiner : GPU version that joins the fuzzy items depth-first per prefix.
 
     Notes
     -----
@@ -74,8 +74,8 @@ class cuFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
     .. math:: fsup(X) = \sum_{T \in FDB,\; X \subseteq T} \mu_X(T).
 
     Since :math:`\mu_{X \cup Y}(T) \leq \mu_X(T)`, the fuzzy support is anti-monotone: no superset of a pattern whose
-    fuzzy support is below minSup can reach minSup. Every label is a fuzzy item of its own: no region is removed, and
-    two regions of one item may appear in the same pattern.
+    fuzzy support is below minSup can reach minSup. Every label is a fuzzy item of its own and no region is removed,
+    but, as in FFI-Miner, a pattern never contains two regions of one item.
 
     The fuzzy items whose fuzzy support reaches minSup form the first level. At each level, every pair of patterns is
     joined into the union of their items, unless the union is already known; the fuzzy supports of all unions are
@@ -239,8 +239,15 @@ class cuFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
                 value = int(value)
         return value
 
-    def arraysAndItems(self):
+    @staticmethod
+    def _baseItem(label):
+        """Return the item of a fuzzy item label, the part before its last ``.``."""
+        return label.rsplit('.', 1)[0] if '.' in label else label
+
+    def arraysAndItems(self, minSup=None):
         """Build the degree vector of every fuzzy item and return those of the items that reach minSup."""
+        if minSup is None:
+            minSup = self._convert(self._minSup)
         ArraysAndItems = {}
 
         for i in range(self._dbLen):
@@ -255,7 +262,7 @@ class cuFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
         self._recordCandidates(ArraysAndItems)
         for k, v in ArraysAndItems.items():
             support = float(v.sum())
-            if support >= self._minSup:
+            if support >= minSup:
                 self._finalPatterns[k] = support
                 newArraysAndItems[k] = _ab._cp.array(v)
 
@@ -290,9 +297,10 @@ class cuFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
         self._startTime = _ab._time.time()
         self._creatingItemSets()
         self._dbLen = len(self._transactions)
-        self._minSup = self._convert(self._minSup)
+        self._finalPatterns = {}
+        minSup = self._convert(self._minSup)
 
-        ArraysAndItems = self.arraysAndItems()
+        ArraysAndItems = self.arraysAndItems(minSup)
 
         while len(ArraysAndItems) > 0:
             # print("Total number of ArraysAndItems:", len(ArraysAndItems))
@@ -308,6 +316,9 @@ class cuFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
                     jList = list(keys[j])
                     union = tuple(sorted(set(iList + jList)))
                     if union in self._finalPatterns or union in seen:
+                        continue
+                    if len({self._baseItem(label) for label in union}) < len(union):
+                        # a pattern holds at most one region of an item
                         continue
                     seen.add(union)
                     pairsA.append(i)
@@ -326,7 +337,7 @@ class cuFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
                                      _ab._np.uint32(self._dbLen), _ab._np.uint32(numPairs)))
                 supports = supports.get()
 
-                survivors = _ab._np.where(supports >= self._minSup)[0]
+                survivors = _ab._np.where(supports >= minSup)[0]
                 if len(survivors) > 0:
                     survA = _ab._cp.array(pairsA[survivors])
                     survB = _ab._cp.array(pairsB[survivors])
@@ -449,4 +460,5 @@ if __name__ == "__main__":
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in s:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.fuzzyFrequentPattern.cuda.cuFFIMiner inputFile outputFile minSup [sep]")
+        _ab._sys.exit(1)

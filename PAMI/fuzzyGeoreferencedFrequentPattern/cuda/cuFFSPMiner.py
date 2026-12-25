@@ -86,9 +86,7 @@ class cuFFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
     the search, and a fuzzy item is appended to a pattern only if its item (the label without the region) is in the
     neighbourhood of every item already in the pattern; with a symmetric neighbourhood every two items of a pattern are
     neighbours. Since an item is not its own neighbour, a pattern never contains two regions of one item. Patterns of
-    one fuzzy item need no neighbour. The neighbourhood is looked up with the first character of a label instead of its
-    item (see the bugs report), so that the neighbourhood is applied correctly only when every item name is a single
-    character.
+    one fuzzy item need no neighbour.
 
     Every label is a fuzzy item of its own (no region is removed). The fuzzy items that reach minSup form the first
     level; at each level all candidates are evaluated in one kernel launch, and those that reach minSup form the next
@@ -97,9 +95,6 @@ class cuFFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
     The class needs an NVIDIA GPU and the package ``cupy``; it uses device 0. Without ``cupy`` the module cannot be
     imported, so that the example below is not run by the tests. Its output was produced with a CPU stand-in for the
     CUDA kernels.
-
-    The module imports ``PAMI.fuzzyGeoreferencedFrequentPattern.cuda.abstract``, which does not exist in PAMI, so that
-    it cannot be imported even with ``cupy`` installed; it is documented from its source.
 
     The program was written by Mithun Thangaraj under the supervision of Professor Rage Uday Kiran.
 
@@ -295,8 +290,15 @@ class cuFFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                 value = int(value)
         return value
 
-    def arraysAndItems(self):
+    @staticmethod
+    def _baseItem(label):
+        """Return the item of a fuzzy item label, the part before its last ``.``."""
+        return label.rsplit('.', 1)[0] if '.' in label else label
+
+    def arraysAndItems(self, minSup=None):
         """Build the degree vector of every fuzzy item and return those of the items that reach minSup."""
+        if minSup is None:
+            minSup = self._convert(self._minSup)
         ArraysAndItems = {}
 
         for i in range(self._dbLen):
@@ -312,9 +314,9 @@ class cuFFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         self._recordCandidates(ArraysAndItems)
         for k, v in ArraysAndItems.items():
             support = float(v.sum())
-            if support >= self._minSup:
+            if support >= minSup:
                 self._finalPatterns[k] = support
-                baseItem = k[0][0]
+                baseItem = self._baseItem(k[0])
                 self._commonNeighbours[k] = set(self._mapItemNeighbours.get(baseItem, []))
                 newArraysAndItems[k] = _ab._cp.array(v)
 
@@ -349,10 +351,13 @@ class cuFFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         self._startTime = _ab._time.time()
         self._creatingItemSets()
         self._mapNeighbours()
+        # an item is never its own neighbour
+        self._mapItemNeighbours = {item: set(n) - {item} for item, n in self._mapItemNeighbours.items()}
         self._dbLen = len(self._transactions)
-        self._minSup = self._convert(self._minSup)
+        self._finalPatterns = {}
+        minSup = self._convert(self._minSup)
 
-        ArraysAndItems = self.arraysAndItems()
+        ArraysAndItems = self.arraysAndItems(minSup)
 
         while len(ArraysAndItems) > 0:
             newArraysAndItems = {}
@@ -374,7 +379,7 @@ class cuFFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                     if len(onlyInJ) != 1 or len(onlyInI) != 1:
                         continue
                     newItem = next(iter(onlyInJ))
-                    if newItem[0] not in neighboursOfI:
+                    if self._baseItem(newItem) not in neighboursOfI:
                         continue
                     union = tuple(sorted(setI | setJ))
                     if union in self._finalPatterns or union in seen:
@@ -397,7 +402,7 @@ class cuFFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                                      _ab._np.uint32(self._dbLen), _ab._np.uint32(numPairs)))
                 supports = supports.get()
 
-                survivors = _ab._np.where(supports >= self._minSup)[0]
+                survivors = _ab._np.where(supports >= minSup)[0]
                 if len(survivors) > 0:
                     survA = _ab._cp.array(pairsA[survivors])
                     survB = _ab._cp.array(pairsB[survivors])
@@ -407,7 +412,7 @@ class cuFFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                         keyA = keys[pairsA[idx]]
                         newItem = newItemOf[union]
                         newCommonNeighbours[union] = self._commonNeighbours[keyA] & set(
-                            self._mapItemNeighbours.get(newItem[0], []))
+                            self._mapItemNeighbours.get(self._baseItem(newItem), []))
                         self._finalPatterns[union] = float(supports[idx])
                         newArraysAndItems[union] = newMatrix[row]
 
@@ -461,7 +466,7 @@ class cuFFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns`` (the first characters of the labels of the pattern joined by a tab (see the bugs report)) and ``Support``:
+            Columns ``Patterns`` (the labels of the fuzzy items of the pattern joined by a tab) and ``Support``:
 
             * ``Support`` (float) -- fuzzy support of the pattern
         """
@@ -469,7 +474,7 @@ class cuFFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         dataFrame = {}
         data = []
         for a, b in self._finalPatterns.items():
-            data.append(["\t".join([x[0] for x in a]), b])
+            data.append(["\t".join(a), b])
         dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataFrame
 
@@ -489,7 +494,7 @@ class cuFFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         self._oFile = outFile
         writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():
-            s1 = "\t".join([i[0] for i in x]) + ":" + str(y)
+            s1 = "\t".join(x) + ":" + str(y)
             writer.write("%s \n" % s1)
 
     def getPatterns(self):
@@ -523,4 +528,6 @@ if __name__ == "__main__":
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in s:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.fuzzyGeoreferencedFrequentPattern.cuda.cuFFSPMiner "
+              "inputFile outputFile neighbourFile minSup [sep]")
+        _ab._sys.exit(1)

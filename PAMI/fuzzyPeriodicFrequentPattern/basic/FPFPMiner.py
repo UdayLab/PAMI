@@ -149,9 +149,9 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
         the columns ``TS`` (integer timestamps), ``Transactions`` (lists of labels) and ``fuzzyValues`` (lists of
         degrees). Two transactions must not have the same timestamp.
     minSup : int, float or str
-        Minimum fuzzy support (minSup). The value is converted with ``float()`` and compared with the fuzzy support
-        directly, so it is always a sum of membership degrees; a proportion of the number of transactions is not
-        supported.
+        Minimum fuzzy support (minSup), a sum of membership degrees. An int is used as it is, and a float is
+        multiplied by the number of transactions. A str is read as a float (and multiplied) if it contains a decimal
+        point and as an int otherwise.
     period : int, float or str
         Maximum periodicity (maxPer), in the unit of the timestamps. An int is used as it is, and a float is
         multiplied by the number of transactions. A str is read as a float (and multiplied) if it contains a decimal
@@ -162,7 +162,7 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
         Number of fuzzy regions kept per item. The label of a fuzzy item is split at its last ``.`` into the item
         and the region, and for every item only the k regions with the largest fuzzy support (scalar cardinality)
         are kept; the other regions are deleted before mining. k=1 keeps the representative region of every item; a
-        k smaller than 1 keeps every region.
+        k smaller than 1 keeps every region. A pattern never contains two regions of one item.
     timeout : float or None, default=2700
         Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
@@ -279,6 +279,8 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
         self._itemSetBuffer = []
         self._mapItemSum = {}
         self._k = k
+        self._minSupInput = minSup
+        self._maxPerInput = period
         self._finalPatterns = {}
         self._joinsCnt = 0
         self._itemsCnt = 0
@@ -456,9 +458,8 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
 
         listOfFFIList = []
         mapItemsToFFLIST = {}
-        # self._minSup = self._convert(self._minSup)
-        self._minSup = float(self._minSup)
-        self._maxPer = self._convert(self._maxPer)
+        self._minSup = self._convert(self._minSupInput)
+        self._maxPer = self._convert(self._maxPerInput)
         for item1 in self._mapItemSum.keys():
             item = item1
             if self._mapItemSum[item] >= self._minSup:
@@ -504,6 +505,12 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
 
+    @staticmethod
+    def _baseItem(label):
+        """Return the item of a fuzzy item label, the part before its last ``.``."""
+        label = str(label)
+        return label.rsplit('.', 1)[0] if '.' in label else label
+
     def _closePeriods(self, fUList: _FFList) -> None:
         """Include the period from the last occurrence to the last timestamp of the database."""
         if fUList.elements:
@@ -531,6 +538,9 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
                 exULs = []
                 for j in range(i + 1, len(fsFim)):
                     Y = fsFim[j]
+                    if self._baseItem(Y.item) == self._baseItem(X.item):
+                        # a pattern holds at most one region of an item
+                        continue
                     exULs.append(self._construct(X, Y))
                     self._joinsCnt += 1
                 self._itemSetBuffer[prefixLen:] = [X.item]
@@ -697,9 +707,10 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
 if __name__ == "__main__":
     _a = _ab._sys.argv
     if len(_a) in (5, 6):
-        _ap = FPFPMiner(_a[1], float(_a[3]), int(_a[4]), _a[5] if len(_a) == 6 else "\t")
+        _ap = FPFPMiner(_a[1], _a[3], _a[4], _a[5] if len(_a) == 6 else "\t")
         _ap.mine()
         _ap.save(_a[2])
         _ap.printResults()
     else:
-        print("Usage: python3 FPFPMiner.py <inputFile> <outputFile> <minSup> <maxPer> [<sep>]")
+        print("Usage: python -m PAMI.fuzzyPeriodicFrequentPattern.basic.FPFPMiner inputFile outputFile minSup maxPer [sep]")
+        _ab._sys.exit(1)

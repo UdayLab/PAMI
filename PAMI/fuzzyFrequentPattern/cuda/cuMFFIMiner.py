@@ -63,7 +63,7 @@ class cuMFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
     See Also
     --------
     MFFIMiner : Depth-first CPU version.
-    cuFFIMiner : GPU version without the one-region rule.
+    cuFFIMiner : GPU version that joins any two patterns of a level.
 
     Notes
     -----
@@ -433,4 +433,5 @@ if __name__ == '__main__':
         obj.save(_ab._sys.argv[2])
         obj.printResults()
     else:
-        print('Usage: python3 cuMFFIMiner.py <inputFile> <outputFile> <minSup> [sep]')
+        print('Usage: python -m PAMI.fuzzyFrequentPattern.cuda.cuMFFIMiner inputFile outputFile minSup [sep]')
+        _ab._sys.exit(1)

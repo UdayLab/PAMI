@@ -404,4 +404,5 @@ if __name__ == '__main__':
         obj.save(_ab._sys.argv[2])
         obj.printResults()
     else:
-        print('Usage: python3 MFFIMiner.py <inputFile> <outputFile> <minSup> [sep]')
+        print('Usage: python -m PAMI.fuzzyFrequentPattern.basic.MFFIMiner inputFile outputFile minSup [sep]')
+        _ab._sys.exit(1)

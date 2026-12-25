@@ -199,11 +199,6 @@ VARIANTS = {
 
 # Modules that cannot be imported, and are therefore left out of the API reference until they are fixed.
 UNIMPORTABLE = {
-    "PAMI.fuzzyCorrelatedPattern.cuda.cuFCPGrowth": "imports PAMI.fuzzyCorrelatedPattern.cuda.abstract, which does not exist",
-    "PAMI.fuzzyGeoreferencedFrequentPattern.cuda.cuFFSPMiner":
-        "imports PAMI.fuzzyGeoreferencedFrequentPattern.cuda.abstract, which does not exist",
-    "PAMI.fuzzyGeoreferencedPeriodicFrequentPattern.cuda.cuFGPFPMiner":
-        "imports PAMI.fuzzyGeoreferencedPeriodicFrequentPattern.cuda.abstract, which does not exist",
     "PAMI.georeferencedFrequentSequencePattern.basic.GFSP_Miner":
         "derives from abstract._sequentialSpatialPatterns, which the abstract module does not define",
     "PAMI.partialPeriodicPattern.cuda.cpucuGPPMiner": "uses abstract._cp (cupy), which the basic abstract module lacks",

@@ -47,12 +47,12 @@ class _Regions:
         if 0 < quantity <= 1:
             self.low = 1.0
         elif 1 <= quantity < 6:
-            self.low = float((-0.2 * quantity) + 1.2)
-            self.middle = float((0.2 * quantity) - 0.2)
+            self.low = float(0.2 * (6 - quantity))
+            self.middle = float(0.2 * (quantity - 1))
         elif 6 <= quantity <= 11:
-            self.middle = float((-0.2 * quantity) + 2.2)
-            self.high = float((0.2 * quantity) - 1.2)
-        else:
+            self.middle = float(0.2 * (11 - quantity))
+            self.high = float(0.2 * (quantity - 6))
+        elif quantity > 11:
             self.high = 1.0
 
 
@@ -116,10 +116,14 @@ class cuFCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
          - 0
          - :math:`2.2 - 0.2q`
          - :math:`0.2q - 1.2`
-       * - otherwise (including :math:`q \leq 0`)
+       * - :math:`q > 11`
          - 0
          - 0
          - 1
+       * - :math:`q \leq 0`
+         - 0
+         - 0
+         - 0
 
     Let :math:`I` be a set of items, each of which is described by a set of fuzzy regions (linguistic terms, such as L,
     M and H for low, middle and high). A fuzzy item :math:`i.R` is an item together with one of its regions. In a fuzzy
@@ -139,18 +143,15 @@ class cuFCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
 
     .. math:: ratio(X) = \frac{fsup(X)}{\max_{i.R \in X} n(i.R)},
 
-    and a pattern of two or more items is reported if :math:`fsup(X) \geq minSup` and :math:`ratio(X) \geq minAllConf`;
-    a single item is reported if it reaches minSup, whatever its ratio. Two patterns of a level are joined only if they
-    have no item in common and their union has one item more; all candidates of a level are evaluated in one kernel
+    and a pattern is reported if :math:`fsup(X) \geq minSup` and :math:`ratio(X) \geq minAllConf`; a pattern whose
+    ratio is below minAllConf is still extended. Two patterns of a level are joined only if their
+    union has one fuzzy item more and no two regions of one item; all candidates of a level are evaluated in one kernel
     launch, and those that reach minSup form the next level. The keys of :meth:`getPatterns` are sorted tuples of
     ``(item, region)`` pairs.
 
     The class needs an NVIDIA GPU and the package ``cupy``; it uses device 0. Without ``cupy`` the module cannot be
     imported, so that the example below is not run by the tests. Its output was produced with a CPU stand-in for the
     CUDA kernels.
-
-    The module imports ``PAMI.fuzzyCorrelatedPattern.cuda.abstract``, which does not exist in PAMI, so that it cannot be
-    imported even with ``cupy`` installed; it is documented from its source.
 
     The program was written by Mithun Thangaraj under the supervision of Professor Rage Uday Kiran.
 
@@ -295,8 +296,10 @@ class cuFCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
                 value = int(value)
         return value
 
-    def arraysAndItems(self):
+    def arraysAndItems(self, minSup=None):
         """Fuzzify the quantities, keep the dominant region of every item and return the degree vectors of the fuzzy items that reach minSup."""
+        if minSup is None:
+            minSup = self._convert(self._minSup)
         regionSums = {}
         regionCounts = {}
         for i in range(self._dbLen):
@@ -336,10 +339,11 @@ class cuFCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
         self._recordCandidates(ArraysAndItems)
         for k, v in ArraysAndItems.items():
             support = float(v.sum())
-            if support >= self._minSup:
+            if support >= minSup:
                 denom = ratioDenom[k]
                 ratio = support / denom if denom > 0 else 0.0
-                self._finalPatterns[k] = [support, ratio]
+                if ratio >= float(self._minAllConf):
+                    self._finalPatterns[k] = [support, ratio]
                 self._ratioDenom[k] = denom
                 newArraysAndItems[k] = _ab._cp.array(v)
 
@@ -374,10 +378,11 @@ class cuFCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
         self._startTime = _ab._time.time()
         self._creatingItemSets()
         self._dbLen = len(self._transactions)
-        self._minSup = self._convert(self._minSup)
+        self._finalPatterns = {}
+        minSup = self._convert(self._minSup)
         self._minAllConf = float(self._minAllConf)
 
-        ArraysAndItems = self.arraysAndItems()
+        ArraysAndItems = self.arraysAndItems(minSup)
 
         while len(ArraysAndItems) > 0:
             newArraysAndItems = {}
@@ -389,13 +394,12 @@ class cuFCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
             pairsA, pairsB, unions = [], [], []
             seen = set()
             for i in range(len(ArraysAndItems)):
-                iItems = {pair[0] for pair in keys[i]}
                 for j in range(i + 1, len(ArraysAndItems)):
-                    jItems = {pair[0] for pair in keys[j]}
-                    if iItems & jItems:
-                        continue
                     union = tuple(sorted(set(keys[i]) | set(keys[j])))
-                    if len(union) != len(keys[i]) + 1 or union in self._finalPatterns or union in seen:
+                    if len(union) != len(keys[i]) + 1 or union in seen:
+                        continue
+                    if len({pair[0] for pair in union}) < len(union):
+                        # a pattern holds at most one region of an item
                         continue
                     seen.add(union)
                     pairsA.append(i)
@@ -414,7 +418,7 @@ class cuFCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
                                      _ab._np.uint32(self._dbLen), _ab._np.uint32(numPairs)))
                 supports = supports.get()
 
-                survivors = _ab._np.where(supports >= self._minSup)[0]
+                survivors = _ab._np.where(supports >= minSup)[0]
                 if len(survivors) > 0:
                     survA = _ab._cp.array(pairsA[survivors])
                     survB = _ab._cp.array(pairsB[survivors])
@@ -542,4 +546,5 @@ if __name__ == "__main__":
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in s:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.fuzzyCorrelatedPattern.cuda.cuFCPGrowth inputFile outputFile minSup minAllConf [sep]")
+        _ab._sys.exit(1)
