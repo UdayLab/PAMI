@@ -640,3 +640,13 @@ def test_graph_database_empty_file():
     _write("g.txt", "")
     with pytest.raises(ValueError):
         graphDatabase("g.txt").savefig("g.png")
+
+
+def test_graphDatabase_accepts_non_numeric_labels(tmp_path, capsys):
+    from PAMI.extras.stats.graphDatabase import graphDatabase
+    f = tmp_path / "graphs.txt"
+    f.write_text("t # 0\nv 0 x\nv 1 1\ne 0 1 knows\n")
+    g = graphDatabase(str(f))
+    g.printIndividualGraphStats()
+    out = capsys.readouterr().out
+    assert "'x'" in out and "1" in out and "'knows'" in out

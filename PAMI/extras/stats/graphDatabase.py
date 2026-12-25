@@ -6,6 +6,14 @@ The statistics are computed by the class :class:`graphDatabase`.
 import networkx as nx
 import matplotlib.pyplot as plt
 
+
+def _label(text):
+    """Return a vertex or edge label as an int when it is a whole number, else as the string itself."""
+    try:
+        return int(text)
+    except ValueError:
+        return text
+
 class graphDatabase:
 
 
@@ -20,7 +28,7 @@ class graphDatabase:
     iFile : str
         Name of the input text file in the gSpan format: a line ``t # <id>`` starts a new graph, a line ``v <vertexId>
         <label>`` adds a vertex and a line ``e <vertexId1> <vertexId2> <label>`` adds an edge; vertex identifiers and
-        labels are integers and other lines are ignored.
+        integers; a label is kept as an int when it is a whole number and as a str otherwise; other lines are ignored.
 
     Attributes
     ----------
@@ -76,10 +84,10 @@ class graphDatabase:
                         current_graph = {'vertices': [], 'edges': []}
                 elif line.startswith('v'):
                     _, v_id, label = line.split()
-                    current_graph['vertices'].append((int(v_id), int(label)))
+                    current_graph['vertices'].append((int(v_id), _label(label)))
                 elif line.startswith('e'):
                     _, v1, v2, label = line.split()
-                    current_graph['edges'].append((int(v1), int(v2), int(label)))
+                    current_graph['edges'].append((int(v1), int(v2), _label(label)))
 
         if current_graph['vertices'] or current_graph['edges']:
             self.graphs.append(current_graph)
