@@ -20,16 +20,61 @@ Copyright (C)  2026 Rage Uday Kiran
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
-from PAMI.frequentPattern.basic import abstract as _ab
-from typing import Dict, Union
-from deprecated import deprecated
+from collections import Counter as _Counter
+from itertools import combinations as _combinations
+from math import comb as _comb
+from typing import Dict, Iterator, List, Sequence, Set, Tuple
+
+from PAMI.frequentPattern._miner import EncodedDatabase, FrequentPatternMiner, Pattern, runFromCommandLine
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-from PAMI import _databaseIO as _dbIO
+def _extensions(level: Sequence[Pattern], frequent: Set[Pattern]) -> Iterator[Tuple[Pattern, List[int]]]:
+    """Generate the candidates of the next level of a level-wise search, grouped by their first *k* items.
+
+    The candidates of length *k* + 1 are the joins ``P + (a, b)`` of two frequent *k*-itemsets ``P + (a,)`` and
+    ``P + (b,)``, ``a < b``, that share their first *k* - 1 items ``P``; a join is pruned when one of its other
+    *k*-subsets is not frequent (the downward-closure property).
+
+    Parameters
+    ----------
+    level : sequence of tuple of int
+        The frequent *k*-itemsets, each a tuple of increasing codes, in lexicographic order.
+    frequent : set of tuple of int
+        The same itemsets, for the subset test.
+
+    Yields
+    ------
+    head : tuple of int
+        A frequent *k*-itemset ``P + (a,)``.
+    extensions : list of int
+        The items ``b > a`` for which ``head + (b,)`` is a candidate, in increasing order. Since the heads and
+        their extensions are produced in lexicographic order, so are the candidates.
+    """
+    n = len(level)
+    start = 0
+    while start < n:
+        prefix = level[start][:-1]
+        end = start + 1
+        while end < n and level[end][:-1] == prefix:
+            end += 1
+        if end - start > 1:
+            lasts = [pattern[-1] for pattern in level[start:end]]
+            k = len(prefix)
+            for i in range(end - start - 1):
+                head = level[start + i]
+                if k:
+                    # the subsets that drop an item of the prefix; the two generators are frequent already
+                    extensions = [b for b in lasts[i + 1:]
+                                  if all(head[:m] + head[m + 1:] + (b,) in frequent for m in range(k))]
+                else:
+                    extensions = lasts[i + 1:]
+                if extensions:
+                    yield head, extensions
+        start = end
 
 
-class Apriori(CandidatePatternsMixin, _ab._frequentPatterns):
+
+class Apriori(FrequentPatternMiner):
     r"""Frequent pattern mining with the Apriori algorithm.
 
     Apriori [1]_ discovers the complete set of frequent patterns in a transactional database by a breadth-first
@@ -48,6 +93,8 @@ class Apriori(CandidatePatternsMixin, _ab._frequentPatterns):
         number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
     sep : str, default='\t'
         Separator of the items in a line of a text file, and of the items of a pattern in the output.
+    verbose : bool, default=True
+        Print a message when mining ends; False mines silently.
     timeout : float or None, default=2700
         Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
@@ -68,9 +115,28 @@ class Apriori(CandidatePatternsMixin, _ab._frequentPatterns):
     frequent pattern is frequent (the downward-closure property), a pattern with an infrequent subset is never
     extended.
 
-    This implementation scans the database once to build the tid-set (the set of transaction identifiers) of every
-    item, and computes the support of a candidate as the size of the intersection of the tid-sets of its items.
-    Two frequent patterns of length *k* are joined only if they share their first *k* - 1 items.
+    Level :math:`k + 1` joins two frequent *k*-itemsets that share their first *k* - 1 items into a candidate,
+    discards a candidate as soon as one of its *k*-subsets is infrequent, and counts the support of the remaining
+    candidates in one scan of the database. Every candidate whose support is counted, including all single items
+    and the candidates found infrequent, is returned by :meth:`getCandidatePatterns`.
+
+    *Implementation.* Items are encoded as integers in decreasing order of support, so that a pattern is a tuple of
+    increasing codes and the frequent patterns of a level stay in lexicographic order without sorting. Identical
+    transactions are stored once, with their multiplicity. Before each scan, every transaction is reduced to the
+    items that occur in some candidate, and the transactions shorter than the candidates are dropped, so that the
+    database shrinks from level to level. A transaction then adds its multiplicity to each candidate it contains:
+    a short transaction enumerates its subsets of the candidate length and looks them up in the set of candidates
+    (in C, with :func:`itertools.combinations` and :class:`collections.Counter`), whereas a transaction with more
+    such subsets than there are candidates tests the candidates instead, in groups that share their first *k*
+    items. The items of a pattern are listed in decreasing order of support.
+
+    *Invariant.* At the start of level :math:`k + 1`, ``level`` holds exactly the frequent *k*-itemsets in
+    lexicographic order, and the stored transactions, weighted by their multiplicities, contain every candidate of
+    length :math:`k + 1` as often as the original database does; hence the count of a candidate after the scan is
+    its support.
+
+    The parameter ``memorySaver`` of :meth:`mine` is kept for compatibility. Since supports are counted on the
+    database, no tid-set is stored in either setting, and both settings give the same patterns and candidates.
 
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
@@ -93,7 +159,7 @@ class Apriori(CandidatePatternsMixin, _ab._frequentPatterns):
     ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
     >>> from PAMI.frequentPattern.basic.Apriori import Apriori
     >>> miner = Apriori(db, minSup=3)
-    >>> miner.mine()
+    >>> miner.mine()  # doctest: +NORMALIZE_WHITESPACE
     Frequent patterns were generated successfully using Apriori algorithm
     >>> for pattern, support in sorted(miner.getPatterns().items()):
     ...     print(pattern, support)
@@ -118,58 +184,10 @@ class Apriori(CandidatePatternsMixin, _ab._frequentPatterns):
        $ python -m PAMI.frequentPattern.basic.Apriori inputFile outputFile minSup [sep]
     """
 
-    _minSup = float()
-    _startTime = float()
-    _endTime = float()
-    _finalPatterns = {}
-    _iFile = " "
-    _oFile = " "
-    _sep = " "
-    _memoryUSS = float()
-    _memoryRSS = float()
-    _Database = []
+    _name = 'Apriori'
+    _message = 'Frequent patterns were generated successfully using {name} algorithm '
 
-    def _creatingItemSets(self) -> None:
-        """
-        Storing the complete transactions of the database/input file in a database variable.
-
-        The input can be a dataframe, a URL or a file. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx)
-        is detected from its extension. A file with any other extension is read as a text file.
-        """
-        self._Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
-
-    def _convert(self, value: Union[int, float, str]) -> Union[int, float]:
-        """
-        To convert the user specified minSup value
-
-        :param value: user specified minSup value
-        :type value: int or float or str
-        :return: converted type
-        :rtype: int or float
-        """
-        if type(value) is int:
-            value = int(value)
-        if type(value) is float:
-            value = (len(self._Database) * value)
-        if type(value) is str:
-            if '.' in value:
-                value = float(value)
-                value = (len(self._Database) * value)
-            else:
-                value = int(value)
-        return value
-
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self) -> None:
-        """Mine the complete set of frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
-    def mine(self, memorySaver = True) -> None:
+    def mine(self, memorySaver: bool = True) -> None:
         """Mine the complete set of frequent patterns from the input database.
 
         The results replace those of any earlier call and are read with :meth:`getPatterns`,
@@ -178,168 +196,21 @@ class Apriori(CandidatePatternsMixin, _ab._frequentPatterns):
         Parameters
         ----------
         memorySaver : bool, default=True
-            If True, the candidates of each level are joined within groups that share a prefix and only the item and prefix tid-sets are kept, which reduces memory at the cost of recomputing intersections. If False, the tid-set of every pattern of the previous level is kept.
+            Kept for compatibility; it has no effect, since the supports are counted on the database and no
+            tid-set is stored.
 
         Raises
         ------
+        ValueError
+            If no input database was given.
         TimeoutError
             If mining runs longer than ``timeout`` seconds.
         MemoryError
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
-        self._resetCandidatePatterns()
-        self._Database = []
-        self._startTime = _ab._time.time()
-        self._finalPatterns = {}
+        super().mine()
 
-        self._creatingItemSets()
-
-        self._minSup = self._convert(self._minSupInput)
-
-        tids = {}
-        for index, line in enumerate(self._Database):
-            for item in line:
-                if item in tids:
-                    tids[item].append(index)
-                else:
-                    tids[item] = [index]
-        index = len(self._Database)
-        items = {(item,): tidList for item, tidList in tids.items()}
-        del tids
-
-        # sort by length in descending order
-        items = dict(sorted(items.items(), key=lambda x: len(x[1]), reverse=True))
-
-        self._recordCandidates(items)
-        cands = []
-        fileData = {}
-        for key in items:
-            if len(items[key]) >= self._minSup:
-                cands.append(key)
-                # self._finalPatterns["\t".join(key)] = len(items[key])
-                self._finalPatterns[key] = len(items[key])
-                fileData[key] = set(items[key])
-            else:
-                break
-
-        if memorySaver:
-            while cands:
-                newKeys = []
-                groups = {}
-                for cand in cands:
-                    groups.setdefault(cand[:-1], []).append(cand)
-                for prefix, siblings in groups.items():
-                    if len(siblings) < 2:
-                        continue
-                    # Reuse this group's prefix while retaining only singleton
-                    # TID sets and the current prefix/parent intersections.
-                    if prefix:
-                        prefixTids = fileData[(prefix[0],)]
-                        for item in prefix[1:]:
-                            prefixTids = prefixTids.intersection(fileData[(item,)])
-                    for i in range(len(siblings) - 1):
-                        parent = siblings[i]
-                        parentTids = (
-                            prefixTids.intersection(fileData[(parent[-1],)])
-                            if prefix else fileData[parent]
-                        )
-                        for j in range(i + 1, len(siblings)):
-                            newCand = parent + (siblings[j][-1],)
-                            self._recordCandidate(newCand)
-                            intersection = parentTids.intersection(fileData[(siblings[j][-1],)])
-                            if len(intersection) >= self._minSup:
-                                newKeys.append(newCand)
-                                self._finalPatterns[newCand] = len(intersection)
-                del cands
-                cands = newKeys
-                del newKeys
-        else:
-            while cands:
-                newKeys = []
-                for i in range(len(cands)):
-                    for j in range(i + 1, len(cands)):
-                        if cands[i][:-1] == cands[j][:-1]:
-                            newCand = cands[i] + tuple([cands[j][-1]])
-                            self._recordCandidate(newCand)
-                            intersection = fileData[cands[i]] & fileData[cands[j]]
-                            # intersection = fileData[tuple([newCand[0]])]
-                            # for k in range(1, len(newCand)):
-                                # intersection = intersection.intersection(fileData[tuple([newCand[k]])])
-                            if len(intersection) >= self._minSup:
-                                newKeys.append(newCand)
-                                self._finalPatterns[newCand] = len(intersection)
-                                fileData[newCand] = intersection
-                del cands
-                cands = newKeys
-                del newKeys
-        
-
-        process = _ab._psutil.Process(_ab._os.getpid())
-        self._endTime = _ab._time.time()
-        self._memoryUSS = float()
-        self._memoryRSS = float()
-        self._memoryUSS = process.memory_full_info().uss
-        self._memoryRSS = process.memory_info().rss
-        print("Frequent patterns were generated successfully using Apriori algorithm ")
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self) -> _ab._pd.DataFrame:
-        """Return the frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by ``sep``) and ``Support``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-        """
-
-        # time = _ab._time.time()
-        # dataFrame = {}
-        # data = []
-        # for a, b in self._finalPatterns.items():
-        #     # data.append([a.replace('\t', ' '), b])
-        #     data.append([" ".join(a), b])
-        #     dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        # print("Time taken to convert the frequent patterns into DataFrame is: ", _ab._time.time() - time)
-
-        dataFrame = _ab._pd.DataFrame(list([[self._sep.join(x), y] for x,y in self._finalPatterns.items()]), columns=['Patterns', 'Support'])
-
-        return dataFrame
-
-    def save(self, oFile: str, seperator = "\t", fileFormat = "csv") -> None:
+    def save(self, oFile, seperator: str = '\t', fileFormat: str = 'csv') -> None:
         r"""Write the frequent patterns to a file.
 
         Parameters
@@ -349,44 +220,85 @@ class Apriori(CandidatePatternsMixin, _ab._frequentPatterns):
         seperator : str, default='\t'
             Separator of the items of a pattern in a csv, tsv or txt file.
         fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
+            ``'csv'``, ``'tsv'`` or ``'txt'`` write one line per pattern, the items followed by ``:support``;
+            ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` and ``'xlsx'`` write a table of the patterns.
         """
-        _dbIO.savePatterns(self._finalPatterns, oFile, fileFormat, seperator)
+        super().save(oFile, seperator, fileFormat)
 
-    def getPatterns(self) -> Dict[str, int]:
-        """Return the frequent patterns found by the last call of :meth:`mine`.
 
-        Returns
-        -------
-        dict
-            Maps each pattern (tuple of str, the items of the pattern) to the support of the pattern (int).
+    def _search(self, database: EncodedDatabase, minSup: float) -> List[Tuple[Pattern, int]]:
+        found: List[Tuple[Pattern, int]] = [((i,), s) for i, s in enumerate(database.supports)]
+        level: List[Pattern] = [(i,) for i in range(len(database.supports))]
+        transactions: Dict[Pattern, int] = _Counter(database.transactions)   # distinct transaction -> multiplicity
+        record = self._candidate
+        size = 1
+        while len(level) > 1 and transactions:
+            size += 1
+            groups = list(_extensions(level, set(level)))
+            if not groups:
+                break
+            candidates: List[Pattern] = [head + (b,) for head, extensions in groups for b in extensions]
+            for c in candidates:
+                record(c)
+            items = set()                                # the items of some candidate
+            for head, extensions in groups:
+                items.update(head)
+                items.update(extensions)
+            transactions = self._reduce(transactions, items, size)
+            # when every combination of these items is a candidate (always so at level 2), no lookup is needed
+            complete = _comb(len(items), size) == len(candidates)
+            counts = self._count(transactions, candidates, groups, size, complete)
+            get = counts.get
+            level = []
+            for c in candidates:
+                s = get(c, 0)
+                if s >= minSup:
+                    level.append(c)
+                    found.append((c, s))
+        return found
+
+    @staticmethod
+    def _reduce(transactions: Dict[Pattern, int], items: Set[int], size: int) -> Dict[Pattern, int]:
+        """Keep, in each transaction, only the given items, and drop the transactions shorter than ``size``;
+        transactions that become identical are merged and their multiplicities added."""
+        keep = items.__contains__
+        reduced: Dict[Pattern, int] = {}
+        get = reduced.get
+        for t, w in transactions.items():
+            t = tuple(filter(keep, t))
+            if len(t) >= size:
+                reduced[t] = get(t, 0) + w
+        return reduced
+
+    @staticmethod
+    def _count(transactions: Dict[Pattern, int], candidates: List[Pattern], groups, size: int,
+               complete: bool) -> _Counter:
+        """Return the number of transactions that contain each candidate; a candidate of support 0 is absent.
+
+        ``complete`` tells that every combination of ``size`` items of the transactions is a candidate.
         """
-        return self._finalPatterns
-
-    def printResults(self) -> None:
-        """Print the number of frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
+        counts = _Counter()
+        update = counts.update
+        limit = len(candidates)
+        contains = None if complete else set(candidates).__contains__
+        for t, w in transactions.items():
+            if _comb(len(t), size) <= limit:
+                hits = _combinations(t, size) if complete else filter(contains, _combinations(t, size))
+                if w == 1:
+                    update(hits)                      # counted in C
+                else:
+                    for c in hits:
+                        counts[c] += w
+            else:
+                present = set(t)
+                issuperset = present.issuperset
+                for head, extensions in groups:
+                    if issuperset(head):
+                        for b in extensions:
+                            if b in present:
+                                counts[head + (b,)] += w
+        return counts
 
 
 if __name__ == "__main__":
-    _ap = str()
-    if len(_ab._sys.argv) == 4 or len(_ab._sys.argv) == 5:
-        if len(_ab._sys.argv) == 5:
-            _ap = Apriori(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4])
-        if len(_ab._sys.argv) == 4:
-            _ap = Apriori(_ab._sys.argv[1], _ab._sys.argv[3])
-
-        _ap.mine()
-        print("Total number of Frequent Patterns:", len(_ap.getPatterns()))
-        _ap.save(_ab._sys.argv[2])
-        print("Total Memory in USS:", _ap.getMemoryUSS())
-        print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", _ap.getRuntime())
-    else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
-        print("Usage: python -m PAMI.frequentPattern.basic.Apriori inputFile outputFile minSup [sep]")
-        _ab._sys.exit(1)
-
+    runFromCommandLine(Apriori, 'PAMI.frequentPattern.basic.Apriori')

@@ -20,15 +20,45 @@ Copyright (C)  2021 Rage Uday Kiran
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
-from PAMI.frequentPattern.basic import abstract as _ab
-from deprecated import deprecated
+from typing import Dict, List, Tuple
+
+import numpy as _np
+
+from PAMI.frequentPattern._miner import EncodedDatabase, FrequentPatternMiner, Pattern, runFromCommandLine
+from PAMI.frequentPattern.basic.Apriori import _extensions
+
+if hasattr(_np, 'bitwise_count'):                   # NumPy 2.0 and later
+
+    def _supports(vectors: _np.ndarray) -> List[int]:
+        """Return the number of set bits of every row of a matrix of bit vectors."""
+        return _np.bitwise_count(vectors).sum(axis=1).tolist()
+
+else:                                               # pragma: no cover
+    _BITS = _np.array([bin(i).count('1') for i in range(256)], dtype=_np.uint8)
+
+    def _supports(vectors: _np.ndarray) -> List[int]:
+        """Return the number of set bits of every row of a matrix of bit vectors."""
+        return _BITS[vectors.view(_np.uint8)].sum(axis=1, dtype=_np.int64).tolist()
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-from PAMI import _databaseIO as _dbIO
+#: the largest number of 64-bit words ANDed in one NumPy operation, which bounds the temporary memory (8 MiB)
+_CHUNK_WORDS = 1 << 20
 
 
-class Aprioribitset(CandidatePatternsMixin, _ab._frequentPatterns):
+def _bitsets(database: EncodedDatabase) -> _np.ndarray:
+    """Return the bit vectors of the items, one row per item: bit *t* of row *x* is set if transaction *t* contains
+    item *x*. Bit *t* is bit ``t % 64`` of the 64-bit word ``t // 64``."""
+    transactions = database.transactions
+    n = len(transactions)
+    lengths = _np.fromiter(map(len, transactions), dtype=_np.int64, count=n)
+    items = _np.fromiter((x for t in transactions for x in t), dtype=_np.int64, count=int(lengths.sum()))
+    tids = _np.repeat(_np.arange(n, dtype=_np.int64), lengths)
+    vectors = _np.zeros((len(database.names), (n + 63) >> 6), dtype=_np.uint64)
+    _np.bitwise_or.at(vectors, (items, tids >> 6), _np.left_shift(_np.uint64(1), (tids & 63).astype(_np.uint64)))
+    return vectors
+
+
+class Aprioribitset(FrequentPatternMiner):
     r"""Frequent pattern mining with Apriori over bit-vector tid-sets.
 
     Aprioribitset discovers the complete set of frequent patterns in a transactional database by the level-wise
@@ -47,6 +77,8 @@ class Aprioribitset(CandidatePatternsMixin, _ab._frequentPatterns):
         number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
     sep : str, default='\t'
         Separator of the items in a line of a text file, and of the items of a pattern in the output.
+    verbose : bool, default=True
+        Print a message when mining ends; False mines silently.
     timeout : float or None, default=2700
         Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
@@ -55,7 +87,7 @@ class Aprioribitset(CandidatePatternsMixin, _ab._frequentPatterns):
 
     See Also
     --------
-    Apriori : Apriori with set-based tid-sets.
+    Apriori : Apriori with supports counted on the database.
     ECLATbitset : Depth-first search over bit vectors.
 
     Notes
@@ -67,7 +99,27 @@ class Aprioribitset(CandidatePatternsMixin, _ab._frequentPatterns):
     extended.
 
     Bit *t* of the vector of an item is set if transaction *t* contains the item. Two frequent patterns of length
-    *k* are joined into a candidate only if they share their first *k* - 1 items.
+    *k* are joined into a candidate only if they share their first *k* - 1 items, and a candidate is discarded
+    without counting its support when one of its *k*-subsets is infrequent. Every candidate whose support is
+    counted, including all single items and the candidates found infrequent, is returned by
+    :meth:`getCandidatePatterns`.
+
+    *Implementation.* Items are encoded as integers in decreasing order of support, so that a pattern is a tuple of
+    increasing codes and the frequent patterns of a level stay in lexicographic order without sorting. The bit
+    vectors of the items are the rows of one NumPy matrix of 64-bit words, built once from the database. The
+    candidates are produced in groups ``P + (a, b)`` that share the head ``P + (a,)``: the vector of the head is
+    ANDed with the rows of all the items ``b`` of the group in one NumPy operation, and the set bits of each
+    result are counted by ``numpy.bitwise_count``, so that the Python interpreter does not loop over the words.
+    The rows of consecutive items are a view of the matrix, and a large group is processed in chunks of at most
+    :math:`2^{20}` words, which bounds the temporary memory. With ``mine(memorySaver=True)``, the default, only the
+    vectors of the items are stored, and the vector of a head is the AND of the vector of its prefix ``P``, computed
+    once for all the heads that share it, with the vector of its last item. With ``memorySaver=False``, the vector
+    of every frequent pattern of the previous level is kept instead, at the cost of one vector per frequent
+    pattern. The items of a pattern are listed in decreasing order of support.
+
+    *Invariant.* At the start of level :math:`k + 1`, ``level`` holds exactly the frequent *k*-itemsets in
+    lexicographic order, and the vector of a pattern is the AND of the vectors of its items, whose number of set
+    bits is the support of the pattern.
 
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
@@ -90,7 +142,7 @@ class Aprioribitset(CandidatePatternsMixin, _ab._frequentPatterns):
     ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
     >>> from PAMI.frequentPattern.basic.Aprioribitset import Aprioribitset
     >>> miner = Aprioribitset(db, minSup=3)
-    >>> miner.mine()
+    >>> miner.mine()  # doctest: +NORMALIZE_WHITESPACE
     Frequent patterns were generated successfully using Apriori algorithm
     >>> for pattern, support in sorted(miner.getPatterns().items()):
     ...     print(pattern, support)
@@ -115,87 +167,11 @@ class Aprioribitset(CandidatePatternsMixin, _ab._frequentPatterns):
        $ python -m PAMI.frequentPattern.basic.Aprioribitset inputFile outputFile minSup [sep]
     """
 
-    _startTime = float()
-    _endTime = float()
-    _finalPatterns = {}
-    _iFile = " "
-    _oFile = " "
-    _sep = " "
-    _minSup = str()
-    _memoryUSS = float()
-    _memoryRSS = float()
-    _Database = []
-    _mapSupport = {}
-    _lno = 0
+    _name = 'Apriori'
+    _message = 'Frequent patterns were generated successfully using {name} algorithm '
+    _memorySaver = True
 
-    def _convert(self, value):
-        """
-        To convert the user specified minSup value
-
-        :param value: user specified minSup value
-        :type value: int
-        :return: converted type
-        :rtype: int or float or string
-        """
-        if type(value) is int:
-            value = int(value)
-        if type(value) is float:
-            value = (len(self._Database) * value)
-        if type(value) is str:
-            if '.' in value:
-                value = float(value)
-                value = (len(self._Database) * value)
-            else:
-                value = int(value)
-        return value
-
-    def _creatingItemSets(self) -> None:
-        """
-        Storing the complete transactions of the database/input file in a database variable.
-
-        The input can be a dataframe, a URL or a file. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx)
-        is detected from its extension. A file with any other extension is read as a text file.
-        """
-        self._mapSupport = {}
-        self._Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
-        self._minSup = self._convert(self._minSupInput)
-
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-
-    def startMine(self):
-        """Mine the complete set of frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
-    def _bitPacker(self, data, maxIndex):
-        """
-        It takes the data and maxIndex as input and generates integer as output value.
-
-        :param data: it takes data as input.
-        :type data: int or float
-        :param maxIndex: It converts the data into bits By taking the maxIndex value as condition.
-        :type maxIndex: int
-        """
-        packed = bytearray(b'0') * (maxIndex + 1)
-        for i in data:
-            packed[i] = 49  # the character '1'
-        return int(packed, 2)
-
-    @staticmethod
-    def _popcount(x):
-        """
-        Count set bits in a Python big int
-        """
-        try:
-            return x.bit_count()
-        except AttributeError:
-            return bin(x).count('1')
-
-    def mine(self, memorySaver = True) -> None:
+    def mine(self, memorySaver: bool = True) -> None:
         """Mine the complete set of frequent patterns from the input database.
 
         The results replace those of any earlier call and are read with :meth:`getPatterns`,
@@ -204,197 +180,62 @@ class Aprioribitset(CandidatePatternsMixin, _ab._frequentPatterns):
         Parameters
         ----------
         memorySaver : bool, default=True
-            If True, the candidates of each level are joined within groups that share a prefix and only the item and prefix tid-sets are kept, which reduces memory at the cost of recomputing intersections. If False, the tid-set of every pattern of the previous level is kept.
+            If True, only the bit vectors of the items are stored, and the vector of the common part of a group of
+            candidates is recomputed from them. If False, the vector of every frequent pattern of the previous
+            level is kept, which saves these ANDs at the cost of memory. Both settings give the same results.
 
         Raises
         ------
+        ValueError
+            If no input database was given.
         TimeoutError
             If mining runs longer than ``timeout`` seconds.
         MemoryError
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
-        self._resetCandidatePatterns()
-        self._startTime = _ab._time.time()
+        self._memorySaver = memorySaver
+        super().mine()
 
-        self._finalPatterns = {}
-        self._Database = []
 
-        self._creatingItemSets()
-
-        tids = {}
-        for index, line in enumerate(self._Database):
-            for item in line:
-                if item in tids:
-                    tids[item].append(index)
+    def _search(self, database: EncodedDatabase, minSup: float) -> List[Tuple[Pattern, int]]:
+        found: List[Tuple[Pattern, int]] = [((i,), s) for i, s in enumerate(database.supports)]
+        level: List[Pattern] = [(i,) for i in range(len(database.supports))]
+        if len(level) < 2:
+            return found
+        items = _bitsets(database)
+        chunk = max(1, _CHUNK_WORDS // items.shape[1])          # rows ANDed in one operation
+        memorySaver = self._memorySaver
+        vectors: Dict[Pattern, _np.ndarray] = {} if memorySaver else {(i,): items[i] for i in range(len(level))}
+        record = self._candidate
+        while len(level) > 1:
+            nextLevel: List[Pattern] = []
+            nextVectors: Dict[Pattern, _np.ndarray] = {}
+            prefix, prefixVector = None, None
+            for head, extensions in _extensions(level, set(level)):
+                if memorySaver:
+                    if head[:-1] != prefix:             # the heads of a prefix group are consecutive
+                        prefix = head[:-1]
+                        prefixVector = _np.bitwise_and.reduce(items[list(prefix)], axis=0) if prefix else None
+                    headVector = items[head[-1]] if prefixVector is None else prefixVector & items[head[-1]]
                 else:
-                    tids[item] = [index]
-        index = len(self._Database)
-        items = {(item,): tidList for item, tidList in tids.items()}
-        del tids
-
-        # sort by length in descending order
-        items = dict(sorted(items.items(), key=lambda x: len(x[1]), reverse=True))
-        self._recordCandidates(items)
-        cands = []
-        for key in items:
-            if len(items[key]) >= self._minSup:
-                self._finalPatterns[key] = len(items[key])
-                cands.append(key)
-                items[key] = self._bitPacker(items[key], index)
-            else:
-                break
-
-        if memorySaver:
-            while cands:
-                newCands = []
-                for i in range(len(cands)):
-                    for j in range(i + 1, len(cands)):
-                        if cands[i][:-1] == cands[j][:-1]:
-                            newCand = tuple(cands[i] + tuple([cands[j][-1]]))
-                            self._recordCandidate(newCand)
-                            intersection = items[tuple([newCand[0]])]
-                            for k in range(1, len(newCand)):
-                                intersection &= items[tuple([newCand[k]])]
-                            count = self._popcount(intersection)
-                            if count >= self._minSup:
-                                newCands.append(newCand)
-                                self._finalPatterns[newCand] = count
-                        else:
-                            break
-
-                cands = newCands
-        else:
-            while cands:
-                newCands = []
-                for i in range(len(cands)):
-                    for j in range(i + 1, len(cands)):
-                        if cands[i][:-1] == cands[j][:-1]:
-                            newCand = tuple(cands[i] + tuple([cands[j][-1]]))
-                            self._recordCandidate(newCand)
-                            intersection = items[cands[i]] & items[cands[j]]
-                            count = self._popcount(intersection)
-                            if count >= self._minSup:
-                                newCands.append(newCand)
-                                self._finalPatterns[newCand] = count
-                                items[newCand] = intersection
-                        else:
-                            break
-
-                cands = newCands
-
-        self._endTime = _ab._time.time()
-        process = _ab._psutil.Process(_ab._os.getpid())
-        self._memoryUSS = float()
-        self._memoryRSS = float()
-        self._memoryUSS = process.memory_full_info().uss
-        self._memoryRSS = process.memory_info().rss
-        print("Frequent patterns were generated successfully using Apriori algorithm ")
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self) -> _ab._pd.DataFrame:
-        """Return the frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by ``sep``) and ``Support``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-        """
-
-        # time = _ab._time.time()
-        # dataFrame = {}
-        # data = []
-        # for a, b in self._finalPatterns.items():
-        #     # data.append([a.replace('\t', ' '), b])
-        #     data.append([" ".join(a), b])
-        #     dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        # print("Time taken to convert the frequent patterns into DataFrame is: ", _ab._time.time() - time)
-
-        dataFrame = _ab._pd.DataFrame(list([[self._sep.join(x), y] for x,y in self._finalPatterns.items()]), columns=['Patterns', 'Support'])
-        # dataFrame = _ab._pd.DataFrame(list(self._finalPatterns.items()), columns=['Patterns', 'Support'])
-
-        return dataFrame
-
-    def save(self, outFile: str, seperator = "\t", fileFormat = "csv") -> None:
-        r"""Write the frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        seperator : str, default='\t'
-            Separator of the items of a pattern in a csv, tsv or txt file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        _dbIO.savePatterns(self._finalPatterns, outFile, fileFormat, seperator)
-
-    def getPatterns(self):
-        """Return the frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (tuple of str, the items of the pattern) to the support of the pattern (int).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
+                    headVector = vectors[head]
+                for start in range(0, len(extensions), chunk):
+                    part = extensions[start:start + chunk]
+                    first, last = part[0], part[-1]
+                    # consecutive items are a view of the matrix, which avoids copying their rows
+                    rows = items[first:last + 1] if last - first + 1 == len(part) else items[part]
+                    joined = rows & headVector
+                    for j, (b, s) in enumerate(zip(part, _supports(joined))):
+                        candidate = head + (b,)
+                        record(candidate)
+                        if s >= minSup:
+                            nextLevel.append(candidate)
+                            found.append((candidate, s))
+                            if not memorySaver:
+                                nextVectors[candidate] = joined[j].copy()
+            level, vectors = nextLevel, nextVectors
+        return found
 
 
 if __name__ == "__main__":
-    _ap = str()
-    if len(_ab._sys.argv) == 4 or len(_ab._sys.argv) == 5:
-        if len(_ab._sys.argv) == 5:
-            _ap = Aprioribitset(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4])
-        if len(_ab._sys.argv) == 4:
-            _ap = Aprioribitset(_ab._sys.argv[1], _ab._sys.argv[3])
-        _ap.mine()
-        print("Total number of Frequent Patterns:", len(_ap.getPatterns()))
-        _ap.save(_ab._sys.argv[2])
-        print("Total Memory in USS:", _ap.getMemoryUSS())
-        print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", _ap.getRuntime())
-    else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
-        print("Usage: python -m PAMI.frequentPattern.basic.Aprioribitset inputFile outputFile minSup [sep]")
-        _ab._sys.exit(1)
-
+    runFromCommandLine(Aprioribitset, 'PAMI.frequentPattern.basic.Aprioribitset')

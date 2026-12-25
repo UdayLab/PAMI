@@ -20,16 +20,26 @@ Copyright (C)  2026 Rage Uday Kiran
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
-from PAMI.frequentPattern.maximal import abstract as _ab
-from deprecated import deprecated
 
+from operator import itemgetter as _itemgetter
+from typing import Callable, List, Tuple
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-from PAMI import _databaseIO as _dbIO
 from PAMI.frequentPattern import _tidsets
+from PAMI.frequentPattern._miner import FrequentPatternMiner, Pattern, TextSaveMixin, runFromCommandLine
+from PAMI.frequentPattern.closed.CHARM import _VerticalDatabase
+
+_bySupport = _itemgetter(1)
 
 
-class GenMax(CandidatePatternsMixin, _ab._frequentPatterns):
+def _subsumed(mask: int, maximal: List[int]) -> bool:
+    """True if the pattern of bitmask ``mask`` is a subset of one of the patterns of bitmasks ``maximal``."""
+    for other in maximal:
+        if other & mask == mask:
+            return True
+    return False
+
+
+class GenMax(TextSaveMixin, FrequentPatternMiner):
     r"""Maximal frequent pattern mining with the GenMax algorithm.
 
     GenMax [1]_ discovers the complete set of maximal frequent patterns in a transactional database, the frequent
@@ -50,6 +60,8 @@ class GenMax(CandidatePatternsMixin, _ab._frequentPatterns):
     sep : str, default='\t'
         Separator of the items in a line of a text file. The items of a pattern in :meth:`getPatterns` are always
         separated by a tab, and by a space in :meth:`getPatternsAsDataFrame`.
+    verbose : bool, default=True
+        Print a message when mining ends; False mines silently.
     timeout : float or None, default=2700
         Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
@@ -74,10 +86,33 @@ class GenMax(CandidatePatternsMixin, _ab._frequentPatterns):
 
     The frequent items are sorted by increasing support. On a dense database, where the average support of the
     frequent items is at least half the number of transactions, the search runs over diffsets (the transactions that
-    contain the prefix but not the extension), and over tid-sets otherwise; large tid-sets are stored as bitsets. For a
-    pattern :math:`P` with frequent extensions :math:`E`, the branch is skipped if :math:`P \cup E` is a subset of a
-    known maximal pattern, and :math:`P` is added to the set of maximal patterns if :math:`E` is empty and no known
-    maximal pattern contains it; the known maximal patterns that it contains are then removed.
+    contain the prefix but not the extension), and over tid-sets otherwise; large tid-sets are stored as bitsets.
+    For a pattern :math:`P` with candidate items :math:`C = \{x_1, \ldots, x_k\}`, the search visits
+    :math:`P \cup \{x_i\}` for :math:`i = 1, \ldots, k`, and
+
+    * stops as soon as :math:`P \cup \{x_i, \ldots, x_k\}` is a subset of a known maximal pattern, since every
+      pattern of the remaining branches is then a subset of it;
+    * computes the frequent extensions :math:`E` of :math:`P \cup \{x_i\}` among :math:`x_{i+1}, \ldots, x_k`, each
+      pair tested being recorded as a candidate, and skips the branch if :math:`P \cup \{x_i\} \cup E` is a subset
+      of a known maximal pattern;
+    * otherwise adds :math:`P \cup \{x_i\}` to the maximal patterns if :math:`E` is empty, and searches it with the
+      candidate items :math:`E`, sorted by increasing support, if not.
+
+    *Progressive focusing.* The subset tests of a pattern :math:`P` need only the known maximal patterns that
+    contain :math:`P`, the local maximal patterns of :math:`P`. Each recursive call receives the local maximal
+    patterns of its parent that contain its new item, and returns the maximal patterns it found, which the parent
+    adds to its own; the tests therefore scan a small list instead of every maximal pattern found so far.
+
+    *Implementation.* Items are encoded as integers in decreasing order of support, and the database is encoded
+    in one scan straight into the tid-lists of the frequent items (as for
+    :class:`~PAMI.frequentPattern.closed.CHARM.CHARM`), without building encoded transactions. The patterns of the subset tests are integer
+    bitmasks of their items, so that a test is one ``&`` and one comparison. The items of a reported pattern are
+    in decreasing order of support.
+
+    *Invariant.* When :math:`P \cup \{x_i\}` is visited, every maximal pattern that contains it together with an
+    item visited before it, at this or an earlier level of the search, is in the local maximal patterns of
+    :math:`P`. Hence a pattern without frequent extensions that is not a subset of a local maximal pattern is
+    maximal, and no maximal pattern found later is a superset of one found earlier.
 
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
@@ -121,279 +156,112 @@ class GenMax(CandidatePatternsMixin, _ab._frequentPatterns):
        $ python -m PAMI.frequentPattern.maximal.GenMax inputFile outputFile minSup [sep]
     """
 
-    _startTime = float()
-    _endTime = float()
-    _minSup = str()
-    _finalPatterns = {}
-    _iFile = " "
-    _oFile = " "
-    _sep = " "
-    _memoryUSS = float()
-    _memoryRSS = float()
-    _Database = []
-    _size = len
+    _name = 'GenMax'
+    _message = 'Maximal Frequent patterns were generated successfully using GenMax algorithm'
+    _keyStyle = 'tab'
+    _frameSep = ' '
+    _resultsTitle = 'Total number of Maximal Frequent Patterns'
 
-    def __init__(self, iFile, minSup, sep="\t"):
-        super().__init__(iFile, minSup, sep)
+    def _encode(self, transactions: List[List[str]], threshold) -> _VerticalDatabase:
+        database = _VerticalDatabase(transactions, threshold)
+        return database
 
-    def _creatingItemSets(self):
-        """
-        Storing the complete transactions of the database/input file in a database variable.
-
-        The input can be a dataframe, a URL or a file. The format of a file (csv, tsv, txt, parquet, feather, json,
-        jsonl or xlsx) is detected from its extension. A file with any other extension is read as a text file.
-        """
-        self._Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
-
-    def _convert(self, value):
-        """
-        To convert the type of user specified minSup value
-        :param value: user specified minSup value
-        :type value: int or float or str
-        :return: converted type minSup value
-        """
-        if type(value) is int:
-            value = int(value)
-        if type(value) is float:
-            value = (len(self._Database) * value)
-        if type(value) is str:
-            if '.' in value:
-                value = float(value)
-                value = (len(self._Database) * value)
-            else:
-                value = int(value)
-        return value
-
-    def _addToMFI(self, itemset, support, mfi):
-        """
-        Insert ``itemset`` into the maximal-frequent-itemset antichain ``mfi``, keeping only
-        maximal members: skip if already subsumed, else drop any member it subsumes.
-
-        :param itemset: candidate maximal itemset
-        :type itemset: frozenset
-        :param support: support of the itemset
-        :type support: int
-        :param mfi: current maximal itemsets (frozenset -> support)
-        :type mfi: dict
-        """
-        for m in mfi:
-            if itemset <= m:
-                return
-        for m in [m for m in mfi if m <= itemset]:
-            del mfi[m]
-        mfi[itemset] = support
-
-    def _backtrackDiffset(self, prefix, combineSet, mfi):
-        """
-        Backtracking DFS over the **diffset** lattice (dECLAT) -- used on dense data.
-
-        Each candidate carries its diffset relative to ``prefix``; a child's diffset is
-        the set difference of two sibling diffsets, and support drops by the child
-        diffset's size. Diffsets stay small on dense data, where tid-set intersection is
-        most costly.
-
-        :param combineSet: candidate extensions as (item, support, diffSet) triples
-        """
-        for i in range(len(combineSet)):
-            itemI, supI, diffI = combineSet[i]
-            mI = prefix + [itemI]
-
-            newCombine = []
-            for j in range(i + 1, len(combineSet)):
-                itemJ, supJ, diffJ = combineSet[j]
-                diffIJ = diffJ - diffI               # dECLAT diffset recurrence
-                self._recordCandidate(frozenset(mI + [itemJ]))
-                supIJ = supI - len(diffIJ)
-                if supIJ >= self._minSup:
-                    newCombine.append((itemJ, supIJ, diffIJ))
-
-            if not newCombine:
-                self._addToMFI(frozenset(mI), supI, mfi)
-            else:
-                hut = frozenset(mI).union(c[0] for c in newCombine)
-                if any(hut <= m for m in mfi):
-                    continue
-                self._backtrackDiffset(mI, newCombine, mfi)
-
-    def _backtrackTidset(self, prefix, combineSet, mfi):
-        """
-        Backtracking DFS over the **tid-set** lattice (ECLAT) -- used on sparse data,
-        where tid-sets are smaller than diffsets, and whenever the tid-sets are bitsets.
-
-        :param combineSet: candidate extensions as (item, tidSet) pairs. A tidSet is either a set
-                           of transaction indices or a bitset (see PAMI.frequentPattern._tidsets);
-                           ``self._size`` gives the number of transactions in it.
-        """
-        size = self._size
-        minSup = self._minSup
-        record = self._recordCandidate
-        for i in range(len(combineSet)):
-            itemI, tidI = combineSet[i]
-            mI = prefix + [itemI]
-
-            newCombine = []
-            for j in range(i + 1, len(combineSet)):
-                itemJ, tidJ = combineSet[j]
-                record(frozenset(mI + [itemJ]))
-                inter = tidI & tidJ
-                if size(inter) >= minSup:
-                    newCombine.append((itemJ, inter))
-
-            if not newCombine:
-                self._addToMFI(frozenset(mI), size(tidI), mfi)
-            else:
-                hut = frozenset(mI).union(c[0] for c in newCombine)
-                if any(hut <= m for m in mfi):
-                    continue
-                self._backtrackTidset(mI, newCombine, mfi)
-
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self):
-        """Mine the complete set of maximal frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
-    def mine(self):
-        """Mine the complete set of maximal frequent patterns from the input database.
-
-        The results replace those of any earlier call and are read with :meth:`getPatterns`,
-        :meth:`getPatternsAsDataFrame` or :meth:`save`.
-
-
-        Raises
-        ------
-        TimeoutError
-            If mining runs longer than ``timeout`` seconds.
-        MemoryError
-            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
-        """
-        self._resetCandidatePatterns()
-        self._startTime = _ab._time.time()
-        if self._iFile is None:
-            raise Exception("Please enter the file path or file name:")
-        if self._minSup is None:
-            raise Exception("Please enter the Minimum Support")
-        self._creatingItemSets()
-        self._minSup = self._convert(self._minSupInput)
-        self._finalPatterns = {}
-
-        # Build the vertical representation: the transactions of every item.
-        n = len(self._Database)
-        tidLists = _tidsets.tidLists(self._Database)
-        self._recordCandidates((item,) for item in tidLists)
-        frequent = {item: tids for item, tids in tidLists.items() if len(tids) >= self._minSup}
-        del tidLists
-
-        mfi = {}
-        supports = [len(tids) for tids in frequent.values()]
-        dense = bool(frequent) and (sum(supports) / len(frequent)) >= n / 2
-        # The sets that the search would intersect are the diffsets on dense data and the tid-sets otherwise.
-        # When they are large, bitsets are faster; the tid-set search then serves the dense data as well,
-        # because the cost of a bitset intersection does not depend on the supports.
-        bitsets = _tidsets.preferBitsets([n - support for support in supports] if dense else supports, n)
-        if dense and not bitsets:
-            allTids = set(range(n))
-            combineSet = [(item, len(tids), allTids.difference(tids)) for item, tids in frequent.items()]
-            combineSet.sort(key=lambda x: x[1])          # increasing support (GenMax ordering)
-            self._backtrackDiffset([], combineSet, mfi)
+    def _search(self, database: _VerticalDatabase, minSup: float) -> List[Tuple[Pattern, int]]:
+        supports, lists = database.supports, database.tidLists
+        n = database.numberOfTransactions
+        dense = bool(supports) and sum(supports) / len(supports) >= n / 2
+        # The sets that the search intersects are the diffsets on dense data and the tid-sets otherwise. When they
+        # are large, bitsets are faster; the tid-set search then serves dense data as well, because the cost of a
+        # bitset intersection does not depend on the supports.
+        bitsets = _tidsets.preferBitsets([n - s for s in supports] if dense else supports, n)
+        diffsets = dense and not bitsets
+        order = range(len(supports) - 1, -1, -1)             # increasing support is decreasing code
+        if diffsets:
+            everything = set(range(n))
+            nodes = [(x, supports[x], everything.difference(lists[x])) for x in order]
+            size = len
         else:
-            frequent, self._size = _tidsets.vertical(frequent, n, bitsets)
-            combineSet = sorted(frequent.items(), key=lambda x: self._size(x[1]))
-            del frequent
-            self._backtrackTidset([], combineSet, mfi)
+            vertical, size = _tidsets.vertical(dict(enumerate(lists)), n, bitsets)
+            nodes = [(x, supports[x], vertical[x]) for x in order]
+            del vertical
+        database.tidLists = lists = []
+        found: List[Tuple[Pattern, int]] = []
+        self._backtrack((), 0, nodes, [], minSup, size, diffsets, found)
+        return found
 
-        for itemset, support in mfi.items():
-            key = "\t".join(sorted(itemset))
-            self._finalPatterns[key] = support
-
-        self._endTime = _ab._time.time()
-        process = _ab._psutil.Process(_ab._os.getpid())
-        self._memoryUSS = float()
-        self._memoryRSS = float()
-        self._memoryUSS = process.memory_full_info().uss
-        self._memoryRSS = process.memory_info().rss
-        print("Maximal Frequent patterns were generated successfully using GenMax algorithm")
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the maximal frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern separated by spaces) and ``Support``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-        """
-        dataframe = _ab._pd.DataFrame(
-            list([[x.replace('\t', ' '), y] for x, y in self._finalPatterns.items()]),
-            columns=['Patterns', 'Support'])
-        return dataframe
-
-    def save(self, outFile, fileFormat="csv"):
-        """Write the maximal frequent patterns to a file.
+    def _backtrack(self, prefix: Pattern, prefixMask: int, nodes: list, local: List[int], minSup: float,
+                   size: Callable, diffsets: bool, found: list) -> List[int]:
+        """Find the maximal patterns that extend ``prefix`` with the items of ``nodes``.
 
         Parameters
         ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = x.strip() + ":" + str(y)
-            writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the maximal frequent patterns found by the last call of :meth:`mine`.
+        prefix : tuple of int
+            The items of the pattern :math:`P`.
+        prefixMask : int
+            The bitmask of ``prefix``.
+        nodes : list of (int, int, set or int)
+            The candidate items :math:`C` as (item, support of ``prefix`` and the item, its tid-set or its
+            diffset with respect to ``prefix``), in increasing order of support.
+        local : list of int
+            Bitmasks of the known maximal patterns that contain ``prefix``; the patterns found are appended.
+        minSup : int or float
+            Minimum support, as a number of transactions.
+        size : callable
+            Gives the number of transactions of a tid-set.
+        diffsets : bool
+            True if ``nodes`` holds diffsets, False if it holds tid-sets.
+        found : list
+            Receives the maximal patterns, as (encoded items, support).
 
         Returns
         -------
-        dict
-            Maps each pattern (str, the items of the pattern in lexicographic order, separated by tabs) to the support of the pattern (int).
+        list of int
+            The bitmasks of the maximal patterns found by this call.
         """
-        return self._finalPatterns
+        candidate = self._candidate
+        count = len(nodes)
+        reach = [0] * (count + 1)                  # reach[i]: the bitmask of the candidate items from i on
+        for k in range(count - 1, -1, -1):
+            reach[k] = reach[k + 1] | (1 << nodes[k][0])
+        new: List[int] = []
+        for i in range(count):
+            if _subsumed(prefixMask | reach[i], local):
+                break
+            x, supportX, setX = nodes[i]
+            pattern = prefix + (x,)
+            mask = prefixMask | (1 << x)
+            union = mask
+            children = []
+            for j in range(i + 1, count):
+                y, _, setY = nodes[j]
+                candidate(pattern + (y,))
+                if diffsets:
+                    setXY = setY - setX                 # d(PXY) = d(PY) - d(PX)
+                    supportXY = supportX - len(setXY)
+                else:
+                    setXY = setX & setY
+                    supportXY = size(setXY)
+                if supportXY >= minSup:
+                    children.append((y, supportXY, setXY))
+                    union |= 1 << y
+            if _subsumed(union, local):
+                continue
+            if not children:
+                found.append((tuple(sorted(pattern)), supportX))
+                local.append(mask)
+                new.append(mask)
+                continue
+            children.sort(key=_bySupport)
+            bit = 1 << x
+            sub = self._backtrack(pattern, mask, children, [m for m in local if m & bit], minSup, size, diffsets,
+                                  found)
+            local.extend(sub)
+            new.extend(sub)
+        return new
 
-    def printResults(self):
-        """Print the number of maximal frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
+    def printResults(self) -> None:
+        """Print the number of maximal frequent patterns, the runtime and the memory (RSS and USS) of the last
+        mining run."""
         print('Total number of Maximal Frequent Patterns: ' + str(len(self.getPatterns())))
         print('Runtime: ' + str(self.getRuntime()))
         print('Memory (RSS): ' + str(self.getMemoryRSS()))
@@ -401,19 +269,4 @@ class GenMax(CandidatePatternsMixin, _ab._frequentPatterns):
 
 
 if __name__ == "__main__":
-    _ap = str()
-    if len(_ab._sys.argv) == 4 or len(_ab._sys.argv) == 5:
-        if len(_ab._sys.argv) == 5:
-            _ap = GenMax(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4])
-        if len(_ab._sys.argv) == 4:
-            _ap = GenMax(_ab._sys.argv[1], _ab._sys.argv[3])
-        _ap.mine()
-        _ap.save(_ab._sys.argv[2])
-        print("Total number of Maximal Frequent Patterns:", len(_ap.getPatterns()))
-        print("Total Memory in USS:", _ap.getMemoryUSS())
-        print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", _ap.getRuntime())
-    else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
-        print("Usage: python -m PAMI.frequentPattern.maximal.GenMax inputFile outputFile minSup [sep]")
-        _ab._sys.exit(1)
+    runFromCommandLine(GenMax, 'PAMI.frequentPattern.maximal.GenMax')

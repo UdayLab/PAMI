@@ -20,16 +20,59 @@ Copyright (C)  2021 Rage Uday Kiran
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
-from PAMI.frequentPattern.topk import abstract as _ab
-from deprecated import deprecated
+import inspect as _inspect
+from collections import Counter as _Counter, deque as _deque
+from itertools import chain as _chain
+from heapq import heappop as _heappop, heappush as _heappush
+from typing import Dict, List, Sequence, Tuple
 
-
-from PAMI._candidatePatterns import CandidatePatternsMixin
-from PAMI import _databaseIO as _dbIO
 from PAMI.frequentPattern import _tidsets
+from PAMI.frequentPattern._miner import EncodedDatabase, FrequentPatternMiner, Pattern, TextSaveMixin
 
 
-class FAE(CandidatePatternsMixin, _ab._frequentPatterns):
+class _ItemDatabase(EncodedDatabase):
+    """The encoded database of FAE: every item has a code, and the candidate items have a tid-list.
+
+    Unlike :class:`~PAMI.frequentPattern._miner.EncodedDatabase`, no item is removed from ``names`` and
+    ``supports``, and items of equal support keep the order of their first occurrence in the database, the order
+    in which FAE has always visited them. Since FAE searches the vertical layout of the database, the transactions
+    are not stored (``transactions`` is empty); instead ``tidLists`` holds the transactions of each candidate item.
+
+    Attributes
+    ----------
+    top : int
+        Number of candidate items, the items of code below ``top``: the ``k`` most frequent items, or all the items
+        if there are fewer. No other item can occur in a top-k pattern.
+    tidLists : list of list of int
+        ``tidLists[i]`` lists, in increasing order, the indices of the transactions that contain candidate item ``i``.
+    """
+
+    __slots__ = ('top', 'tidLists')
+
+    def __init__(self, database: Sequence[Sequence[str]], k) -> None:      # noqa: D107 (no super().__init__)
+        # one pass in C; a Counter keeps the order of first occurrence
+        counts: Dict[str, int] = _Counter(_chain.from_iterable(database))
+        # sorted() keeps the order of first occurrence among items of equal support
+        names = sorted(counts, key=counts.__getitem__, reverse=True)
+        top = 0
+        while top < len(names) and top < k:      # the items taken while fewer than k are held
+            top += 1
+        get = {item: i for i, item in enumerate(names[:top])}.get
+        self.names: List[str] = names
+        self.supports: List[int] = [counts[item] for item in names]
+        self.numberOfTransactions: int = len(database)
+        self.top = top
+        self.allItems: List[str] = list(counts)
+        tidLists: List[List[int]] = [[] for _ in range(top)]
+        for tid, transaction in enumerate(database):
+            for c in map(get, transaction):
+                if c is not None:
+                    tidLists[c].append(tid)
+        self.tidLists = tidLists
+        self.transactions: List[Tuple[int, ...]] = []
+
+
+class FAE(TextSaveMixin, FrequentPatternMiner):
     r"""Top-k frequent pattern mining with the FAE algorithm.
 
     FAE (Filtering And Extending) [1]_ discovers the *k* patterns with the highest support in a transactional
@@ -52,6 +95,8 @@ class FAE(CandidatePatternsMixin, _ab._frequentPatterns):
     sep : str, default='\t'
         Separator of the items in a line of a text file. The items of a pattern in :meth:`getPatterns` are always
         separated by a tab, and by a space in :meth:`getPatternsAsDataFrame`.
+    verbose : bool, default=True
+        Print a message when mining ends; False mines silently.
     timeout : float or None, default=2700
         Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
@@ -78,7 +123,21 @@ class FAE(CandidatePatternsMixin, _ab._frequentPatterns):
     of the kept items are stored as sets or as bitsets, and each item is extended depth first with the later items whose
     intersection reaches the threshold. A new pattern replaces one of the patterns of the smallest support only if its
     support is strictly larger, so that among patterns of equal support the ones found first are kept, and the threshold
-    is updated after each replacement.
+    is updated after each replacement. Every item of the database and every extension tested is a candidate:
+    :meth:`getNumberOfCandidates` counts them and :meth:`getCandidatePatterns` returns them.
+
+    *Implementation.* Items are encoded as integers in decreasing order of support (items of equal support in the
+    order of their first occurrence), and the tid-lists of only the *k* most frequent items are built, in one pass
+    over the database. The patterns held are grouped by support, each group a queue in the order in which its
+    patterns were found, and the distinct supports are kept in a heap; a replacement therefore removes the oldest
+    pattern of the smallest support and finds the new threshold in logarithmic time, instead of sorting all the held
+    patterns after each pattern found. The support of a pattern is computed once, when its tid-set is formed. The
+    items of a pattern are listed in decreasing order of support.
+
+    *Invariant.* Once *k* patterns are held, exactly *k* patterns are held, the threshold is the smallest of their
+    supports, and no pattern that is not held and has been found has a larger support than the threshold. Since the
+    support of an extension never exceeds that of its prefix, an extension whose support is below the threshold
+    cannot enter the result and is not searched.
 
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
@@ -103,7 +162,7 @@ class FAE(CandidatePatternsMixin, _ab._frequentPatterns):
     >>> from PAMI.frequentPattern.topk.FAE import FAE
     >>> miner = FAE(db, k=3)
     >>> miner.mine()
-    TopK frequent patterns were successfully generated using FAE algorithm.
+     TopK frequent patterns were successfully generated using FAE algorithm.
     >>> sorted(miner.getPatterns().items())
     [('bread', 5), ('bread\tmilk', 4), ('milk', 4)]
 
@@ -124,304 +183,146 @@ class FAE(CandidatePatternsMixin, _ab._frequentPatterns):
        $ python -m PAMI.frequentPattern.topk.FAE inputFile outputFile k [sep]
     """
 
-    _startTime = float()
-    _endTime = float()
-    _k = int()
-    _finalPatterns = {}
-    _iFile = " "
-    _oFile = " "
-    _sep = " "
-    _memoryUSS = float()
-    _memoryRSS = float()
-    _Database = []
-    _tidList = {}
-    _minimum = int()
-    _size = len
+    _name = 'FAE'
+    _message = ' TopK frequent patterns were successfully generated using FAE algorithm.'
+    _keyStyle = 'tab'
+    _frameSep = ' '
+    _resultsTitle = 'Top K Frequent  Patterns'
 
-    def _creatingItemSets(self):
-        """
-        Storing the complete transactions of the database/input file in a database variable.
+    def __init__(self, iFile, k, sep: str = '\t', *, verbose: bool = True, **limits) -> None:
+        # limits: timeout, memoryLimitMB and keepCandidates, handled by the base class
+        super().__init__(iFile, k, sep, verbose=verbose, **limits)
+        self._k = k
+        self._kInput = k
 
-        The input can be a dataframe, a URL or a file. The format of a file (csv, tsv, txt, parquet, feather, json,
-        jsonl or xlsx) is detected from its extension. A file with any other extension is read as a text file.
-        """
-        self._Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
+    def _convertThreshold(self, value, numberOfTransactions: int):
+        """Convert the user-specified k: a float, or a str with a decimal point, is a proportion of the transactions.
 
-    def _frequentOneItem(self):
+        Only a value of type exactly int, float or str is converted, as FAE has always done.
         """
-        Generating one frequent patterns
-        """
-        numberOfTransactions = len(self._Database)
-        tidLists = _tidsets.tidLists(self._Database)
-        self._finalPatterns = {}
-        self._recordCandidates((key,) for key in tidLists)
-        # the k most frequent items, in decreasing order of support
-        for i in sorted(tidLists, key=lambda item: len(tidLists[item]), reverse=True):
-            if len(self._finalPatterns) >= self._k:
-                break
-            self._finalPatterns[i] = len(tidLists[i])
-        plist = list(self._finalPatterns)
-        if len(self._finalPatterns) >= self._k and self._finalPatterns:
-            self._minimum = min(self._finalPatterns.values())
-        else:
-            # fewer than k items: every pattern that occurs in the database is accepted until k patterns are held
-            self._minimum = 1
-        # the tidsets of these items, stored as sets or as bitsets (see PAMI.frequentPattern._tidsets),
-        # whichever is expected to be faster for this database
-        bitsets = _tidsets.preferBitsets(self._finalPatterns.values(), numberOfTransactions)
-        self._tidList, self._size = _tidsets.vertical({i: tidLists[i] for i in plist}, numberOfTransactions, bitsets)
-        return plist
-
-    def _save(self, prefix, suffix, tidSetI):
-        """
-        Saves the pattern if it belongs to the k most frequent patterns found so far.
-
-        :param prefix: the prefix of a pattern
-        :type prefix: list
-        :param suffix: the suffix of a patterns
-        :type suffix: list
-        :param tidSetI: the tidset of the pattern
-        :type tidSetI: set or int
-        """
-
-        val = self._size(tidSetI)
-        if len(self._finalPatterns) >= self._k:
-            if val <= self._minimum:
-                return
-            # the pattern replaces the first of the patterns that have the smallest support
-            for x, y in self._finalPatterns.items():
-                if y == self._minimum:
-                    del self._finalPatterns[x]
-                    break
-        if prefix is None:
-            prefix = suffix
-        else:
-            prefix = prefix + suffix
-        self._finalPatterns["\t".join(prefix)] = val
-        self._finalPatterns = {k: v for k, v in sorted(self._finalPatterns.items(), key=lambda item: item[1], reverse=True)}
-        if len(self._finalPatterns) >= self._k:
-            self._minimum = min(self._finalPatterns.values())
-
-    def _Generation(self, prefix, itemSets, tidSets):
-        """
-        Equivalence class is followed  and checks for the patterns generated for periodic-frequent patterns.
-
-        :param prefix:  main equivalence prefix
-        :type prefix: periodic-frequent item or pattern
-        :param itemSets: patterns which are items combined with prefix and satisfying the periodicity and frequent with their timestamps
-        :type itemSets: list
-        :param tidSets: timestamps of the items in the argument itemSets
-        :type tidSets: list
-        """
-        if len(itemSets) == 1:
-            i = itemSets[0]
-            tidI = tidSets[0]
-            self._save(prefix, [i], tidI)
-            return
-        size = self._size
-        for i in range(len(itemSets)):
-            itemI = itemSets[i]
-            if itemI is None:
-                continue
-            tidSetI = tidSets[i]
-            classItemSets = []
-            classTidSets = []
-            itemSetX = [itemI]
-            for j in range(i + 1, len(itemSets)):
-                itemJ = itemSets[j]
-                tidSetJ = tidSets[j]
-                self._recordCandidate(tuple(prefix + [itemI, itemJ]))
-                y = tidSetI & tidSetJ
-                if size(y) >= self._minimum:
-                    classItemSets.append(itemJ)
-                    classTidSets.append(y)
-            newPrefix = list(set(itemSetX)) + prefix
-            self._Generation(newPrefix, classItemSets, classTidSets)
-            self._save(prefix, list(set(itemSetX)), tidSetI)
-
-    def _convert(self, value):
-        """
-        to convert the type of user specified minSup value
-
-        :param value: user specified minSup value
-        :type value: int or float or str
-        :return: converted type
-        """
-        if type(value) is int:
-            value = int(value)
         if type(value) is float:
-            value = (len(self._Database) * value)
-        if type(value) is str:
-            if '.' in value:
-                value = float(value)
-                value = ((len(self._Database)) * value)
-            else:
-                value = int(value)
+            value = numberOfTransactions * value
+        elif type(value) is str:
+            value = numberOfTransactions * float(value) if '.' in value else int(value)
+        self._k = value
         return value
 
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self):
-        """Mine the complete set of top-k frequent patterns.
+    def _encode(self, transactions: List[List[str]], k) -> _ItemDatabase:
+        """Encode all the items; the transactions keep only the ``k`` most frequent ones."""
+        return _ItemDatabase(transactions, k)
 
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
+    def _search(self, database: _ItemDatabase, k) -> List[Tuple[Pattern, int]]:
+        candidate = self._candidate
+        top = database.top
+        supports = database.supports
+        groups: Dict[int, _deque] = {}               # support -> the patterns held, in the order they were found
+        heap: List[int] = []                         # the supports of the groups (and some stale ones)
+        for code in range(top):                      # the candidate items are the first patterns held
+            support = supports[code]
+            if support not in groups:
+                groups[support] = _deque()
+                _heappush(heap, support)
+            groups[support].append((code,))
+        held = top
+        # the threshold: the support of the k-th item, or 1 while fewer than k patterns are held
+        minimum = supports[top - 1] if top and held >= k else 1
 
-    def mine(self):
-        """Mine the complete set of top-k frequent patterns from the input database.
+        def save(pattern: Pattern, support: int) -> None:
+            nonlocal held, minimum
+            if held >= k:
+                if support <= minimum:
+                    return
+                group = groups[minimum]                  # the oldest pattern of the smallest support leaves
+                group.popleft()
+                held -= 1
+                if not group:
+                    del groups[minimum]
+            group = groups.get(support)
+            if group is None:
+                groups[support] = group = _deque()
+                _heappush(heap, support)
+            group.append(pattern)
+            held += 1
+            if held >= k:
+                while heap[0] not in groups:
+                    _heappop(heap)
+                minimum = heap[0]
 
-        The results replace those of any earlier call and are read with :meth:`getPatterns`,
-        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+        # the tid-sets of the candidate items, as sets or as bitsets (see PAMI.frequentPattern._tidsets)
+        numberOfTransactions = database.numberOfTransactions
+        bitsets = _tidsets.preferBitsets(supports[:top], numberOfTransactions)
+        tidSets, size = _tidsets.vertical(dict(enumerate(database.tidLists)), numberOfTransactions, bitsets)
+        database.tidLists = None
+
+        def generate(prefix: Pattern, items: List[int], tids: list, sups: List[int]) -> None:
+            """Search the extensions of ``prefix`` by each of ``items``, whose tid-sets and supports are given."""
+            count = len(items)
+            if count == 1:
+                save(prefix + (items[0],), sups[0])
+                return
+            for i in range(count):
+                item = items[i]
+                tidSet = tids[i]
+                pattern = prefix + (item,)
+                nextItems: List[int] = []
+                nextTids: list = []
+                nextSups: List[int] = []
+                for j in range(i + 1, count):
+                    other = items[j]
+                    candidate(pattern + (other,))
+                    joined = tidSet & tids[j]
+                    support = size(joined)
+                    if support >= minimum:
+                        nextItems.append(other)
+                        nextTids.append(joined)
+                        nextSups.append(support)
+                generate(pattern, nextItems, nextTids, nextSups)
+                save(pattern, sups[i])
+
+        for i in range(top):
+            tidSet = tidSets[i]
+            items: List[int] = []
+            tids: list = []
+            sups: List[int] = []
+            for j in range(i + 1, top):
+                candidate((i, j))
+                joined = tidSet & tidSets[j]
+                support = size(joined)
+                if support >= minimum:
+                    items.append(j)
+                    tids.append(joined)
+                    sups.append(support)
+            if items:
+                generate((i,), items, tids, sups)
+        # the patterns in decreasing support, those of equal support in the order they were found
+        return [(tuple(sorted(pattern)), support)
+                for support in sorted(groups, reverse=True) for pattern in groups[support]]
 
 
-        Raises
-        ------
-        TimeoutError
-            If mining runs longer than ``timeout`` seconds.
-        MemoryError
-            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
-        """
-        self._resetCandidatePatterns()
-        self._startTime = _ab._time.time()
-        if self._iFile is None:
-            raise Exception("Please enter the file path or file name:")
-        if self._k is None:
-            raise Exception("Please enter the Minimum Support")
-        self._creatingItemSets()
-        self._k = self._convert(self._kInput)
-        plist = self._frequentOneItem()
-        size = self._size
-        for i in range(len(plist)):
-            itemI = plist[i]
-            tidSetI = self._tidList[itemI]
-            itemSetX = [itemI]
-            itemSets = []
-            tidSets = []
-            for j in range(i + 1, len(plist)):
-                itemJ = plist[j]
-                tidSetJ = self._tidList[itemJ]
-                self._recordCandidate((itemI, itemJ))
-                y1 = tidSetI & tidSetJ
-                if size(y1) >= self._minimum:
-                    itemSets.append(itemJ)
-                    tidSets.append(y1)
-            self._Generation(itemSetX, itemSets, tidSets)
-        print(" TopK frequent patterns were successfully generated using FAE algorithm.")
-        self._endTime = _ab._time.time()
-        self._memoryUSS = float()
-        self._memoryRSS = float()
-        process = _ab._psutil.Process(_ab._os.getpid())
-        self._memoryUSS = process.memory_full_info().uss
-        self._memoryRSS = process.memory_info().rss
+def _showLimits(init):
+    """Show in the signature the keyword arguments that ``**limits`` passes on to the base class."""
+    signature = _inspect.signature(init)
+    parameters = [p for p in signature.parameters.values() if p.kind is not p.VAR_KEYWORD]
+    names = {p.name for p in parameters}
+    parameters += [p for p in _inspect.signature(FrequentPatternMiner.__init__).parameters.values()
+                   if p.kind is p.KEYWORD_ONLY and p.name not in names]
+    init.__signature__ = signature.replace(parameters=parameters)
 
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the top-k frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern separated by spaces) and ``Support``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-        """
-
-        # dataframe = {}
-        # data = []
-        # for a, b in self._finalPatterns.items():
-        #     data.append([a.replace('\t', ' '), b])
-        #     dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-
-        dataframe = _ab._pd.DataFrame(list([[x.replace('\t', ' '), y] for x,y in self._finalPatterns.items()]), columns=['Patterns', 'Support'])
-
-        return dataframe
-
-    def save(self, outFile, fileFormat="csv"):
-        """Write the top-k frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = x.strip() + ":" + str(y)
-            writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the top-k frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern separated by tabs) to the support of the pattern (int).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of top-k frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Top K Frequent  Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
+_showLimits(FAE.__init__)
 
 
 if __name__ == "__main__":
-    _ap = str()
-    if len(_ab._sys.argv) == 4 or len(_ab._sys.argv) == 5:
-        if len(_ab._sys.argv) == 5:
-            _ap = FAE(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4])
-        if len(_ab._sys.argv) == 4:
-            _ap = FAE(_ab._sys.argv[1], _ab._sys.argv[3])
+    import sys as _sys
+    if len(_sys.argv) in (4, 5):
+        _ap = FAE(_sys.argv[1], _sys.argv[3], *_sys.argv[4:5])
         _ap.mine()
         print("Top K Frequent Patterns:", len(_ap.getPatterns()))
-        _ap.save(_ab._sys.argv[2])
+        _ap.save(_sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
         print("Usage: python -m PAMI.frequentPattern.topk.FAE inputFile outputFile k [sep]")
-        _ab._sys.exit(1)
-
+        _sys.exit(1)

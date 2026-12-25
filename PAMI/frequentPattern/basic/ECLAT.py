@@ -20,14 +20,15 @@ Copyright (C)  2026 Rage Uday Kiran
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
-from PAMI.frequentPattern.basic import abstract as _ab
-from deprecated import deprecated
+from collections import Counter as _Counter
+from itertools import chain as _chain
+from typing import List, Set, Tuple
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-from PAMI import _databaseIO as _dbIO
+from PAMI.frequentPattern._miner import EncodedDatabase, FrequentPatternMiner, Pattern, runFromCommandLine
+from PAMI.frequentPattern._tidsets import tidLists as _tidLists
 
 
-class ECLAT(CandidatePatternsMixin, _ab._frequentPatterns):
+class ECLAT(FrequentPatternMiner):
     r"""Frequent pattern mining with the ECLAT algorithm.
 
     ECLAT (Equivalence CLAss Transformation) [1]_ discovers the complete set of frequent patterns in a
@@ -47,6 +48,8 @@ class ECLAT(CandidatePatternsMixin, _ab._frequentPatterns):
         number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
     sep : str, default='\t'
         Separator of the items in a line of a text file, and of the items of a pattern in the output.
+    verbose : bool, default=True
+        Print a message when mining ends; False mines silently.
     timeout : float or None, default=2700
         Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
@@ -68,7 +71,23 @@ class ECLAT(CandidatePatternsMixin, _ab._frequentPatterns):
     extended.
 
     The database is scanned once to build the tid-sets of the items. A pattern is extended only if it is
-    frequent, which applies the downward-closure property at every node of the search.
+    frequent, which applies the downward-closure property at every node of the search. Every item of the database
+    and every extension whose support is computed is a candidate, returned by :meth:`getCandidatePatterns`.
+
+    *Implementation.* Items are encoded as integers in decreasing order of support, and a tid-set is a Python set
+    of transaction indices, so that an intersection takes time proportional to the smaller set. The search visits
+    the items in increasing order of support, which keeps the equivalence classes small, and prepends each new
+    item to the pattern, so that the items of a pattern are listed in decreasing order of support. The supports
+    of the pairs of items are not obtained by intersections but counted on the transactions: the pairs of an item
+    :math:`x` are counted in one pass over the transactions of :math:`t(x)`, which runs in C and builds no tid-set
+    for an infrequent pair. With
+    ``memorySaver=True`` only the tid-sets of the items and of the prefixes on the current search path are kept,
+    at the cost of one more intersection per extended pattern; with ``memorySaver=False`` the tid-set of every
+    member of the classes on the current search path is kept and intersected directly.
+
+    *Invariant.* Let :math:`P` be the prefix of an equivalence class and let :math:`PX` and :math:`PY` be two of its
+    members, :math:`X` visited before :math:`Y`. Then :math:`t(PXY) = t(PX) \cap t(PY) = t(PX) \cap t(Y)`, every member
+    of a class is frequent, and every item of :math:`PX` has a lower support (a higher code) than :math:`Y`.
 
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
@@ -96,10 +115,10 @@ class ECLAT(CandidatePatternsMixin, _ab._frequentPatterns):
     >>> for pattern, support in sorted(miner.getPatterns().items()):
     ...     print(pattern, support)
     ('bread',) 5
+    ('bread', 'butter') 3
+    ('bread', 'milk') 4
     ('butter',) 3
-    ('butter', 'bread') 3
     ('milk',) 4
-    ('milk', 'bread') 4
 
     The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns``
     and ``Support``:
@@ -116,105 +135,10 @@ class ECLAT(CandidatePatternsMixin, _ab._frequentPatterns):
        $ python -m PAMI.frequentPattern.basic.ECLAT inputFile outputFile minSup [sep]
     """
 
-    _minSup = float()
-    _startTime = float()
-    _endTime = float()
-    _finalPatterns = {}
-    _iFile = " "
-    _oFile = " "
-    _sep = " "
-    _memoryUSS = float()
-    _memoryRSS = float()
-    _Database = []
+    _name = 'ECLAT'
+    _message = 'Frequent patterns were generated successfully using ECLAT algorithm'
 
-    def _creatingItemSets(self) -> None:
-        """
-        Storing the complete transactions of the database/input file in a database variable.
-
-        The input can be a dataframe, a URL or a file. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx)
-        is detected from its extension. A file with any other extension is read as a text file.
-        """
-        self._Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
-
-    def _convert(self, value) -> float:
-        """
-
-        To convert the user specified minSup value
-
-        :param value: user specified minSup value
-        :return: converted type
-        :rtype: float
-        """
-        if type(value) is int:
-            value = int(value)
-        if type(value) is float:
-            value = (len(self._Database) * value)
-        if type(value) is str:
-            if '.' in value:
-                value = float(value)
-                value = (len(self._Database) * value)
-            else:
-                value = int(value)
-        return value
-
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self) -> None:
-        """Mine the complete set of frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-
-        self._resetCandidatePatterns()
-        self.mine()
-
-    def __recursive(self, items, cands, memorySaver, candTids=None, prefixTids=None):
-        """
-
-        This function generates new candidates by taking input as original candidates.
-
-        :param items: A dictionary containing items and their corresponding support values.
-        :type items: dict
-        :param cands: A list of candidate itemsets.
-        :type cands: list
-        :return: None
-        """
-
-        if not memorySaver:
-            if candTids is None:
-                candTids = {cand: items[cand] for cand in cands}
-            for i in range(len(cands)):
-                newCands = []
-                newTids = {}
-                for j in range(i + 1, len(cands)):
-                    self._recordCandidate(cands[i] + (cands[j][-1],))
-                    intersection = candTids[cands[i]].intersection(candTids[cands[j]])
-                    if len(intersection) >= self._minSup:
-                        newCand = cands[i] + (cands[j][-1],)
-                        newCands.append(newCand)
-                        newTids[newCand] = intersection
-                        self._finalPatterns[newCand] = len(intersection)
-                if len(newCands) > 1:
-                    self.__recursive(items, newCands, memorySaver, newTids)
-        else:
-            for i in range(len(cands) - 1):
-                newCands = []
-                parent = cands[i]
-                # Reuse the common prefix without storing every candidate's TIDs.
-                parentTids = items[(parent[-1],)]
-                if prefixTids is not None:
-                    parentTids = prefixTids.intersection(parentTids)
-                for j in range(i + 1, len(cands)):
-                    newCand = parent + (cands[j][-1],)
-                    self._recordCandidate(newCand)
-                    intersection = parentTids.intersection(items[(cands[j][-1],)])
-                    if len(intersection) >= self._minSup:
-                        newCands.append(newCand)
-                        self._finalPatterns[newCand] = len(intersection)
-                if len(newCands) > 1:
-                    self.__recursive(items, newCands, memorySaver, prefixTids=parentTids)
-
-    def mine(self, memorySaver = True) -> None:
+    def mine(self, memorySaver: bool = True) -> None:
         """Mine the complete set of frequent patterns from the input database.
 
         The results replace those of any earlier call and are read with :meth:`getPatterns`,
@@ -223,162 +147,103 @@ class ECLAT(CandidatePatternsMixin, _ab._frequentPatterns):
         Parameters
         ----------
         memorySaver : bool, default=True
-            If True, the candidates of each level are joined within groups that share a prefix and only the item and prefix tid-sets are kept, which reduces memory at the cost of recomputing intersections. If False, the tid-set of every pattern of the previous level is kept.
+            If True, only the tid-sets of the items and of the prefixes on the current search path are kept, which
+            reduces memory at the cost of recomputing one intersection per extended pattern. If False, the tid-set
+            of every member of the equivalence classes on the current search path is kept.
 
         Raises
         ------
+        ValueError
+            If no input database was given.
         TimeoutError
             If mining runs longer than ``timeout`` seconds.
         MemoryError
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
+        self._memorySaver = memorySaver
+        super().mine()
 
-        self._resetCandidatePatterns()
-        self._startTime = _ab._time.time()
-        self._finalPatterns = {}
-        if self._iFile is None:
-            raise Exception("Please enter the file path or file name:")
-        if self._minSup is None:
-            raise Exception("Please enter the Minimum Support")
-        self._creatingItemSets()
+    def _search(self, database: EncodedDatabase, minSup: float) -> List[Tuple[Pattern, int]]:
+        found: List[Tuple[Pattern, int]] = [((i,), s) for i, s in enumerate(database.supports)]
+        transactions = database.transactions
+        count = len(database.supports)
+        tids = _tidLists(transactions)
+        tidSets = [set(tids[i]) for i in range(count)]
+        del tids
+        saver = getattr(self, '_memorySaver', True)
+        candidate = self._candidate
+        append = found.append
+        # the items are visited in increasing order of support, that is, in decreasing code: the class of x holds
+        # the items y < x
+        for x in range(count - 1, 0, -1):
+            tx = tidSets[x]
+            # the supports of the pairs xy, counted on the transactions of x (the upper-triangular count of L2)
+            pairs = _Counter(_chain.from_iterable(map(transactions.__getitem__, tx)))
+            members = []
+            for y in range(x - 1, -1, -1):
+                pattern = (y, x)
+                candidate(pattern)
+                s = pairs.get(y, 0)
+                if s >= minSup:
+                    append((pattern, s))
+                    members.append(y)
+            del pairs
+            if len(members) > 1:
+                if saver:
+                    self._growSaver((x,), tx, members, tidSets, minSup, found)
+                else:
+                    self._growClasses((x,), [(y, tx & tidSets[y]) for y in members], minSup, found)
+        return found
 
-        self._minSup = self._convert(self._minSupInput)
+    def _growClasses(self, prefix: Pattern, members: List[Tuple[int, Set[int]]], minSup: float,
+                     found: list) -> None:
+        """Add to ``found`` every frequent extension of the class of ``prefix``.
 
-
-        items = {}
-        index = 0
-        for line in self._Database:
-            for item in line:
-                if item not in items:
-                    items[item] = []
-                items[item].append(index)
-            index += 1
-
-        self._recordCandidates((k,) for k in items)
-        items = {tuple([k]): set(v) for k, v in items.items() if len(v) >= self._minSup}
-        items = {k: v for k, v in sorted(items.items(), key=lambda item_: len(item_[1]), reverse=False)}
-        for k, v in items.items():
-            self._finalPatterns[k] = len(v)
-
-        cands = list(items.keys())
-
-        self.__recursive(items, cands, memorySaver)
-
-
-        self._endTime = _ab._time.time()
-        process = _ab._psutil.Process(_ab._os.getpid())
-        self._memoryUSS = float()
-        self._memoryRSS = float()
-        self._memoryUSS = process.memory_full_info().uss
-        self._memoryRSS = process.memory_info().rss
-        print("Frequent patterns were generated successfully using ECLAT algorithm")
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
+        ``members`` holds the pairs (y, t(y + prefix)) of the frequent members of the class.
         """
+        candidate = self._candidate
+        append = found.append
+        for i in range(len(members) - 1):
+            x, tx = members[i]
+            px = (x,) + prefix
+            new = []
+            for j in range(i + 1, len(members)):
+                y, ty = members[j]
+                pattern = (y,) + px
+                candidate(pattern)
+                t = tx & ty
+                s = len(t)
+                if s >= minSup:
+                    append((pattern, s))
+                    new.append((y, t))
+            if len(new) > 1:
+                self._growClasses(px, new, minSup, found)
 
-        return self._memoryUSS
+    def _growSaver(self, prefix: Pattern, prefixTids: Set[int], members: List[int],
+                   tidSets: List[Set[int]], minSup: float, found: list) -> None:
+        """Add to ``found`` every frequent extension of the class of ``prefix``, storing no tid-set of a member.
 
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
+        ``members`` holds the items y such that y + prefix is frequent, ``prefixTids`` is t(prefix) and
+        ``tidSets[y]`` is the tid-set of item y.
         """
-
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self) -> _ab._pd.DataFrame:
-        """Return the frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by ``sep``) and ``Support``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-        """
-
-        # time = _ab._time.time()
-        # dataFrame = {}
-        # data = []
-        # for a, b in self._finalPatterns.items():
-        #     # data.append([a.replace('\t', ' '), b])
-        #     data.append([" ".join(a), b])
-        #     dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        # print("Time taken to convert the frequent patterns into DataFrame is: ", _ab._time.time() - time)
-
-        dataFrame = _ab._pd.DataFrame(list([[self._sep.join(x), y] for x,y in self._finalPatterns.items()]), columns=['Patterns', 'Support'])
-        # dataFrame = _ab._pd.DataFrame(list(self._finalPatterns.items()), columns=['Patterns', 'Support'])
-
-        return dataFrame
-
-    def save(self, outFile: str, seperator = "\t", fileFormat = "csv") -> None:
-        r"""Write the frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        seperator : str, default='\t'
-            Separator of the items of a pattern in a csv, tsv or txt file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        _dbIO.savePatterns(self._finalPatterns, outFile, fileFormat, seperator)
-
-    def getPatterns(self) -> dict:
-        """Return the frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (tuple of str, the items of the pattern) to the support of the pattern (int).
-        """
-        return self._finalPatterns
-
-    def printResults(self) -> None:
-        """Print the number of frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
+        candidate = self._candidate
+        append = found.append
+        for i in range(len(members) - 1):
+            x = members[i]
+            tx = prefixTids & tidSets[x]
+            px = (x,) + prefix
+            new = []
+            for j in range(i + 1, len(members)):
+                y = members[j]
+                pattern = (y,) + px
+                candidate(pattern)
+                s = len(tx & tidSets[y])
+                if s >= minSup:
+                    append((pattern, s))
+                    new.append(y)
+            if len(new) > 1:
+                self._growSaver(px, tx, new, tidSets, minSup, found)
 
 
 if __name__ == "__main__":
-    _ap = str()
-    if len(_ab._sys.argv) == 4 or len(_ab._sys.argv) == 5:
-        if len(_ab._sys.argv) == 5:
-            _ap = ECLAT(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4])
-        if len(_ab._sys.argv) == 4:
-            _ap = ECLAT(_ab._sys.argv[1], _ab._sys.argv[3])
-
-        _ap.mine()
-        print("Total number of Frequent Patterns:", len(_ap.getPatterns()))
-        _ap.save(_ab._sys.argv[2])
-        print(_ap.getPatternsAsDataFrame())
-        print("Total Memory in USS:",  _ap.getMemoryUSS())
-        print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", _ap.getRuntime())
-    else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
-        print("Usage: python -m PAMI.frequentPattern.basic.ECLAT inputFile outputFile minSup [sep]")
-        _ab._sys.exit(1)
+    runFromCommandLine(ECLAT, 'PAMI.frequentPattern.basic.ECLAT')

@@ -80,13 +80,15 @@ def test_candidates_include_rejected_itemsets_and_reset(tmp_path, module, name, 
     assert obj.getCandidatePatterns() == [('Z',)]
 
 
-def test_pattern_growth_has_no_explicit_candidates(tmp_path):
+def test_pattern_growth_counts_the_supports_it_tests(tmp_path):
     source = tmp_path / 'transactions.txt'
     source.write_text('A\tB\nA\tB\n')
-    obj = miner_class('frequentPattern.basic.FPGrowth', 'FPGrowth')(str(source), 2)
+    obj = miner_class('frequentPattern.basic.FPGrowth', 'FPGrowth')(str(source), 2, keepCandidates=True)
     obj.mine()
     assert len(obj.getPatterns()) == 3
-    assert obj.getCandidatePatterns() == []
+    # the two items, and the one item of the conditional pattern base of the less frequent item
+    assert obj.getNumberOfCandidates() == 3
+    assert {frozenset(c) for c in obj.getCandidatePatterns()} == {frozenset('A'), frozenset('B'), frozenset('AB')}
 
 
 def test_fuzzy_join_keeps_rejected_candidates(tmp_path):
@@ -166,13 +168,15 @@ def test_all_public_miners_expose_candidate_api():
             if not isinstance(cls, ast.ClassDef) or cls.name.startswith('_'):
                 continue
             methods = {node.name for node in cls.body if isinstance(node, ast.FunctionDef)}
-            if not (methods & getters or (path.name == 'muse.py' and cls.name == 'Muse')):
+            # the frequent-pattern miners inherit getPatterns and the mixin from their shared base class
+            shared = any(isinstance(base, ast.Name) and base.id == 'FrequentPatternMiner' for base in cls.bases)
+            if not (methods & getters or shared or (path.name == 'muse.py' and cls.name == 'Muse')):
                 continue
             # abstract bases defined inside a module (as in the self-contained ADFPGrowth) are skipped like abstract.py
             if any(isinstance(base, ast.Name) and base.id in ('ABC', '_ABC') for base in cls.bases):
                 continue
             # a self-contained module may define getCandidatePatterns itself instead of importing the mixin
-            assert 'getCandidatePatterns' in methods or any(
+            assert shared or 'getCandidatePatterns' in methods or any(
                 isinstance(base, ast.Name) and base.id == 'CandidatePatternsMixin' for base in cls.bases), (path, cls.name)
             checked += 1
     assert checked >= 140   # public miner classes (146 on 2026-12-25)

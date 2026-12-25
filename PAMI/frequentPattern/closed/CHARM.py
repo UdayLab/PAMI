@@ -21,16 +21,70 @@ Copyright (C)  2021 Rage Uday Kiran
 """
 
 
-from PAMI.frequentPattern.closed import abstract as _ab
-from deprecated import deprecated
+from operator import itemgetter as _itemgetter
+from typing import Callable, Dict, List, Tuple
 
-
-from PAMI._candidatePatterns import CandidatePatternsMixin
-from PAMI import _databaseIO as _dbIO
 from PAMI.frequentPattern import _tidsets
+from PAMI.frequentPattern._miner import (EncodedDatabase, FrequentPatternMiner, Pattern, TextSaveMixin,
+                                         runFromCommandLine)
+
+_bySupport = _itemgetter(2)
 
 
-class CHARM(CandidatePatternsMixin, _ab._frequentPatterns):
+class _VerticalDatabase(EncodedDatabase):
+    """A transactional database encoded straight into the tid-lists of its frequent items.
+
+    The items are encoded as in :class:`~PAMI.frequentPattern._miner.EncodedDatabase` (item ``0`` is the most
+    frequent one, ties are ordered by name), but the database is stored vertically: ``tidLists[i]`` lists, in
+    increasing order, the indices of the transactions that contain item ``i``. The encoded transactions are not
+    built, so ``transactions`` is empty. It is shared by the miners that search over tid-sets (CHARM, GenMax and
+    MaxMiner).
+
+    Attributes
+    ----------
+    tidLists : list of list of int
+        The indices of the transactions of every frequent item.
+    allItems : list of str
+        Every item of the database, frequent or not, in the order of its first occurrence.
+    """
+
+    __slots__ = ('tidLists',)
+
+    def __init__(self, database, minSup: float) -> None:          # pylint: disable=super-init-not-called
+        tids: Dict[str, List[int]] = {}
+        get = tids.get
+        for index, transaction in enumerate(database):
+            for item in transaction:
+                tidList = get(item)
+                if tidList is None:
+                    tids[item] = [index]
+                else:
+                    tidList.append(index)
+        frequent = sorted((item for item, tidList in tids.items() if len(tidList) >= minSup),
+                          key=lambda item: (-len(tids[item]), item))
+        self.names: List[str] = frequent
+        self.supports: List[int] = [len(tids[item]) for item in frequent]
+        self.tidLists: List[List[int]] = [tids[item] for item in frequent]
+        self.allItems: List[str] = list(tids)
+        self.numberOfTransactions: int = len(database)
+        self.transactions: list = []
+
+    def tidsets(self) -> Tuple[list, Callable, bool]:
+        """Return the tid-set of every item, the function that gives the size of a tid-set, and whether the
+        tid-sets are bitsets; the tid-lists are released.
+
+        The tid-sets are Python sets or integer bitsets, whichever
+        :func:`PAMI.frequentPattern._tidsets.preferBitsets` expects to be faster for the database; both give the
+        same patterns.
+        """
+        n = self.numberOfTransactions
+        bitsets = _tidsets.preferBitsets(self.supports, n)
+        vertical, size = _tidsets.vertical(dict(enumerate(self.tidLists)), n, bitsets)
+        self.tidLists = []
+        return [vertical[x] for x in range(len(self.supports))], size, bitsets
+
+
+class CHARM(TextSaveMixin, FrequentPatternMiner):
     r"""Closed frequent pattern mining with the CHARM algorithm.
 
     CHARM (Closed Association Rule Mining) [1]_ discovers the complete set of closed frequent patterns in a
@@ -51,6 +105,8 @@ class CHARM(CandidatePatternsMixin, _ab._frequentPatterns):
     sep : str, default='\t'
         Separator of the items in a line of a text file. The items of a pattern in :meth:`getPatterns` are always
         separated by a tab, and by a space in :meth:`getPatternsAsDataFrame`.
+    verbose : bool, default=True
+        Print a message when mining ends; False mines silently.
     timeout : float or None, default=2700
         Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
@@ -72,17 +128,34 @@ class CHARM(CandidatePatternsMixin, _ab._frequentPatterns):
     :math:`sup(Y) = sup(X)`. The closed frequent patterns and their supports determine the support of every frequent
     pattern, since :math:`sup(X)` is the largest support of a closed pattern that contains :math:`X`.
 
-    The database is scanned once to build the tid-set of every frequent item, stored as a set or as a bitset,
-    whichever is expected to be faster for the database. The nodes of an equivalence class are kept in increasing order of
-    support, and node :math:`X` is combined with each later node :math:`Y`:
+    The database is scanned once to build the tid-set :math:`t(X)` of every frequent item, stored as a set or as a
+    bitset, whichever is expected to be faster for the database. The nodes of an equivalence class are kept in
+    increasing order of support, and node :math:`X` is combined with each later node :math:`Y` by the four
+    properties of CHARM:
 
-    * if :math:`t(X) = t(Y)`, item :math:`Y` joins the pattern of :math:`X` and node :math:`Y` is removed;
-    * if :math:`t(X) \subset t(Y)`, item :math:`Y` joins the pattern of :math:`X`;
-    * otherwise, :math:`X \cup Y` becomes a node of the equivalence class of :math:`X` if it is frequent.
+    1. if :math:`t(X) = t(Y)`, item :math:`Y` joins the pattern of :math:`X` and node :math:`Y` is removed;
+    2. if :math:`t(X) \subset t(Y)`, item :math:`Y` joins the pattern of :math:`X`;
+    3. if :math:`t(X) \supset t(Y)`, node :math:`Y` would be removed and :math:`X \cup Y` would become a node of the
+       class of :math:`X`; the order by increasing support excludes this case;
+    4. otherwise, :math:`X \cup Y` becomes a node of the equivalence class of :math:`X` if it is frequent.
 
-    After its class has been mined, the pattern of :math:`X` is saved unless a pattern saved earlier with the same support
-    contains it; the patterns are hashed on the sum (or the hash) of their tid-sets so that this test compares only
-    patterns with equal tid-sets.
+    After its class has been mined, the pattern of :math:`X` is saved unless a pattern saved earlier with the same
+    support contains it; the patterns are hashed on the sum (or the hash) of their tid-sets so that this test
+    compares only patterns with equal tid-sets. Every pair of nodes that is combined is recorded as a candidate,
+    and so is every single item, so that :meth:`getCandidatePatterns` lists the candidates that were tested.
+
+    *Implementation.* Items are encoded as integers in decreasing order of support, as in
+    :class:`~PAMI.frequentPattern._miner.EncodedDatabase`, but the database is encoded in one scan straight into the
+    tid-lists of the frequent items, without building encoded transactions, and the frequent items are already
+    sorted when the search starts. Every saved closed pattern is stored as an integer bitmask of its items, which
+    makes the closure test a single ``&`` per saved pattern with the same hash instead of a frozenset comparison.
+    The items of a reported pattern are in decreasing order of support.
+
+    *Invariant.* Within an equivalence class with prefix :math:`P`, the tid-set stored with a node
+    :math:`P \cup \{x\}` is :math:`t(P \cup \{x\})`, and the nodes are in increasing order of support. Hence, when
+    the pattern of node :math:`X` is saved, every closed pattern that strictly contains it and was reached through
+    an earlier node or through the class of :math:`X` has been saved already, so a non-closed pattern is always
+    contained in an earlier saved pattern with the same tid-set and is discarded.
 
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
@@ -129,326 +202,87 @@ class CHARM(CandidatePatternsMixin, _ab._frequentPatterns):
        $ python -m PAMI.frequentPattern.closed.CHARM inputFile outputFile minSup [sep]
     """
 
-    _startTime = float()
-    _endTime = float()
-    _minSup = float()
-    _finalPatterns = {}
-    _iFile = " "
-    _oFile = " "
-    _sep = " "
-    _memoryUSS = float()
-    _memoryRSS = float()
-    _Database = []
-    _tidList = {}
-    _lno = 0
-    _mapSupport = {}
-    _hashing = {}
-    _itemSetCount = 0
-    _maxItemId = 0
-    _tableSize = 10000
-    _writer = None
-    _bitsets = False
-    _size = len
+    _name = 'CHARM'
+    _message = 'Closed Frequent patterns were generated successfully using CHARM algorithm'
+    _keyStyle = 'tab+'
+    _frameSep = ' '
+    _resultsTitle = 'Total number of Closed Frequent Patterns'
 
-    def _convert(self, value):
-        """
+    def _encode(self, transactions: List[List[str]], threshold) -> _VerticalDatabase:
+        database = _VerticalDatabase(transactions, threshold)
+        return database
 
-        To convert the type of user specified minSup value
+    def _search(self, database: _VerticalDatabase, minSup: float) -> List[Tuple[Pattern, int]]:
+        tidsets, size, bitsets = database.tidsets()
+        supports = database.supports
+        # increasing support is decreasing code
+        nodes = [(x, tidsets[x], supports[x]) for x in range(len(supports) - 1, -1, -1)]
+        del tidsets
+        found: List[Tuple[Pattern, int]] = []
+        self._extend([], 0, nodes, minSup, size, hash if bitsets else sum, {}, found)
+        return found
 
-        :param value: user specified minSup value
-        :type value: int or float or str
-        :return: converted type
-        """
-        if type(value) is int:
-            value = int(value)
-        if type(value) is float:
-            value = (self._lno * value)
-        if type(value) is str:
-            if '.' in value:
-                value = float(value)
-                value = (self._lno * value)
-            else:
-                value = int(value)
-        return value
-
-    def _creatingItemsets(self):
-        """
-        Storing the transactions of every frequent item of the database/input file.
-
-        The input can be a dataframe, a URL or a file. The format of a file (csv, tsv, txt, parquet, feather, json,
-        jsonl or xlsx) is detected from its extension. A file with any other extension is read as a text file.
-
-        :return: the frequent items as (item, tidset, support), in increasing order of support
-        :rtype: list
-        """
-        self._Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
-        self._lno = len(self._Database)
-        self._minSup = self._convert(self._minSupInput)
-        tidLists = _tidsets.tidLists(self._Database)
-        self._Database = []
-        self._recordCandidates((item,) for item in tidLists)
-        frequent = {item: tids for item, tids in tidLists.items() if len(tids) >= self._minSup}
-        del tidLists
-        # the tidsets are stored as sets or as bitsets (see PAMI.frequentPattern._tidsets), whichever is
-        # expected to be faster for this database
-        self._bitsets = _tidsets.preferBitsets([len(tids) for tids in frequent.values()], self._lno)
-        self._tidList, self._size = _tidsets.vertical(frequent, self._lno, self._bitsets)
-        size = self._size
-        nodes = [(item, tids, size(tids)) for item, tids in self._tidList.items()]
-        nodes.sort(key=lambda node: node[2])
-        return nodes
-
-    def _calculate(self, tidSet):
-        """
-
-        To calculate the hashcode of pattern
-
-        :param tidSet: the transactions of a pattern
-        :type tidSet: set or int
-        :rtype: int
-        """
-
-        return hash(tidSet) if self._bitsets else sum(tidSet)
-
-    def _contains(self, itemSet, value, hashcode):
-        """
-
-        Check for the closed property: a pattern is not closed if a pattern found earlier holds all of its items
-        and has the same support. Such a pattern occurs in the same transactions, therefore it has the same
-        hashcode.
-
-        :param itemSet: frequent pattern
-        :type itemSet: list
-        :param value: support of the pattern
-        :type value: int
-        :param hashcode: calculated from the transactions of the pattern
-        :type hashcode: int
-        :return: True if a superset with the same support was found earlier
-        :rtype: bool
-        """
-        for other, support in self._hashing.get(hashcode, ()):
-            if support == value and other.issuperset(itemSet):
-                return True
-        return False
-
-    def _save(self, itemSet, tidSet, support):
-        """
-
-        Saves the pattern if it is closed, that is, if no superset with the same support was found earlier.
-
-        :param itemSet: the items of the pattern
-        :type itemSet: list
-        :param tidSet: the transactions of the pattern
-        :type tidSet: set or int
-        :param support: the number of transactions of the pattern
-        :type support: int
-        """
-        hashcode = self._calculate(tidSet)
-        if self._contains(itemSet, support, hashcode):
-            return
-        self._hashing.setdefault(hashcode, []).append((frozenset(itemSet), support))
-        self._itemSetCount += 1
-        self._finalPatterns["".join([item + "\t" for item in sorted(itemSet)])] = support
-
-    def _processEquivalenceClass(self, prefix, nodes):
-        """
-
-        The CHARM-EXTEND step. Every node of an equivalence class stands for the pattern made of the prefix and
-        the item of the node. A node is combined with each of the nodes after it, and the transactions of the two
-        decide what happens (the four properties of CHARM; the nodes are in increasing order of support, which
-        leaves three of them):
-
-        1. the same transactions: the other item joins the pattern, and its node is removed from the class,
-           because each closed pattern that holds the other item holds this pattern as well.
-        2. the transactions of the pattern are a part of the transactions of the other node: the other item joins
-           the pattern, because it occurs wherever the pattern occurs.
-        3. otherwise: the two make a new node in the equivalence class of the pattern, if it is frequent.
-
-        The equivalence class of the pattern is mined first, and the pattern is then saved if it is closed.
-
-        :param prefix: the items shared by the patterns of this equivalence class
-        :type prefix: list
-        :param nodes: the nodes of the class as (item, tidset, support), in increasing order of support
-        :type nodes: list
-        """
-        size = self._size
-        minSup = self._minSup
-        record = self._recordCandidate
-        removed = set()
-        for i in range(len(nodes)):
-            if i in removed:
-                continue
-            itemX, tidSetX, supportX = nodes[i]
-            itemSetX = prefix + [itemX]
-            classNodes = []
-            for j in range(i + 1, len(nodes)):
-                if j in removed:
-                    continue
-                itemY, tidSetY, supportY = nodes[j]
-                record(tuple(itemSetX) + (itemY,))
-                y = tidSetX & tidSetY
-                supportXY = size(y)
-                if supportXY < minSup:
-                    continue
-                if supportXY == supportX:
-                    itemSetX.append(itemY)
-                    if supportXY == supportY:
-                        removed.add(j)
-                else:
-                    classNodes.append((itemY, y, supportXY))
-            if classNodes:
-                classNodes.sort(key=lambda node: node[2])
-                self._processEquivalenceClass(itemSetX, classNodes)
-            self._save(itemSetX, tidSetX, supportX)
-
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self):
-        """Mine the complete set of closed frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
-    def mine(self):
-        """Mine the complete set of closed frequent patterns from the input database.
-
-        The results replace those of any earlier call and are read with :meth:`getPatterns`,
-        :meth:`getPatternsAsDataFrame` or :meth:`save`.
-
-
-        Raises
-        ------
-        TimeoutError
-            If mining runs longer than ``timeout`` seconds.
-        MemoryError
-            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
-        """
-        self._resetCandidatePatterns()
-        self._startTime = _ab._time.time()
-        nodes = self._creatingItemsets()
-        self._finalPatterns = {}
-        self._hashing = {}
-        self._itemSetCount = 0
-        self._processEquivalenceClass([], nodes)
-        self._tidList = {}
-        self._hashing = {}
-        print("Closed Frequent patterns were generated successfully using CHARM algorithm")
-        self._endTime = _ab._time.time()
-        _process = _ab._psutil.Process(_ab._os.getpid())
-        self._memoryUSS = float()
-        self._memoryRSS = float()
-        self._memoryUSS = _process.memory_full_info().uss
-        self._memoryRSS = _process.memory_info().rss
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the closed frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern separated by spaces) and ``Support``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-        """
-
-        # dataframe = {}
-        # data = []
-        # for a, b in self._finalPatterns.items():
-        #     data.append([a.replace('\t', ' '), b])
-        #     dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-
-        dataframe = _ab._pd.DataFrame(list([[x.replace('\t', ' ').strip(), y] for x,y in self._finalPatterns.items()]), columns=['Patterns', 'Support'])
-
-        return dataframe
-
-    def save(self, outFile, fileFormat="csv"):
-        """Write the closed frequent patterns to a file.
+    def _extend(self, prefix: List[int], prefixMask: int, nodes: list, minSup: float, size: Callable,
+                tidsetKey: Callable, closedSets: Dict[int, List[Tuple[int, int]]], found: list) -> None:
+        """The CHARM-EXTEND step: mine the equivalence class of ``prefix`` and save its closed patterns.
 
         Parameters
         ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
+        prefix : list of int
+            The items shared by the patterns of the class.
+        prefixMask : int
+            The bitmask of ``prefix``: bit ``x`` is one if item ``x`` is in ``prefix``.
+        nodes : list of (int, tid-set, int)
+            The nodes of the class as (item, tid-set of ``prefix`` and the item, support), in increasing order of
+            support.
+        minSup : int or float
+            Minimum support, as a number of transactions.
+        size : callable
+            Gives the number of transactions of a tid-set.
+        tidsetKey : callable
+            Gives the hash key of a tid-set: equal tid-sets have equal keys.
+        closedSets : dict
+            Maps the key of a tid-set to the (bitmask, support) of the closed patterns saved with it.
+        found : list
+            Receives the closed patterns, as (encoded items, support).
         """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = x.strip() + ":" + str(y)
-            writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the closed frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern in lexicographic order, each followed by a tab) to the support of the pattern (int).
-        """
-
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of closed frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Closed Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
+        candidate = self._candidate
+        count = len(nodes)
+        removed = [False] * count
+        for i in range(count):
+            if removed[i]:
+                continue
+            x, tidsX, supportX = nodes[i]
+            pattern = prefix + [x]
+            mask = prefixMask | (1 << x)
+            children = []
+            for j in range(i + 1, count):
+                if removed[j]:
+                    continue
+                y, tidsY, supportY = nodes[j]
+                candidate(tuple(pattern) + (y,))
+                tidsXY = tidsX & tidsY
+                supportXY = size(tidsXY)
+                if supportXY < minSup:
+                    continue
+                if supportXY == supportX:          # t(X) is a subset of t(Y): properties 1 and 2
+                    pattern.append(y)
+                    mask |= 1 << y
+                    if supportXY == supportY:      # t(X) = t(Y): property 1
+                        removed[j] = True
+                else:                              # property 4
+                    children.append((y, tidsXY, supportXY))
+            if children:
+                children.sort(key=_bySupport)
+                self._extend(pattern, mask, children, minSup, size, tidsetKey, closedSets, found)
+            bucket = closedSets.setdefault(tidsetKey(tidsX), [])
+            for other, support in bucket:
+                if support == supportX and other & mask == mask:
+                    break                          # an earlier closed pattern with the same tid-set contains it
+            else:
+                bucket.append((mask, supportX))
+                found.append((tuple(sorted(pattern)), supportX))
 
 
 if __name__ == "__main__":
-    _ap = str()
-    if len(_ab._sys.argv) == 4 or len(_ab._sys.argv) == 5:
-        if len(_ab._sys.argv) == 5:
-            _ap = CHARM(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4])
-        if len(_ab._sys.argv) == 4:
-            _ap = CHARM(_ab._sys.argv[1], _ab._sys.argv[3])
-        _ap.mine()
-        print("Total number of Closed Frequent Patterns:", len(_ap.getPatterns()))
-        _ap.save(_ab._sys.argv[2])
-        print("Total Memory in USS:", _ap.getMemoryUSS())
-        _memRSS = _ap.getMemoryRSS()
-        print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", _ap.getRuntime())
-    else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
-        print("Usage: python -m PAMI.frequentPattern.closed.CHARM inputFile outputFile minSup [sep]")
-        _ab._sys.exit(1)
+    runFromCommandLine(CHARM, 'PAMI.frequentPattern.closed.CHARM')
