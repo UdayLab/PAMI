@@ -492,3 +492,16 @@ def test_spark_terminal_programs_exit_1_on_wrong_arguments():
     for module in ("parallelApriori", "parallelECLAT", "ADFPGrowth"):
         status, text = _runMain("PAMI.frequentPattern.pyspark." + module, [])
         assert status == 1 and "Usage" in text, module
+
+
+@pytest.mark.parametrize("name", ["cudaEclatGCT", "cudaAprioriTID", "cudaAprioriGCT", "cuEclat"])
+def test_gpu_constructor_accepts_and_enforces_timeout_and_memoryLimitMB(gpu, name):
+    cls = gpu[name]
+    miner = cls(_db(), 3, timeout=5, memoryLimitMB=10 ** 6)
+    assert miner.timeout == 5 and miner.memoryLimitMB == 10 ** 6
+    _quiet(miner.mine)
+    assert len(miner.getPatterns()) == 5
+    with pytest.raises(MemoryError):
+        _quiet(cls(_db(), 3, memoryLimitMB=1).mine)
+    with pytest.raises(MemoryError):
+        _quiet(miner.mine, memoryLimitMB=1)
