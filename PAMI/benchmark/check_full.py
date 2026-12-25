@@ -10,7 +10,7 @@ The databases are those of the GEOPAM records on Zenodo; give their local paths 
   {"Wildfire": {"tr": ..., "te": ..., "ftr": ..., "fte": ..., "nb": ...}, "NDVI": {...}, ...}
 (nb is the 80 km neighbourhood file, 500 km for ENSO, taken from the georeferenced zip files of the record).
 
-Usage: python benchmark/check_full.py ALGORITHM --sources sources.json [--type T] [--max-runtime 300] [--unconfirmed]
+Usage: python -m PAMI.benchmark.check_full ALGORITHM --sources sources.json [--type T] [--max-runtime 300] [--unconfirmed]
 """
 import argparse
 import json

@@ -17,7 +17,8 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-REPO = HERE.parent
+REPO = HERE.parent.parent                          # the repository, or site-packages when installed
+PREFIX = HERE.relative_to(REPO).as_posix() + "/"  # path of this folder in the repository: PAMI/benchmark/
 REGISTRY = HERE / "registry.json"
 EXPECTED = HERE / "expected"
 DATA = HERE / "data"

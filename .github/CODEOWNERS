@@ -1,8 +1,8 @@
 # The expected results of the correctness benchmark are the reference that every algorithm must reproduce, so changes
 # to them, to the registry of pattern types and to the reference miner need the approval of a maintainer. This takes
 # effect when "Require review from Code Owners" is enabled in the protection rule of the main branch.
-/benchmark/registry.json   @udayRage
-/benchmark/expected/       @udayRage
-/benchmark/reference.py    @udayRage
-/benchmark/data/           @udayRage
+/PAMI/benchmark/registry.json   @udayRage
+/PAMI/benchmark/expected/       @udayRage
+/PAMI/benchmark/reference.py    @udayRage
+/PAMI/benchmark/data/           @udayRage
 /.github/workflows/correctness-benchmark.yml @udayRage

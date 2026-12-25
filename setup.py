@@ -5,13 +5,15 @@ with open('README.md', 'r') as fh:
 
 setuptools.setup(
     name='pami',
-    version='2026.12.25.1',
+    version='2026.12.25.3',
     author='Rage Uday Kiran',
     author_email='uday.rage@gmail.com',
     description='This software is being developed at the University of Aizu, Aizu-Wakamatsu, Fukushima, Japan',
     long_description=long_description,
     long_description_content_type='text/markdown',
     packages=setuptools.find_packages(),
+    package_data={'PAMI.benchmark': ['README.md', 'registry.json', 'expected/*/*', 'expected/*/*/*', 'data/*', 'data/*/*',
+                                     'data/*/*/*', 'results/*']},
     url='https://github.com/udayLab/PAMI',
     license='GPLv3',
     install_requires=[            # Core packages only (No Sphinx here!)
