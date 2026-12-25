@@ -387,4 +387,6 @@ if __name__ == "__main__":
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.frequentPattern.basic.Apriori inputFile outputFile minSup [sep]")
+        _ab._sys.exit(1)
 

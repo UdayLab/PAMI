@@ -97,6 +97,7 @@ class _frequentPatterns(_ABC):
 
         self._iFile = iFile
         self._minSup = minSup
+        self._minSupInput = minSup
         self._sep = sep
         self._finalPatterns = {}
         self._startTime = float()

@@ -388,7 +388,6 @@ if __name__ == "__main__":
         if len(_ab._sys.argv) == 4:
             _ap = Aprioribitset(_ab._sys.argv[1], _ab._sys.argv[3])
         _ap.mine()
-        _ap.mine()
         print("Total number of Frequent Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
@@ -396,8 +395,6 @@ if __name__ == "__main__":
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.frequentPattern.basic.Aprioribitset inputFile outputFile minSup [sep]")
+        _ab._sys.exit(1)
 
-
-    obj = Aprioribitset("/Users/tarunsreepada/Downloads/Transactional_T10I4D100K.csv", 75)
-    obj.mine(memorySaver=True)
-    print(obj.printResults())

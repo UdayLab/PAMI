@@ -49,8 +49,37 @@ from pyspark.accumulators import AccumulatorParam as _AccumulatorParam
 _DEFAULT_TIMEOUT = 45 * 60.0                             # seconds
 
 
+class _Unset:
+    """Default of the timeout and memoryLimitMB arguments: use the setting of the instance (or of the environment)."""
+
+    def __repr__(self):
+        return 'instance_setting'
+
+
+_UNSET = _Unset()
+
+
+def _configuredTimeout():
+    """The default time limit: the environment variable PAMI_MINING_TIMEOUT (seconds, or 'none'), else 45 minutes."""
+    setting = _os.environ.get('PAMI_MINING_TIMEOUT')
+    if setting is None:
+        return _DEFAULT_TIMEOUT
+    return None if setting.strip().lower() == 'none' else _timeoutSeconds(float(setting))
+
+
+def _memoryLimit(memoryLimitMB):
+    """memoryLimitMB parameter -> mebibytes, or None for no limit"""
+    if memoryLimitMB is None:
+        return None
+    if isinstance(memoryLimitMB, bool) or float(memoryLimitMB) <= 0:
+        raise ValueError("memoryLimitMB must be a positive number of mebibytes, or None for no limit")
+    return float(memoryLimitMB)
+
+
 def _timeoutSeconds(timeout):
     """timeout parameter -> seconds, or None for no limit (False, None or 0); True means the default of 45 minutes"""
+    if timeout is _UNSET:
+        return _configuredTimeout()
     if timeout is None or timeout is False or timeout == 0:
         return None
     if timeout is True:
@@ -61,22 +90,33 @@ def _timeoutSeconds(timeout):
     return seconds
 
 
-def _runWithTimeout(sc, group, seconds, name, body):
+def _runWithTimeout(sc, group, seconds, name, body, memoryMB=None):
     """
-    Runs body() and raises TimeoutError when it has not finished after the given number of seconds. A timer thread
-    cancels the Spark jobs of the job group (and keeps cancelling the jobs that the run starts afterwards), which
-    stops the tasks on the executors; the error that the cancelled job raises in the driver is replaced by the
-    TimeoutError. Driver-side work between two jobs is not interrupted, so the run ends at its next Spark job.
+    Runs body() and raises TimeoutError when it has not finished after the given number of seconds, or MemoryError
+    when the resident memory of the driver process exceeds memoryMB mebibytes. A watcher thread cancels the Spark
+    jobs of the job group (and keeps cancelling the jobs that the run starts afterwards), which stops the tasks on
+    the executors; the error that the cancelled job raises in the driver is replaced by the TimeoutError or the
+    MemoryError. Driver-side work between two jobs is not interrupted, so the run ends at its next Spark job.
     """
-    if not seconds:
+    if not seconds and not memoryMB:
         return body()
     import threading as _threading
-    expired, done = _threading.Event(), _threading.Event()
+    expired, overMemory, done = _threading.Event(), _threading.Event(), _threading.Event()
+    start = _time.monotonic()
+    process = _psutil.Process(_os.getpid()) if memoryMB else None
+    interval = 0.05 if memoryMB else seconds
 
     def watch():
-        if done.wait(seconds):
-            return
-        expired.set()
+        while not done.is_set():
+            if seconds and _time.monotonic() - start >= seconds:
+                expired.set()
+                break
+            if process is not None and process.memory_info().rss > memoryMB * 1024 ** 2:
+                overMemory.set()
+                break
+            wait = interval if not seconds else min(interval, max(0.0, seconds - (_time.monotonic() - start)))
+            if done.wait(wait):
+                return
         while not done.is_set():
             try:
                 sc.cancelJobGroup(group)
@@ -84,20 +124,24 @@ def _runWithTimeout(sc, group, seconds, name, body):
                 pass
             done.wait(1.0)
 
-    watcher = _threading.Thread(target=watch, name='%s-timeout' % name, daemon=True)
+    watcher = _threading.Thread(target=watch, name='%s-limits' % name, daemon=True)
     watcher.start()
-    message = "%s has not finished within the time limit of %g s (timeout=%g; pass timeout=False for no limit)" % (
-        name, seconds, seconds)
+
+    def limitError():
+        if overMemory.is_set():
+            return MemoryError("%s exceeded its %g MiB RSS limit (memoryLimitMB=%g)" % (name, memoryMB, memoryMB))
+        return TimeoutError("%s has not finished within the time limit of %g s (timeout=%g; pass timeout=False for "
+                            "no limit)" % (name, seconds, seconds))
     try:
         result = body()
     except BaseException as exc:
-        if expired.is_set() and not isinstance(exc, (KeyboardInterrupt, SystemExit)):
-            raise TimeoutError(message) from exc
+        if (expired.is_set() or overMemory.is_set()) and not isinstance(exc, (KeyboardInterrupt, SystemExit)):
+            raise limitError() from exc
         raise
     finally:
         done.set()
-    if expired.is_set():
-        raise TimeoutError(message)
+    if expired.is_set() or overMemory.is_set():
+        raise limitError()
     return result
 
 
@@ -600,8 +644,9 @@ def _conditionalArray(recs, sups, arr, minSup, pattern, out):
     (itemsKept), and stops computing arrays (factor is set to 0) once at least `probe` items have entered and more
     than keepLimit * itemsIn remain: on such a unit (e.g. dense data, where every pair is part of a longer pattern)
     the arrays remove too little to repay their cost.
+
     :return: None (no array), or (records, order, pairs): the pruned records, the sorted remaining items and their
-             array (pairs[a, b] for positions a < b in order); records is empty when no tree is needed.
+        array (pairs[a, b] for positions a < b in order); records is empty when no tree is needed.
     """
     factor, minWork, maxItems = arr[0], arr[1], arr[2]
     k = len(sups)
@@ -718,11 +763,15 @@ def _mineConditional(tree, nodes, pattern, minSup, out, deadline=None, guard=Non
     Builds the conditional FP-tree of `pattern` from the prefix paths of its nodes and mines it recursively. A
     conditional tree that is a single path is not mined recursively: every subset of the path, joined with `pattern`,
     is frequent, and its support is that of its deepest item.
-    known: the frequent extensions of `pattern` with their supports (from an FP-array); the prefix paths are then
-           collected without counting and without the infrequent items.
-    cand:  a superset of the frequent extensions (from the pair scan); only these items are counted and collected.
-    split: work splitting at run time (_SplitSignal) or None. Once the driver has asked for a split, a base with more
-           than four extensions is handed over instead of being mined here (at most 2^4 patterns are mined at once).
+
+    known
+        The frequent extensions of `pattern` with their supports (from an FP-array); the prefix paths are then
+        collected without counting and without the infrequent items.
+    cand
+        A superset of the frequent extensions (from the pair scan); only these items are counted and collected.
+    split
+        Work splitting at run time (_SplitSignal) or None. Once the driver has asked for a split, a base with more
+        than four extensions is handed over instead of being mined here (at most 2^4 patterns are mined at once).
     """
     item, parent, count = tree.item, tree.parent, tree.count
     recs = []
@@ -1001,9 +1050,8 @@ def _mineWorkUnit(unitRecord, planB, minSup, budget=None, nodeLimit=None, nbrB=N
     """
     Builds the local FP-tree of one work unit and mines it, as a generator. Pattern records ('P', pattern, support)
     are produced after every top-level item, so a unit never holds more output than that of one item; the last record
-    is the statistics record
-    ('S', key, seconds, numTransactionRecords, numPatterns, numShuffledRecords, itemSeconds, failure,
-     numShuffledItems, numNodes).
+    is the statistics record ('S', key, seconds, numTransactionRecords, numPatterns, numShuffledRecords,
+    itemSeconds, failure, numShuffledItems, numNodes).
     itemSeconds maps the rank of every item whose patterns the unit reports to the time spent on them (for a sub-unit
     of a heavy item x, everything is attributed to x).
     With a time budget (pilot mining) no patterns are produced, and mining stops when the budget is used up; the item
@@ -1011,13 +1059,18 @@ def _mineWorkUnit(unitRecord, planB, minSup, budget=None, nodeLimit=None, nbrB=N
     With a node limit, a unit that needs more nodes stops with failure = (phase, item, doneItems): phase is 'build' or
     'mine', item the top-level item in progress, and doneItems the top-level items whose patterns are complete and
     have been produced. A real MemoryError (e.g. under spark.executor.pyspark.memory) is handled the same way.
-    nbrB: neighbour masks of the pair scan. The records of the unit may then be pruned prefixes, a group unit does
-          not report 1-patterns, and the extensions of a top-level item are restricted to its neighbours.
-    arr:  FP-array parameters (factor, minWork, maxItems, probe, keepLimit) or None (no FP-arrays).
-    pairsB: exact pair supports of the pair scan (n x n array, cell [y, x] for y < x), which are the FP-array of the
-          top level of a group unit: the frequent extensions of a top-level item are read from them.
-    split: work splitting at run time (_SplitSignal) or None. The conditional pattern bases that are handed over while
-          a top-level item is mined are produced as records ('T', estimated work, base) after the patterns of the item.
+
+    nbrB
+        Neighbour masks of the pair scan. The records of the unit may then be pruned prefixes, a group unit does
+        not report 1-patterns, and the extensions of a top-level item are restricted to its neighbours.
+    arr
+        FP-array parameters (factor, minWork, maxItems, probe, keepLimit) or None (no FP-arrays).
+    pairsB
+        Exact pair supports of the pair scan (n x n array, cell [y, x] for y < x), which are the FP-array of the
+        top level of a group unit: the frequent extensions of a top-level item are read from them.
+    split
+        Work splitting at run time (_SplitSignal) or None. The conditional pattern bases that are handed over while
+        a top-level item is mined are produced as records ('T', estimated work, base) after the patterns of the item.
     """
     start = _time.time()
     key, records = unitRecord
@@ -1283,14 +1336,16 @@ def _buildPlan(costs, numItems, numGroups, distribution, heavyFactor, maxSubSpli
 def _refinePlan(plan, failures, costs, numPartitions, scheduling, onlyFailed):
     """
     Finer plan for the given work units (memory-aware planning and re-planning after a failure).
-    :param failures: list of (unitKey, failedItem or None, doneItems). doneItems are top-level items of the unit whose
-                     patterns are complete; failedItem is the item whose mining ran out of memory (None: the unit
-                     failed while building its tree, or exceeds the volume budget).
-    :param onlyFailed: True: the new plan contains only the remaining work of the failed units (a retry round);
-                       False: all other units are kept unchanged (refinement of a whole plan).
+
     Rules: the remaining items of a group are split into two groups; a failing item, or a group's only item, becomes
     heavy with two sub-units; a sub-unit (x, s) of modulus S is replaced by (x, s) and (x, s + S) of modulus 2S. A
     pattern's responsible unit therefore only moves to a unit that covers a subset of the old unit's patterns.
+
+    :param failures: list of (unitKey, failedItem or None, doneItems). doneItems are top-level items of the unit whose
+        patterns are complete; failedItem is the item whose mining ran out of memory (None: the unit failed while
+        building its tree, or exceeds the volume budget).
+    :param onlyFailed: True: the new plan contains only the remaining work of the failed units (a retry round);
+        False: all other units are kept unchanged (refinement of a whole plan).
     :return: new plan, list of units that cannot be refined further
     """
     n = len(plan['groupOf'])
@@ -2428,6 +2483,25 @@ def _networkReport(s):
 
 
 
+def _workersCanImport(sc, moduleName):
+    """
+    Asks the workers whether they can import the module. The probe is a nested function, which is sent to the workers
+    by value, so it runs on a worker that has no PAMI at all.
+    """
+    def probe(_):
+        import importlib
+        try:
+            importlib.import_module(moduleName)
+            return True
+        except Exception:
+            return False
+    try:
+        slices = max(2, int(getattr(sc, 'defaultParallelism', 2) or 2))
+        return all(sc.parallelize(range(slices), slices).map(probe).collect())
+    except Exception:
+        return False
+
+
 def _shipPackageModule(sc, moduleName, path):
     """
     Ships this module to the workers when it is imported from a package, e.g. as PAMI.frequentPattern.pyspark.ADFPGrowth:
@@ -2564,8 +2638,9 @@ class ADFPGrowth(_frequentPatterns):
         bases; otherwise plain prefixes are sent.
     timeout : float, bool or None, default=2700.0
         Time limit of :meth:`mine` in seconds. When the run has not finished, its Spark jobs are cancelled and
-        TimeoutError is raised. False, None or 0 disables the limit, and True means 2700 seconds. The environment
-        variable ``PAMI_MINING_TIMEOUT`` is not read.
+        TimeoutError is raised. False, None or 0 disables the limit, and True means 2700 seconds. When the argument
+        is not given and the environment variable ``PAMI_MINING_TIMEOUT`` is set, its value (seconds, or ``none``)
+        is the default.
     sqlItemScan : bool, default=False
         Run the item scan in Spark SQL (whole-stage code generation, map-side combine).
     arrowScans : bool, default=False
@@ -2605,10 +2680,10 @@ class ADFPGrowth(_frequentPatterns):
         See ``splitIdle``.
     splitInterval : float, default=0.2
         Seconds between two questions of a running partition to the driver.
-    memoryLimitMB : None
-        Not supported: the class does not derive from the PAMI mining-limit mixin, so that neither the constructor
-        nor :meth:`mine` accepts ``memoryLimitMB``. Bound the memory of the workers with ``maxUnitNodes`` or
-        ``unitVolumeBudget``.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the driver process during :meth:`mine`, in mebibytes; None disables the limit.
+        When it is exceeded, the Spark jobs of the run are cancelled and MemoryError is raised. The memory of the
+        workers is bounded with ``maxUnitNodes`` or ``unitVolumeBudget``.
 
     See Also
     --------
@@ -2701,10 +2776,11 @@ class ADFPGrowth(_frequentPatterns):
                  graphSample=20000, graphBalance=0.05, outputDir=None, unitVolumeBudget='auto', maxUnitNodes=None,
                  maxRetries=3, maxRefinements=8, costModel='output_aware', outputWeight=0.5, pairPruning=True,
                  fpArray=True, pairBuckets=1 << 22, maxPairItems=20000, arrayFactor=64.0, arrayMinWork=2000,
-                 arrayMaxItems=2048, arrayProbe=256, arrayKeepLimit=0.75, pairPruneGain=0.2, timeout=_DEFAULT_TIMEOUT,
+                 arrayMaxItems=2048, arrayProbe=256, arrayKeepLimit=0.75, pairPruneGain=0.2, timeout=_UNSET,
                  sqlItemScan=False, arrowScans=False, arrowShuffle=False, adaptiveExecution=None,
                  arrowBatchSize=None, arrowBatchCells=1 << 20, dynamicAllocation=False, retryResources=None,
-                 escalation='stuck', recordPath='auto', bytesPerItem=190.0, arrowVolumeFactor=2.0, splitIdle=None, splitPatience=0.25, splitMinSeconds=1.5, splitInterval=0.2):
+                 escalation='stuck', recordPath='auto', bytesPerItem=190.0, arrowVolumeFactor=2.0, splitIdle=None, splitPatience=0.25, splitMinSeconds=1.5, splitInterval=0.2,
+                 memoryLimitMB=None):
         super().__init__(iFile, minSup, numWorkers, sep)
         self._splitIdle = None if splitIdle is None else float(splitIdle)   # share of finished partitions; None: off
         self._splitPatience = float(splitPatience)
@@ -2733,6 +2809,7 @@ class ADFPGrowth(_frequentPatterns):
         self._featureInfo = {}
         self._rankedFrame = self._tokens = None
         self._timeout = _timeoutSeconds(timeout)
+        self._memoryLimitMB = _memoryLimit(memoryLimitMB)
         self._pairPruning = bool(pairPruning)
         self._pairBuckets = max(1, int(pairBuckets))
         self._pairPruneGain = float(pairPruneGain)
@@ -2914,11 +2991,16 @@ class ADFPGrowth(_frequentPatterns):
         sc = SparkContext.getOrCreate(conf=conf)
         # The executor-side helpers live in this module; ship it so workers can import it even when it is not
         # installed on the worker nodes (not needed when run as a script, where Spark pickles __main__ by value).
-        if __name__ != "__main__" and _os.path.isfile(__file__):
-            if '.' in __name__:
-                _shipPackageModule(sc, __name__, _os.path.abspath(__file__))
-            else:
-                sc.addPyFile(_os.path.abspath(__file__))
+        # Once per SparkContext: Spark refuses a second file of the same name with other contents. Workers that can
+        # import the module already (local mode, or PAMI installed on the cluster) are left alone, since the shipped
+        # package would hide the other modules of an installed PAMI (e.g. those of parallelFPGrowth).
+        if __name__ != "__main__" and _os.path.isfile(__file__) and not getattr(sc, '_pamiADFPGrowthShipped', False):
+            if not _workersCanImport(sc, __name__):
+                if '.' in __name__:
+                    _shipPackageModule(sc, __name__, _os.path.abspath(__file__))
+                else:
+                    sc.addPyFile(_os.path.abspath(__file__))
+            sc._pamiADFPGrowthShipped = True
         return sc
 
     def _spark(self, sc):
@@ -3067,19 +3149,33 @@ class ADFPGrowth(_frequentPatterns):
         """
         self.mine()
 
-    def mine(self):
+    def mine(self, timeout=_UNSET, memoryLimitMB=_UNSET):
         """Mine the complete set of frequent patterns from the input database.
 
         The results replace those of any earlier call and are read with :meth:`getPatterns`,
         :meth:`getPatternsAsDataFrame` or :meth:`save`. When no SparkContext is running, one is started (in local mode
         with ``numWorkers`` cores unless a master is configured) and is not stopped afterwards.
 
+        Parameters
+        ----------
+        timeout : float, bool or None, optional
+            Time limit of this run in seconds, with the meaning of the constructor argument; by default the limit of
+            the instance.
+        memoryLimitMB : float or None, optional
+            Limit of the resident memory of the driver process during this run, in mebibytes; by default the limit
+            of the instance.
+
         Raises
         ------
         TimeoutError
             If mining runs longer than ``timeout`` seconds; the Spark jobs of the run are then cancelled.
+        MemoryError
+            If the resident memory of the driver process exceeds ``memoryLimitMB`` mebibytes; the Spark jobs of the
+            run are then cancelled.
         """
         import uuid as _uuid
+        seconds = self._timeout if timeout is _UNSET else _timeoutSeconds(timeout)
+        memory = self._memoryLimitMB if memoryLimitMB is _UNSET else _memoryLimit(memoryLimitMB)
         sc = self._getSparkContext()
         group = 'ADFPGrowth-%s' % _uuid.uuid4().hex
         prevGroup = sc.getLocalProperty('spark.jobGroup.id')
@@ -3089,7 +3185,7 @@ class ADFPGrowth(_frequentPatterns):
         recorder = _NetworkRecorder(sc)
         self._memoryStatistics = self._networkStatistics = None
         try:
-            _runWithTimeout(sc, group, self._timeout, 'ADFPGrowth', self._mine)
+            _runWithTimeout(sc, group, seconds, 'ADFPGrowth', self._mine, memory)
         finally:
             sampler.stop()
             recorder.stop()
@@ -4094,3 +4190,4 @@ if __name__ == "__main__":
         print("Usage: python3 ADFPGrowth.py <inputFile> <outputFile> <minSup> <numWorkers> [sep] [outputFormat]")
         print("Input formats (from the extension): " + ', '.join(sorted(_INPUT_EXTENSIONS)))
         print("Output formats: " + ', '.join(_OUTPUT_FORMATS) + " (default csv)")
+        _sys.exit(1)

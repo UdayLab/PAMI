@@ -381,7 +381,7 @@ class CHARM(CandidatePatternsMixin, _ab._frequentPatterns):
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern separated by spaces followed by a space) and ``Support``:
+            Columns ``Patterns`` (the items of the pattern separated by spaces) and ``Support``:
 
             * ``Support`` (int) -- number of transactions that contain the pattern
         """
@@ -392,7 +392,7 @@ class CHARM(CandidatePatternsMixin, _ab._frequentPatterns):
         #     data.append([a.replace('\t', ' '), b])
         #     dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
 
-        dataframe = _ab._pd.DataFrame(list([[x.replace('\t', ' '), y] for x,y in self._finalPatterns.items()]), columns=['Patterns', 'Support'])
+        dataframe = _ab._pd.DataFrame(list([[x.replace('\t', ' ').strip(), y] for x,y in self._finalPatterns.items()]), columns=['Patterns', 'Support'])
 
         return dataframe
 
@@ -450,3 +450,5 @@ if __name__ == "__main__":
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.frequentPattern.closed.CHARM inputFile outputFile minSup [sep]")
+        _ab._sys.exit(1)

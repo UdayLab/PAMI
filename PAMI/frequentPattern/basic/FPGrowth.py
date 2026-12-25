@@ -26,7 +26,6 @@ from deprecated import deprecated
 from itertools import combinations
 from collections import Counter
 
-_minSup = str()
 _fp._sys.setrecursionlimit(20000)
 
 
@@ -372,7 +371,6 @@ class FPGrowth(CandidatePatternsMixin, _fp._frequentPatterns):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
-        global _minSup
         self.__startTime = _fp._time.time()
         self._finalPatterns = {}
         if self._iFile is None:
@@ -381,7 +379,6 @@ class FPGrowth(CandidatePatternsMixin, _fp._frequentPatterns):
             raise Exception("Please enter the Minimum Support")
         self.__creatingItemSets()
         self._minSup = self.__convert(self._minSupInput)
-        _minSup = self._minSup
 
         itemCount = Counter()
         for line in self.__Database:
@@ -511,3 +508,5 @@ if __name__ == "__main__":
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.frequentPattern.basic.FPGrowth inputFile outputFile minSup [sep]")
+        _fp._sys.exit(1)

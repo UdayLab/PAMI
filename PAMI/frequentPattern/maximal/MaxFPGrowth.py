@@ -26,7 +26,6 @@ from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 
 
-_minSup = str()
 #global maximalTree
 
 
@@ -104,10 +103,11 @@ class _Tree(object):
             starts from the root node of the tree and mines the frequent patterns
     """
 
-    def __init__(self):
+    def __init__(self, minSup=0):
         self.root = _Node(None, {})
         self.summaries = {}
         self.info = {}
+        self.minSup = minSup
         #self.maximalTree = _MPTree()
 
     def addTransaction(self, transaction):
@@ -192,7 +192,6 @@ class _Tree(object):
         :type condFreq: int
         :return: conditional patterns and their frequency respectively
         """
-        global _minSup
         pat = []
         tids = []
         data1 = {}
@@ -202,7 +201,7 @@ class _Tree(object):
                     data1[j] += freq
                 else:
                     data1[j] = freq
-        updatedDict = {k: v for k, v in data1.items() if v >= _minSup}
+        updatedDict = {k: v for k, v in data1.items() if v >= self.minSup}
         if not updatedDict:
             return pat, tids, updatedDict
         order = {k: (v, -k) for k, v in updatedDict.items()}
@@ -242,7 +241,7 @@ class _Tree(object):
             pattern = prefix[:]
             pattern.append(i)
             condPatterns, tids, info = self.getConditionalPatterns(i)
-            conditional_tree = _Tree()
+            conditional_tree = _Tree(self.minSup)
             conditional_tree.info = info.copy()
             head = pattern[:]
             tail = []
@@ -533,7 +532,7 @@ class MaxFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         :type info: dict
         :return: fp-tree
         """
-        rootNode = _Tree()
+        rootNode = _Tree(self._minSup)
         rootNode.info = info.copy()
         for i in range(len(data)):
             rootNode.addTransaction(data[i])
@@ -598,7 +597,6 @@ class MaxFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         """
 
         self._resetCandidatePatterns()
-        global _minSup
         self._startTime = _ab._time.time()
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
@@ -606,7 +604,6 @@ class MaxFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             raise Exception("Please enter the Minimum Support")
         self._creatingItemSets()
         self._minSup = self._convert(self._minSupInput)
-        _minSup = self._minSup
         generatedItems, pfList = self._frequentOneItem()
         updatedTransactions = self._updateTransactions(generatedItems)
         self._rankdup = {y: x for x, y in self._rank.items()}
@@ -669,7 +666,7 @@ class MaxFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern separated by spaces followed by a space) and ``Support``:
+            Columns ``Patterns`` (the items of the pattern separated by spaces) and ``Support``:
 
             * ``Support`` (int) -- number of transactions that contain the pattern
         """
@@ -680,7 +677,7 @@ class MaxFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         #     data.append([a.replace('\t', ' '), b])
         #     dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
 
-        dataframe = _ab._pd.DataFrame(list([[x.replace('\t', ' '), y] for x,y in self._finalPatterns.items()]), columns=['Patterns', 'Support'])
+        dataframe = _ab._pd.DataFrame(list([[x.replace('\t', ' ').strip(), y] for x,y in self._finalPatterns.items()]), columns=['Patterns', 'Support'])
 
         return dataframe
 
@@ -698,10 +695,10 @@ class MaxFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = x.strip() + ":" + str(y)
-            writer.write("%s \n" % s1)
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self._finalPatterns.items():
+                s1 = x.strip() + ":" + str(y)
+                writer.write("%s \n" % s1)
 
     def getPatterns(self):
         """Return the maximal frequent patterns found by the last call of :meth:`mine`.
@@ -729,7 +726,6 @@ if __name__ == "__main__":
         if len(_ab._sys.argv) == 4:
             _ap = MaxFPGrowth(_ab._sys.argv[1], _ab._sys.argv[3])
         _ap.mine()
-        _ap.mine()
         _ap.save(_ab._sys.argv[2])
         print("Total number of Maximal Frequent Patterns:", len(_ap.getPatterns()))
         print("Total Memory in USS:",  _ap.getMemoryUSS())
@@ -737,4 +733,6 @@ if __name__ == "__main__":
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.frequentPattern.maximal.MaxFPGrowth inputFile outputFile minSup [sep]")
+        _ab._sys.exit(1)
 
