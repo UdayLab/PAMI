@@ -117,7 +117,6 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
             edges = [(e.v1, e.v2, e.edgeLabel, e.existenceProbability) for v in vMap.values() for e in v.getEdgeList()]
             edges = list(set(edges))  # Remove duplicates
 
-            breakpoint()
             edgeCombinations = list(_ab.itertools.product([0, 1], repeat=len(edges)))
 
             for combination in edgeCombinations:
@@ -149,7 +148,6 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
         implicatedDatabase = {}
         counter = 0
 
-        breakpoint()
         for combination in _ab.itertools.product(*allImplicatedGraphs):
             combinedGraph = {
                 "vertices": {},
@@ -279,7 +277,7 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
         """Mine the complete set of frequent subgraphs from the input database.
 
         Returns the set of patterns, a set of frozensets of ``(vertex id, Vertex)`` pairs, which is also written
-        by :meth:`save`. The patterns of earlier calls are kept.
+        by :meth:`save`. The patterns replace those of any earlier call.
 
         Parameters
         ----------
@@ -298,6 +296,7 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
+        self.F = set()
         T = self._generateInitialPatterns()
         while T:
             S = T.pop()
@@ -354,12 +353,12 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
 
 
 if __name__ == '__main__':
-    muse = Muse('largerDataset')
-    epsilon = 0.1
-    delta = 0.05
-    minsup = 0.3
-
-    frequentPatterns = muse.mine(minsup, epsilon, delta)
-    # print(f"Frequent subgraph patterns: {frequentPatterns}")
-    for pattern in frequentPatterns:
-        print(pattern)
+    import sys as _sys
+    if len(_sys.argv) == 6:
+        _ap = Muse(_sys.argv[1])
+        _patterns = _ap.mine(float(_sys.argv[3]), float(_sys.argv[4]), float(_sys.argv[5]))
+        print("Total number of Frequent Subgraphs:", len(_patterns))
+        _ap.save(_sys.argv[2])
+    else:
+        print("Usage: python muse.py inputFile outputFile minsup epsilon delta")
+        _sys.exit(1)

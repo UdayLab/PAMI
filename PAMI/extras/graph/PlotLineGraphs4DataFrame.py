@@ -33,8 +33,8 @@ class PlotLineGraphs4DataFrame:
     Parameters
     ----------
     dataFrame : pandas.DataFrame
-        Results of experiments. It is stored as :attr:`dataFrame`, but :meth:`plot` and :meth:`save` draw the data
-        frame passed to them as ``result``.
+        Results of experiments, stored as :attr:`dataFrame`; :meth:`plot` and :meth:`save` draw it unless another
+        data frame is passed to them as ``result``.
 
     See Also
     --------
@@ -53,6 +53,8 @@ class PlotLineGraphs4DataFrame:
     >>> graphs = PlotLineGraphs4DataFrame(results)
     >>> graphs.save(result=results, xaxis="minSup", yaxis="runtime", label="algorithm", oFile="runtime.png")
     Graph saved as runtime.png!
+    >>> graphs.save(yaxis="patterns", oFile="patterns.png")
+    Graph saved as patterns.png!
     >>> graphs.plot(result=results, xaxis="minSup", yaxis="patterns", label="algorithm")  # doctest: +SKIP
     Graph for patterns vs minSup is successfully generated!
     """
@@ -60,24 +62,28 @@ class PlotLineGraphs4DataFrame:
     def __init__(self, dataFrame: pd.DataFrame) -> None:
         self.dataFrame = dataFrame
 
-    def plot(self, result: pd.DataFrame, xaxis: str, yaxis: str, label: str) -> None:
+    def plot(self, result: pd.DataFrame = None, xaxis: str = 'minSup', yaxis: str = 'patterns',
+             label: str = 'algorithm') -> None:
         """Draw a line graph, one line per value of ``label``, and show it with matplotlib.
 
         Parameters
         ----------
-        result : pandas.DataFrame
-            Results of experiments, one row per run, e.g. with the columns ``algorithm``, ``minSup``, ``patterns``, ``runtime``, ``memoryRSS`` and ``memoryUSS``.
-        xaxis : str
+        result : pandas.DataFrame, optional
+            Results of experiments, one row per run, e.g. with the columns ``algorithm``, ``minSup``, ``patterns``,
+            ``runtime``, ``memoryRSS`` and ``memoryUSS``; by default the data frame given to the constructor.
+        xaxis : str, default='minSup'
             Name of the column on the x axis.
-        yaxis : str
+        yaxis : str, default='patterns'
             Name of the column on the y axis.
-        label : str
+        label : str, default='algorithm'
             Name of the column whose values distinguish the lines.
 
         Returns
         -------
         None
         """
+        if result is None:
+            result = self.dataFrame
         plt.figure()
         for key, grp in result.groupby(label):
             plt.plot(grp[xaxis], grp[yaxis], label=f"{label}: {key}")
@@ -88,26 +94,30 @@ class PlotLineGraphs4DataFrame:
         plt.show()
         print(f"Graph for {yaxis} vs {xaxis} is successfully generated!")
 
-    def save(self, result: pd.DataFrame, xaxis: str, yaxis: str, label: str, oFile: str) -> None:
+    def save(self, result: pd.DataFrame = None, xaxis: str = 'minSup', yaxis: str = 'patterns',
+             label: str = 'algorithm', oFile: str = 'graph.png') -> None:
         """Draw a line graph, one line per value of ``label``, and save it to a file.
 
         Parameters
         ----------
-        result : pandas.DataFrame
-            Results of experiments, one row per run, e.g. with the columns ``algorithm``, ``minSup``, ``patterns``, ``runtime``, ``memoryRSS`` and ``memoryUSS``.
-        xaxis : str
+        result : pandas.DataFrame, optional
+            Results of experiments, one row per run, e.g. with the columns ``algorithm``, ``minSup``, ``patterns``,
+            ``runtime``, ``memoryRSS`` and ``memoryUSS``; by default the data frame given to the constructor.
+        xaxis : str, default='minSup'
             Name of the column on the x axis.
-        yaxis : str
+        yaxis : str, default='patterns'
             Name of the column on the y axis.
-        label : str
+        label : str, default='algorithm'
             Name of the column whose values distinguish the lines.
-        oFile : str
+        oFile : str, default='graph.png'
             Name of the output file; its extension selects the image format.
 
         Returns
         -------
         None
         """
+        if result is None:
+            result = self.dataFrame
         plt.figure()
         for key, grp in result.groupby(label):
             plt.plot(grp[xaxis], grp[yaxis], label=f"{label}: {key}")

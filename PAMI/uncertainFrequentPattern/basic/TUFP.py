@@ -25,8 +25,7 @@ import pandas as pd
 from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 
-_minSup = float()
-_finalPatterns = {}
+import heapq as _heapq
 
 
 class _Item:
@@ -62,13 +61,14 @@ class TUFP(CandidatePatternsMixin, _ab._frequentPatterns):
     Parameters
     ----------
     iFile : str or os.PathLike
-        Input uncertain transactional database: the name or URL of a file. In a text file every line is one
+        Input uncertain transactional database: the name or URL of a file, or a data frame. In a text file every line is one
         transaction, ``item(probability)<sep>item(probability)...``, e.g. ``a(0.9)\tb(0.8)``. The format of a file
         (csv, tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from its extension; any other extension
-        is read as text. A data frame is accepted by the signature but not read correctly by the current code (see
-        Notes), so use a file.
-    minSup : int
-        Number k of patterns to keep. Items must be single characters (see Notes).
+        is read as text. A data frame needs a column ``Transactions`` with the items of each transaction written
+        ``item(probability)``, or a column ``Transactions`` with the items and a column ``uncertain`` with their
+        probabilities.
+    minSup : int or str
+        Number k of patterns to keep. A str is converted to an int.
     sep : str, default='\t'
         Separator of the items, and of the probabilities, in a line of a text file.
     timeout : float or None, default=2700
@@ -114,16 +114,16 @@ class TUFP(CandidatePatternsMixin, _ab._frequentPatterns):
     :math:`expSup(ab) = 2.77`, :math:`expSup(bc) = 1.92`, :math:`expSup(ac) = 1.73` and :math:`expSup(abc) = 0.936`, so
     that a, b, c and ab are frequent at minSup = 2.
 
-    The top-k frequent patterns are the k patterns with the highest expected support. The implementation
-    sorts the items by expected support and seeds the result with the first k - 1 items; every pair of items
-    is then joined, and a pattern replaces the pattern with the smallest expected support of the result when
-    the result is full and its expected support is larger. Patterns are not pruned by the threshold, so every
-    join is a candidate. The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
+    The top-k frequent patterns are the k patterns with the highest expected support (fewer if the database has
+    fewer distinct patterns; among patterns of equal expected support at the k-th place, those found first are
+    kept). The implementation sorts the items in descending order of expected support and extends patterns
+    depth-first by joining CUP-lists. It keeps the k best patterns found so far in a heap, whose smallest expected
+    support is an internal threshold that only grows; since the expected support is anti-monotone, a pattern whose
+    expected support does not exceed the threshold is neither kept nor extended. The extensions whose expected
+    support was computed, including those that failed, are returned by :meth:`getCandidatePatterns`.
 
-    As implemented, the result deviates from the definition: it can hold more than k patterns, the expected
-    support of a longer pattern can be wrong, an item name with more than one character raises a
-    ``ValueError``, and k = 1 raises a ``ValueError``. The keys of :meth:`getPatterns` are the item for a
-    single item and the items each followed by a space for longer patterns. The data-frame and URL branches of the reader do not build the transactions.
+    The keys of :meth:`getPatterns` are the items of a pattern, each followed by a space, in descending order of
+    the expected support of the items, and the patterns are listed in descending order of expected support.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
@@ -138,21 +138,21 @@ class TUFP(CandidatePatternsMixin, _ab._frequentPatterns):
     ...     "a(0.9)\tb(0.8)\tc(0.6)\na(0.8)\tb(0.9)\na(0.7)\tb(0.9)\tc(0.8)\n"
     ...     "a(0.9)\tc(0.7)\nb(0.8)\tc(0.9)\na(1.0)\tb(0.7)\n")
     >>> from PAMI.uncertainFrequentPattern.basic.TUFP import TUFP
-    >>> miner = TUFP("uncertainDB.txt", minSup=3)
+    >>> miner = TUFP("uncertainDB.txt", minSup=5)
     >>> miner.mine()
     Top-K Frequent patterns were generated from uncertain databases successfully using TUFP algorithm
-    >>> for pattern, support in sorted(miner.getPatterns().items()):
+    >>> for pattern, support in miner.getPatterns().items():
     ...     print(repr(pattern), round(support, 2))
-    'a' 4.3
+    'a ' 4.3
+    'b ' 4.1
+    'c ' 3.0
     'a b ' 2.77
-    'a c ' 1.73
-    'b' 4.1
+    'b c ' 1.92
 
-    With k = 3 the result holds four patterns, and ``b c`` (1.92) is missing while ``a c`` (1.73) is kept, which shows
-    the deviation described in Notes.
+    With k = 5 the result holds the five patterns of highest expected support; ``a c`` (1.73) is the sixth.
 
     >>> miner.getPatternsAsDataFrame().shape
-    (4, 2)
+    (5, 2)
 
     From a terminal, the program reads ``inputFile``, mines the top-``k`` patterns and writes them to ``outputFile``; the optional ``sep`` is the separator of the items:
 
@@ -172,8 +172,6 @@ class TUFP(CandidatePatternsMixin, _ab._frequentPatterns):
     _memoryRSS = float()
     _Database = []
     _cupList = {}
-    _topk = {}
-    _minimum = 9999
 
 
 
@@ -181,183 +179,80 @@ class TUFP(CandidatePatternsMixin, _ab._frequentPatterns):
         """
         Scans the dataset
         """
-        self._Database = []
-        if isinstance(self._iFile, _ab._pd.DataFrame):
-            uncertain, data = [], []
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                self._Database = self._iFile['Transactions'].tolist()
-            if 'uncertain' in i:
-                uncertain = self._iFile['uncertain'].tolist()
-            for k in range(len(data)):
-                tr = []
-                for j in range(len(data[k])):
-                    product = _Item(data[k][j], uncertain[k][j])
-                    tr.append(product)
-                self._Database.append(tr)
-
-            # print(self.Database)
-        if isinstance(self._iFile, str):
-            if _ab._validators.url(self._iFile):
-                data = _dbIO.openUrl(self._iFile, self._sep)
-                for line in data:
-                    line.strip()
-                    line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self._sep)]
-                    temp = [x for x in temp if x]
-                    tr = []
-                    for i in temp:
-                        i1 = i.index('(')
-                        i2 = i.index(')')
-                        item = i[0:i1]
-                        probability = float(i[i1 + 1:i2])
-                        product = _Item(item, probability)
-                        tr.append(product)
-                    self._Database.append(temp)
-            else:
-                try:
-                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
-                        for line in f:
-                            temp = [i.rstrip() for i in line.split(self._sep)]
-                            temp = [x for x in temp if x]
-                            tr = []
-                            for i in temp:
-                                i1 = i.index('(')
-                                i2 = i.index(')')
-                                item = i[0:i1]
-                                probability = float(i[i1 + 1:i2])
-                                product = _Item(item, probability)
-                                tr.append(product)
-                            self._Database.append(tr)
-                except IOError:
-                    print("File Not Found")
+        self._Database = [[_Item(item, probability) for item, probability in transaction]
+                          for transaction in _ab._readUncertainDatabase(self._iFile, self._sep, bracketFormat=True)]
 
     def _frequentOneItem(self) -> List[str]:
         """
-        Takes the self.Database and calculates the support of each item in the dataset and assign the ranks to the items by decreasing support and returns the frequent items list
-
-        :param self.Database : it represents the one self.Database in database
-        :type self.Database : list
+        Build the CUP-list of every item, which maps the transactions that contain the item to its probability, and
+        return the items in descending order of expected support
         """
-
-        mapSupport = {}
-        k = 0
-        for i in self._Database:
-            k += 1
-            for j in i:
-                if j.item not in mapSupport:
-                    mapSupport[j.item] = j.probability
-                    self._cupList[j.item] = {k:j.probability}
-                else:
-                    mapSupport[j.item] += j.probability
-                    self._cupList[j.item].update({k: j.probability})
-        plist = [k for k,v in sorted(mapSupport.items(), key=lambda x_: x_[1], reverse=True)]
-        k = 0
-        for x, in plist:
-            k +=1
-            if k >= self._minSup:
-                break
-            self._finalPatterns[x] = mapSupport[x]
-        self._minimum = min(list(self._finalPatterns.values()))
-        self._recordCandidates((item,) for item in self._cupList)
-        return plist
+        self._cupList = {}
+        for tid, transaction in enumerate(self._Database):
+            for j in transaction:
+                self._cupList.setdefault(j.item, {})[tid] = j.probability
+        support = {item: sum(cupList.values()) for item, cupList in self._cupList.items()}
+        return [item for item, _ in sorted(support.items(), key=lambda x_: (-x_[1], x_[0]))]
 
     @staticmethod
-    def _convert(value: Union[int, float, str]) -> Union[int, float]:
+    def _convert(value: Union[int, float, str]) -> int:
         """
-        To convert the type of user specified minSup value
+        To convert the user-specified number k of patterns into an int
 
-        :param value: user specified minSup value
-        :return: converted type minSup value
+        :param value: user specified k
+        :return: k as an int
         """
-        if type(value) is int:
-            value = int(value)
-        if type(value) is float:
-            value = float(value)
-        if type(value) is str:
-            if '.' in value:
-                value = float(value)
-            else:
-                value = int(value)
-        return value
+        if isinstance(value, str):
+            value = float(value) if '.' in value else int(value)
+        return int(value)
 
-    def _save(self, prefix: List[str], suffix: List[str], tidSetI: Dict[int, float]) -> None:
+    def _threshold(self) -> float:
+        """Return the expected support that a new pattern must exceed: the k-th largest one once k patterns are kept."""
+        if len(self._heap) < self._k:
+            return 0
+        return self._heap[0][0]
+
+    def _save(self, pattern: List[str], tidSet: Dict[int, float]) -> None:
         """
-        Saves the patterns that satisfy the periodic frequent property.
+        Keep a pattern if it is among the k patterns with the highest expected support found so far.
 
-        :param prefix: the prefix of a pattern
-        :type prefix: list
-        :param suffix: the suffix of a patterns
-        :type suffix: list
-        :param tidSetI: the timestamp of a patterns
-        :type tidSetI: dict
+        :param pattern: the items of the pattern
+        :type pattern: list
+        :param tidSet: the CUP-list of the pattern
+        :type tidSet: dict
         """
-
-        if prefix is None:
-            prefix = suffix
-        else:
-            prefix = prefix + suffix
-        val = sum(tidSetI.values())
-        # print(prefix, val)
-        if len(self._finalPatterns) <= self._minSup:
-            sample = str()
-            for i in prefix:
-                sample = sample + i + " "
-            self._finalPatterns[sample] = val
-        if len(self._finalPatterns) == self._minSup:
-            if val > self._minimum:
-                sample = str()
-                for i in prefix:
-                    sample = sample + i + " "
-                index = list(self._finalPatterns.keys())[list(self._finalPatterns.values()).index(self._minimum)]
-                del self._finalPatterns[index]
-                self._finalPatterns[sample] = val
-                self._minimum = min(list(self._finalPatterns.values()))
-        # print(self.finalPatterns, self.minimum, self.minSup)
-
-    def _Generation(self, prefix: List[str], itemSets: List[str], tidSets: List[Dict[int, float]]) -> None:
-        """
-        Equivalence class is followed  and checks for the patterns generated for periodic-frequent patterns.
-
-        :param prefix:  main equivalence prefix
-        :type prefix: periodic-frequent item or pattern
-        :param itemSets: patterns which are items combined with prefix and satisfying the periodicity and frequent with their timestamps
-        :type itemSets: list
-        :param tidSets: timestamps of the items in the argument itemSets
-        :type tidSets: list
-        """
-        if len(itemSets) == 1:
-            i = itemSets[0]
-            tidI = tidSets[0]
-            self._save(prefix, [i], tidI)
+        val = sum(tidSet.values())
+        if val <= self._threshold():
             return
-        for i in range(0, len(itemSets)):
-            itemI = itemSets[i]
-            if itemI is None:
-                continue
-            tidSetI = tidSets[i]
-            classItemSets = []
-            classTidSets = []
-            itemSetX = [itemI]
-            for j in range(i + 1, len(itemSets)):
-                itemJ = itemSets[j]
-                tidSetJ = tidSets[j]
-                self._recordCandidate(tuple(prefix) + (itemI, itemJ))
-                y = {key: tidSetJ[key] * tidSetI.get(key, 0) for key in tidSetJ.keys()}
-                #sum2 = sum(list(y.values()))
-                # print(prefix, itemJ, y, sum2)
-                # if sum2 >= self.minimum:
-                self._save(prefix, [itemJ], y)
-                classItemSets.append(itemJ)
-                classTidSets.append(y)
-            # print(itemI, tidSetI, classItemSets)
-            newPrefix = list(set(itemSetX)) + prefix
-            self._Generation(newPrefix, classItemSets, classTidSets)
-            # self.save(prefix, list(set(itemSetX)), tidSetI)
+        self._order += 1
+        entry = (val, -self._order, tuple(pattern))
+        if len(self._heap) < self._k:
+            _heapq.heappush(self._heap, entry)
+        else:
+            _heapq.heapreplace(self._heap, entry)
 
-    @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
+    def _Generation(self, prefix: List[str], tidSet: Dict[int, float], items: List[str]) -> None:
+        """
+        Extend the prefix depth-first by the items that follow it. Since the expected support is anti-monotone, a
+        pattern whose expected support does not exceed the k-th largest one found so far is not extended.
+
+        :param prefix: the items of the pattern
+        :type prefix: list
+        :param tidSet: the CUP-list of the prefix
+        :type tidSet: dict
+        :param items: the items that may extend the prefix
+        :type items: list
+        """
+        for index, item in enumerate(items):
+            itemList = self._cupList[item]
+            self._recordCandidate(tuple(prefix) + (item,))
+            y = {key: value * itemList[key] for key, value in tidSet.items() if key in itemList}
+            if sum(y.values()) <= self._threshold():
+                continue
+            self._save(prefix + [item], y)
+            self._Generation(prefix + [item], y, items[index + 1:])
+
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self) -> None:
         """Mine the complete set of top-k frequent patterns.
 
@@ -382,27 +277,18 @@ class TUFP(CandidatePatternsMixin, _ab._frequentPatterns):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
-        global _minSup
         self._startTime = _ab._time.time()
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
-        _minSup = self._minSup
+        self._k = self._convert(self._userMinSup)
+        self._minSup = self._k
+        self._heap = []
+        self._order = 0
         plist = self._frequentOneItem()
-        for i in range(len(plist)):
-            itemI = plist[i]
-            tidSetI = self._cupList[itemI]
-            itemSetX = [itemI]
-            itemSets = []
-            tidSets = []
-            for j in range(i + 1, len(plist)):
-                itemJ = plist[j]
-                tidSetJ = self._cupList[itemJ]
-                self._recordCandidate((itemI, itemJ))
-                y1 = {key: tidSetJ[key] * tidSetI.get(key, 0) for key in tidSetJ.keys()}
-                self._save(itemSetX, [itemJ], y1)
-                itemSets.append(itemJ)
-                tidSets.append(y1)
-            self._Generation(itemSetX, itemSets, tidSets)
+        if self._k > 0:
+            self._Generation([], {tid: 1.0 for tid in range(len(self._Database))}, plist)
+        self._finalPatterns = {}
+        for val, _, pattern in sorted(self._heap, reverse=True):
+            self._finalPatterns[''.join(item + " " for item in pattern)] = val
         print("Top-K Frequent patterns were generated from uncertain databases successfully using TUFP algorithm")
         self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
@@ -458,7 +344,7 @@ class TUFP(CandidatePatternsMixin, _ab._frequentPatterns):
         dataframe = {}
         data = []
         for a, b in self._finalPatterns.items():
-            data.append([a, b])
+            data.append([a.strip(), b])
         dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataframe
 
@@ -478,7 +364,7 @@ class TUFP(CandidatePatternsMixin, _ab._frequentPatterns):
         self.oFile = outFile
         writer = open(self.oFile, 'w+')
         for x, y in self._finalPatterns.items():
-            s1 = x + ":" + str(y)
+            s1 = x.strip() + ":" + str(y)
             writer.write("%s \n" % s1)
 
     def getPatterns(self) -> Dict[str, float]:
@@ -487,7 +373,7 @@ class TUFP(CandidatePatternsMixin, _ab._frequentPatterns):
         Returns
         -------
         dict
-            Maps each pattern (str, the item of a single-item pattern, or the items each followed by a space) to the support of the pattern (float).
+            Maps each pattern (str, the items of the pattern, each followed by a space) to the support of the pattern (float).
         """
         return self._finalPatterns
 
@@ -496,37 +382,22 @@ class TUFP(CandidatePatternsMixin, _ab._frequentPatterns):
         print("Total number of  Uncertain Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:", self.getRuntime())
+        print("Total ExecutionTime in seconds:", self.getRuntime())
 
-    if __name__ == "__main__":
-        _ap = str()
-        if len(_ab._sys.argv) == 4 or len(_ab._sys.argv) == 5:
-            if len(_ab._sys.argv) == 5:
-                _ap = TUFP(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4])
-            if len(_ab._sys.argv) == 4:
-                _ap = TUFP(_ab._sys.argv[1], _ab._sys.argv[3])
-            _ap.mine()
-            _ap.mine()
-            _Patterns = _ap.getPatterns()
-            print("Total number of Patterns:", len(_Patterns))
-            _ap.save(_ab._sys.argv[2])
-            _memUSS = _ap.getMemoryUSS()
-            print("Total Memory in USS:", _memUSS)
-            _memRSS = _ap.getMemoryRSS()
-            print("Total Memory in RSS", _memRSS)
-            _run = _ap.getRuntime()
-            print("Total ExecutionTime in ms:", _run)
-        else:
-            '''ap = TUFP("/home/apiiit-rkv/Desktop/uncertain/tubeSample", 10, ' ')
-            ap.mine()
-            Patterns = ap.getPatterns()
-            print("Total number of Patterns:", len(Patterns))
-            ap.save("patterns.txt")
-            memUSS = ap.getMemoryUSS()
-            print("Total Memory in USS:", memUSS)
-            memRSS = ap.getMemoryRSS()
-            print("Total Memory in RSS", memRSS)
-            run = ap.getRuntime()
-            print("Total ExecutionTime in ms:", run)'''
-            print("Error! The number of input parameters do not match the total number of parameters provided")
-
+if __name__ == "__main__":
+    _ap = str()
+    if len(_ab._sys.argv) == 4 or len(_ab._sys.argv) == 5:
+        if len(_ab._sys.argv) == 5:
+            _ap = TUFP(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4])
+        if len(_ab._sys.argv) == 4:
+            _ap = TUFP(_ab._sys.argv[1], _ab._sys.argv[3])
+        _ap.mine()
+        _Patterns = _ap.getPatterns()
+        print("Total number of Patterns:", len(_Patterns))
+        _ap.save(_ab._sys.argv[2])
+        print("Total Memory in USS:", _ap.getMemoryUSS())
+        print("Total Memory in RSS", _ap.getMemoryRSS())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
+    else:
+        print("Usage: python TUFP.py inputFile outputFile k [sep]")
+        _ab._sys.exit(1)

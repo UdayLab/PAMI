@@ -44,19 +44,21 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
 
     Parameters
     ----------
-    iFile : str or os.PathLike
-        Input sequence database: the name or URL of a file. In a text file every line is one sequence; its itemsets
-        are separated by ``sepSeq`` (default ``'-1'``), and the items of an itemset by white space (spaces or tabs),
-        e.g. ``a b -1 c -1 d`` for the sequence <(a b) c d>. Do not end a line with the SPMF end marker ``-2``,
-        which would be read as an item. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx)
-        is detected from its extension; any other extension is read as text. The data-frame branch of the reader
-        does not build sequences correctly, so use a file.
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input sequence database: the name or URL of a file, or a data frame. In a text file every line is one
+        sequence; its itemsets are separated by the token ``sepSeq`` (default ``'-1'``), and the items of an itemset
+        by ``sep`` (by any white space if ``sep`` is white space), e.g. ``a b -1 c -1 d`` for the sequence
+        <(a b) c d>. An SPMF end marker ``-2`` at the end of a line is ignored. The format of a file (csv, tsv, txt,
+        parquet, feather, json, jsonl or xlsx) is detected from its extension; any other extension is read as text.
+        A data frame has a column ``Transactions``: without a column ``tid`` every row is one sequence (a line as
+        above, a list of itemsets, or a list of items and ``sepSeq`` tokens), and with a column ``tid`` every row is
+        one itemset and the consecutive rows with the same tid form one sequence.
     minSup : int, float or str
         Minimum support (minSup). An int is a number of sequences, and a float in (0, 1) is a proportion of the
         number of sequences. A str is read as a float if it contains a decimal point and as an int otherwise.
     sep : str, default='\t'
-        Passed to the reader of non-text formats; the items of an itemset in a text file are always split on white
-        space.
+        Separator of the items of an itemset in a line of a text file; white space (the default tab) splits on any
+        white space.
     sepSeq : str, default='-1'
         Separator of the itemsets of a sequence in a line of a text file.
     timeout : float or None, default=2700
@@ -96,8 +98,7 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
     :math:`\langle b d \rangle` (2), :math:`\langle c d \rangle` (3), :math:`\langle (a b) c \rangle` (2),
     :math:`\langle a c d \rangle` (2) and :math:`\langle b c d \rangle` (2).
 
-    As implemented, the supports are correct but every pattern is reported with its itemsets in reverse
-    order: <a c> is the key ``"('c', '-1', 'a', '-1')"`` and <(a b) c> the key ``"('c', '-1', 'a', 'b')"``. The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
+    The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
 
     The keys of :meth:`getPatterns` are str: a pattern of one item is the item itself, and a longer pattern is the ``str`` of a tuple in which every itemset is followed by ``'-1'``, e.g. ``"('a', 'b', '-1', 'c', '-1')"`` for <(a b) c>.
 
@@ -114,18 +115,18 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
     >>> from PAMI.sequentialPattern.basic.bitSPADE import bitSPADE
     >>> miner = bitSPADE("sequences.txt", minSup=2)
     >>> miner.mine()
-    Sequential Frequent patterns were generated successfully using SPADE algorithm 
+    Sequential Frequent patterns were generated successfully using bitSPADE algorithm 
     >>> for pattern, support in sorted(miner.getPatterns().items(), key=str):
     ...     print(repr(pattern), support)
+    "('a', '-1', 'c', '-1')" 3
+    "('a', '-1', 'c', '-1', 'd', '-1')" 2
+    "('a', '-1', 'd', '-1')" 2
     "('a', 'b', '-1')" 2
-    "('c', '-1', 'a', '-1')" 3
-    "('c', '-1', 'a', 'b')" 2
-    "('c', '-1', 'b', '-1')" 3
-    "('d', '-1', 'a', '-1')" 2
-    "('d', '-1', 'b', '-1')" 2
-    "('d', '-1', 'c', '-1')" 3
-    "('d', '-1', 'c', '-1', 'a', '-1')" 2
-    "('d', '-1', 'c', '-1', 'b', '-1')" 2
+    "('a', 'b', '-1', 'c', '-1')" 2
+    "('b', '-1', 'c', '-1')" 3
+    "('b', '-1', 'c', '-1', 'd', '-1')" 2
+    "('b', '-1', 'd', '-1')" 2
+    "('c', '-1', 'd', '-1')" 3
     'a' 3
     'b' 3
     'c' 4
@@ -159,57 +160,9 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
         Storing the complete transactions of the database/input file in a database variable
         """
         self._Database = []
-        temp2 = None
-
-        if isinstance(self._iFile, _ab._pd.DataFrame):
-            temp = []
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                temp = self._iFile['Transactions'].tolist()
-            if "tid" in i:
-                temp2=self._iFile[''].tolist()
-            addList= [temp[0]]
-            for k in range(len(temp)-1):
-                if temp2[k]==temp[k+1]:
-                    addList.append(temp[k+1])
-                else:
-                    self._Database.append(addList)
-                    addList= [temp[k + 1]]
-            self._Database.append(addList)
-        if isinstance(self._iFile, str):
-            if _ab._validators.url(self._iFile):
-                data = _dbIO.openUrl(self._iFile, self._sep)
-                for line in data:
-                    line.strip()
-                    line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self._sep)]
-                    temp = [x for x in temp if x]
-                    temp.pop()
-                    self._Database.append(temp)
-            else:
-                try:
-                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
-                        for line in f:
-                            line.strip()
-                            temp = [i.rstrip() for i in line.split(self._sepSeq)]
-                            temp = [x for x in temp if x ]
-
-                            seq = []
-                            for i in temp:
-                                #k = -2
-                                if len(i)>1:
-                                    seq.append(list(sorted(set(i.split()))))
-
-                                else:
-                                    seq.append(i)
-
-                            self._Database.append(seq)
-
-                except IOError:
-                    print("File Not Found")
-                    quit()
+        # a sequence is stored as the list of its itemsets, each a sorted list of items
+        for sequence in _ab._readSequences(self._iFile, self._sep, self._sepSeq):
+            self._Database.append(sequence)
 
     def _convert(self, value):
         """
@@ -270,7 +223,11 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
         
         self._finalPatterns={key:len(idDatabase[key]) for key in self._Database.keys()}
     def transform_binary(self,n):
-        """Do sStep to the each bit itemset.
+        """Do the S-step on the bits of the itemsets of one sequence.
+
+        Bit k stands for the k-th itemset of the sequence (bit 0 for the first), so that the S-step keeps every
+        itemset after the first one whose bit is set: the lowest set bit is cleared and all higher bits up to the
+        length of the longest sequence are set.
 
         Parameters
         ----------
@@ -279,16 +236,9 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
         """
         if n==0b0:
             return 0
-        bin_str = bin(n)[2:]
-        
-        first_one_index = bin_str.find('1')
-        
-        
-        transformed_str = bin_str[:first_one_index] + '0' + '1' * (len(bin_str) - first_one_index - 1)
-        transformed_n = int(transformed_str, 2)
-        return transformed_n
+        lowest = n & -n
+        return self._fullMask & ~((lowest << 1) - 1)
 
-    
     def sStep(self,database):
         """Make new database by sStep.
 
@@ -632,7 +582,7 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
         bs2 = bs + (x2,)
         return  bs2,bs,x2
 
-    @deprecated("It is recommended to use mine() instead of mine() for mining process")
+    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
     def startMine(self):
         """Mine the complete set of sequential patterns.
 
@@ -640,20 +590,7 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
             Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
-        self._Database = []
-        self._startTime = _ab._time.time()
-        self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
-        self.make1LenDatabase()
-        self.make2LenDatabase()
-        self.make3LenDatabase()
-        self._endTime = _ab._time.time()
-        process = _ab._psutil.Process(_ab._os.getpid())
-        self._memoryUSS = float()
-        self._memoryRSS = float()
-        self._memoryUSS = process.memory_full_info().uss
-        self._memoryRSS = process.memory_info().rss
-        print("Sequential Frequent patterns were generated successfully using SPADE algorithm ")
+        self.mine()
 
     def mine(self):
         """Mine the complete set of sequential patterns from the input database.
@@ -673,7 +610,11 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
         self._Database = []
         self._startTime = _ab._time.time()
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
+        self._finalPatterns = {}
+        self._minSup = self._convert(self._userMinSup)
+        self._fullMask = (1 << max((len(sequence) for sequence in self._Database), default=0)) - 1
+        self._xLenDatabase = {}
+        self._xLenDatabaseSame = {}
         self.make1LenDatabase()
         self.make2LenDatabase()
         self.make3LenDatabase()
@@ -683,7 +624,7 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
         self._memoryRSS = float()
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
-        print("Sequential Frequent patterns were generated successfully using SPADE algorithm ")
+        print("Sequential Frequent patterns were generated successfully using bitSPADE algorithm ")
 
     def getMemoryUSS(self):
         """Return the unique set size (USS) memory of the process after the last mining run.
@@ -770,25 +711,21 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
         print("Total number of Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:", self.getRuntime())
+        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":
-    _ap = str()
     if len(_ab._sys.argv) == 4 or len(_ab._sys.argv) == 5:
         if len(_ab._sys.argv) == 5:
             _ap = bitSPADE(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4])
-        if len(_ab._sys.argv) == 4:
+        else:
             _ap = bitSPADE(_ab._sys.argv[1], _ab._sys.argv[3])
         _ap.mine()
-        _Patterns = _ap.getPatterns()
-        print("Total number of Frequent Patterns:", len(_Patterns))
+        print("Total number of Frequent Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
-        _memUSS = _ap.getMemoryUSS()
-        print("Total Memory in USS:", _memUSS)
-        _memRSS = _ap.getMemoryRSS()
-        print("Total Memory in RSS", _memRSS)
-        _run = _ap.getRuntime()
-        print("Total ExecutionTime in ms:", _run)
+        print("Total Memory in USS:", _ap.getMemoryUSS())
+        print("Total Memory in RSS", _ap.getMemoryRSS())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python bitSPADE.py inputFile outputFile minSup [sep]")
+        _ab._sys.exit(1)

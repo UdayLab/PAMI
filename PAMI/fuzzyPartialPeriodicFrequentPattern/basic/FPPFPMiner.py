@@ -202,4 +202,6 @@ if __name__ == "__main__":
         _ap.save(sys.argv[2])
         _ap.printResults()
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.fuzzyPartialPeriodicFrequentPattern.basic.FPPFPMiner "
+              "inputFile outputFile minSup maxIAT minPS [sep]")
+        sys.exit(1)

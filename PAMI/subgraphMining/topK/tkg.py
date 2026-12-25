@@ -4,6 +4,7 @@ The algorithm is implemented by the class :class:`TKG`.
 """
 
 from PAMI.subgraphMining.topK import abstract as _ab
+from PAMI.subgraphMining.basic import abstract as _basic
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
@@ -22,8 +23,8 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
     iFile : str or os.PathLike
         Input graph database: the name of a text file. In the text file every graph starts with a line ``t # <graph
         id>``, followed by one line ``v <vertex id> <label>`` per vertex and one line ``e <vertex id> <vertex id>
-        <label>`` per undirected edge; the fields are separated by single spaces. Vertex labels that are not digits
-        are mapped to integers and back in :meth:`save`; edge labels must be integers.
+        <label>`` per undirected edge; the fields are separated by single spaces. Vertex and edge labels that are not
+        digits are mapped to integers that no other label uses, and back in :meth:`save` and :meth:`getKSubgraphs`.
     k : int
         Number k of subgraphs to report.
     maxNumberOfEdges : int or float, default=inf
@@ -135,13 +136,15 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
         self.pruneByEdgeCount = 0
         self.label_mapping = {}
         self.reverse_label_mapping = {}
+        self.edge_label_mapping = {}
+        self.reverse_edge_label_mapping = {}
         self.current_label = 0
 
     def mine(self):
         """Mine the complete set of top-k frequent subgraphs from the input database.
 
-        The results replace those of any earlier call and are read with :meth:`getPatterns`,
-        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+        The results replace those of any earlier call and are read with :meth:`getKSubgraphs`,
+        :meth:`getSubgraphsList` or :meth:`save`.
 
 
         Raises
@@ -185,40 +188,18 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
     def readGraphs(self, path):
         """
         Reads graph data from a file and constructs a list of graphs with vertices and edges.
-        Handles character vertex labels by mapping them to unique integers.
-        Edge labels are assumed to be integers.
+        Vertex and edge labels that are not digits are mapped to integers that no other label uses.
         """
-        with open(path, 'r') as br:
-            graphDatabase = []
-            vMap = {}
-            gId = None
-
-            for line in br:
-                line = line.strip()
-                if line.startswith("t"):
-                    if vMap:
-                        graphDatabase.append(_ab.Graph(gId, vMap))
-                        vMap = {}
-                    gId = int(line.split()[2])
-                elif line.startswith("v"):
-                    items = line.split()
-                    vId = int(items[1])
-                    label = items[2]
-                    # Map vertex label if it's a string, else convert to integer
-                    if label.isdigit():
-                        vLabel = int(label)
-                    else:
-                        vLabel = self.get_label(label)
-                    vMap[vId] = _ab.Vertex(vId, vLabel)
-                elif line.startswith("e"):
-                    items = line.split()
-                    v1 = int(items[1])
-                    v2 = int(items[2])
-                    eLabel = int(items[3])  # Assuming edge labels are integers
-                    edge = _ab.Edge(v1, v2, eLabel)
-                    vMap[v1].addEdge(edge)
-                    vMap[v2].addEdge(edge)
-
+        graphs, self.label_mapping, self.edge_label_mapping = _basic._readGraphLines(path)
+        self.reverse_label_mapping = {v: k for k, v in self.label_mapping.items()}
+        self.reverse_edge_label_mapping = {v: k for k, v in self.edge_label_mapping.items()}
+        graphDatabase = []
+        for gId, vertices, edges in graphs:
+            vMap = {vId: _ab.Vertex(vId, vLabel) for vId, vLabel in vertices}
+            for v1, v2, eLabel in edges:
+                edge = _ab.Edge(v1, v2, eLabel)
+                vMap[v1].addEdge(edge)
+                vMap[v2].addEdge(edge)
             if vMap:
                 graphDatabase.append(_ab.Graph(gId, vMap))
 
@@ -246,38 +227,33 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
         oFile : str or os.PathLike
             Name of the output file.
         """
-        subgraphsList = self.getSubgraphsList()
-
         with open(oFile, 'w') as bw:
-            for i, subgraph in enumerate(subgraphsList):
-                sb = []
-                dfsCode = subgraph.dfsCode
+            # one blank line after every subgraph
+            bw.write("".join(block + "\n\n" for block in self._subgraphBlocks()))
 
-                sb.append(f"t # {i} * {subgraph.support}\n")
-                if len(dfsCode.eeList) == 1:
-                    ee = dfsCode.eeList[0]
-                    # Convert labels back to characters if mapped
-                    vLabel1 = self.reverse_label_mapping.get(ee.vLabel1, ee.vLabel1)
-                    sb.append(f"v 0 {vLabel1}\n")
-                    if ee.edgeLabel != -1:
-                        vLabel2 = self.reverse_label_mapping.get(ee.vLabel2, ee.vLabel2)
-                        sb.append(f"v 1 {vLabel2}\n")
-                        sb.append(f"e 0 1 {ee.edgeLabel}\n")
-                else:
-                    vLabels = dfsCode.getAllVLabels()
-                    for j, vLabel in enumerate(vLabels):
-                        # Convert labels back to characters if mapped
-                        vLabel = self.reverse_label_mapping.get(vLabel, vLabel)
-                        sb.append(f"v {j} {vLabel}\n")
-                    for ee in dfsCode.eeList:
-                        sb.append(f"e {ee.v1} {ee.v2} {ee.edgeLabel}\n")
-
-                # Include graph IDs if the feature is enabled
-                if self.outputGraphIds and subgraph.setOfGraphsIds:
-                    sb.append("x " + " ".join(str(iD) for iD in subgraph.setOfGraphsIds))
-
-                sb.append("\n\n")
-                bw.write("".join(sb))
+    def _subgraphBlocks(self):
+        """Text of every top-k subgraph, in decreasing order of support, with the labels of the input file."""
+        blocks = []
+        for i, subgraph in enumerate(self.getSubgraphsList()):
+            lines = [f"t # {i} * {subgraph.support}"]
+            dfsCode = subgraph.dfsCode
+            vertexLabel = self.reverse_label_mapping
+            edgeLabel = self.reverse_edge_label_mapping
+            if len(dfsCode.eeList) == 1:
+                ee = dfsCode.eeList[0]
+                lines.append(f"v 0 {vertexLabel.get(ee.vLabel1, ee.vLabel1)}")
+                if ee.edgeLabel != -1:
+                    lines.append(f"v 1 {vertexLabel.get(ee.vLabel2, ee.vLabel2)}")
+                    lines.append(f"e 0 1 {edgeLabel.get(ee.edgeLabel, ee.edgeLabel)}")
+            else:
+                for j, vLabel in enumerate(dfsCode.getAllVLabels()):
+                    lines.append(f"v {j} {vertexLabel.get(vLabel, vLabel)}")
+                for ee in dfsCode.eeList:
+                    lines.append(f"e {ee.v1} {ee.v2} {edgeLabel.get(ee.edgeLabel, ee.edgeLabel)}")
+            if self.outputGraphIds and subgraph.setOfGraphsIds:
+                lines.append("x " + " ".join(str(iD) for iD in subgraph.setOfGraphsIds))
+            blocks.append("\n".join(lines))
+        return blocks
 
     def savePattern(self, subgraph):
         # previousMinSup = self.minSup
@@ -681,31 +657,7 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
     
     def getKSubgraphs(self):
         """ Return the formatted subgraphs as a single string with correct formatting and newlines. """
-        subgraphsList = self.getSubgraphsList()  
-        sb = [] 
-        for i, subgraph in enumerate(subgraphsList):
-            subgraphDescription = [f"t # {i} * {subgraph.support}"]  
-            dfsCode = subgraph.dfsCode
-            if len(dfsCode.eeList) == 1:
-                ee = dfsCode.eeList[0]
-                subgraphDescription.append(f"v 0 {ee.vLabel1}")
-                if ee.edgeLabel != -1:
-                    subgraphDescription.append(f"v 1 {ee.vLabel2}")
-                    subgraphDescription.append(f"e 0 1 {ee.edgeLabel}")
-            else:
-                vLabels = dfsCode.getAllVLabels()
-                for j, vLabel in enumerate(vLabels):
-                    subgraphDescription.append(f"v {j} {vLabel}")
-                for ee in dfsCode.eeList:
-                    subgraphDescription.append(f"e {ee.v1} {ee.v2} {ee.edgeLabel}")
-
-            # Include graph IDs if the feature is enabled
-            if self.outputGraphIds and subgraph.setOfGraphsIds:
-                subgraphDescription.append("x " + " ".join(str(ID) for ID in subgraph.setOfGraphsIds))
-            sb.append('\n'.join(subgraphDescription)) 
-        return '\n\n'.join(sb)  
-
-
+        return '\n\n'.join(self._subgraphBlocks())
 
     def getSubgraphsList(self):
         """Creates a copy of the queue's contents without emptying the original queue."""
@@ -713,3 +665,18 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
         subgraphsList.sort(key=lambda sg: sg.support, reverse=True)
         return subgraphsList
 
+
+
+if __name__ == "__main__":
+    import sys as _sys
+    if len(_sys.argv) == 4:
+        _ap = TKG(_sys.argv[1], int(_sys.argv[3]))
+        _ap.mine()
+        print("Total number of top-k Subgraphs:", len(_ap.getSubgraphsList()))
+        _ap.save(_sys.argv[2])
+        print("Total Memory in USS:", _ap.getMemoryUSS())
+        print("Total Memory in RSS", _ap.getMemoryRSS())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
+    else:
+        print("Usage: python tkg.py inputFile outputFile k")
+        _sys.exit(1)

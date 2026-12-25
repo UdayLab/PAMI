@@ -33,3 +33,4 @@ Parallel
    :nosignatures:
 
    efimparallel.efimParallel
+   GPUEFIM.GPUEFIM

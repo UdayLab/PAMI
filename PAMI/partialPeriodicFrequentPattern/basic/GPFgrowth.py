@@ -156,7 +156,7 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
     path passes through it. For each item, the prefix paths of its nodes form the conditional pattern base, from
     which the items of support at least minSup build the conditional tree; a pattern is reported if its
     periodic-ratio reaches minPR. Only support is used for pruning. An item that is repeated in a line is counted
-    once per occurrence, so that a line should not repeat an item.
+    once.
 
     The complete program was written by Nakamura and revised by Tarun Sreepada under the supervision of Professor
     Rage Uday Kiran.
@@ -260,6 +260,8 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
                 except IOError:
                     print("File Not Found")
                     quit()
+        # an item counts once per transaction: keep only the first occurrence of a repeated item in a line
+        self.__Database = [line[:1] + list(dict.fromkeys(line[1:])) for line in self.__Database]
 
     def startMine(self):
         """Mine the complete set of partial periodic-frequent patterns.
@@ -578,21 +580,17 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         print("Total number of Partial Periodic Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:", self.getRuntime())
+        print("Total ExecutionTime in seconds:", self.getRuntime())
 
-if __name__ == '__main__':
-    ap = str()
-    if len(sys.argv) == 6 or len(sys.argv) == 7:
-        if len(sys.argv) == 7:
-            ap = GPFgrowth(sys.argv[1], sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6])
-        if len(sys.argv) == 6:
-            ap = GPFgrowth(sys.argv[1], sys.argv[3], sys.argv[4], sys.argv[5])
-        ap.mine()
-        print("Total number of Frequent Patterns:", len(ap.getPatterns()))
-        ap.save(sys.argv[2])
-        print("Total Memory in USS:", ap.getMemoryUSS())
-        print("Total Memory in RSS", ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", ap.getRuntime())
+if __name__ == "__main__":
+    if len(sys.argv) in (6, 7):
+        _ap = GPFgrowth(sys.argv[1], *sys.argv[3:])
+        _ap.mine()
+        print("Total number of Partial Periodic Frequent Patterns:", len(_ap.getPatterns()))
+        _ap.save(sys.argv[2])
+        print("Total Memory in USS:", _ap.getMemoryUSS())
+        print("Total Memory in RSS", _ap.getMemoryRSS())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.partialPeriodicFrequentPattern.basic.GPFgrowth inputFile outputFile minSup maxPer minPR [sep]")
+        sys.exit(1)

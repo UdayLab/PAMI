@@ -3,7 +3,7 @@
 # **Importing this algorithm into a python program**
 # --------------------------------------------------------
 #
-#             from PAMI.extras.DF2DB import createTDB as ct
+#             from PAMI.extras.convert._DF2DB import createTDB as ct
 #
 #             obj = ct.createTDB(idf, ">=", 16)
 #

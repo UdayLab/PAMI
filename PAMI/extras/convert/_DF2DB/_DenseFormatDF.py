@@ -3,7 +3,7 @@
 # **Importing this algorithm into a python program**
 # --------------------------------------------------------
 #
-#             from PAMI.extras.DF2DB import DenseFormatDF as db
+#             from PAMI.extras.convert._DF2DB import _DenseFormatDF as db
 #
 #             obj = db.DenseFormatDF(idf, ">=", 16)
 #
@@ -72,7 +72,7 @@ class DenseFormatDF:
     --------------------------------------------------------
     .. code-block:: python
 
-            from PAMI.extras.DF2DB import DenseFormatDF as db
+            from PAMI.extras.convert._DF2DB import _DenseFormatDF as db
 
             obj = db.DenseFormatDF(iDdf, ">=", 16 )
 

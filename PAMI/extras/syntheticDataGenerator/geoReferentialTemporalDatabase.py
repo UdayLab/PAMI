@@ -8,6 +8,7 @@ import os
 import psutil
 import numpy as np
 import tqdm
+from PAMI.extras.syntheticDataGenerator._generatorUtils import boundedLengths, chooseItemPoints
 import pandas as pd
 
 
@@ -23,7 +24,7 @@ class geoReferentialTemporalDatabase:
     databaseSize : int
         Number of transactions.
     avgItemsPerTransaction : int
-        Average number of items in a transaction (see the warning).
+        Average number of items in a transaction; it must lie in [1, ``numItems``].
     numItems : int
         Number of distinct items.
     x1 : int
@@ -54,14 +55,10 @@ class geoReferentialTemporalDatabase:
 
     Notes
     -----
-    Every item is mapped to a point drawn uniformly from the grid :math:`[x1, x2) \times [y1, y2)` (two items may share
-    a point). Timestamps start at 0. For every transaction, a coin flip with probability
+    Every item is mapped to a point drawn uniformly from the grid :math:`[x1, x2) \times [y1, y2)` without repetition (every
+    item has its own point). Timestamps start at 0. For every transaction, a coin flip with probability
     ``occurrenceProbabilityOfSameTimestamp`` keeps the current timestamp; otherwise the timestamp advances by 2 with
-    probability ``occurrenceProbabilityToSkipSubsequentTimestamp`` and by 1 otherwise. :meth:`save` writes every transaction as ``timestamp<sep>points``. The module imports ``tqdm``, which is not a dependency of PAMI; install it with ``pip install tqdm``. :meth:`create` shows a progress bar on the standard error.
-
-    .. warning::
-
-       The lengths are drawn from [1, 1.5 avg) and tuned by :meth:`tuning`, which always changes the largest or the smallest value. If the tuned lengths are all equal, :meth:`generateArray` increases one of them and tunes again, which decreases the same value, so that it never returns; this happens, e.g., for avg <= 3. Use an average of at least 4.
+    probability ``occurrenceProbabilityToSkipSubsequentTimestamp`` and by 1 otherwise. :meth:`save` writes every transaction as ``timestamp<sep>points``. :meth:`create` shows a progress bar (``tqdm``) on the standard error.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
@@ -75,11 +72,11 @@ class geoReferentialTemporalDatabase:
     >>> generator.create()
     >>> generator.save("geoTemporal.txt")
     >>> print(open("geoTemporal.txt").read())
-    2	(7, 7)	(8, 1)	(7, 6)	(8, 8)
-    4	(3, 5)	(8, 1)	(3, 3)	(8, 8)
-    6	(5, 0)	(8, 1)	(7, 9)
-    7	(1, 6)	(7, 7)	(8, 1)	(3, 3)	(2, 4)
-    7	(3, 3)	(7, 9)	(7, 6)	(5, 0)
+    0	(7, 7)	(8, 1)	(7, 6)	(8, 8)	(3, 5)	(2, 4)	(7, 9)
+    2	(3, 5)	(8, 1)	(3, 3)
+    4	(5, 0)	(8, 1)	(7, 9)	(3, 5)	(7, 6)	(8, 8)	(1, 6)
+    5	(1, 6)
+    5	(3, 3)	(7, 9)
     <BLANKLINE>
     """
 
@@ -113,7 +110,7 @@ class geoReferentialTemporalDatabase:
         self._memoryUSS = float()
         self._memoryRSS = float()
         if numItems > ((x2 - x1) * (y2 - y1)):
-            raise ValueError("Number of points is less than the number of lines * average items per line")
+            raise ValueError("numItems exceeds the number of grid points (x2 - x1) * (y2 - y1)")
 
         self.itemPoint = {}
         usedPoints = set()
@@ -123,6 +120,7 @@ class geoReferentialTemporalDatabase:
             point = self.getPoint(x1, y1, x2, y2)
             while point in usedPoints:
                 point = self.getPoint(x1, y1, x2, y2)
+            usedPoints.add(point)
             self.itemPoint[i] = point
 
     @staticmethod
@@ -198,7 +196,7 @@ class geoReferentialTemporalDatabase:
     def generateArray(self, nums, avg, maxItems) -> np.ndarray:
         """Return random transaction lengths whose sum is ``nums * avg``.
 
-        The values are drawn uniformly from [1, 1.5 avg), adjusted by :meth:`tuning`, raised to at least 1 and lowered to at most ``maxItems``, and, if all values are equal, one value is increased and the array is tuned again.
+        The values are drawn uniformly around ``avg`` within [1, ``maxItems``] and adjusted by single units, within these bounds, until their sum is ``nums * avg``; if all values are equal although they need not be, one is increased and another decreased.
 
         Parameters
         ----------
@@ -213,34 +211,13 @@ class geoReferentialTemporalDatabase:
         -------
         numpy.ndarray of int
             ``nums`` values in [1, ``maxItems``] whose sum is ``nums * avg``.
+
+        Raises
+        ------
+        ValueError
+            If ``avg`` lies outside [1, ``maxItems``], so that no such values exist.
         """
-
-        # generate n random values
-        values = np.random.randint(1, avg*1.5, nums)
-
-        sumRes = nums * avg
-
-        self.tuning(values, sumRes)
-
-        # if any value is less than 1, increase it and tune the array again
-        while np.any(values < 1):
-            for i in range(nums):
-                if values[i] < 1:
-                    values[i] += 1
-            self.tuning(values, sumRes)
-
-        while np.any(values > maxItems):
-            for i in range(nums):
-                if values[i] > maxItems:
-                    values[i] -= 1
-            self.tuning(values, sumRes)
-
-        # if all values are same then randomly increase one value and decrease another
-        while np.all(values == values[0]):
-            values[np.random.randint(0, nums)] += 1
-            self.tuning(values, sumRes)
-
-        return values
+        return boundedLengths(nums, nums * avg, 1, maxItems)
 
     def create(self) -> None:
         """Generate the transactions and their timestamps.
@@ -252,7 +229,8 @@ class geoReferentialTemporalDatabase:
         None
         """
         self._startTime = time.time()
-        #db = set()
+        self.db = []
+        self.current_timestamp = 0
 
         values = self.generateArray(self.databaseSize, self.avgItemsPerTransaction, self.numItems)
         

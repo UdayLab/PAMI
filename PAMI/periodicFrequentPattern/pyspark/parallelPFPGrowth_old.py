@@ -627,7 +627,7 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                 value = int(value)
         return value
 
-    @deprecated("It is recommended to use mine() instead of mine() for mining process")
+    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
     def startMine(self):
         """
         Start the mining process
@@ -762,7 +762,7 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         print("Total number of Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:", self.getRuntime())
+        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":
@@ -778,7 +778,7 @@ if __name__ == "__main__":
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         _ap = parallelPFPGrowth('Temporal_T10I4D100K.csv', 500, 5000, 5, '\t')
         _ap.mine()
@@ -787,5 +787,5 @@ if __name__ == "__main__":
         _ap.printResults()
         # print("Total Memory in USS:", _ap.getMemoryUSS())
         # print("Total Memory in RSS", _ap.getMemoryRSS())
-        # print("Total ExecutionTime in ms:", _ap.getRuntime())
+        # print("Total ExecutionTime in seconds:", _ap.getRuntime())
         print("Error! The number of input parameters do not match the total number of parameters provided")

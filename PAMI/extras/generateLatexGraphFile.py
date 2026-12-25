@@ -57,9 +57,8 @@ def generateLatexCode(result: pd.DataFrame) -> None:
 
     Notes
     -----
-    At most five algorithms are supported (one colour each: red, blue, green, black, yellow). The option list of the
-    ``axis`` environment is not closed with ``]`` after ``xmax``, so the written files must be corrected by hand
-    before LaTeX accepts them.
+    The algorithms are drawn in the colours red, blue, green, black and yellow; from the sixth algorithm on the colours
+    are reused in the same order.
 
     Examples
     --------
@@ -76,7 +75,7 @@ def generateLatexCode(result: pd.DataFrame) -> None:
     \begin{axis}[
         xlabel={\Huge{minsup}},
         ylabel={\Huge{patterns}},
-        xmin=2, xmax=3,
+        xmin=2, xmax=3,]
     \addplot+  [red]
         coordinates {
     (2,9)
@@ -107,20 +106,17 @@ def generateLatexCode(result: pd.DataFrame) -> None:
         algo = result["algorithm"].values.tolist()
         x_label = "minsup"
         filename = titles[i]
-        latexwriter = open(filename + "Latexfile.tex", "w")
-        latexwriter.write("")
-        latexwriter.write("\\begin{axis}[\n\txlabel={\\Huge{" + x_label + "}},")
-        latexwriter.write("\n\tylabel={\\Huge{" + titles[i] + "}},")
-        latexwriter.write("\n\txmin=" + str(min(xaxis)) + ", xmax=" + str(max(xaxis)) + ",")
-
-        for num in range(0, len(legendary)):
-            latexwriter.write("\n\\addplot+  [" + color[num] + "]\n\tcoordinates {\n")
-            for num2 in range(0, len(xaxis)):
-                if legendary[num] == algo[num2]:
-                    latexwriter.write("(" + str(xaxis[num2]) + "," + str(yaxis[num2]) + ")\n")
-            latexwriter.write("\t};   \\addlegendentry{" + legendary[num] + "}\n")
-            if num + 1 == len(legendary):
-                latexwriter.write("\\end{axis}")
+        with open(filename + "Latexfile.tex", "w") as latexwriter:
+            latexwriter.write("\\begin{axis}[\n\txlabel={\\Huge{" + x_label + "}},")
+            latexwriter.write("\n\tylabel={\\Huge{" + titles[i] + "}},")
+            latexwriter.write("\n\txmin=" + str(min(xaxis)) + ", xmax=" + str(max(xaxis)) + ",]")
+            for num in range(0, len(legendary)):
+                latexwriter.write("\n\\addplot+  [" + color[num % len(color)] + "]\n\tcoordinates {\n")
+                for num2 in range(0, len(xaxis)):
+                    if legendary[num] == algo[num2]:
+                        latexwriter.write("(" + str(xaxis[num2]) + "," + str(yaxis[num2]) + ")\n")
+                latexwriter.write("\t};   \\addlegendentry{" + str(legendary[num]) + "}\n")
+            latexwriter.write("\\end{axis}")
     print("Latex files generated successfully")
     #data1 = pd.DataFrame(data)
     #generateLatexCode(data1)

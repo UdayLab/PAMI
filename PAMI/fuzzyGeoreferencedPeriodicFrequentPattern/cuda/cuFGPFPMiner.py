@@ -51,9 +51,9 @@ class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         ``a.L``); a data frame has the columns ``items`` and ``Neighbours`` (lists of base items). An item is never
         its own neighbour.
     minSup : int, float or str
-        Minimum fuzzy support (minSup). The value is converted with ``float()`` and compared with the fuzzy support
-        directly, so it is always a sum of membership degrees; a proportion of the number of transactions is not
-        supported.
+        Minimum fuzzy support (minSup), a sum of membership degrees. An int is used as it is, and a float is
+        multiplied by the number of transactions. A str is read as a float (and multiplied) if it contains a decimal
+        point and as an int otherwise.
     maxPer : int, float or str
         Maximum periodicity (maxPer), in the unit of the timestamps. An int is used as it is, and a float is
         multiplied by the number of transactions. A str is read as a float (and multiplied) if it contains a decimal
@@ -90,23 +90,19 @@ class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
     the search, and a fuzzy item is appended to a pattern only if its item (the label without the region) is in the
     neighbourhood of every item already in the pattern; with a symmetric neighbourhood every two items of a pattern are
     neighbours. Since an item is not its own neighbour, a pattern never contains two regions of one item. Patterns of
-    one fuzzy item need no neighbour. The neighbourhood is looked up with the first character of a label instead of its
-    item (see the bugs report), so that the neighbourhood is applied correctly only when every item name is a single
-    character.
+    one fuzzy item need no neighbour.
 
-    The periodicity is computed as in :class:`~PAMI.fuzzyPeriodicFrequentPattern.cuda.cuFPFPMiner.cuFPFPMiner`: for a
-    single fuzzy item, the largest gap between consecutive positive degrees, ignoring a gap that ends at the last
-    timestamp; for longer patterns, the largest of the gap from time 0 to the first occurrence and the gaps between
-    occurrences. The time from the last occurrence to the end of the database is never counted. A pattern is reported if
-    it reaches minSup and its periodicity does not exceed maxPer; every pattern that reaches minSup is extended. The
+    Let :math:`ts_1 < ts_2 < \dots < ts_m` be the timestamps at which the degree of a pattern :math:`X` is positive,
+    and let :math:`ts_{max}` be the largest timestamp of the database. As in
+    :class:`~PAMI.fuzzyGeoreferencedPeriodicFrequentPattern.basic.FGPFPMiner.FGPFPMiner`, the periods of :math:`X` are
+    :math:`ts_1 - 0`, the inter-arrival times :math:`ts_{j+1} - ts_j`, and :math:`ts_{max} - ts_m`, and the
+    periodicity is the largest of them. A pattern is reported if it reaches minSup and its periodicity does not exceed
+    maxPer; every pattern that reaches minSup is extended. The
     keys of :meth:`getPatterns` are sorted tuples, and the values are fuzzy supports only.
 
     The class needs an NVIDIA GPU and the package ``cupy``; it uses device 0. Without ``cupy`` the module cannot be
     imported, so that the example below is not run by the tests. Its output was produced with a CPU stand-in for the
     CUDA kernels.
-
-    The module imports ``PAMI.fuzzyGeoreferencedPeriodicFrequentPattern.cuda.abstract``, which does not exist in PAMI,
-    so that it cannot be imported even with ``cupy`` installed; it is documented from its source.
 
     The program was written by Mithun Thangaraj under the supervision of Professor Rage Uday Kiran.
 
@@ -209,7 +205,7 @@ class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
     extern "C" __global__
 
     void periodKernel(const float *matrix, const float *ts, float *maxPeriods,
-                      unsigned int numElements, unsigned int numRows)
+                      unsigned int numElements, unsigned int numRows, float lastTs)
     {
         unsigned int r = blockIdx.x * blockDim.x + threadIdx.x;
         if (r >= numRows) return;
@@ -225,6 +221,7 @@ class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                 prev = ts[t];
             }
         }
+        if (lastTs - prev > maxGap) maxGap = lastTs - prev;
         maxPeriods[r] = maxGap;
     }
 
@@ -339,8 +336,17 @@ class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                 value = int(value)
         return value
 
-    def arraysAndItems(self):
+    @staticmethod
+    def _baseItem(label):
+        """Return the item of a fuzzy item label, the part before its last ``.``."""
+        return label.rsplit('.', 1)[0] if '.' in label else label
+
+    def arraysAndItems(self, minSup=None, maxPer=None):
         """Build the degree vector of every fuzzy item and return those of the items that reach minSup."""
+        if minSup is None:
+            minSup = self._convert(self._minSup)
+        if maxPer is None:
+            maxPer = self._convert(self._maxPer)
         ArraysAndItems = {}
 
         for i in range(self._dbLen):
@@ -350,24 +356,25 @@ class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                     ArraysAndItems[j] = _ab._np.zeros(self._dbLen, dtype=_ab._np.float32)
                 ArraysAndItems[j][i] = fuzzyValue
 
-        lastTs = self._ts[-1]
+        lastTs = max(self._ts, default=0)
         self._commonNeighbours = {}
         newArraysAndItems = {}
 
         self._recordCandidates(ArraysAndItems)
         for k, v in ArraysAndItems.items():
             support = float(v.sum())
-            if support >= self._minSup:
+            if support >= minSup:
+                # periods: from 0 to the first occurrence, between occurrences, and to the end of the database
                 maxPeriod = 0
-                prev = None
+                prev = 0
                 for idx in _ab._np.nonzero(v)[0]:
                     t = self._ts[idx]
-                    if prev is not None and t != lastTs:
-                        maxPeriod = max(maxPeriod, t - prev)
+                    maxPeriod = max(maxPeriod, t - prev)
                     prev = t
-                if maxPeriod <= self._maxPer:
+                maxPeriod = max(maxPeriod, lastTs - prev)
+                if maxPeriod <= maxPer:
                     self._finalPatterns[k] = support
-                baseItem = k[0][0]
+                baseItem = self._baseItem(k[0])
                 self._commonNeighbours[k] = set(self._mapItemNeighbours.get(baseItem, []))
                 newArraysAndItems[k] = _ab._cp.array(v)
 
@@ -377,7 +384,8 @@ class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         """
         Computes the maximum periodicity of every row of a fuzzy value matrix on the GPU.
         A row's periods are the gaps between the timestamps of its consecutive non-zero
-        entries, including the gap from time 0 to the first occurrence.
+        entries, including the gap from time 0 to the first occurrence and the gap from the
+        last occurrence to the last timestamp of the database.
 
         :param matrix: cupy matrix of fuzzy values, one candidate pattern per row
         :return: numpy array with the maximum period of each row
@@ -389,7 +397,8 @@ class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         blocks = (numRows + threads - 1) // threads
         self._periodKernel((blocks,), (threads,),
                            (matrix, tsArr, maxPeriods,
-                            _ab._np.uint32(self._dbLen), _ab._np.uint32(numRows)))
+                            _ab._np.uint32(self._dbLen), _ab._np.uint32(numRows),
+                            _ab._np.float32(max(self._ts, default=0))))
         return maxPeriods.get()
 
     @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
@@ -421,11 +430,14 @@ class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         self._startTime = _ab._time.time()
         self._creatingItemSets()
         self._mapNeighbours()
+        # an item is never its own neighbour
+        self._mapItemNeighbours = {item: set(n) - {item} for item, n in self._mapItemNeighbours.items()}
         self._dbLen = len(self._transactions)
-        self._minSup = float(self._minSup)
-        self._maxPer = self._convert(self._maxPer)
+        self._finalPatterns = {}
+        minSup = self._convert(self._minSup)
+        maxPer = self._convert(self._maxPer)
 
-        ArraysAndItems = self.arraysAndItems()
+        ArraysAndItems = self.arraysAndItems(minSup, maxPer)
 
         while len(ArraysAndItems) > 0:
             newArraysAndItems = {}
@@ -447,7 +459,7 @@ class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                     if len(onlyInJ) != 1 or len(onlyInI) != 1:
                         continue
                     newItem = next(iter(onlyInJ))
-                    if newItem[0] not in neighboursOfI:
+                    if self._baseItem(newItem) not in neighboursOfI:
                         continue
                     union = tuple(sorted(setI | setJ))
                     if union in self._finalPatterns or union in seen:
@@ -470,7 +482,7 @@ class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                                      _ab._np.uint32(self._dbLen), _ab._np.uint32(numPairs)))
                 supports = supports.get()
 
-                survivors = _ab._np.where(supports >= self._minSup)[0]
+                survivors = _ab._np.where(supports >= minSup)[0]
                 if len(survivors) > 0:
                     survA = _ab._cp.array(pairsA[survivors])
                     survB = _ab._cp.array(pairsB[survivors])
@@ -481,8 +493,8 @@ class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                         keyA = keys[pairsA[idx]]
                         newItem = newItemOf[union]
                         newCommonNeighbours[union] = self._commonNeighbours[keyA] & set(
-                            self._mapItemNeighbours.get(newItem[0], []))
-                        if maxPeriods[row] <= self._maxPer:
+                            self._mapItemNeighbours.get(self._baseItem(newItem), []))
+                        if maxPeriods[row] <= maxPer:
                             self._finalPatterns[union] = float(supports[idx])
                         newArraysAndItems[union] = newMatrix[row]
 
@@ -536,7 +548,7 @@ class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns`` (the first characters of the labels of the pattern joined by a tab (see the bugs report)) and ``Support``:
+            Columns ``Patterns`` (the labels of the fuzzy items of the pattern joined by a tab) and ``Support``:
 
             * ``Support`` (float) -- fuzzy support of the pattern
         """
@@ -544,7 +556,7 @@ class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         dataFrame = {}
         data = []
         for a, b in self._finalPatterns.items():
-            data.append(["\t".join([x[0] for x in a]), b])
+            data.append(["\t".join(a), b])
         dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataFrame
 
@@ -564,7 +576,7 @@ class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         self._oFile = outFile
         writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():
-            s1 = "\t".join([i[0] for i in x]) + ":" + str(y)
+            s1 = "\t".join(x) + ":" + str(y)
             writer.write("%s \n" % s1)
 
     def getPatterns(self):
@@ -598,4 +610,6 @@ if __name__ == "__main__":
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in s:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.fuzzyGeoreferencedPeriodicFrequentPattern.cuda.cuFGPFPMiner "
+              "inputFile outputFile neighbourFile minSup maxPer [sep]")
+        _ab._sys.exit(1)

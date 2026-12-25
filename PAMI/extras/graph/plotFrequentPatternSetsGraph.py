@@ -27,7 +27,7 @@ from typing import Dict, Union
 
 
 class plotFrequentPatternSetsGraph:
-    """Bar chart of the number of frequent patterns of each size.
+    r"""Bar chart of the number of frequent patterns of each size.
 
     A frequent pattern of size :math:`k` (a :math:`k`-pattern) contains :math:`k` items. The chart shows how many
     patterns of every size a miner has found, which describes the shape of the pattern lattice at a given minimum
@@ -36,8 +36,10 @@ class plotFrequentPatternSetsGraph:
     Parameters
     ----------
     patterns : dict
-        Patterns, e.g. the result of ``getPatterns()`` of a frequent-pattern miner, whose keys are tuples of items.
-        The size of a pattern is the length of its key, so a key that is a string is measured in characters.
+        Patterns, e.g. the result of ``getPatterns()`` of a frequent-pattern miner. A key is a tuple (or list) of
+        items, or a string of items separated by ``sep``; the size of a pattern is its number of items.
+    sep : str, default='\t'
+        Separator of the items of a key that is a string.
 
     Attributes
     ----------
@@ -66,16 +68,31 @@ class plotFrequentPatternSetsGraph:
        2:2
     >>> chart.save("patternSizes.png")
     >>> chart.plot()  # doctest: +SKIP
+    >>> plotFrequentPatternSetsGraph({"a\tb": 1, "a": 2}).patternCounts
+    {1: 1, 2: 1}
+
+    From a terminal, the program reads a pattern file written by the ``save`` method of a miner (one
+    ``item<sep>item...:support`` line per pattern), prints the statistics and plots the chart:
+
+    .. code-block:: console
+
+       $ python -m PAMI.extras.graph.plotFrequentPatternSetsGraph patternFile [sep]
     """
 
-    def __init__(self, patterns: Dict) -> None:
+    def __init__(self, patterns: Dict, sep: str = '\t') -> None:
         self.patterns = patterns
+        self.sep = sep
         self.patternCounts = self._calculatePatternCounts()
+
+    def _size(self, pattern) -> int:
+        if isinstance(pattern, str):
+            return len([item for item in pattern.split(self.sep) if item.strip()])
+        return len(pattern)
 
     def _calculatePatternCounts(self) -> Dict[int, int]:
         counts = {}
         for pattern in self.patterns.keys():
-            size = len(pattern)
+            size = self._size(pattern)
             counts[size] = counts.get(size, 0) + 1
         return dict(sorted(counts.items()))
 
@@ -146,7 +163,16 @@ class plotFrequentPatternSetsGraph:
 
 
 if __name__ == "__main__":
-    # Usage: python plotFrequentPatternSetsGraph.py patterns.txt
-    obj = plotFrequentPatternSetsGraph(sys.argv[1])
+    if len(sys.argv) not in (2, 3):
+        print("Usage: python -m PAMI.extras.graph.plotFrequentPatternSetsGraph patternFile [sep]")
+        sys.exit(1)
+    _sep = sys.argv[2] if len(sys.argv) == 3 else '\t'
+    _patterns = {}
+    with open(sys.argv[1]) as _f:
+        for _line in _f:
+            if _line.strip():
+                _pattern, _, _support = _line.strip().rpartition(':')
+                _patterns[_pattern] = _support
+    obj = plotFrequentPatternSetsGraph(_patterns, _sep)
     obj.plot()
     obj.getStatistics()

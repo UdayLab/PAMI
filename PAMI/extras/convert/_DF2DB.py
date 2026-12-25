@@ -4,7 +4,7 @@
 # **Importing this algorithm into a python program**
 # --------------------------------------------------------
 #
-#             from PAMI.extras.DF2DB import DF2DB as db
+#             from PAMI.extras.convert import DF2DB as db
 #
 #             obj = db.DF2DB(idf, "sparse/dense")
 #
@@ -60,7 +60,7 @@ class DF2DB:
     --------------------------------------------------------
     .. code-block:: python
 
-            from PAMI.extras.DF2DB import DF2DB as db
+            from PAMI.extras.convert import DF2DB as db
 
             obj = db.DF2DB(idf, "sparse/dense")
 

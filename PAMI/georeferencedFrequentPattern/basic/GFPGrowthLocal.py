@@ -63,14 +63,11 @@ class GFPGrowthLocal(FSPGrowth):
     the local adjacency bitset of :math:`b_j` (its neighbours among :math:`b_0, \dots, b_{j-1}`), so that every
     pattern is pairwise neighbouring by construction. The patterns and supports are those of FSP-growth.
 
-    The neighbourhood is expected to be symmetric (:math:`j \in N(i)` whenever :math:`i \in N(j)`), as it is when it
-    is derived from a distance threshold. For an asymmetric file the pair :math:`\{i, j\}` is accepted when the item
-    that comes later in the order of descending support (ties broken by name) lists the other, whereas the
-    GeoVert miners (:class:`GFPBitDFS` and its variants) require that each item lists the other.
+    Two items are neighbours only if each lists the other (mutual rule), as the definition requires; for an
+    asymmetric neighbourhood file a pair that is listed in one direction only is therefore not a pair of neighbours,
+    and the patterns equal those of the other miners of the family.
 
-    :meth:`mine` neither prints a message nor measures memory, so that :meth:`getMemoryUSS` and
-    :meth:`getMemoryRSS` return 0.0; the constructor, the readers and the output methods are those of
-    :class:`FSPGrowth`.
+    The constructor, the readers and the output methods are those of :class:`FSPGrowth`.
 
     References
     ----------
@@ -96,6 +93,7 @@ class GFPGrowthLocal(FSPGrowth):
     >>> from PAMI.georeferencedFrequentPattern.basic.GFPGrowthLocal import GFPGrowthLocal
     >>> miner = GFPGrowthLocal(db, nb, minSup=3)
     >>> miner.mine()
+    Frequent Spatial Patterns successfully generated using GFPGrowthLocal
     >>> patterns = {tuple(sorted(p.split("\t"))): s for p, s in miner.getPatterns().items()}
     >>> for pattern, support in sorted(patterns.items()):
     ...     print(pattern, support)
@@ -130,9 +128,11 @@ class GFPGrowthLocal(FSPGrowth):
         MemoryError
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
+        self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
+        self._finalPatterns = {}
         self._creatingItemSets()
-        self._minSup = minSup = self._convert(self._minSup)
+        self._minSup = minSup = self._convert(self._minSupInput)
         self._mapNeighbours()
         counts = Counter(i for t in self._Database for i in t)
         eligible = {i: c for i, c in counts.items() if c >= minSup}
@@ -220,3 +220,7 @@ class GFPGrowthLocal(FSPGrowth):
             rec(db, [fp[y] for y in q], adj, (fp[x],))
         self._finalPatterns = {self._pattern_to_key(p): s for p, s in out.items()}
         self._endTime = _ab._time.time()
+        process = _ab._psutil.Process(_ab._os.getpid())
+        self._memoryUSS = process.memory_full_info().uss
+        self._memoryRSS = process.memory_info().rss
+        print("Frequent Spatial Patterns successfully generated using %s" % type(self).__name__)

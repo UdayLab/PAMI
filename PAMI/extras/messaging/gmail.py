@@ -58,7 +58,7 @@ class gmail:
     def send(self, toAddress: str, subject: str, body: str) -> None:
         """Send a plain-text e-mail.
 
-        An error during login or sending is printed and not raised; a failure to connect to the server raises.
+        An error while connecting, logging in or sending is printed and not raised, and the connection is always closed.
 
         Parameters
         ----------
@@ -73,8 +73,9 @@ class gmail:
         -------
         None
         """
-        smtp_server = smtplib.SMTP('smtp.gmail.com', 587)
+        smtp_server = None
         try:
+            smtp_server = smtplib.SMTP('smtp.gmail.com', 587)
 
             smtp_server.starttls()
             smtp_server.login(self.userName, self.password)
@@ -91,4 +92,8 @@ class gmail:
             # Print any error messages to stdout
             print(e)
         finally:
-            smtp_server.quit()
+            if smtp_server is not None:
+                try:
+                    smtp_server.quit()
+                except (smtplib.SMTPException, OSError):
+                    smtp_server.close()

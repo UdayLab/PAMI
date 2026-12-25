@@ -6,6 +6,14 @@ The statistics are computed by the class :class:`graphDatabase`.
 import networkx as nx
 import matplotlib.pyplot as plt
 
+
+def _label(text):
+    """Return a vertex or edge label as an int when it is a whole number, else as the string itself."""
+    try:
+        return int(text)
+    except ValueError:
+        return text
+
 class graphDatabase:
 
 
@@ -20,15 +28,15 @@ class graphDatabase:
     iFile : str
         Name of the input text file in the gSpan format: a line ``t # <id>`` starts a new graph, a line ``v <vertexId>
         <label>`` adds a vertex and a line ``e <vertexId1> <vertexId2> <label>`` adds an edge; vertex identifiers and
-        labels are integers and other lines are ignored.
+        integers; a label is kept as an int when it is a whole number and as a str otherwise; other lines are ignored.
 
     Attributes
     ----------
     graphs : list of dict
         One dictionary per graph with the keys ``'vertices'``, a list of ``(vertexId, label)`` tuples, and ``'edges'``,
         a list of ``(vertexId1, vertexId2, label)`` tuples.
-    nodes_per_graph, edges_per_graph : list of int or None
-        The numbers of vertices and edges of every graph; set by :meth:`printGraphDatabaseStatistics`.
+    nodes_per_graph, edges_per_graph : list of int
+        The numbers of vertices and edges of every graph; set by the constructor.
 
     See Also
     --------
@@ -76,13 +84,15 @@ class graphDatabase:
                         current_graph = {'vertices': [], 'edges': []}
                 elif line.startswith('v'):
                     _, v_id, label = line.split()
-                    current_graph['vertices'].append((int(v_id), int(label)))
+                    current_graph['vertices'].append((int(v_id), _label(label)))
                 elif line.startswith('e'):
                     _, v1, v2, label = line.split()
-                    current_graph['edges'].append((int(v1), int(v2), int(label)))
+                    current_graph['edges'].append((int(v1), int(v2), _label(label)))
 
         if current_graph['vertices'] or current_graph['edges']:
             self.graphs.append(current_graph)
+        self.nodes_per_graph = [len(graph['vertices']) for graph in self.graphs]
+        self.edges_per_graph = [len(graph['edges']) for graph in self.graphs]
 
     def printIndividualGraphStats(self):
         """Print the numbers of vertices and edges and the label sets of every graph.
@@ -106,8 +116,6 @@ class graphDatabase:
     def printGraphDatabaseStatistics(self):
         """Print the average, maximum and minimum numbers of vertices and edges of a graph and the numbers of distinct
         vertex and edge labels.
-
-        The method also sets :attr:`nodes_per_graph` and :attr:`edges_per_graph`.
 
         Returns
         -------
@@ -152,8 +160,6 @@ class graphDatabase:
     def plotNodeDistribution(self, *, interactive=False):
         """Plot the histogram of the number of vertices per graph.
 
-        Call :meth:`printGraphDatabaseStatistics` first, which computes the counts.
-
         Parameters
         ----------
         interactive : bool, default=False
@@ -183,8 +189,6 @@ class graphDatabase:
     def plotEdgeDistribution(self, *, interactive=False):
         """Plot the histogram of the number of edges per graph.
 
-        Call :meth:`printGraphDatabaseStatistics` first, which computes the counts.
-
         Parameters
         ----------
         interactive : bool, default=False
@@ -213,8 +217,12 @@ class graphDatabase:
         
 
 if __name__ == '__main__':
-    file_path = 'Chemical_340.txt'
-    obj = graphDatabase(file_path)
+    import sys
+
+    if len(sys.argv) != 2:
+        print("Usage: python -m PAMI.extras.stats.graphDatabase inputFile")
+        sys.exit(1)
+    obj = graphDatabase(sys.argv[1])
     obj.printGraphDatabaseStatistics()
     obj.printIndividualGraphStats()
     obj.plotNodeDistribution()

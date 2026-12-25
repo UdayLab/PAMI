@@ -5,7 +5,6 @@ The algorithm is implemented by the class :class:`GTCP`.
 
 from bitarray import bitarray
 from PAMI.subgraphMining.basic import gspan as gsp
-from PAMI.extras.stats import graphDatabase as gdb
 from PAMI.graphTransactionalCoveragePattern.basic import abstract as _ab
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
@@ -25,11 +24,11 @@ class GTCP(CandidatePatternsMixin):
     ----------
     iFile : str or os.PathLike
         Input graph database in the format of gSpan: ``t # <id>``, ``v <vertex id> <label>`` and ``e <vertex id>
-        <vertex id> <label>`` lines. Vertex and edge labels must be integers. The constructor already mines the
-        frequent subgraphs.
-    minsup : float
-        Minimum support of the frequent subgraphs, a proportion of the graphs (see
-        :class:`~PAMI.subgraphMining.basic.gspan.GSpan`); single vertices are not counted as subgraphs.
+        <vertex id> <label>`` lines. Labels need not be integers (see
+        :class:`~PAMI.subgraphMining.basic.gspan.GSpan`). The frequent subgraphs are mined by :meth:`mine`.
+    minsup : int, float or str
+        Minimum support of the frequent subgraphs: an int is a number of graphs and a float a proportion of the
+        graphs (see :class:`~PAMI.subgraphMining.basic.gspan.GSpan`); single vertices are not counted as subgraphs.
     minGTC : float
         Minimum graph transaction coverage (minGTC): the minimum proportion of the frequent subgraphs that a graph
         of a pattern must contain.
@@ -63,8 +62,8 @@ class GTCP(CandidatePatternsMixin):
     with :math:`OR \leq maxOR` is reported if its coverage reaches minGTPC and is kept for the next level otherwise.
     The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
 
-    :meth:`getPatterns` returns a list of ``(list of graph ids, coverage)`` pairs, not a dict. Calling :meth:`mine` twice
-    on the same object repeats patterns. The module needs the ``bitarray`` package.
+    :meth:`getPatterns` returns a list of ``(list of graph ids, coverage)`` pairs, not a dict, and the graph ids are
+    the positions of the graphs in the input file (0 for the first). The module needs the ``bitarray`` package.
 
     References
     ----------
@@ -79,7 +78,6 @@ class GTCP(CandidatePatternsMixin):
     ...     "t # 2\nv 0 1\nv 1 2\nv 2 3\ne 0 1 1\ne 0 2 2\n")
     >>> from PAMI.graphTransactionalCoveragePattern.basic.GTCP import GTCP
     >>> miner = GTCP("graphs.txt", minsup=0.3, minGTC=0.4, minGTPC=1.0, maxOR=0.5)
-    Subgraph mining completed
     >>> miner.mine()
     >>> miner.getPatterns()
     [([0, 2], 1.0)]
@@ -117,13 +115,8 @@ class GTCP(CandidatePatternsMixin):
         self.maxOR=maxOR
         self.minGTC=minGTC 
         self.minGTPC=minGTPC
-        gdb_obj=gdb.graphDatabase(self.iFile)
-        self.numGraphs=len(gdb_obj.graphs)
-        gsp_obj = gsp.GSpan(self.iFile, minsup, outputSingleVertices=False, maxNumberOfEdges=float('inf'), outputGraphIds=True)
-        gsp_obj.mine()
-        self.Sf=gsp_obj.getSubgraphGraphMapping()
-        self.GetFIDBasedFlatTransactions()
-        print("Subgraph mining completed")
+        self.minsup=minsup
+        self.numGraphs=0
 
     def mine(self):
         """Mine the complete set of graph transactional coverage patterns from the input database.
@@ -141,6 +134,13 @@ class GTCP(CandidatePatternsMixin):
         """
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
+        # the frequent subgraphs are mined first; the graph ids of GSpan are the positions of the graphs in the file
+        gsp_obj = gsp.GSpan(self.iFile, self.minsup, outputSingleVertices=False, maxNumberOfEdges=float('inf'),
+                            outputGraphIds=True)
+        gsp_obj.mine()
+        self.numGraphs = gsp_obj.graphCount
+        self.Sf = gsp_obj.getSubgraphGraphMapping()
+        self.GetFIDBasedFlatTransactions()
         self.Cmine()
     
 
@@ -163,7 +163,7 @@ class GTCP(CandidatePatternsMixin):
         g
             Graph id.
         """
-        return self.Df[g].count()/len(self.Sf)
+        return self.Df[g].count()/len(self.Sf) if self.Sf else 0.0
 
 
     def patternCoverage(self,pattern):
@@ -308,6 +308,7 @@ class GTCP(CandidatePatternsMixin):
         self.Nol_1=self.getallFreq1()
         l=1
         self.L=[]
+        self.Nol_1_temp=[]
 
         for g in self.Nol_1:
             if self.Coverage(g[0])>=self.minGTPC:

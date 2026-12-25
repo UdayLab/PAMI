@@ -38,19 +38,23 @@ class GFSPminer(CandidatePatternsMixin, _ab._GeorefarencedFequentialPatterns):
 
     GFSP-Miner [1]_ discovers the complete set of geo-referenced frequent sequential patterns in a sequence
     database whose items are locations: the sequences of itemsets that occur in at least minSup sequences and
-    whose distinct items are pairwise neighbours. It extends SPADE, which joins patterns over a vertical layout of
-    the database, by joining two patterns only if their last items are neighbours, which removes the candidates
-    with non-neighbouring items before their support is counted.
+    whose distinct items are pairwise neighbours. It extends SPADE, which grows patterns over a vertical layout of
+    the database, by extending a pattern only with items that are neighbours of all its items, which removes the
+    candidates with non-neighbouring items before their support is counted.
 
     Parameters
     ----------
-    iFile : str or os.PathLike
-        Input sequence database: the name of a text file in which every line is a sequence; the itemsets of a
-        sequence are separated by ``-1``, the items of an itemset by white space, and the line ends with ``-2``.
-        Items therefore cannot contain white space or the text ``-1``.
-    nFile : str or os.PathLike
-        Neighbourhood file: the name of a text file in which every line holds an item followed by its neighbours,
-        separated by ``sep``.
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input sequence database: the name or URL of a text file in which every line is a sequence, or a data frame.
+        In a line every itemset is closed by ``-1`` and the sequence by ``-2``, and the items of an itemset are
+        separated by white space, so that an item cannot contain white space or be the token ``-1`` or ``-2``. A data
+        frame has a column ``Transactions``: without a column ``tid`` every row is a sequence (a str in the format of
+        a line, or a list of itemsets); with a column ``tid`` every row is one itemset (a list of items or a str of
+        items separated by white space), and the rows with the same ``tid`` form a sequence in the order of the rows.
+    nFile : str, os.PathLike or pandas.DataFrame
+        Neighbourhood file: the name or URL of a text file in which every line holds an item followed by its
+        neighbours, separated by ``sep``, or a data frame with the columns ``items`` and ``Neighbours`` (a list of the
+        neighbours of the item in every row).
     minSup : int, float or str
         Minimum support (minSup). An int is a number of sequences, and a float in (0, 1) is a proportion of the
         number of sequences. A str is read as a float if it contains a decimal point and as an int otherwise.
@@ -78,15 +82,17 @@ class GFSPminer(CandidatePatternsMixin, _ab._GeorefarencedFequentialPatterns):
     :math:`sup(\alpha) \geq minSup` and its distinct items are pairwise neighbours.
 
     The algorithm uses the vertical layout of SPADE: every frequent item is stored with, for every sequence, the
-    positions of the itemsets that contain it. The patterns of length one and two are found breadth-first; a
-    2-sequence of two different items, ``(x)(y)`` or ``(x y)``, is generated only if both items have a line in the
-    neighbourhood file and :math:`x \in N(y)`. Longer patterns are found depth-first by joining two patterns of the
-    same prefix whose last items are neighbours; since both joined patterns already satisfy the condition, the
-    distinct items of every pattern are pairwise neighbours. A candidate with a sub-pattern that was found infrequent
-    is pruned without counting. A pattern is stored as the string form of a tuple in which every itemset is followed
-    by ``-1``; for example ``"('a', -1, 'c', 'd', -1)"`` is the sequence ``(a)(c d)``.
-
-    :meth:`mine` prints the parsed database before the success message.
+    positions of the itemsets that contain it, and every pattern with, for every sequence that contains it, the
+    positions at which an occurrence of the pattern can end. A pattern is extended depth-first by a frequent item,
+    either in a new itemset (a sequence extension, whose end positions are the positions of the item after the first
+    end position of the pattern) or in its last itemset (an itemset extension by an item that follows the items of
+    the itemset in sorted order, whose end positions are the common positions), and the support of the extension is
+    the number of sequences with an end position. Since support is anti-monotone, an infrequent extension is not
+    extended further. An item extends a pattern only if it is one of the items of the pattern or a neighbour of each
+    of them, so that the distinct items of every pattern are pairwise neighbours; two items are neighbours only if
+    each lists the other (mutual rule), as the definition requires. A pattern is stored as the string form of a tuple
+    in which every itemset (with its items in sorted order) is followed by ``-1``; for example
+    ``"('a', -1, 'c', 'd', -1)"`` is the sequence ``(a)(c d)``.
 
     The complete program was written by Shota Suzuki under the supervision of Professor Rage Uday Kiran.
 
@@ -116,7 +122,6 @@ class GFSPminer(CandidatePatternsMixin, _ab._GeorefarencedFequentialPatterns):
     >>> from PAMI.georeferencedFrequentSequencePattern.basic.GFSPminer import GFSPminer
     >>> miner = GFSPminer("geoSequences.txt", "geoSequenceNeighbours.txt", minSup=2)
     >>> miner.mine()
-    [['a', ['b', 'c'], ['d']], [['a', 'b'], ['c']], ['a', ['c'], ['d']], ['b', ['a', 'c'], ['d']]]
     Frequent patterns were generated successfully using GFSPMiner algorithm
     >>> for pattern, support in sorted(miner.getPatterns().items()):
     ...     print(pattern, support)
@@ -148,78 +153,105 @@ class GFSPminer(CandidatePatternsMixin, _ab._GeorefarencedFequentialPatterns):
     _minSup = float()
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _nFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _xLenDatabase = {}
-    _xLenDatabaseSame = {}
-    _NeighboursMap = {}
-    _failPatterns = {}
+
+    def __init__(self, iFile, nFile, minSup, sep="\t"):
+        super().__init__(iFile, nFile, minSup, sep)
+        self._minSupInput = minSup  # the user's value, converted again at every call of mine()
+        self._Database = []
+        self._NeighboursMap = {}
+        self._finalPatterns = {}
+
+    @staticmethod
+    def _parseSequence(line):
+        """
+        Parse one line of a sequence file: the itemsets are closed by ``-1`` and the sequence by ``-2``, and the
+        items of an itemset are separated by white space.
+
+        :param line: one line of the sequence file
+        :type line: str
+        :return: the sequence, a list of itemsets (each a sorted list of distinct items)
+        :rtype: list
+        """
+        sequence, itemset = [], []
+        for token in line.split():
+            if token == '-1':
+                if itemset:
+                    sequence.append(sorted(set(itemset)))
+                itemset = []
+            elif token == '-2':
+                break
+            else:
+                itemset.append(token)
+        if itemset:
+            sequence.append(sorted(set(itemset)))
+        return sequence
+
+    @staticmethod
+    def _toItemset(value):
+        """
+        Convert one value of a data frame into an itemset: a str holds items separated by white space.
+        """
+        if isinstance(value, str):
+            return sorted(set(value.split()))
+        if isinstance(value, (list, tuple, set, frozenset)):
+            return sorted(set(str(x) for x in value))
+        return [str(value)]
 
     def _creatingItemSets(self):
         """
-        Storing the complete transactions of the database/input file in a database variable
+        Storing the complete sequences of the database/input file in a database variable
         """
         self._Database = []
 
         if isinstance(self._iFile, _ab._pd.DataFrame):
-            temp = []
-            temp2 = []
             if self._iFile.empty:
                 print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                temp = self._iFile['Transactions'].tolist()
-            if "tid" in i:
-                temp2 = self._iFile[''].tolist()
-            addList = [temp[0]]
-            for k in range(len(temp) - 1):
-                if temp2[k] == temp[k + 1]:
-                    addList.append(temp[k + 1])
-                else:
-                    self._Database.append(addList)
-                    addList = [temp[k + 1]]
-            self._Database.append(addList)
+            columns = self._iFile.columns.values.tolist()
+            values = []
+            if 'Transactions' in columns:
+                values = self._iFile['Transactions'].tolist()
+            elif 'Patterns' in columns:
+                values = self._iFile['Patterns'].tolist()
+            if 'tid' in columns:
+                # one row per itemset: the rows with the same tid form a sequence, in the order of the rows
+                sequences = {}
+                for tid, value in zip(self._iFile['tid'].tolist(), values):
+                    itemset = self._toItemset(value)
+                    if itemset:
+                        sequences.setdefault(tid, []).append(itemset)
+                self._Database = list(sequences.values())
+            else:
+                # one row per sequence: a str in the format of a line of the file, or a list of itemsets
+                for value in values:
+                    if isinstance(value, str):
+                        sequence = self._parseSequence(value)
+                    else:
+                        sequence = [self._toItemset(x) for x in value]
+                        sequence = [x for x in sequence if x]
+                    if sequence:
+                        self._Database.append(sequence)
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
-                    line.strip()
-                    line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self._sep)]
-                    temp = [x for x in temp if x]
-                    temp.pop()
-                    self._Database.append(temp)
+                    sequence = self._parseSequence(line.decode("utf-8"))
+                    if sequence:
+                        self._Database.append(sequence)
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
-                            line.strip()
-                            temp = [i.rstrip() for i in line.split('-1')]
-                            temp = [x for x in temp if x]
-                            temp.pop()
-
-                            seq = []
-                            for i in temp:
-                                #k = -2
-                                if len(i) > 1:
-                                    seq.append(list(sorted(set(i.split()))))
-
-                                else:
-                                    seq.append(i)
-
-                            self._Database.append(seq)
-
+                            sequence = self._parseSequence(line)
+                            if sequence:
+                                self._Database.append(sequence)
                 except IOError:
-                    print("File Not Found")
-                    quit()
-
-        print(self._Database)
+                    raise
 
     def _convert(self, value):
         """
@@ -244,737 +276,106 @@ class GFSPminer(CandidatePatternsMixin, _ab._GeorefarencedFequentialPatterns):
 
     def _mapNeighbours(self):
         """
-        A function to map items to their Neighbours
+        A function to map items to their Neighbours. Two items are neighbours only if each lists the other, as the
+        model requires that the distinct items of a pattern are neighbours of each other.
         """
-        self._NeighboursMap = {}
+        listed = {}
         if isinstance(self._nFile, _ab._pd.DataFrame):
             data, items = [], []
             if self._nFile.empty:
                 print("its empty..")
             i = self._nFile.columns.values.tolist()
-            if 'item' in i:
-                items = self._nFile['items'].tolist()
+            itemColumn = next((c for c in ('items', 'item', 'Items', 'Item') if c in i), None)
+            if itemColumn is not None:
+                items = self._nFile[itemColumn].tolist()
             if 'Neighbours' in i:
                 data = self._nFile['Neighbours'].tolist()
-            for k in range(len(items)):
-                self._NeighboursMap[items[k]] = data[k]
-            # print(self.Database)
+            for k in range(min(len(items), len(data))):
+                near = data[k].split(self._sep) if isinstance(data[k], str) else data[k]
+                listed[str(items[k]).strip()] = {str(x).strip() for x in near if str(x).strip()}
         if isinstance(self._nFile, str):
             if _ab._validators.url(self._nFile):
-                data = _dbIO.openUrl(self._nFile, self._sep)
-                for line in data:
-                    line.strip()
-                    line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self._sep)]
-                    temp = [x for x in temp if x]
-                    self._NeighboursMap[temp[0]] = temp[1:]
+                lines = [line.decode("utf-8") for line in _dbIO.openUrl(self._nFile, self._sep)]
             else:
                 try:
                     with _dbIO.openDatabase(self._nFile, self._sep) as f:
-                        for line in f:
-                            line.strip()
-                            temp = [i.rstrip() for i in line.split(self._sep)]
-                            temp = [x for x in temp if x]
-                            self._NeighboursMap[temp[0]] = temp[1:]
+                        lines = list(f)
                 except IOError:
-                    print("File Not Found")
-                    quit()
+                    raise
+            for line in lines:
+                temp = [i.strip() for i in line.split(self._sep)]
+                temp = [x for x in temp if x]
+                if temp:
+                    listed[temp[0]] = set(temp[1:])
+        self._NeighboursMap = {item: {y for y in near if item in listed.get(y, ())} for item, near in listed.items()}
 
-    def Prune(self, startline):
+    @staticmethod
+    def _flatten(pattern):
         """
-        To check k-1 length patterns are not failed.
-        :param startline: start line of the pattern
-        :type startline: int
+        Write a pattern (a tuple of itemsets) as a tuple of its items in which ``-1`` closes every itemset.
         """
-        for i in range(len(startline) - 1):
-            if startline[i] != -1 and startline[i] != -2:
-                copyline = [j for j in startline]
-                if i == 0 and copyline[i + 1] == -1:
-                    copyline.remove(copyline[i])
-                    copyline.remove(copyline[i])
-                elif copyline[i - 1] == -1 and copyline[i + 1] == -1:
-                    copyline.remove(copyline[i])
-                    copyline.remove(copyline[i])
-                else:
-                    copyline.remove(copyline[i])
-                if str(tuple(copyline)) in self._failPatterns.keys():
-                    return 0
+        flat = []
+        for itemset in pattern:
+            flat.extend(itemset)
+            flat.append(-1)
+        return tuple(flat)
 
-        return 1
-
-    def make1LenDatabase(self):
+    def _store(self, pattern, support):
         """
-        To make 1 length frequent patterns by breadth-first search technique   and update Database to sequential database
+        Store a pattern under the string form of its flat tuple, e.g. "('a', -1, 'c', 'd', -1)".
         """
+        self._finalPatterns[str(self._flatten(pattern))] = support
 
-        idDatabase = {}
-        alreadyInData = []
-        lineNumber = 0
-        alreadyInLine = {}
-        for line in self._Database:
-            seqNumber = 0
-            for seq in line:
-
-                for data in seq:
-                    if data in alreadyInData:
-                        if lineNumber in alreadyInLine[data]:
-                            idDatabase[data][lineNumber].append(seqNumber)
-                        else:
-                            idDatabase[data][lineNumber] = []
-                            idDatabase[data][lineNumber].append(seqNumber)
-                            alreadyInLine[data].append(lineNumber)
-                    else:
-                        idDatabase[data] = {}
-                        idDatabase[data][lineNumber] = []
-                        idDatabase[data][lineNumber].append(seqNumber)
-                        alreadyInData.append(data)
-                        alreadyInLine[data] = []
-                        alreadyInLine[data].append(lineNumber)
-
-                seqNumber += 1
-            lineNumber += 1
-
-        self._recordCandidates((item,) for item in idDatabase)
-        newDatabase = {i: idDatabase[i] for i in idDatabase.keys()}
-        for key in idDatabase.keys():
-            if len(idDatabase[key].keys()) < self._minSup:
-                newDatabase.pop(key)
-            else:
-                self._finalPatterns[str((key, -1))] = len(idDatabase[key].keys())
-        self._Database = newDatabase
-
-    def make2LenDatabase(self):
+    def _extend(self, pattern, items, positions):
         """
-        To make 2 length frequent patterns by joining two one length patterns by breadth-first search technique  and update xlenDatabase to sequential database
+        Extend a pattern depth-first by every frequent item that is one of its items or a neighbour of each of them.
+
+        :param pattern: the pattern, a tuple of itemsets (tuples of items in sorted order)
+        :type pattern: tuple
+        :param items: the distinct items of the pattern
+        :type items: set
+        :param positions: maps every sequence that contains the pattern to the sorted positions of the itemsets
+                          at which an occurrence of the pattern can end
+        :type positions: dict
         """
-        self._xLenDatabase = {}
-        keyList = [i for i in self._Database.keys()]
-        nextDatabase = {i: {} for i in self._Database.keys()}
-        nextDatabaseSame = {i: {} for i in self._Database.keys()}
-        keyNumber = -1
-        for key1 in keyList:
-            keyNumber += 1
-            for key2 in keyList[keyNumber:]:
-                if key1 != key2:
-                    if key1 in self._NeighboursMap.keys() and key2 in self._NeighboursMap.keys():
-                        if key1 in self._NeighboursMap[key2]:
+        candidates = [i for i in self._frequentItems
+                      if i in items or all(i in self._NeighboursMap.get(x, ()) for x in items)]
+        last = pattern[-1]
+        for item in candidates:
+            # sequence extension: the item in a new itemset after the first end of the pattern
+            itemPositions = self._idList[item]
+            newPositions = {}
+            for sid, ends in positions.items():
+                other = itemPositions.get(sid)
+                if other:
+                    later = [p for p in other if p > ends[0]]
+                    if later:
+                        newPositions[sid] = later
+            newPattern = pattern + ((item,),)
+            self._recordCandidate(self._flatten(newPattern))
+            if len(newPositions) >= self._minSup:
+                self._store(newPattern, len(newPositions))
+                self._extend(newPattern, items | {item}, newPositions)
+        for item in candidates:
+            # itemset extension: the item added to the last itemset (items in sorted order)
+            if item <= last[-1]:
+                continue
+            itemPositions = self._idList[item]
+            newPositions = {}
+            for sid, ends in positions.items():
+                other = itemPositions.get(sid)
+                if other:
+                    other = set(other)
+                    common = [p for p in ends if p in other]
+                    if common:
+                        newPositions[sid] = common
+            newPattern = pattern[:-1] + (last + (item,),)
+            self._recordCandidate(self._flatten(newPattern))
+            if len(newPositions) >= self._minSup:
+                self._store(newPattern, len(newPositions))
+                self._extend(newPattern, items | {item}, newPositions)
 
-                            if len(self._Database[key1].keys()) >= len(self._Database[key1].keys()):
-                                nextDatabase[key1][key2] = {}
-                                nextDatabase[key2][key1] = {}
-                                nextDatabaseSame[key1][key2] = {}
-
-                                for seq in self._Database[key2].keys():
-                                    if seq in self._Database[key1].keys():
-                                        x = [i for i in self._Database[key1][seq] if i > self._Database[key2][seq][0]]
-                                        if len(x) != 0:
-                                            nextDatabase[key2][key1][seq] = x
-                                        x = [i for i in self._Database[key2][seq] if i > self._Database[key1][seq][0]]
-                                        if len(x) != 0:
-                                            nextDatabase[key1][key2][seq] = x
-                                        x = list(
-                                            sorted(set(self._Database[key1][seq]) & set(self._Database[key2][seq])))
-                                        if len(x) != 0:
-                                            nextDatabaseSame[key1][key2][seq] = x
-                            else:
-                                nextDatabase[key1][key2] = {}
-                                nextDatabase[key2][key1] = {}
-                                nextDatabaseSame[key1][key2] = {}
-
-                                for seq in self._Database[key1].keys():
-                                    x = [i for i in self._Database[key1][seq] if
-                                         i > self._Database[key2][seq][0]]
-                                    if len(x) != 0:
-                                        nextDatabase[key2][key1][seq] = 0
-                                    x = [i for i in self._Database[key2][seq] if
-                                         i > self._Database[key1][seq][0]]
-                                    if len(x) != 0:
-                                        nextDatabase[key1][key2][seq] = x
-                                    x = list(
-                                        sorted(set(self._Database[key1][seq]) & set(self._Database[key2][seq])))
-                                    if len(x) != 0:
-                                        nextDatabaseSame[key1][key2][seq] = x
-                else:
-                    nextDatabase[key1][key2] = {}
-                    for seq in self._Database[key2].keys():
-                        if len(self._Database[key1][seq]) >= 2:
-                            nextDatabase[key1][key2][seq] = self._Database[key2][seq][1:]
-        self._xLenDatabase[2] = {tuple([i]): {} for i in nextDatabase.keys()}
-        for key1 in nextDatabase.keys():
-            for key2 in nextDatabase[key1].keys():
-                self._recordCandidate((key1, -1, key2, -1))
-                if len(nextDatabase[key1][key2].keys()) >= self._minSup:
-                    self._finalPatterns[str((key1, -1, key2, -1))] = len(nextDatabase[key1][key2].keys())
-                    self._xLenDatabase[2][tuple([key1])][key2] = nextDatabase[key1][key2]
-                else:
-                    self._failPatterns[str((key1, -1, key2, -1))] = len(nextDatabase[key1][key2].keys())
-        self._xLenDatabaseSame[2] = {tuple([i]): {} for i in nextDatabaseSame.keys()}
-        for key1 in nextDatabaseSame.keys():
-            for key2 in nextDatabaseSame[key1].keys():
-                self._recordCandidate((key1, key2, -1))
-                if len(nextDatabaseSame[key1][key2].keys()) >= self._minSup:
-                    self._finalPatterns[str((key1, key2, -1))] = len(nextDatabaseSame[key1][key2].keys())
-                    self._xLenDatabaseSame[2][tuple([key1])][key2] = {i: nextDatabaseSame[key1][key2][i] for i in
-                                                                      nextDatabaseSame[key1][key2].keys()}
-                    self._xLenDatabaseSame[2][tuple([key2])][key1] = {i: nextDatabaseSame[key1][key2][i] for i in
-                                                                      nextDatabaseSame[key1][key2].keys()}
-                else:
-                    self._failPatterns[str((key1, key2, -1))] = len(nextDatabase[key1][key2].keys())
-
-    def makexLenData(self, x):
-        """
-        To call each x length patterns to make x+1 length frequent patterns depth-first search technique
-
-        :param x: User specified x value to make it as Sequential Database
-        :type x: int
-        """
-        for i in self._xLenDatabase[x].keys():
-            for k in self._xLenDatabase[x][i].keys():
-                self.makexLenDatabase(x, i, k)
-                if len(self._xLenDatabase[x + 1]) > 0 or len(self._xLenDatabaseSame[x + 1]) > 0:
-                    self.makexLenData(x + 1)
-                    self._xLenDatabase[x + 1] = {}
-                    self._xLenDatabaseSame[x + 1] = {}
-
-        for i in self._xLenDatabaseSame[x].keys():
-            for k in self._xLenDatabaseSame[x][i].keys():
-                self.makexLenDatabaseSame(x, i, k)
-                if len(self._xLenDatabaseSame[x + 1]) > 0 or len(self._xLenDatabase[x + 1]) > 0:
-                    self.makexLenData(x + 1)
-                    self._xLenDatabaseSame[x + 1] = {}
-                    self._xLenDatabase[x + 1] = {}
-
-    def makexLenDatabase(self, rowLen, bs, latestWord):
-        """Grow the patterns of length ``rowLen`` + 1 whose latest item is in a new itemset.
-
-        Parameters
-        ----------
-        rowLen : int
-            Length of the patterns that are joined.
-        bs : tuple
-            The pattern without its latest item.
-        latestWord : str
-            Latest item of the pattern.
-        """
-        if rowLen + 1 not in self._xLenDatabase:
-            self._xLenDatabase[rowLen + 1] = {}
-            self._xLenDatabaseSame[rowLen + 1] = {}
-
-        for latestWord2 in self._xLenDatabase[rowLen][bs].keys():
-            if latestWord != latestWord2:
-                if latestWord in self._NeighboursMap[latestWord2]:
-                    nextRow, nextbs, nextlate = self.makeNextRowSame3(bs, latestWord, latestWord2)
-                    if self.Prune(list(nextRow)) == 1:
-                        self.makeSame(rowLen, bs, latestWord, latestWord2)
-                    nextRow, nextbs = self.makeNextRow(bs, latestWord2, latestWord)
-                    if self.Prune(list(nextRow)) == 1:
-                        self.makeLater(rowLen, bs, latestWord, latestWord2)
-                    nextRow, nextbs = self.makeNextRow(bs, latestWord, latestWord2)
-                    if self.Prune(list(nextRow)) == 1:
-                        self.makeFaster(rowLen, bs, latestWord, latestWord2)
-
-
-
-            else:
-                _next = {}
-                for seq in self._xLenDatabase[rowLen][bs][latestWord2].keys():
-                    if len(self._xLenDatabase[rowLen][bs][latestWord][seq]) >= 2:
-                        _next[seq] = self._xLenDatabase[rowLen][bs][latestWord][seq][1:]
-                self._recordCandidate(self.makeNextRow(bs, latestWord, latestWord2)[0])
-                if len(_next) >= self._minSup:
-                    nextRow, nextbs = self.makeNextRow(bs, latestWord, latestWord2)
-                    if str(nextRow) not in self._finalPatterns.keys():
-                        if nextbs not in self._xLenDatabase[rowLen + 1]:
-                            self._xLenDatabase[rowLen + 1][nextbs] = {}
-                        self._finalPatterns[str(nextRow)] = len(_next)
-                        self._xLenDatabase[rowLen + 1][nextbs][latestWord2] = {i: _next[i] for i in _next}
-                    else:
-                        if nextbs not in self._xLenDatabase[rowLen + 1]:
-                            self._xLenDatabase[rowLen + 1][nextbs] = {}
-                        self._xLenDatabase[rowLen + 1][nextbs][latestWord2] = {i: _next[i] for i in _next}
-                else:
-                    nextRow, nextbs = self.makeNextRow(bs, latestWord, latestWord2)
-                    self._failPatterns[str(nextRow)] = len(_next)
-        if bs in self._xLenDatabaseSame[rowLen]:
-            for latestWord2 in self._xLenDatabaseSame[rowLen][bs]:
-                if latestWord in self._NeighboursMap[latestWord2]:
-                    nextRow, nextbs = self.makeNextRowSame(bs, latestWord2, latestWord)
-                    if self.Prune(nextRow) == 1:
-                        self.makeSame2(rowLen, bs, latestWord, latestWord2)
-
-    def makeSame(self, rowLen, bs, latestWord, latestWord2):
-        """Count a candidate whose two latest items share the last itemset, e.g. a-bc from a-c and a-b.
-
-        Parameters
-        ----------
-        rowLen : int
-            Length of the patterns that are joined.
-        bs : tuple
-            The pattern without its latest item.
-        latestWord : str
-            Latest item of the pattern.
-        latestWord2 : str
-            Latest item of the other pattern of the join.
-        """
-        if len(self._xLenDatabase[rowLen][bs][latestWord].keys()) <= len(
-                self._xLenDatabase[rowLen][bs][latestWord2].keys()):
-            nextSame = {}
-
-            for seq in self._xLenDatabase[rowLen][bs][latestWord].keys():
-                if seq in self._xLenDatabase[rowLen][bs][latestWord2].keys():
-                    if self._xLenDatabase[rowLen][bs][latestWord2][seq] != [] and \
-                            self._xLenDatabase[rowLen][bs][latestWord][seq] != []:
-                        x = list(sorted(set(self._xLenDatabase[rowLen][bs][latestWord][seq]) & set(
-                            self._xLenDatabase[rowLen][bs][latestWord2][seq])))
-                        if len(x) != 0:
-                            nextSame[seq] = x
-            self._recordCandidate(self.makeNextRowSame3(bs, latestWord, latestWord2)[0])
-            if len(nextSame) >= self._minSup:
-                nextRow, nextbs, nextlste = self.makeNextRowSame3(bs, latestWord, latestWord2)
-                if str(nextRow) not in self._finalPatterns.keys():
-                    if nextbs not in self._xLenDatabaseSame[rowLen + 1]:
-                        self._xLenDatabaseSame[rowLen + 1][nextbs] = {}
-                    self._finalPatterns[str(nextRow)] = len(nextSame)
-                    self._xLenDatabaseSame[rowLen + 1][nextbs][nextlste] = {i: nextSame[i] for i in nextSame}
-                else:
-                    if nextbs not in self._xLenDatabaseSame[rowLen + 1]:
-                        self._xLenDatabaseSame[rowLen + 1][nextbs] = {}
-                    self._xLenDatabaseSame[rowLen + 1][nextbs][nextlste] = {i: nextSame[i] for i in nextSame}
-            else:
-                nextRow, nextbs, nextlste = self.makeNextRowSame3(bs, latestWord, latestWord2)
-                self._failPatterns[str(nextRow)] = len(nextSame)
-
-
-        else:
-            nextSame = {}
-
-            for seq in self._xLenDatabase[rowLen][bs][latestWord2].keys():
-                if seq in self._xLenDatabase[rowLen][bs][latestWord].keys():
-                    if self._xLenDatabase[rowLen][bs][latestWord2][seq] != [] and \
-                            self._xLenDatabase[rowLen][bs][latestWord][seq] != []:
-                        x = list(sorted(set(self._xLenDatabase[rowLen][bs][latestWord][seq]) & set(
-                            self._xLenDatabase[rowLen][bs][latestWord2][seq])))
-                        if len(x) != 0:
-                            nextSame[seq] = x
-            self._recordCandidate(self.makeNextRowSame3(bs, latestWord, latestWord2)[0])
-            if len(nextSame) >= self._minSup:
-                nextRow, nextbs, nextlate = self.makeNextRowSame3(bs, latestWord, latestWord2)
-                if str(nextRow) not in self._finalPatterns.keys():
-                    if nextbs not in self._xLenDatabaseSame[rowLen + 1]:
-                        self._xLenDatabaseSame[rowLen + 1][nextbs] = {}
-                    self._finalPatterns[str(nextRow)] = len(nextSame)
-                    self._xLenDatabaseSame[rowLen + 1][nextbs][nextlate] = {i: nextSame[i] for i in nextSame}
-                else:
-                    if nextbs not in self._xLenDatabaseSame[rowLen + 1]:
-                        self._xLenDatabaseSame[rowLen + 1][nextbs] = {}
-                    self._xLenDatabaseSame[rowLen + 1][nextbs][nextlate] = {i: nextSame[i] for i in nextSame}
-            else:
-                nextRow, nextbs, nextlate = self.makeNextRowSame3(bs, latestWord, latestWord2)
-                self._failPatterns[str(nextRow)] = len(nextSame)
-
-    def makeFaster(self, rowLen, bs, latestWord, latestWord2):
-        """Count a candidate whose latest items are in consecutive itemsets, e.g. a-b-c from a-c and a-b.
-
-        Parameters
-        ----------
-        rowLen : int
-            Length of the patterns that are joined.
-        bs : tuple
-            The pattern without its latest item.
-        latestWord : str
-            Latest item of the pattern.
-        latestWord2 : str
-            Latest item of the other pattern of the join.
-        """
-        if len(self._xLenDatabase[rowLen][bs][latestWord].keys()) <= len(
-                self._xLenDatabase[rowLen][bs][latestWord2].keys()):
-            _next = {}
-
-            for seq in self._xLenDatabase[rowLen][bs][latestWord].keys():
-                if seq in self._xLenDatabase[rowLen][bs][latestWord2].keys():
-                    if self._xLenDatabase[rowLen][bs][latestWord2][seq] != [] and \
-                            self._xLenDatabase[rowLen][bs][latestWord][seq] != []:
-                        x = [i for i in self._xLenDatabase[rowLen][bs][latestWord2][seq] if
-                             i > self._xLenDatabase[rowLen][bs][latestWord][seq][0]]
-                        if len(x) != 0:
-                            _next[seq] = x
-            self._recordCandidate(self.makeNextRow(bs, latestWord, latestWord2)[0])
-            if len(_next) >= self._minSup:
-                nextRow, nextbs = self.makeNextRow(bs, latestWord, latestWord2)
-                if str(nextRow) not in self._finalPatterns.keys():
-                    self._finalPatterns[str(nextRow)] = len(_next)
-                    if nextbs not in self._xLenDatabase[rowLen + 1]:
-                        self._xLenDatabase[rowLen + 1][nextbs] = {}
-                    self._xLenDatabase[rowLen + 1][nextbs][latestWord2] = {i: _next[i] for i in _next}
-                else:
-                    if nextbs not in self._xLenDatabase[rowLen + 1]:
-                        self._xLenDatabase[rowLen + 1][nextbs] = {}
-                    self._xLenDatabase[rowLen + 1][nextbs][latestWord2] = {i: _next[i] for i in _next}
-            else:
-                nextRow, nextbs = self.makeNextRow(bs, latestWord, latestWord2)
-                self._failPatterns[str(nextRow)] = len(_next)
-
-        else:
-            _next = {}
-
-            for seq in self._xLenDatabase[rowLen][bs][latestWord2].keys():
-                if seq in self._xLenDatabase[rowLen][bs][latestWord].keys():
-                    if self._xLenDatabase[rowLen][bs][latestWord2][seq] != [] and \
-                            self._xLenDatabase[rowLen][bs][latestWord][seq] != []:
-                        x = [i for i in self._xLenDatabase[rowLen][bs][latestWord2][seq] if
-                             i > self._xLenDatabase[rowLen][bs][latestWord][seq][0]]
-                        if len(x) != 0:
-                            _next[seq] = x
-            self._recordCandidate(self.makeNextRow(bs, latestWord, latestWord2)[0])
-            if len(_next) >= self._minSup:
-                nextRow, nextbs = self.makeNextRow(bs, latestWord, latestWord2)
-                if str(nextRow) not in self._finalPatterns.keys():
-                    if nextbs not in self._xLenDatabase[rowLen + 1]:
-                        self._xLenDatabase[rowLen + 1][nextbs] = {}
-                    self._finalPatterns[str(nextRow)] = len(_next)
-                    self._xLenDatabase[rowLen + 1][nextbs][latestWord2] = {i: _next[i] for i in _next}
-                else:
-                    if nextbs not in self._xLenDatabase[rowLen + 1]:
-                        self._xLenDatabase[rowLen + 1][nextbs] = {}
-                    self._xLenDatabase[rowLen + 1][nextbs][latestWord2] = {i: _next[i] for i in _next}
-            else:
-                nextRow, nextbs = self.makeNextRow(bs, latestWord, latestWord2)
-                self._failPatterns[str(nextRow)] = len(_next)
-
-    def makeLater(self, rowLen, bs, latestWord, latestWord2):
-        """Count a candidate in which the other item precedes the latest one, e.g. ac-b from a-b and ac.
-
-        Parameters
-        ----------
-        rowLen : int
-            Length of the patterns that are joined.
-        bs : tuple
-            The pattern without its latest item.
-        latestWord : str
-            Latest item of the pattern.
-        latestWord2 : str
-            Latest item of the other pattern of the join.
-        """
-
-        if len(self._xLenDatabase[rowLen][bs][latestWord].keys()) <= len(
-                self._xLenDatabase[rowLen][bs][latestWord2].keys()):
-            next2 = {}
-
-            for seq in self._xLenDatabase[rowLen][bs][latestWord].keys():
-                if seq in self._xLenDatabase[rowLen][bs][latestWord2].keys():
-                    if self._xLenDatabase[rowLen][bs][latestWord2][seq] != [] and \
-                            self._xLenDatabase[rowLen][bs][latestWord][seq] != []:
-
-                        x = [i for i in self._xLenDatabase[rowLen][bs][latestWord][seq] if
-                             i > self._xLenDatabase[rowLen][bs][latestWord2][seq][0]]
-                        if len(x) != 0:
-                            next2[seq] = x
-            self._recordCandidate(self.makeNextRow(bs, latestWord2, latestWord)[0])
-            if len(next2) >= self._minSup:
-                nextRow, nextbs = self.makeNextRow(bs, latestWord2, latestWord)
-                if str(nextRow) not in self._finalPatterns.keys():
-                    if nextbs not in self._xLenDatabase[rowLen + 1]:
-                        self._xLenDatabase[rowLen + 1][nextbs] = {}
-                    self._finalPatterns[str(nextRow)] = len(next2)
-                    self._xLenDatabase[rowLen + 1][nextbs][latestWord] = {i: next2[i] for i in next2}
-                else:
-                    if nextbs not in self._xLenDatabase[rowLen + 1]:
-                        self._xLenDatabase[rowLen + 1][nextbs] = {}
-                    self._xLenDatabase[rowLen + 1][nextbs][latestWord] = {i: next2[i] for i in next2}
-            else:
-                nextRow, nextbs = self.makeNextRow(bs, latestWord2, latestWord)
-                self._failPatterns[str(nextRow)] = len(next2)
-
-        else:
-
-            next2 = {}
-
-            for seq in self._xLenDatabase[rowLen][bs][latestWord2].keys():
-                if seq in self._xLenDatabase[rowLen][bs][latestWord].keys():
-                    if self._xLenDatabase[rowLen][bs][latestWord2][seq] != [] and \
-                            self._xLenDatabase[rowLen][bs][latestWord][seq] != []:
-                        x = [i for i in self._xLenDatabase[rowLen][bs][latestWord][seq] if
-                             i > self._xLenDatabase[rowLen][bs][latestWord2][seq][0]]
-                        if len(x) != 0:
-                            next2[seq] = x
-            self._recordCandidate(self.makeNextRow(bs, latestWord2, latestWord)[0])
-            if len(next2) >= self._minSup:
-                nextRow, nextbs = self.makeNextRow(bs, latestWord2, latestWord)
-                if str(nextRow) not in self._finalPatterns.keys():
-                    if nextbs not in self._xLenDatabase[rowLen + 1]:
-                        self._xLenDatabase[rowLen + 1][nextbs] = {}
-                    self._finalPatterns[str(nextRow)] = len(next2)
-                    self._xLenDatabase[rowLen + 1][nextbs][latestWord] = {i: next2[i] for i in next2}
-                else:
-                    if nextbs not in self._xLenDatabase[rowLen + 1]:
-                        self._xLenDatabase[rowLen + 1][nextbs] = {}
-                    self._xLenDatabase[rowLen + 1][nextbs][latestWord] = {i: next2[i] for i in next2}
-            else:
-                nextRow, nextbs = self.makeNextRow(bs, latestWord2, latestWord)
-                self._failPatterns[str(nextRow)] = len(next2)
-
-    def makeSame2(self, rowLen, bs, latestWord, latestWord2):
-        """Count a candidate that adds an item to the last itemset, e.g. a-bc from a-c and ab.
-
-        Parameters
-        ----------
-        rowLen : int
-            Length of the patterns that are joined.
-        bs : tuple
-            The pattern without its latest item.
-        latestWord : str
-            Latest item of the pattern.
-        latestWord2 : str
-            Latest item of the other pattern of the join.
-        """
-        if len(self._xLenDatabase[rowLen][bs][latestWord].keys()) <= len(
-                self._xLenDatabaseSame[rowLen][bs][latestWord2].keys()):
-            _next = {}
-
-            for seq in self._xLenDatabase[rowLen][bs][latestWord].keys():
-                if seq in self._xLenDatabaseSame[rowLen][bs][latestWord2].keys():
-                    if self._xLenDatabaseSame[rowLen][bs][latestWord2][seq]:
-                        x = [i for i in self._xLenDatabase[rowLen][bs][latestWord][seq] if
-                             i > self._xLenDatabaseSame[rowLen][bs][latestWord2][seq][0]]
-                        if len(x) != 0:
-                            _next[seq] = x
-            self._recordCandidate(self.makeNextRowSame(bs, latestWord2, latestWord)[0])
-            if len(_next) >= self._minSup:
-
-                nextRow, nextbs = self.makeNextRowSame(bs, latestWord2, latestWord)
-                if str(nextRow) not in self._finalPatterns.keys():
-                    if nextbs not in self._xLenDatabase[rowLen + 1]:
-                        self._xLenDatabase[rowLen + 1][nextbs] = {}
-                    self._finalPatterns[str(nextRow)] = len(_next)
-                    self._xLenDatabase[rowLen + 1][nextbs][latestWord] = {i: _next[i] for i in _next}
-                else:
-                    if nextbs not in self._xLenDatabase[rowLen + 1]:
-                        self._xLenDatabase[rowLen + 1][nextbs] = {}
-                    self._xLenDatabase[rowLen + 1][nextbs][latestWord] = {i: _next[i] for i in _next}
-            else:
-                nextRow, nextbs = self.makeNextRowSame(bs, latestWord2, latestWord)
-                self._failPatterns[str(nextRow)] = len(_next)
-
-        else:
-            _next = {}
-            for seq in self._xLenDatabaseSame[rowLen][bs][latestWord2].keys():
-                if seq in self._xLenDatabase[rowLen][bs][latestWord].keys():
-                    if self._xLenDatabaseSame[rowLen][bs][latestWord2][seq]:
-                        x = [i for i in self._xLenDatabase[rowLen][bs][latestWord][seq] if
-                             i > self._xLenDatabaseSame[rowLen][bs][latestWord2][seq][0]]
-                        if len(x) != 0:
-                            _next[seq] = x
-            self._recordCandidate(self.makeNextRowSame(bs, latestWord2, latestWord)[0])
-            if len(_next) >= self._minSup:
-                nextRow, nextbs = self.makeNextRowSame(bs, latestWord2, latestWord)
-                if str(nextRow) not in self._finalPatterns.keys():
-                    if nextbs not in self._xLenDatabase[rowLen + 1]:
-                        self._xLenDatabase[rowLen + 1][nextbs] = {}
-                    self._finalPatterns[str(nextRow)] = len(_next)
-                    self._xLenDatabase[rowLen + 1][nextbs][latestWord] = {i: _next[i] for i in _next}
-
-                else:
-                    if nextbs not in self._xLenDatabase[rowLen + 1]:
-                        self._xLenDatabase[rowLen + 1][nextbs] = {}
-                    self._xLenDatabase[rowLen + 1][nextbs][latestWord] = {i: _next[i] for i in _next}
-            else:
-                nextRow, nextbs = self.makeNextRowSame(bs, latestWord2, latestWord)
-                self._failPatterns[str(nextRow)] = len(_next)
-
-    def makeSame3(self, rowLen, bs, latestWord, latestWord2):
-        """Count a candidate of a single itemset, e.g. abc from ac and ab.
-
-        Parameters
-        ----------
-        rowLen : int
-            Length of the patterns that are joined.
-        bs : tuple
-            The pattern without its latest item.
-        latestWord : str
-            Latest item of the pattern.
-        latestWord2 : str
-            Latest item of the other pattern of the join.
-        """
-        if len(self._xLenDatabaseSame[rowLen][bs][latestWord].keys()) <= len(
-                self._xLenDatabaseSame[rowLen][bs][latestWord2].keys()):
-            _next = {}
-
-            for seq in self._xLenDatabaseSame[rowLen][bs][latestWord].keys():
-                if seq in self._xLenDatabaseSame[rowLen][bs][latestWord2].keys():
-                    x = list(sorted(set(self._xLenDatabaseSame[rowLen][bs][latestWord][seq]) & set(
-                        self._xLenDatabaseSame[rowLen][bs][latestWord2][seq])))
-                    if len(x) != 0:
-                        _next[seq] = x
-            self._recordCandidate(self.makeNextRowSame2(bs, latestWord, latestWord2)[0])
-            if len(_next) >= self._minSup:
-
-                nextRow, nextbs, nextLate = self.makeNextRowSame2(bs, latestWord, latestWord2)
-                if str(nextRow) not in self._finalPatterns.keys():
-                    if nextbs not in self._xLenDatabaseSame[rowLen + 1]:
-                        self._xLenDatabaseSame[rowLen + 1][nextbs] = {}
-
-                    self._finalPatterns[str(nextRow)] = len(_next)
-                    self._xLenDatabaseSame[rowLen + 1][nextbs][nextLate] = {i: _next[i] for i in _next}
-                else:
-                    if nextbs not in self._xLenDatabaseSame[rowLen + 1]:
-                        self._xLenDatabaseSame[rowLen + 1][nextbs] = {}
-                    self._xLenDatabaseSame[rowLen + 1][nextbs][nextLate] = {i: _next[i] for i in _next}
-            else:
-                nextRow, nextbs, nextLate = self.makeNextRowSame2(bs, latestWord, latestWord2)
-                self._failPatterns[str(nextRow)] = len(_next)
-        else:
-            _next = {}
-
-            for seq in self._xLenDatabaseSame[rowLen][bs][latestWord2].keys():
-                if seq in self._xLenDatabaseSame[rowLen][bs][latestWord].keys():
-                    x = list(sorted(set(self._xLenDatabaseSame[rowLen][bs][latestWord][seq]) & set(
-                        self._xLenDatabaseSame[rowLen][bs][latestWord2][seq])))
-                    if len(x) != 0:
-                        _next[seq] = x
-            self._recordCandidate(self.makeNextRowSame2(bs, latestWord, latestWord2)[0])
-            if len(_next) >= self._minSup:
-
-                nextRow, nextbs, nextLate = self.makeNextRowSame2(bs, latestWord, latestWord2)
-                if str(nextRow) not in self._finalPatterns.keys():
-                    if nextbs not in self._xLenDatabaseSame[rowLen + 1]:
-                        self._xLenDatabaseSame[rowLen + 1][nextbs] = {}
-
-                    self._finalPatterns[str(nextRow)] = len(_next)
-                    self._xLenDatabaseSame[rowLen + 1][nextbs][nextLate] = {i: _next[i] for i in _next}
-                else:
-                    if nextbs not in self._xLenDatabaseSame[rowLen + 1]:
-                        self._xLenDatabaseSame[rowLen + 1][nextbs] = {}
-                    self._xLenDatabaseSame[rowLen + 1][nextbs][nextLate] = {i: _next[i] for i in _next}
-            else:
-                nextRow, nextbs, nextLate = self.makeNextRowSame2(bs, latestWord, latestWord2)
-                self._failPatterns[str(nextRow)] = len(_next)
-
-    def makexLenDatabaseSame(self, rowLen, bs, latestWord):
-        """Grow the patterns of length ``rowLen`` + 1 whose latest item is in the last itemset.
-
-        Parameters
-        ----------
-        rowLen : int
-            Length of the patterns that are joined.
-        bs : tuple
-            The pattern without its latest item.
-        latestWord : str
-            Latest item of the pattern.
-        """
-        if rowLen + 1 not in self._xLenDatabase:
-            self._xLenDatabase[rowLen + 1] = {}
-            self._xLenDatabaseSame[rowLen + 1] = {}
-        if bs in self._xLenDatabase[rowLen]:
-            for latestWord2 in self._xLenDatabase[rowLen][bs]:
-                if latestWord in self._NeighboursMap[latestWord2]:
-                    nextRow, nextbs = self.makeNextRowSame(bs, latestWord, latestWord2)
-                    if self.Prune(nextRow) == 1:
-                        self.makeSame2(rowLen, bs, latestWord2, latestWord)
-
-        if bs in self._xLenDatabaseSame[rowLen]:
-            for latestWord2 in self._xLenDatabaseSame[rowLen][bs]:
-                if latestWord2 != latestWord:
-                    if latestWord in self._NeighboursMap[latestWord2]:
-                        nextRow, nextbs, nextLate = self.makeNextRowSame2(bs, latestWord, latestWord2)
-                        if self.Prune(nextRow) == 1:
-                            self.makeSame3(rowLen, bs, latestWord, latestWord2)
-
-    def makeNextRow(self, bs, latestWord, latestWord2):
-        """
-        To make pattern row when two patterns having the latest word in different sequence
-
-        :param bs : patterns without the latest one
-        :type bs: int
-        :param latestWord : latest word of patterns
-        :type latestWord: str
-        :param latestWord2 : latest word of other previous pattern in different sequence
-        :type latestWord2: str
-        """
-
-        bs = bs + (-1, latestWord)
-        bs2 = bs + (-1, latestWord2, -1)
-        return bs2, bs
-
-    def makeNextRowSame(self, bs, latestWord, latestWord2):
-        """
-        To make pattern row when one pattern having the latestWord in different sequence and other(latestWord2) in same
-
-        :param bs : patterns without the latest one
-        :type bs: int
-        :param latestWord : latest word of patterns
-        :type latestWord: str
-        :param latestWord2 : latest word of other previous pattern in different sequence
-        :type latestWord2: str
-        """
-
-        bs = list(bs)
-        #x = 1
-        x2 = [latestWord, ]
-        while bs:
-            x = bs.pop()
-            if x != -1:
-                x2.append(x)
-            else:
-                break
-        x2 = list(sorted(set(x2)))
-        if len(bs) != 0:
-            bs = tuple(bs) + (-1,) + tuple(x2)
-        else:
-            bs = tuple(x2)
-        bs2 = tuple(bs) + (-1, latestWord2, -1)
-        return bs2, bs
-
-    def makeNextRowSame2(self, bs, latestWord, latestWord2):
-        """
-        To make pattern row when two patterns having the latest word in same sequence
-
-        param bs : patterns without the latest one
-        :type bs: int
-        :param latestWord : latest word of patterns
-        :type latestWord: str
-        :param latestWord2 : latest word of other previous pattern in different sequence
-        :type latestWord2: str
-        """
-
-        bs = list(bs)
-        #x = 1
-        x2 = [latestWord, latestWord2]
-        while bs:
-            x = bs.pop()
-            if x != -1:
-                x2.append(x)
-            else:
-                break
-        x2 = list(sorted(set(x2)))
-        x3 = x2.pop()
-        if len(bs) != 0:
-            bs = tuple(bs) + (-1,) + tuple(x2)
-        else:
-            bs = tuple(x2)
-        bs2 = tuple(bs) + (x3, -1)
-
-        return bs2, bs, x3
-
-    def makeNextRowSame3(self, bs, latestWord, latestWord2):
-        """
-        To make pattern row when two patterns having the latest word in different sequence and both latest word is in same sequence
-
-        :param bs : patterns without the latest one
-        :type bs: int
-        :param latestWord : latest word of patterns
-        :type latestWord: str
-        :param latestWord2 : latest word of other previous pattern in different sequence
-        :type latestWord2: str
-        """
-
-        x = list(sorted({latestWord, latestWord2}))
-        x2 = x.pop()
-        x3 = x.pop()
-        bs = bs + (-1, x3)
-        bs2 = bs + (x2, -1)
-        return bs2, bs, x2
-
-    @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self):
         """Mine the complete set of geo-referenced frequent sequential patterns.
 
@@ -1000,20 +401,29 @@ class GFSPminer(CandidatePatternsMixin, _ab._GeorefarencedFequentialPatterns):
         """
         self._resetCandidatePatterns()
         self._Database = []
+        self._finalPatterns = {}
         self._startTime = _ab._time.time()
         self._creatingItemSets()
         self._mapNeighbours()
-        self._minSup = self._convert(self._minSup)
-        self.make1LenDatabase()
-        self.make2LenDatabase()
-        self.makexLenData(2)
+        self._minSup = self._convert(self._minSupInput)
+        # vertical layout: every item with the positions of the itemsets that contain it, per sequence
+        self._idList = {}
+        for sid, sequence in enumerate(self._Database):
+            for position, itemset in enumerate(sequence):
+                for item in itemset:
+                    self._idList.setdefault(item, {}).setdefault(sid, []).append(position)
+        self._recordCandidates((item, -1) for item in self._idList)
+        self._frequentItems = sorted(i for i in self._idList if len(self._idList[i]) >= self._minSup)
+        for item in self._frequentItems:
+            self._store(((item,),), len(self._idList[item]))
+            self._extend(((item,),), {item}, self._idList[item])
         self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
         self._memoryUSS = float()
         self._memoryRSS = float()
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
-        print("Frequent patterns were generated successfully using GFSPMiner algorithm ")
+        print("Frequent patterns were generated successfully using GFSPMiner algorithm")
 
     def getMemoryUSS(self):
         """Return the unique set size (USS) memory of the process after the last mining run.
@@ -1080,10 +490,10 @@ class GFSPminer(CandidatePatternsMixin, _ab._GeorefarencedFequentialPatterns):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = x + ":" + str(y)
-            writer.write("%s \n" % s1)
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self._finalPatterns.items():
+                s1 = x + ":" + str(y)
+                writer.write("%s \n" % s1)
 
     def getPatterns(self):
         """Return the geo-referenced frequent sequential patterns found by the last call of :meth:`mine`.
@@ -1100,7 +510,7 @@ class GFSPminer(CandidatePatternsMixin, _ab._GeorefarencedFequentialPatterns):
         print("Total number of Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:", self.getRuntime())
+        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":
@@ -1111,27 +521,12 @@ if __name__ == "__main__":
         if len(_ab._sys.argv) == 5:
             _ap = GFSPminer(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4])
         _ap.mine()
-        _ap.mine()
         _Patterns = _ap.getPatterns()
         print("Total number of Frequent Patterns:", len(_Patterns))
         _ap.save(_ab._sys.argv[2])
-        _memUSS = _ap.getMemoryUSS()
-        print("Total Memory in USS:", _memUSS)
-        _memRSS = _ap.getMemoryRSS()
-        print("Total Memory in RSS", _memRSS)
-        _run = _ap.getRuntime()
-        print("Total ExecutionTime in ms:", _run)
+        print("Total Memory in USS:", _ap.getMemoryUSS())
+        print("Total Memory in RSS", _ap.getMemoryRSS())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        _ap = GFSPminer('retail.txt', "file3.txt", 87, ' ')
-        _ap.mine()
-        _ap.mine()
-        _Patterns = _ap.getPatterns()
-        _memUSS = _ap.getMemoryUSS()
-        print("Total Memory in USS:", _memUSS)
-        _memRSS = _ap.getMemoryRSS()
-        print("Total Memory in RSS", _memRSS)
-        _run = _ap.getRuntime()
-        print("Total ExecutionTime in ms:", _run)
-        print("Total number of Frequent Patterns:", len(_Patterns))
-        print("Error! The number of input parameters do not match the total number of parameters provided")
-        _ap.save("priOut3.txt")
+        print("Usage: GFSPminer.py <inputFile> <outputFile> <neighbourFile> <minSup> [<separator>]")
+        _ab._sys.exit(1)

@@ -70,8 +70,7 @@ class generateBinaryDatabase:
     >>> generator.getTransactions().shape
     (4, 6)
 
-    From a terminal, the program writes the database to ``outputFile`` with tab-separated values; without these four
-    arguments it writes a demonstration database to ``binaryDB.txt``:
+    From a terminal, the program writes the database to ``outputFile`` with tab-separated values:
 
     .. code-block:: console
 
@@ -138,8 +137,5 @@ if __name__ == "__main__":
         obj.create()
         obj.save('\t', sys.argv[4])
     else:
-        # default demonstration
-        obj = generateBinaryDatabase(10, 5, 10)
-        obj.create()
-        obj.save('\t', 'binaryDB.txt')
-        print(obj.getTransactions())
+        print("Usage: python generateBinaryDatabase.py numLines avgItemsPerLine numItems outputFile")
+        sys.exit(1)

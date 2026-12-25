@@ -49,7 +49,8 @@ def test_binary_full_outputs():
     for bits in product((0, 1), repeat=6):
         rows = [dict(zip('BAC', bits[:3])), dict(zip('BAC', bits[3:])), {}]
         transactions = [[i for i in row if row[i]] for row in rows]
-        for min_cs, max_or in ((.5, 0), (1, .5), (0, 1)):
+        # CMine reads an int threshold as a number of transactions, so a proportion of 1 is given as a float
+        for min_cs, max_or in ((.5, 0), (1.0, .5), (0, 1)):
             fuzzy = FuzzyCMine(frame(rows), 0, min_cs, max_or)
             crisp = CMine(pd.DataFrame({'Transactions': transactions}), 0, min_cs, max_or)
             fuzzy.mine()

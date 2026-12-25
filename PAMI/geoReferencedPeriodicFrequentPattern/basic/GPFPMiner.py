@@ -46,8 +46,8 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
         Input geo-referenced temporal database: the name or URL of a file, or a data frame. In a file every line is
         a transaction whose first value is an integer timestamp, followed by the items, all separated by ``sep``;
         the format (csv, tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from the extension. A data
-        frame has the columns ``TS`` and ``Transactions`` (lists of items); the code takes the first element of each
-        ``TS`` value as the timestamp, so that every value must be a sequence such as ``[1]``.
+        frame has the columns ``TS`` (integer timestamps; a list such as ``[1]`` is read as its first element) and
+        ``Transactions`` (lists of items).
     nFile : str, os.PathLike or pandas.DataFrame
         Neighbourhood file: the name or URL of a file in which every line holds an item followed by its neighbours,
         separated by ``sep``, or a data frame with a column ``Neighbours`` whose rows are lists that start with the
@@ -81,18 +81,18 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
 
     .. math::
 
-       per(X) = \max(ts_1 - 0, ts_2 - ts_1, \dots, ts_k - ts_{k-1}, |TDB| - ts_k),
+       per(X) = \max(ts_1 - 0, ts_2 - ts_1, \dots, ts_k - ts_{k-1}, ts_{max} - ts_k),
 
-    where :math:`|TDB|` is the number of transactions. :math:`X` is a geo-referenced periodic-frequent pattern if
-    :math:`sup(X) \geq minSup`, :math:`per(X) \leq maxPer` and its items are pairwise neighbours. The code ends the
-    database at :math:`|TDB|`, which equals the last timestamp only if the timestamps are :math:`1, \dots, |TDB|`.
+    where :math:`ts_{max}` is the last (largest) timestamp of the database. :math:`X` is a geo-referenced
+    periodic-frequent pattern if :math:`sup(X) \geq minSup`, :math:`per(X) \leq maxPer` and its items are pairwise
+    neighbours.
 
     The first scan computes the support and the timestamps of every item and keeps the items that satisfy minSup and
     maxPer, in descending order of support. Every item :math:`x` forms an equivalence class with the later items that
     are listed as its neighbours and whose joint support reaches minSup; within a class, two members are joined only if
     the second is a neighbour of the first, so that the patterns are pairwise neighbouring. The timestamps of a join
     are the intersection of the two lists, and minSup prunes the search; maxPer is checked when a pattern is stored.
-    Only neighbours that have a line of their own in the neighbourhood file are used.
+    Two items are neighbours only if each lists the other (mutual rule), as the definition requires.
 
     The complete program was written by P.RaviKumar under the supervision of Professor Rage Uday Kiran.
 
@@ -123,7 +123,7 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
     >>> from PAMI.geoReferencedPeriodicFrequentPattern.basic.GPFPMiner import GPFPMiner
     >>> miner = GPFPMiner("geoTemporalDB.txt", "geoNeighbours.txt", minSup=3, maxPer=3)
     >>> miner.mine()
-    Spatial Periodic Frequent patterns were generated successfully using SpatialEclat algorithm
+    Spatial Periodic Frequent patterns were generated successfully using GPFPMiner algorithm
     >>> patterns = {tuple(sorted(p)): v for p, v in miner.getPatterns().items()}
     >>> for pattern, (support, periodicity) in sorted(patterns.items()):
     ...     print(pattern, support, periodicity)
@@ -167,6 +167,10 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
     def __init__(self, iFile, nFile, minSup, maxPer, sep="\t"):
         super().__init__(iFile, nFile, minSup, maxPer, sep)
         self._NeighboursMap = {}
+        # the user's thresholds, converted again at every call of mine()
+        self._minSupInput = minSup
+        self._maxPerInput = maxPer
+        self._maxTS = 0
 
     def _creatingItemSets(self):
         """
@@ -183,8 +187,11 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
             if 'Transactions' in i:
                 data = self._iFile['Transactions'].tolist()
             for i in range(len(data)):
-                tr = [ts[i][0]]
-                tr = tr + data[i]
+                stamp = ts[i]
+                if isinstance(stamp, (list, tuple)) or (hasattr(stamp, '__len__') and hasattr(stamp, 'dtype')):
+                    stamp = stamp[0]
+                tr = [stamp]
+                tr = tr + list(data[i])
                 self._Database.append(tr)
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
@@ -194,7 +201,8 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._sep)]
                     temp = [x for x in temp if x]
-                    self._Database.append(temp)
+                    if temp:
+                        self._Database.append(temp)
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
@@ -202,10 +210,10 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
                             line = line.rstrip()
                             temp = [i.strip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
-                            self._Database.append(temp)
+                            if temp:
+                                self._Database.append(temp)
                 except IOError:
-                    print("File Not Found")
-                    quit()
+                    raise
 
     # function to get frequent one pattern
     def _frequentOneItem(self):
@@ -214,11 +222,13 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
         """
 
         candidate = {}
+        self._maxTS = 0
         for i in self._Database:
             if not i:
                 continue
             self._lno += 1
             n = int(i[0])
+            self._maxTS = max(self._maxTS, n)
             for j in i[1:]:
                 if j not in candidate:
                     candidate[j] = [1, abs(0-n), n, [n]]
@@ -227,9 +237,8 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
                     candidate[j][1] = max(candidate[j][1], abs(n - candidate[j][2]))
                     candidate[j][2] = n
                     candidate[j][3].append(n)
-        self._minSup = self._convert(self._minSup)
-        self._maxPer = self._convert(self._maxPer)
-        #print(self._minSup, self._maxPer)
+        self._minSup = self._convert(self._minSupInput)
+        self._maxPer = self._convert(self._maxPerInput)
         self._recordCandidates((item,) for item in candidate)
         self._tidList = {k: v[3] for k, v in candidate.items() if v[0] >= self._minSup and v[1] <= self._maxPer}
         candidate = {k: [v[0], v[1]] for k, v in candidate.items() if v[0] >= self._minSup and v[1] <= self._maxPer}
@@ -278,7 +287,7 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
                 return [0, 0]
             cur = timeStamps[j]
             sup += 1
-        per = max(per, self._lno - cur)
+        per = max(per, self._maxTS - cur)
         return [sup, per]
 
     def _save(self, prefix, suffix, tidSetX):
@@ -328,7 +337,6 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
             itemSetX = [itemX]
             neighboursItemsI = self._getNeighbourItems(itemSets[i])
             for j in range(i + 1, len(itemSets)):
-                neighboursItemsJ = self._getNeighbourItems(itemSets[j])
                 if not itemSets[j] in neighboursItemsI:
                     continue
                 itemJ = itemSets[j]
@@ -336,11 +344,6 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
                 self._recordCandidate(tuple(prefix) + (itemX, itemJ))
                 y = list(set(tidSetX).intersection(tidSetJ))
                 if len(y) >= self._minSup:
-                    ne = list(set(neighboursItemsI).intersection(neighboursItemsJ))
-                    x = []
-                    x = x + [itemX]
-                    x = x + [itemJ]
-                    self._NeighboursMap[tuple(x)] = ne
                     classItemSets.append(itemJ)
                     classTidSets.append(y)
             newPrefix = list(set(itemSetX)) + prefix
@@ -370,7 +373,17 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
 
     def mapNeighbours(self):
         """
-        A function to map items to their Neighbours
+        A function to map items to their Neighbours. Two items are neighbours only if each lists the other, as the
+        model requires that the items of a pattern are neighbours of each other.
+        """
+        self._readNeighbours()
+        listed = {item: set(neighbours) for item, neighbours in self._NeighboursMap.items()}
+        self._NeighboursMap = {item: [y for y in neighbours if item in listed.get(y, ())]
+                               for item, neighbours in self._NeighboursMap.items()}
+
+    def _readNeighbours(self):
+        """
+        Read the neighbourhood file into self._NeighboursMap (item -> list of the neighbours that it lists).
         """
         self._NeighboursMap = {}
         if isinstance(self._nFile, _ab._pd.DataFrame):
@@ -381,7 +394,9 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
             if 'Neighbours' in i:
                 data = self._nFile['Neighbours'].tolist()
             for i in data:
-                self._NeighboursMap[i[0]] = i[1:]
+                i = list(i)
+                if i:
+                    self._NeighboursMap[i[0]] = i[1:]
         if isinstance(self._nFile, str):
             if _ab._validators.url(self._nFile):
                 data = _dbIO.openUrl(self._nFile, self._sep)
@@ -402,10 +417,9 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
                                 continue
                             self._NeighboursMap[temp[0]] = temp[1:]
                 except IOError:
-                    print("File Not Found")
-                    quit()
+                    raise
 
-    @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self):
         """Mine the complete set of geo-referenced periodic-frequent patterns.
 
@@ -468,7 +482,7 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
         self._memoryRSS = float()
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
-        print("Spatial Periodic Frequent patterns were generated successfully using SpatialEclat algorithm")
+        print("Spatial Periodic Frequent patterns were generated successfully using GPFPMiner algorithm")
 
     def getMemoryUSS(self):
         """Return the unique set size (USS) memory of the process after the last mining run.
@@ -509,7 +523,7 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern, each followed by a tab) and ``Support``, ``Period``:
+            Columns ``Patterns`` (the items of the pattern joined by a tab) and ``Support``, ``Period``:
 
             * ``Support`` (int) -- number of transactions that contain the pattern
             * ``Period`` (int) -- periodicity of the pattern
@@ -518,9 +532,7 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
         dataFrame = {}
         data = []
         for a, b in self._finalPatterns.items():
-            pat = ""
-            for i in a:
-                pat += str(i) + "\t"
+            pat = "\t".join(str(i) for i in a)
             data.append([pat, b[0], b[1]])
         dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Period'])
         return dataFrame
@@ -539,13 +551,13 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            pat = ""
-            for i in x:
-                pat += str(i) + "\t"
-            patternsAndSupport = pat + ": " + str(y[0]) + ": " + str(y[1])
-            writer.write("%s \n" % patternsAndSupport)
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self._finalPatterns.items():
+                pat = ""
+                for i in x:
+                    pat += str(i) + "\t"
+                patternsAndSupport = pat + ": " + str(y[0]) + ": " + str(y[1])
+                writer.write("%s \n" % patternsAndSupport)
 
     def getPatterns(self):
         """Return the geo-referenced periodic-frequent patterns found by the last call of :meth:`mine`.
@@ -579,5 +591,6 @@ if __name__ == "__main__":
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: GPFPMiner.py <inputFile> <outputFile> <neighbourFile> <minSup> <maxPer> [<separator>]")
+        _ab._sys.exit(1)
 

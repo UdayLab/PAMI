@@ -30,3 +30,4 @@ Parallel
    :nosignatures:
 
    cuREFIM.GPUEFIM
+   parallelRHUIM.efimParallel

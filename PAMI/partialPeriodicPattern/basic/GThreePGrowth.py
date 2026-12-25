@@ -196,7 +196,8 @@ class _Tree(object):
         l = []
         for i in pattern:
             l.append(_frequentList[i])
-        rs = per/abs(min(l) - 1)
+        # a pattern with an item of support 1 has no gap, hence no periodic occurrence
+        rs = per / (min(l) - 1) if min(l) > 1 else 0
         return [per, rs]
 
     def _conditionalTransactions(self, conditionalPatterns, conditionalTimeStamps, temp) -> Tuple[list, list, dict]:
@@ -243,8 +244,11 @@ class _Tree(object):
         for i in sorted(self.summaries, key=lambda x: (self.info.get(x), -x)):
             pattern = prefix[:]
             pattern.append(i)
-            if self.info[i][0] >= _minPS and self.info[i][1] >= _relativePS:
-                yield pattern, self.info[i]
+            # only the periodic support is anti-monotone: a pattern below relativePS is not reported, but its
+            # supersets can still reach relativePS, so that it is extended whenever it reaches minPS
+            if self.info[i][0] >= _minPS:
+                if self.info[i][1] >= _relativePS:
+                    yield pattern, self.info[i]
                 patterns, timeStamps, info = self._getConditionalPatterns(i, pattern)
                 conditionalTree = _Tree()
                 conditionalTree.info = info.copy()
@@ -276,15 +280,15 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         list or as a string joined by ``sep``. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl or
         xlsx) is detected from its extension; any other extension is read as text.
     minPS : int, float or str
-        Minimum periodic support (minPS). An int is a count and a float is multiplied by the number of transactions.
-        A str ending in ``%`` becomes the fraction (``'40%'`` is 0.4), which is then used as a count; a str with a
-        decimal point raises TypeError.
+        Minimum periodic support (minPS). An int is a count; a float, or a str with a decimal point, is multiplied
+        by the number of transactions; a str ending in ``%`` is a percentage of the number of transactions
+        (``'40%'`` is 0.4 times it), and any other str is read as an int.
     period : int, float or str
-        Maximum inter-arrival time (period) of a periodic occurrence, in the unit of the timestamps, converted like
-        minPS.
+        Maximum inter-arrival time (period) of a periodic occurrence, in the unit of the timestamps. An int is used
+        as it is; a float, a str with a decimal point or a str ending in ``%`` is a proportion of the largest
+        timestamp, and any other str is read as an int.
     relativePS : float
-        Minimum relative periodic support, in [0, 1]. Despite the annotation ``bool`` of the constructor, the value
-        is used as a float, so False is 0.
+        Minimum relative periodic support, in [0, 1]; False is 0.
     sep : str, default='\t'
         Separator of the timestamp and the items in a line of a text file, and of the items of a string in the
         ``Transactions`` column of a data frame. It does not change the output: the keys of :meth:`getPatterns` are
@@ -318,9 +322,9 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
 
     The relative periodic support of a pattern :math:`X` is
     :math:`RPS(X) = PS(X) / (\min_{i \in X} sup(i) - 1)`. Single items are given :math:`RPS = 1`. The search is
-    the pattern growth of 3P-growth; a pattern that fails either threshold is neither reported nor extended. Since
-    the relative periodic support is not anti-monotone, supersets of such a pattern can be missed when
-    relativePS > 0. The value of a single item in :meth:`getPatterns` is ``[PS, 1, support]`` and that of a longer
+    the pattern growth of 3P-growth, which prunes by the periodic support alone: since the relative periodic support
+    is not anti-monotone, a pattern that reaches minPS but not relativePS is not reported but is still extended, so
+    that its supersets that reach both thresholds are found. The value of a single item in :meth:`getPatterns` is ``[PS, 1, support]`` and that of a longer
     pattern is ``[PS, RPS]``.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
@@ -387,7 +391,8 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._sep)]
                     temp = [x for x in temp if x]
-                    self._Database.append(temp)
+                    if temp:
+                        self._Database.append(temp)
                 self._lno = len(self._Database)
             else:
                 try:
@@ -396,7 +401,8 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
                             line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
-                            self._Database.append(temp)
+                            if temp:
+                                self._Database.append(temp)
                     self._lno = len(self._Database)
                 except IOError:
                     print("File Not Found")
@@ -413,7 +419,8 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         # convert from the user's inputs, so that a second mine() gives the same result
         if not hasattr(self, '_minPSInput'):
             self._minPSInput, self._periodInput = self._minPS, self._period
-        self._period = self._convert(self._periodInput)
+        # a float period is a fraction of the largest timestamp, since periods are measured in its unit
+        self._period = self._convert(self._periodInput, max((int(line[0]) for line in self._Database if line), default=0))
         self._minPS = self._convert(self._minPSInput)
         self._relativePS = float(self._relativePS)
         _frequentList.clear()
@@ -483,24 +490,27 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
             temp = temp + self._rankdup[i] + " "
         return temp
 
-    def _convert(self, value) -> float:
+    def _convert(self, value, size=None) -> float:
         """
         To convert the given user specified value
 
         :param value: user specified value
+        :param size: the number that a proportion is multiplied by (default: the number of transactions)
         :return: converted value
         """
+        # a count (minPS) is a proportion of the number of transactions, a time (period) of the largest
+        # timestamp: the caller passes that size
+        if size is None:
+            size = len(self._Database)
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (len(self._Database) * value)
+            value = (size * value)
         if type(value) is str:
-            if '.' in value:
-                value = float(value)
-                value = (len(self._Database) * value)
-            if '%' in value:
-                value = value[:-1]
-                value = float(int(value)/100)
+            if value.endswith('%'):
+                value = (size * float(value[:-1]) / 100)
+            elif '.' in value:
+                value = (size * float(value))
             else:
                 value = int(value)
         return value
@@ -599,7 +609,7 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by ``sep``) and ``periodicSupport``:
+            Columns ``Patterns`` (str, the items of the pattern joined by a space) and ``periodicSupport``:
 
             * ``periodicSupport`` (list) -- ``[PS, 1, support]`` or ``[PS, RPS]``
         """
@@ -607,7 +617,7 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         dataFrame = {}
         data = []
         for a, b in self._finalPatterns.items():
-            data.append([a, b])
+            data.append([a.rstrip(' '), b])
         dataFrame = _abstract._pd.DataFrame(data, columns=['Patterns', 'periodicSupport'])
         return dataFrame
 
@@ -641,10 +651,10 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         return self._finalPatterns
     def printResults(self) -> None:
         """Print the number of partial periodic patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of  Weighted Uncertain Frequent Patterns:", len(self.getPatterns()))
+        print("Total number of Partial Periodic Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:",  self.getRuntime())
+        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 
@@ -664,23 +674,8 @@ if __name__ == "__main__":
         _memRSS = _ap.getMemoryRSS()
         print("Total Memory in RSS", _memRSS)
         _run = _ap.getRuntime()
-        print("Total ExecutionTime in ms:", _run)
+        print("Total ExecutionTime in seconds:", _run)
     else:
-        minPS = 0.001
-        l = [0.2, 0.4, 0.6, 0.7, 0.8]
-        for i in l:
-            ap = GThreePGrowth('https://www.u-aizu.ac.jp/~udayrage/datasets/temporalDatabases/temporal_T10I4D100K.csv', minPS, 10000, i)
-            ap.mine()
-            Patterns = ap.getPatterns()
-            print("Total number of  Patterns:", len(Patterns))
-            ap.save('/Users/Likhitha/Downloads/output')
-            memUSS = ap.getMemoryUSS()
-            print("Total Memory in USS:", memUSS)
-            memRSS = ap.getMemoryRSS()
-            print("Total Memory in RSS", memRSS)
-            run = ap.getRuntime()
-            print("Total ExecutionTime in ms:", run)
         print("Error! The number of input parameters do not match the total number of parameters provided")
-
-
-
+        print("Usage: python -m PAMI.partialPeriodicPattern.basic.GThreePGrowth inputFile outputFile minPS period relativePS [sep]")
+        _sys.exit(1)

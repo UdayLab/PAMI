@@ -97,15 +97,16 @@ __global__ void supportAndPeriod(unsigned long long int *bitArray, // containing
                     periodCounter = 0;
                 }
                 if (numbersCounter == maxTimeStamp){
+                    // the last period, ts_fin - ts_m, only counts if it is the largest one
                     support[threadIDX] = supportCounter;
-                    period[threadIDX] = periodCounter;
+                    if (periodCounter > period[threadIDX]) period[threadIDX] = periodCounter;
                     return;
                 }
             }
 
         }
         support[threadIDX] = supportCounter;
-        period[threadIDX] = periodCounter;
+        if (periodCounter > period[threadIDX]) period[threadIDX] = periodCounter;
         return;
 
     }
@@ -132,12 +133,14 @@ class gPFMinerBit(CandidatePatternsMixin):
     filePath : str, os.PathLike or pandas.DataFrame
         Input temporal database, read through ``PAMI._databaseIO.openDatabase`` (a text file of any supported
         format, or a data frame with the columns ``TS`` and ``Transactions``). Every transaction is a positive
-        integer timestamp followed by its items; the transactions must be in ascending order of timestamp, since the
-        last one gives the largest timestamp.
-    minSup : int
-        Minimum support (minSup), a number of transactions; it is not converted.
-    maxPeriod : int
-        Maximum periodicity (maxPer), in the unit of the timestamps; it is not converted.
+        integer timestamp followed by its items; the transactions may come in any order of timestamp.
+    minSup : int, float or str
+        Minimum support (minSup). An int is a number of transactions; a float, or a str with a decimal point, is
+        multiplied by the number of transactions, and a str without a decimal point is read as an int.
+    maxPeriod : int, float or str
+        Maximum periodicity (maxPer), in the unit of the timestamps. An int is used as it is; a float, or a str with
+        a decimal point, is multiplied by the largest timestamp, and a str without a decimal point is read as an
+        int.
     sep : str, default='\t'
         Separator of the timestamp and the items in a line of a text file.
     timeout : float or None, default=2700
@@ -169,9 +172,8 @@ class gPFMinerBit(CandidatePatternsMixin):
     Bit :math:`t - 1` of the vector of an item is set if the item occurs at timestamp :math:`t`. The candidates of a
     level are the pairs of patterns that share all items but the last; one CUDA thread computes the support and the
     periodicity of one candidate. The class needs an NVIDIA GPU, the CUDA toolkit and PyCUDA (``pycuda``); its
-    module cannot be imported without them. :meth:`getGPUMemory` returns the device memory used, and :meth:`mine`
-    also prints the number of candidates of every level. The example below was not run on a GPU; it shows the
-    calls only.
+    module cannot be imported without them. :meth:`getGPUMemory` returns the device memory used. The example
+    below was not run on a GPU; it shows the calls only.
 
     The program was written by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
 
@@ -202,13 +204,16 @@ class gPFMinerBit(CandidatePatternsMixin):
        $ python -m PAMI.periodicFrequentPattern.cuda.gPFMinerBit inputFile minSup maxPeriod sep outputFile
     """
 
-    # supportAndPeriod = supportAndPeriod.get_function("supportAndPeriod")
+    # the kernel is called as self.supportAndPeriod in __eclat
+    supportAndPeriod = supportAndPeriod.get_function("supportAndPeriod")
 
     def __init__(self, filePath, minSup, maxPeriod, sep="\t"):
         self.filePath = filePath
         self.sep = sep
+        self.minSupInput = minSup
         self.minSup = minSup
         self.Patterns = {}
+        self.maxPeriodInput = maxPeriod
         self.maxPeriod = maxPeriod
         self.__time = 0
         self.__memRSS = 0
@@ -241,22 +246,49 @@ class gPFMinerBit(CandidatePatternsMixin):
         :return: dict: dictionary of the data
         """
         basePattern = {}
+        self.maxTimeStamp = 0
+        numberOfTransactions = 0
         with _dbIO.openDatabase(self.filePath, self.sep) as f:
             reader = csv.reader(f, delimiter=self.sep)
             for row in reader:
                 line = [str(item) for item in row if item != ""]
-                self.maxTimeStamp = int(line[0])
+                if not line:
+                    continue
+                numberOfTransactions += 1
+                timeStamp = int(line[0])
+                # the largest timestamp, not the one of the last line: the input need not be sorted
+                self.maxTimeStamp = max(self.maxTimeStamp, timeStamp)
                 line = line[1:]
                 for item in line:
                     if item not in basePattern:
-                        basePattern[item] = [self.maxTimeStamp]
+                        basePattern[item] = [timeStamp]
                     else:
-                        basePattern[item].append(self.maxTimeStamp)
+                        basePattern[item].append(timeStamp)
 
+        # minSup is a count or a proportion of the number of transactions; maxPer is in timestamp units, so that a
+        # proportion is one of the largest timestamp
+        self.minSup = self._convert(self.minSupInput, numberOfTransactions)
+        self.maxPeriod = self._convert(self.maxPeriodInput, self.maxTimeStamp)
         basePattern = dict(
             sorted(basePattern.items(), key=lambda x: len(x[1]), reverse=True))
 
         return basePattern
+
+    @staticmethod
+    def _convert(value, base):
+        """
+        Convert a user-specified threshold: an int is a count, a float (or a str with a decimal point) is a
+        proportion of ``base``, and a str without a decimal point is an int.
+
+        :param value: user-specified value
+        :param base: the quantity of which a proportion is taken
+        :return: converted value
+        """
+        if type(value) is str:
+            value = float(value) if '.' in value else int(value)
+        if type(value) is float:
+            value = base * value
+        return value
 
     def __getMaxPeriod(self, array):
         """
@@ -353,6 +385,8 @@ class gPFMinerBit(CandidatePatternsMixin):
         """
         self._resetCandidatePatterns()
         startTime = time.time()
+        self.Patterns = {}
+        self.__GPU_MEM = 0
         data = self.__readFile()
         self._recordCandidates((key,) for key in data)
         bitValues, index2id = self.__generateBitArray(data)
@@ -380,7 +414,6 @@ class gPFMinerBit(CandidatePatternsMixin):
         :param keys (list): list of keys
         :param index2id (list): list of index to id
         """
-        print("Number of Keys: " + str(len(keys)))
         locations = [0]
         newKeys = []
         for i in range(len(keys)):
@@ -425,7 +458,7 @@ class gPFMinerBit(CandidatePatternsMixin):
                                       len(locations)),
                                   np.uint64(self.numberOfBits), np.uint64(
                                       self.lengthOfArray),
-                                  np.uint64(self.maxPeriod), np.uint64(
+                                  np.uint64(int(self.maxPeriod)), np.uint64(
                                       self.maxTimeStamp),
                                   block=(32, 1, 1), grid=(len(locations)//32+1, 1, 1))
 
@@ -578,8 +611,9 @@ if __name__ == "__main__":
         print("Usage: python3 gPFMinerBit.py <input file> <min support> <max period> <separator> <output file>")
         sys.exit(1)
     filePath_ = sys.argv[1]
-    support_ = int(sys.argv[2])
-    maxPeriod_ = int(sys.argv[3])
+    # the thresholds are converted by mine(): a str without a decimal point is a count, with one a proportion
+    support_ = sys.argv[2]
+    maxPeriod_ = sys.argv[3]
     sep_ = sys.argv[4]
     output = sys.argv[5]
     obj = gPFMinerBit(filePath_, support_, maxPeriod_, sep_)

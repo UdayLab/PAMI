@@ -17,4 +17,5 @@ Complete set
    :template: autosummary/class.rst
    :nosignatures:
 
+   GFSP_Miner.GFSP_Miner
    GFSPminer.GFSPminer

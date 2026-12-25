@@ -75,8 +75,8 @@ class FuzzyCMine(CandidatePatternsMixin, _coveragePatterns):
     are ordered by decreasing :math:`M`, ties broken by their first positive appearance; the search is the depth-first
     search of CMine, in which maxOR prunes the extensions and minCS decides which patterns are reported. Memberships and
     thresholds are converted to exact fractions, so that the comparisons are free of rounding errors, and a value
-    outside [0, 1] raises :class:`ValueError`. :meth:`mine` prints no message, and the module has no command-line
-    interface.
+    outside [0, 1] raises :class:`ValueError`. Unlike the other coverage miners, an int threshold is also a proportion
+    (0 or 1), not a number of transactions.
 
     References
     ----------
@@ -94,6 +94,7 @@ class FuzzyCMine(CandidatePatternsMixin, _coveragePatterns):
     >>> from PAMI.coveragePattern.basic.FuzzyCMine import FuzzyCMine
     >>> miner = FuzzyCMine(db, minRF=0.2, minCS=0.8, maxOR=0.5)
     >>> miner.mine()
+    Fuzzy coverage patterns were generated successfully using FuzzyCMine algorithm
     >>> for pattern, coverage in sorted(miner.getPatterns().items()):
     ...     print(pattern, coverage)
     ('bread',) 4.0
@@ -101,6 +102,12 @@ class FuzzyCMine(CandidatePatternsMixin, _coveragePatterns):
     ('milk', 'butter') 4.0
     >>> miner.getPatternsAsDataFrame().shape
     (3, 2)
+
+    From a terminal, the arguments are read in the following order:
+
+    .. code-block:: console
+
+       $ python -m PAMI.coveragePattern.basic.FuzzyCMine inputFile outputFile minRF minCS maxOR [sep]
     """
 
     def _rows(self):
@@ -184,6 +191,7 @@ class FuzzyCMine(CandidatePatternsMixin, _coveragePatterns):
         self._startTime = start
         memory = psutil.Process().memory_full_info()
         self._memoryRSS, self._memoryUSS = memory.rss, memory.uss
+        print("Fuzzy coverage patterns were generated successfully using FuzzyCMine algorithm")
 
     startMine = mine
 
@@ -256,6 +264,27 @@ class FuzzyCMine(CandidatePatternsMixin, _coveragePatterns):
         return self._memoryUSS
 
     def printResults(self):
-        """Print the number of fuzzy coverage patterns and the runtime of the last mining run."""
-        print(f"Coverage patterns: {len(self._finalPatterns)}")
-        print(f"Runtime (seconds): {self.getRuntime()}")
+        """Print the number of fuzzy coverage patterns, the memory (USS and RSS) and the runtime of the last mining run."""
+        print("Total number of Fuzzy Coverage Patterns:", len(self.getPatterns()))
+        print("Total Memory in USS:", self.getMemoryUSS())
+        print("Total Memory in RSS", self.getMemoryRSS())
+        print("Total ExecutionTime in seconds:", self.getRuntime())
+
+
+if __name__ == "__main__":
+    import sys as _sys
+    if len(_sys.argv) == 6 or len(_sys.argv) == 7:
+        if len(_sys.argv) == 7:
+            _ap = FuzzyCMine(_sys.argv[1], _sys.argv[3], _sys.argv[4], _sys.argv[5], _sys.argv[6])
+        else:
+            _ap = FuzzyCMine(_sys.argv[1], _sys.argv[3], _sys.argv[4], _sys.argv[5])
+        _ap.mine()
+        print("Total number of Fuzzy Coverage Patterns:", len(_ap.getPatterns()))
+        _ap.save(_sys.argv[2])
+        print("Total Memory in USS:", _ap.getMemoryUSS())
+        print("Total Memory in RSS", _ap.getMemoryRSS())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
+    else:
+        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.coveragePattern.basic.FuzzyCMine inputFile outputFile minRF minCS maxOR [sep]")
+        _sys.exit(1)

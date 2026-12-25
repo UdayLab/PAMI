@@ -22,8 +22,8 @@ class SequentialDatabase:
     numItems : int
         Number of distinct items; items are the integers 1, ..., numItems.
     avgItemsPerPatterns : int
-        Number of items in every itemset (capped at ``numItems``); despite its name, every itemset has exactly this
-        size.
+        Average number of items in an itemset; the size is drawn from the distribution ``groupDist`` and clipped to
+        [1, ``numItems``].
     avgPatternsPerSequence : int
         Average number of itemsets in a sequence.
     seqSep : str, default=':'
@@ -31,7 +31,8 @@ class SequentialDatabase:
     txnSep : str, default='\t'
         Separator of the items of an itemset.
     groupDist : {'poisson', 'uniform'}, default='poisson'
-        Distribution of the number of itemsets of a sequence: Poisson with mean ``avgPatternsPerSequence``, or uniform
+        Distribution of the number of itemsets of a sequence, and of the number of items of an itemset (with the mean
+        ``avgItemsPerPatterns``): Poisson with mean ``avgPatternsPerSequence``, or uniform
         on {1, ..., max(2, int(2 avgPatternsPerSequence)) - 1}; the number is at least 1 and at most the number of
         itemsets left.
 
@@ -55,8 +56,10 @@ class SequentialDatabase:
     >>> generator.create()
     >>> generator.save("sequences.txt")
     >>> print(open("sequences.txt").read())
-    3	1:1	3
-    2	4:4	2:5	3:3	4
+    3	1	5
+    5	3	4	2
+    3
+    4:5	3:2	5	1
     <BLANKLINE>
     >>> generator.getTransactions().columns.tolist()
     ['sequence']
@@ -96,14 +99,15 @@ class SequentialDatabase:
         t0 = time.time()
 
         # 1) Generate each transaction as a fixed-size random sample of items
-        txs = [
-            list(np.random.choice(
-                np.arange(1, self.numItems + 1),
-                size=min(self.avgItems, self.numItems),
-                replace=False
-            ))
-            for _ in range(self.databaseSize)
-        ]
+        txs = []
+        for _ in range(self.databaseSize):
+            # the size of an itemset follows groupDist with the mean avgItemsPerPatterns
+            if self.groupDist == 'poisson':
+                k = np.random.poisson(lam=self.avgItems)
+            else:
+                k = np.random.randint(1, max(2, int(2 * self.avgItems)))
+            k = max(1, min(k, self.numItems))
+            txs.append(list(np.random.choice(np.arange(1, self.numItems + 1), size=k, replace=False)))
 
         # 2) Group transactions into sequences using chosen distribution
         seq_ids = []

@@ -160,7 +160,7 @@ class Aprioribitset(CandidatePatternsMixin, _ab._frequentPatterns):
         self._Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
         self._minSup = self._convert(self._minSupInput)
 
-    @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
 
     def startMine(self):
         """Mine the complete set of frequent patterns.
@@ -377,7 +377,7 @@ class Aprioribitset(CandidatePatternsMixin, _ab._frequentPatterns):
         print("Total number of Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:", self.getRuntime())
+        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":
@@ -388,16 +388,13 @@ if __name__ == "__main__":
         if len(_ab._sys.argv) == 4:
             _ap = Aprioribitset(_ab._sys.argv[1], _ab._sys.argv[3])
         _ap.mine()
-        _ap.mine()
         print("Total number of Frequent Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.frequentPattern.basic.Aprioribitset inputFile outputFile minSup [sep]")
+        _ab._sys.exit(1)
 
-
-    obj = Aprioribitset("/Users/tarunsreepada/Downloads/Transactional_T10I4D100K.csv", 75)
-    obj.mine(memorySaver=True)
-    print(obj.printResults())

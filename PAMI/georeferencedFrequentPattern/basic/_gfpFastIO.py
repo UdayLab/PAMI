@@ -3,7 +3,11 @@ a line is stripped, split at the separator, every token is right-stripped, empty
 of a line are removed (first occurrence kept), and lines without tokens are skipped. Tokens are mapped to integer ids
 by an open-addressing hash table over their bytes, so that no Python string is created per occurrence."""
 import numpy as np
-from numba import njit
+try:
+    from numba import njit
+except ImportError as _error:
+    raise ImportError("The compiled reader of the geo-referenced frequent-pattern miners needs the package numba, "
+                      "the optional extra 'fast' of PAMI; install it with: pip install pami[fast]") from _error
 
 
 @njit(cache=True, nogil=True)

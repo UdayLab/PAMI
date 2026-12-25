@@ -26,6 +26,8 @@ import sys
 import statistics
 from urllib.request import urlopen
 import pandas as pd
+from PAMI.extras.dbStats._frequencyRanges import frequencyRanges as _frequencyRanges
+import PAMI.extras.graph.plotLineGraphFromDictionary as plt
 from typing import Union
 
 class utilityDatabase:
@@ -69,8 +71,8 @@ class utilityDatabase:
     \ni i} u(i, t_k)`; :meth:`getSortedUtilityValuesOfItem` returns these totals and :meth:`getMinimumUtility`,
     :meth:`getAverageUtility` and :meth:`getMaximumUtility` summarise them over the items. :meth:`getTotalUtility` is
     :math:`\sum_{i \in I} u(i)`. The sparsity is the proportion of empty cells of the binary transaction-by-item matrix,
-    :math:`1 - \sum_k |t_k| / (n \cdot |I|)`. When the utilitys are read, a value of zero is dropped, which misaligns
-    the remaining values of the transaction with its items.
+    :math:`1 - \sum_k |t_k| / (n \cdot |I|)`. A utility of zero is kept, so that the utilities stay aligned with
+    the items.
 
     Examples
     --------
@@ -88,7 +90,7 @@ class utilityDatabase:
     Average utility : 6.0
     Maximum utility : 11
     Standard Deviation Transaction Size : 0.4714045207910317
-    Variance : 0.3333333333333333
+    Variance : 0.2222222222222222
     Sparsity : 0.4166666666666667
     >>> stats.getSortedUtilityValuesOfItem()
     {'a': 11, 'c': 6, 'b': 5, 'd': 2}
@@ -132,9 +134,10 @@ class utilityDatabase:
         self.Database = []
         self.utilityValues = []
         if isinstance(self.inputFile, pd.DataFrame):
-            if self.inputFile.empty:
-                print("its empty..")
             i = self.inputFile.columns.values.tolist()
+            if 'Utility' not in i or ('Transactions' not in i and 'Patterns' not in i):
+                raise ValueError("the data frame needs the columns 'Transactions' (or 'Patterns') and 'Utility'; "
+                                 "found " + str(i))
             if 'Transactions' in i:
                 self.Database = self.inputFile['Transactions'].tolist()
             if 'Patterns' in i:
@@ -146,23 +149,25 @@ class utilityDatabase:
             if self.inputFile.startswith("http://") or self.inputFile.startswith("https://"):
                 data = urlopen(self.inputFile)
                 for line in data:
-                    line.strip()
                     line = line.decode("utf-8")
+                    if not line.strip():
+                        continue
                     temp = [i.rstrip() for i in line.split(":")]
                     transaction = [s for s in temp[0].split(self.sep)]
                     self.Database.append([x for x in transaction if x])
-                    utilities = [int(s) for s in temp[2].split(self.sep)]
-                    self.utilityValues.append([x for x in utilities if x])
+                    utilities = [int(s) for s in temp[2].split(self.sep) if s.strip()]
+                    self.utilityValues.append(utilities)
             else:
                 try:
                     with open(self.inputFile, 'r', encoding='utf-8') as f:
                         for line in f:
-                            line.strip()
+                            if not line.strip():
+                                continue
                             temp = [i.rstrip() for i in line.split(":")]
                             transaction = [s for s in temp[0].split(self.sep)]
                             self.Database.append([x for x in transaction if x])
-                            utilities = [int(s) for s in temp[2].split(self.sep)]
-                            self.utilityValues.append([x for x in utilities if x])
+                            utilities = [int(s) for s in temp[2].split(self.sep) if s.strip()]
+                            self.utilityValues.append(utilities)
                 except IOError:
                     print("File Not Found")
                     quit()
@@ -254,9 +259,9 @@ class utilityDatabase:
         Returns
         -------
         float
-            Sample variance (divisor :math:`n-1`) of the transaction lengths.
+            Population variance (divisor :math:`n`) of the transaction lengths.
         """
-        return statistics.variance(self.lengthList)
+        return statistics.pvariance(self.lengthList)
 
     def getNumberOfItems(self) -> int:
         """Return the number of distinct items.
@@ -295,31 +300,20 @@ class utilityDatabase:
                 itemFrequencies[item] += 1
         return {k: v for k, v in sorted(itemFrequencies.items(), key=lambda x:x[1], reverse=True)}
     
-    def getFrequenciesInRange(self) -> dict:
-        r"""Return the number of items in five ranges of item frequency.
+    def getFrequenciesInRange(self, numberOfRanges: int = 6) -> dict:
+        """Return the number of items in equal-width ranges of item frequency.
 
-        The bounds are :math:`b_j = \lfloor j \cdot m / 6 \rfloor`, :math:`j = 1, \ldots, 5`, where :math:`m` is the
-        maximum item frequency; the ranges are the open intervals :math:`(0, b_1)` and :math:`(b_{j-1}, b_j)`, so that a
-        value equal to a bound or greater than :math:`b_5` is not counted.
+        Parameters
+        ----------
+        numberOfRanges : int, default=6
+            Number of ranges into which (0, maximum frequency] is divided.
 
         Returns
         -------
         dict of int to int
-            Maps the number of items in a range to the upper bound :math:`b_j` of the range. Since the number is the
-            key, ranges with the same number of items overwrite one another.
+            Maps the inclusive upper bound of every range to the number of items whose frequency lies in it.
         """
-        fre = self.getSortedListOfItemFrequencies()
-        rangeFrequencies = {}
-        maximum = max([i for i in fre.values()])
-        values = [int(i*maximum/6) for i in range(1,6)]
-        #print(maximum)
-        va = len({key: val for key, val in fre.items() if 0 < val < values[0]})
-        rangeFrequencies[va] = values[0]
-        for i in range(1,len(values)):
-            
-            va = len({key: val for key, val in fre.items() if values[i] > val > values[i - 1]})
-            rangeFrequencies[va] = values[i]
-        return rangeFrequencies
+        return _frequencyRanges(self.getSortedListOfItemFrequencies().values(), numberOfRanges)
 
     def getTransanctionalLengthDistribution(self) -> dict:
         """Return the distribution of the transaction lengths.

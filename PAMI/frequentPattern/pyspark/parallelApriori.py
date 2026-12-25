@@ -40,10 +40,11 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
 
     Parameters
     ----------
-    iFile : str
+    iFile : str or pandas.DataFrame
         Input transactional database: the name of a text file (local, HDFS or an object store such as s3a://), with
-        one transaction per line and the items separated by ``sep``. A data frame is not accepted: :meth:`mine`
-        reads the input with ``SparkContext.textFile``.
+        one transaction per line and the items separated by ``sep``, which is read with ``SparkContext.textFile``;
+        or a data frame with a column ``Transactions`` of lists of items (or of strings of items separated by
+        ``sep``), which is distributed with ``SparkContext.parallelize``. The items are read as strings.
     minSup : int, float or str
         Minimum support (minSup). An int is a number of transactions, and a float is a proportion of the number of
         transactions (multiplied by the number of transactions and not rounded). A str is read as a float if it
@@ -74,12 +75,11 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
 
     The frequent items are counted with ``flatMap`` and ``reduceByKey``. The candidates of length 2 are the pairs
     of frequent items; the candidates of length *k* > 2 are the unions of length *k* of two frequent patterns of
-    length *k* - 1, without the subset pruning of Apriori. The supports of all candidates of a level are counted
+    length *k* - 1 whose subsets of length *k* - 1 are all frequent (the subset pruning of Apriori). The supports of all candidates of a level are counted
     in one pass over the database.
 
     The keys of :meth:`getPatterns` have two types: a single item is stored as a str, and a longer pattern as a
-    tuple of items (in the order of the dictionary of frequent items for length 2, sorted for longer
-    patterns). The values are int supports.
+    tuple of its items in ascending order. The values are int supports.
 
     The class requires ``pyspark`` (and Java). When no SparkContext is running, :meth:`mine` starts one
     in local mode, unless a master is configured (for example by ``spark-submit``). The Python of the Spark
@@ -116,8 +116,7 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
     {'bread': 5, 'milk': 4, 'butter': 3, ('bread', 'milk'): 4, ('bread', 'butter'): 3}
 
     From a terminal, the program reads ``inputFile``, mines it with ``minSup`` on ``numWorkers`` partitions and writes
-    the patterns to ``outputFile``; the optional ``sep`` is the separator of the items. The program calls
-    :meth:`mine` twice.
+    the patterns to ``outputFile``; the optional ``sep`` is the separator of the items.
 
     .. code-block:: console
 
@@ -211,17 +210,15 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by ``sep``) and ``Support``:
+            Columns ``Patterns`` (the items of the pattern separated by spaces) and ``Support``:
 
             * ``Support`` (int) -- number of transactions that contain the pattern
         """
 
-        dataFrame = {}
         data = []
         for a, b in self._finalPatterns.items():
-            data.append([a, b])
-            dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        return dataFrame
+            data.append([' '.join(a) if isinstance(a, tuple) else a, b])
+        return _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
 
     def save(self, outFile, fileFormat="csv"):
         """Write the frequent patterns to a file.
@@ -262,7 +259,7 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
         print("Total number of Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:", self.getRuntime())
+        print("Total ExecutionTime in seconds:", self.getRuntime())
 
     @staticmethod
     def _Mapper(transaction, candidateItemsets):
@@ -299,7 +296,10 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
         # sorted, so that an itemset obtained from different pairs is one candidate (the order of the items of a set
         # differs between the sets, and one itemset was counted and reported twice)
         candidates = set([tuple(sorted(set(item[0]).union(set(item[1])))) for item in [x for x in candidates]])
-        candidates = list({item for item in candidates if len(item) == length})
+        # Apriori pruning: a candidate with an infrequent subset of length - 1 cannot be frequent
+        frequent = {tuple(sorted(p)) for p in frequentPatterns}
+        candidates = sorted(item for item in candidates if len(item) == length
+                            and all(sub in frequent for sub in _ab._c(item, length - 1)))
         return candidates
 
     def _genFrequentItems(self, database):
@@ -326,7 +326,7 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
         """
 
         # Get candidate patterns that length is 2
-        candidates = list(_ab._c(frequentItems.keys(), 2))
+        candidates = [tuple(sorted(pair)) for pair in _ab._c(frequentItems.keys(), 2)]
         length = 3
         while len(candidates) != 0:
             # if each itemset of candidates is in each transaction, then create (itemset,1)
@@ -359,7 +359,7 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
                 value = int(value)
         return value
 
-    @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self):
         """Mine the complete set of frequent patterns.
 
@@ -398,8 +398,15 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
         self._finalPatterns = {}
         sep = self._sep
         # items are kept as strings (as by the other miners), so that items that are not integers can be mined
-        database = sc.textFile(self._iFile, self._numPartitions).map(
-            lambda x: {y for y in x.rstrip().split(sep) if y})
+        if isinstance(self._iFile, _ab._pd.DataFrame):
+            # a column Transactions of lists of items, or of strings of items separated by sep
+            rows = self._iFile['Transactions'].tolist() if 'Transactions' in self._iFile.columns else []
+            rows = [{str(y) for y in (x if isinstance(x, (list, tuple, set, frozenset)) else str(x).split(sep))
+                     if str(y).strip()} for x in rows]
+            database = sc.parallelize(rows, max(1, int(self._numPartitions)))
+        else:
+            database = sc.textFile(self._iFile, self._numPartitions).map(
+                lambda x: {y for y in x.rstrip().split(sep) if y})
         self._lno = database.count()
         # Calculating minSup as a percentage, from the value given by the user (a second run must not convert the
         # converted value again)
@@ -426,7 +433,6 @@ if __name__ == "__main__":
         if len(_ab._sys.argv) == 5:
             _ap = parallelApriori(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4])
         _ap.mine()
-        _ap.mine()
         _finalPatterns = _ap.getPatterns()
         print("Total number of Frequent Patterns:", len(_finalPatterns))
         _ap.save(_ab._sys.argv[2])
@@ -435,7 +441,9 @@ if __name__ == "__main__":
         _memRSS = _ap.getMemoryRSS()
         print("Total Memory in RSS", _memRSS)
         _run = _ap.getRuntime()
-        print("Total ExecutionTime in ms:", _run)
+        print("Total ExecutionTime in seconds:", _run)
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.frequentPattern.pyspark.parallelApriori inputFile outputFile minSup numWorkers [sep]")
+        _ab._sys.exit(1)
 

@@ -773,28 +773,17 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         print("Total number of Partial Periodic Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:", self.getRuntime())
+        print("Total ExecutionTime in seconds:", self.getRuntime())
 
-if __name__ == '__main__':
-    ap = str()
-    if len(sys.argv) == 6 or len(sys.argv) == 7:
-        if len(sys.argv) == 7:
-            ap = GPFgrowth(sys.argv[1], sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6])
-        if len(sys.argv) == 6:
-            ap = GPFgrowth(sys.argv[1], sys.argv[3], sys.argv[4], sys.argv[5])
-        ap.mine()
-        print("Total number of Frequent Patterns:", len(ap.getPatterns()))
-        ap.save(sys.argv[2])
-        print("Total Memory in USS:", ap.getMemoryUSS())
-        print("Total Memory in RSS", ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", ap.getRuntime())
+if __name__ == "__main__":
+    if len(sys.argv) in (6, 7):
+        _ap = GPFgrowth(sys.argv[1], *sys.argv[3:])
+        _ap.mine()
+        print("Total number of Partial Periodic Frequent Patterns:", len(_ap.getPatterns()))
+        _ap.save(sys.argv[2])
+        print("Total Memory in USS:", _ap.getMemoryUSS())
+        print("Total Memory in RSS", _ap.getMemoryRSS())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        for i in [350]:
-            _ap = GPFgrowth('/Users/tarunsreepada/Downloads/Temporal_T10I4D100K.csv', i, 300, 0.7, '\t')
-            _ap.mine()
-            print("Total number of Maximal Partial Periodic Patterns:", len(_ap.getPatterns()))
-            # _ap.save('/Users/Likhitha/Downloads/output.txt')
-            print("Total Memory in USS:", _ap.getMemoryUSS())
-            print("Total Memory in RSS", _ap.getMemoryRSS())
-            print("Total ExecutionTime in ms:", _ap.getRuntime())
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.partialPeriodicFrequentPattern.basic._GPFgrowth inputFile outputFile minSup maxPer minPR [sep]")
+        sys.exit(1)

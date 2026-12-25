@@ -56,10 +56,9 @@ class TransactionalDatabase:
     :math:`u_1, \ldots, u_n` are drawn uniformly from [0, 1), and transaction :math:`k` receives
     :math:`\mathrm{round}(u_k \cdot avg \cdot n / \sum_j u_j)` items, where :math:`avg` is ``avgItemsPerTransaction``;
     a transaction that receives 0 items receives 1 instead. The average length is therefore approximately, not
-    exactly, :math:`avg`, and the lengths vary widely (from 1 to several times :math:`avg`). The items of a transaction are chosen uniformly at random without replacement, so that a
-    transaction never repeats an item. Unlike :class:`~PAMI.extras.syntheticDataGenerator.BinaryDatabase.BinaryDatabase`,
-    the length is not clipped to ``numItems``: a transaction that receives more than ``numItems`` items makes
-    :meth:`create` raise ``ValueError``. The generator uses ``numpy.random``, so that ``numpy.random.seed`` makes the
+    exactly, :math:`avg`, and the lengths vary widely (from 1 to several times :math:`avg`). As in :class:`~PAMI.extras.syntheticDataGenerator.BinaryDatabase.BinaryDatabase`, the
+    length is then clipped to [1, ``numItems``]. The items of a transaction are chosen uniformly at random without
+    replacement, so that a transaction never repeats an item. The generator uses ``numpy.random``, so that ``numpy.random.seed`` makes the
     output reproducible.
 
     Examples
@@ -136,20 +135,25 @@ class TransactionalDatabase:
         return valuesInt
 
     def create(self):
-        """Generate the transactions and append them to :attr:`db`.
+        """Generate the transactions and store them in :attr:`db`, replacing those of an earlier call.
 
-        Calling it again appends another ``databaseSize`` transactions.
+        The runtime and the memory of the process are recorded at the end.
 
         Returns
         -------
         None
         """
         self._startTime = time.time()
+        self.db = []
         noofItemsperTrans = self._generateArray(self.databaseSize, self.avgItemsPerTransaction)
+        # A transaction cannot hold more distinct items than exist.
+        noofItemsperTrans = np.clip(noofItemsperTrans, 1, self.numItems)
         for i in range(self.databaseSize):
             self.db.append(np.random.choice(range(1,self.numItems+1), noofItemsperTrans[i], replace=False))
-
         self._endTime = time.time()
+        process = psutil.Process(os.getpid())
+        self._memoryUSS = process.memory_full_info().uss
+        self._memoryRSS = process.memory_info().rss
 
     def save(self, filename):
         """Write the transactions to a text file, one transaction per line.
@@ -186,28 +190,24 @@ class TransactionalDatabase:
 
     def getMemoryUSS(self) -> float:
 
-        """Return the unique set size (USS) of the process.
+        """Return the unique set size (USS) recorded by the generation.
 
         Returns
         -------
         float
-            USS memory of the current process, in bytes, measured when this method is called.
+            USS memory of the process, in bytes, measured at the end of :meth:`create`.
         """
-        process = psutil.Process(os.getpid())
-        self._memoryUSS = process.memory_full_info().uss
         return self._memoryUSS
 
     def getMemoryRSS(self) -> float:
 
-        """Return the resident set size (RSS) of the process.
+        """Return the resident set size (RSS) recorded by the generation.
 
         Returns
         -------
         float
-            RSS memory of the current process, in bytes, measured when this method is called.
+            RSS memory of the process, in bytes, measured at the end of :meth:`create`.
         """
-        process = psutil.Process(os.getpid())
-        self._memoryRSS = process.memory_info().rss
         return self._memoryRSS
 
     def getRuntime(self) -> float:
@@ -228,21 +228,21 @@ if __name__ == "__main__":
         obj.save(sys.argv[4])
         print("Total Memory in USS:", obj.getMemoryUSS())
         print("Total Memory in RSS", obj.getMemoryRSS())
-        print("Total ExecutionTime in ms:", obj.getRuntime())
+        print("Total ExecutionTime in seconds:", obj.getRuntime())
     elif len(sys.argv) == 6:
         obj = TransactionalDatabase(int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]), sys.argv[4])
         obj.create()
         obj.save(sys.argv[5])
         print("Total Memory in USS:", obj.getMemoryUSS())
         print("Total Memory in RSS", obj.getMemoryRSS())
-        print("Total ExecutionTime in ms:", obj.getRuntime())
+        print("Total ExecutionTime in seconds:", obj.getRuntime())
     elif len(sys.argv) == 4:
         obj = TransactionalDatabase(int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]))
         obj.create()
         print("Total Memory in USS:", obj.getMemoryUSS())
         print("Total Memory in RSS", obj.getMemoryRSS())
-        print("Total ExecutionTime in ms:", obj.getRuntime())
+        print("Total ExecutionTime in seconds:", obj.getRuntime())
     else:
-        raise ValueError(
-            "Invalid number of arguments. Args: <databaseSize> <avgItemsPerTransaction> <noOfItems> <filename> or Args: <databaseSize> <avgItemsPerTransaction> <noOfItems> <sep> <filename>")
+        print("Usage: python TransactionalDatabase.py databaseSize avgItemsPerTransaction numItems [sep] [outputFile]")
+        sys.exit(1)
 

@@ -4,7 +4,7 @@
 # **Importing this algorithm into a python program**
 # --------------------------------------------------------
 #
-#             from PAMI.extras.DF2DB import DF2DB as db
+#             from PAMI.extras.convert._DF2DB import DF2DB as db
 #
 #             obj = db.DF2DB(idf, ">=", 16, "sparse/dense")
 #
@@ -34,8 +34,8 @@ Copyright (C)  2021 Rage Uday Kiran
      You should have received a copy of the GNU General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
-from PAMI.extras.DF2DB.denseDF2DB import *
-from PAMI.extras.DF2DB.sparseDF2DB import *
+from PAMI.extras.convert._DF2DB.denseDF2DB import *
+from PAMI.extras.convert._DF2DB.sparseDF2DB import *
 import sys
 
 class DF2DB:
@@ -59,7 +59,7 @@ class DF2DB:
     --------------------------------------------------------
     .. code-block:: python
 
-            from PAMI.extras.DF2DB import DF2DB as db
+            from PAMI.extras.convert._DF2DB import DF2DB as db
 
             obj = db.DF2DB(idf, ">=", 16, "sparse/dense")
 

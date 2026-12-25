@@ -257,7 +257,7 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     r"""Partial periodic pattern mining with a parallel 3P-growth algorithm on Apache Spark.
 
-    parallel3PGrowth (also called 4P-growth in its messages) discovers the complete set of partial periodic
+    parallel3PGrowth discovers the complete set of partial periodic
     patterns of a temporal database with Apache Spark [1]_. The partial periodic items are found with one
     map-reduce pass; every transaction is then split into conditional transactions that are sent to the partitions
     responsible for their items, each partition builds a local 3P-tree, and the trees are mined independently by
@@ -271,13 +271,15 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         followed by the items, separated by ``sep``. A data frame is not accepted.
     minPS : int, float or str
         Minimum periodic support (minPS). An int is a count; a float, or a str with a decimal point, is multiplied
-        by the largest timestamp.
+        by the number of transactions, and a str without a decimal point is read as an int.
     period : int, float or str
-        Maximum inter-arrival time (period) of a periodic occurrence, in the unit of the timestamps, converted like
-        minPS.
+        Maximum inter-arrival time (period) of a periodic occurrence, in the unit of the timestamps. An int is used
+        as it is; a float, or a str with a decimal point, is multiplied by the largest timestamp (the time span of
+        the database).
     numWorkers : int, default=1
-        Stored but not used: the input is read into ``numPartitions`` partitions (a class attribute, 5 by default,
-        changed with :meth:`setPartitions`).
+        Number of partitions into which the input is read (``numPartitions``, changed with
+        :meth:`setPartitions`), and the number of local cores of a SparkContext that :meth:`mine` starts when no
+        master is configured.
     sep : str, default='\t'
         Separator of the timestamp and the items in a line of a text file, and of the items of a string in the
         ``Transactions`` column of a data frame. It does not change the output: the keys of :meth:`getPatterns` are
@@ -333,20 +335,20 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     >>> from PAMI.partialPeriodicPattern.pyspark.parallel3PGrowth import parallel3PGrowth
     >>> miner = parallel3PGrowth("temporalDatabase.txt", minPS=2, period=2)
     >>> miner.mine()  # doctest: +SKIP
-    Partial Periodic Patterns were generated successfully using 4PGrowth algorithm
+    Partial Periodic Patterns were generated successfully using parallel3PGrowth algorithm
     >>> for pattern, value in sorted(miner.getPatterns().items()):  # doctest: +SKIP
     ...     print(repr(pattern), value)
     'bread' 4
     'milk' 3
     'milk\tbread' 3
 
-    The data frame has the columns ``Patterns`` and ``minPS``; the latter holds the periodic support.
+    The data frame has the columns ``Patterns`` and ``periodicSupport``.
 
     From a terminal (arguments in the order that the ``__main__`` block of the module reads them):
 
     .. code-block:: console
 
-       $ python -m PAMI.partialPeriodicPattern.pyspark.parallel3PGrowth inputFile outputFile minPS period [numWorkers]
+       $ python -m PAMI.partialPeriodicPattern.pyspark.parallel3PGrowth inputFile outputFile minPS period [numWorkers [sep]]
     """
 
     _periodicSupport = float()
@@ -364,11 +366,14 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     _rankdup = {}
     _lno = 0
     _maxTS = 0
+    _dbSize = 0
 
     numPartitions = 5
 
     def __init__(self, iFile, minPS, period, numWorkers=1, sep='\t'):
         super().__init__(iFile, minPS, period, numWorkers, sep)
+        # the input is read into numWorkers partitions (setPartitions changes it)
+        self.numPartitions = int(numWorkers)
         # the thresholds as the user gave them: mine() converts them anew in every run
         self._minPSInput = minPS
         self._periodInput = period
@@ -406,22 +411,25 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
             raise Exception("Please enter the Minimum Period-Support")
 
         self._finalPatterns = {}
-        APP_NAME = "4PGrowth"
+        APP_NAME = "parallel3PGrowth"
         # The database may be a local file or a file of HDFS or of an object store (s3a://, abfss://, gs://, ...);
         # see PAMI/_sparkStorage.py. The master is local[*] unless one is configured (spark-submit).
         self._iFile = _storage.normalize(self._iFile)
-        sc, createdContext = _storage.sparkContext(APP_NAME, None, [self._iFile])
+        sc, createdContext = _storage.sparkContext(APP_NAME, self.numPartitions, [self._iFile])
 
         self._startTime = _ab._time.time()
 
         sep = self._sep
         data = sc.textFile(self._iFile, self.numPartitions).map(lambda x: [y for y in x.strip().split(sep) if y]) \
             .filter(lambda x: len(x) > 0)
-        # a threshold given as a proportion (0.01 or "0.01") is a proportion of the largest timestamp, as in PPPGrowth
-        if self._isProportion(self._periodInput) or self._isProportion(self._minPSInput):
+        # a proportion (0.01 or "0.01") of minPS is a proportion of the number of transactions, and one of period a
+        # proportion of the largest timestamp (the time span of the database), as in PPPGrowth
+        if self._isProportion(self._periodInput):
             self._maxTS = data.map(lambda x: int(x[0])).max()
-        self._period = self._convert(self._periodInput)
-        self._minPS = self._convert(self._minPSInput)
+        if self._isProportion(self._minPSInput):
+            self._dbSize = data.count()
+        self._period = self._convert(self._periodInput, self._maxTS)
+        self._minPS = self._convert(self._minPSInput, self._dbSize)
         # self.numPartitions = data.getNumPartitions()
         # numPartitions = 50
         freqItems, RecItems = self.getFrequentItems(data)
@@ -461,28 +469,29 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         self._memoryRSS = float()
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
-        print("Partial Periodic Patterns were generated successfully using 4PGrowth algorithm ")
+        print("Partial Periodic Patterns were generated successfully using parallel3PGrowth algorithm ")
 
     @staticmethod
     def _isProportion(value):
-        """True when the value is a proportion of the largest timestamp (a float, or a string with a decimal point)."""
+        """True when the value is a proportion (a float, or a string with a decimal point)."""
         return type(value) is float or (type(value) is str and '.' in value)
 
-    def _convert(self, value):
+    def _convert(self, value, size):
         """
         To convert the given user specified value
 
         :param value: user specified value
+        :param size: the quantity of which a proportion is taken (number of transactions or largest timestamp)
         :return: converted value
         """
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (self._maxTS * value)
+            value = (size * value)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (self._maxTS * value)
+                value = (size * value)
             else:
                 value = int(value)
         return value
@@ -708,18 +717,16 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns`` (str, the key of :meth:`getPatterns` with the tabs replaced by spaces) and ``minPS``:
+            Columns ``Patterns`` (str, the key of :meth:`getPatterns` with the tabs replaced by spaces) and
+            ``periodicSupport``; without patterns the data frame is empty:
 
-            * ``minPS`` (int) -- periodic support of the pattern
+            * ``periodicSupport`` (int) -- periodic support of the pattern
         """
 
-        dataFrame = {}
         data = []
         for a, b in self._finalPatterns.items():
-            # print(a,b)
-            data.append([a.replace('\t', ' '), b])
-            dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'minPS'])
-        return dataFrame
+            data.append([a.replace('\t', ' ').strip(), b])
+        return _ab._pd.DataFrame(data, columns=['Patterns', 'periodicSupport'])
 
     def save(self, outFile, fileFormat="csv"):
         """Write the partial periodic patterns to a file.
@@ -760,7 +767,7 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         print("Total number of Partial Periodic Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:",  self.getRuntime())
+        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
     def setPartitions(self,nums):
         self.numPartitions = nums
@@ -831,17 +838,25 @@ def getPF(tid_list,period):
     return getps(tid_list,period)
 
 if __name__ == "__main__":
+    # Spark pickles the methods of a class of __main__ by value, together with the globals of this module, which
+    # fails; the class imported under its module name is pickled by reference
+    from PAMI.partialPeriodicPattern.pyspark.parallel3PGrowth import parallel3PGrowth
     _ap = str()
-    if len(_sys.argv) == 5 or len(_sys.argv) == 6:
-        if len(_sys.argv) == 6:
+    if len(_sys.argv) in (5, 6, 7):
+        if len(_sys.argv) == 7:
+            _ap = parallel3PGrowth(_sys.argv[1], _sys.argv[3], _sys.argv[4], _sys.argv[5], _sys.argv[6])
+        elif len(_sys.argv) == 6:
             _ap = parallel3PGrowth(_sys.argv[1], _sys.argv[3], _sys.argv[4], _sys.argv[5])
-        if len(_sys.argv) == 5:
+        else:
             _ap = parallel3PGrowth(_sys.argv[1], _sys.argv[3], _sys.argv[4])
         _ap.mine()
         print("Total number of Partial Periodic Patterns:", len(_ap.getPatterns()))
         _ap.save(_sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:",  _ap.getRuntime())
+        print("Total ExecutionTime in seconds:",  _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.partialPeriodicPattern.pyspark.parallel3PGrowth inputFile outputFile minPS period"
+              " [numWorkers [sep]]")
+        _sys.exit(1)

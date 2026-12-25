@@ -55,8 +55,8 @@ class PPP_ECLAT(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         ``period``. An int is a count; a float, or a str with a decimal point, is multiplied by the number of
         transactions, and a str without a decimal point is read as an int.
     period : int, float or str
-        Maximum inter-arrival time (period) of a periodic occurrence, in the unit of the timestamps. It is converted
-        like the periodic support.
+        Maximum inter-arrival time (period) of a periodic occurrence, in the unit of the timestamps. An int is used
+        as it is; a float, or a str with a decimal point, is multiplied by the largest timestamp.
     sep : str, default='\t'
         Separator of the timestamp and the items in a line of a text file, and of the items of a string in the
         ``Transactions`` column of a data frame. It does not change the output: the keys of :meth:`getPatterns` are
@@ -148,21 +148,25 @@ class PPP_ECLAT(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     _dbSize = None
 
 
-    def _convert(self, value) -> Union[int, float]:
+    def _convert(self, value, size=None) -> Union[int, float]:
         """
         To convert the given user specified value
         :param value: user specified value
 
         :return: converted value
         """
+        # a count (minSup, minPS) is a proportion of the number of transactions, a time (maxPer, period)
+        # of the largest timestamp: the caller passes that size
+        if size is None:
+            size = len(self._Database)
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (len(self._Database) * value)
+            value = (size * value)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (len(self._Database) * value)
+                value = (size * value)
             else:
                 value = int(value)
         return value
@@ -200,6 +204,7 @@ class PPP_ECLAT(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         :return: None
         """
         self._Database = []
+        self._lno = 0
         if isinstance(self._iFile, (str, pd.DataFrame)):
             if isinstance(self._iFile, str) and _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
@@ -209,7 +214,8 @@ class PPP_ECLAT(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._sep)]
                     temp = [x for x in temp if x]
-                    self._Database.append(temp)
+                    if temp:
+                        self._Database.append(temp)
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
@@ -218,12 +224,13 @@ class PPP_ECLAT(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
                             line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
-                            self._Database.append(temp)
+                            if temp:
+                                self._Database.append(temp)
                 except IOError:
                     print("File Not Found")
                     quit()
 
-    @deprecated("It is recommended to use mine() instead of mine() for mining process")
+    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
     def startMine(self) -> None:
         """Mine the complete set of partial periodic patterns.
 
@@ -307,12 +314,13 @@ class PPP_ECLAT(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
                     items[tuple([item])] = set()
                 items[tuple([item])].add(row)
 
-        self._dbSize = maxTS
+        # a float minPS is a fraction of the number of transactions, a float period of the largest timestamp
+        self._dbSize = len(self._rowTS)
 
         # convert from the user's inputs, so that a second mine() gives the same result
         if not hasattr(self, '_minPSInput'):
             self._minPSInput, self._periodInput = self._minPS, self._period
-        self._period = self._convert(self._periodInput)
+        self._period = self._convert(self._periodInput, maxTS)
         self._minPS = self._convert(self._minPSInput)
 
         cands = []
@@ -428,7 +436,7 @@ class PPP_ECLAT(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         print("Total number of Partial Periodic Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:",  self.getRuntime())
+        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 if __name__ == "__main__":
@@ -443,15 +451,8 @@ if __name__ == "__main__":
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        for i in [100, 200, 300, 400, 500]:
-            _ap = PPP_ECLAT('/Users/tarunsreepada/Downloads/Temporal_T10I4D100K.csv', i, 5000, '\t')
-            _ap.mine()
-            print("Total number of Maximal Partial Periodic Patterns:", len(_ap.getPatterns()))
-            _ap.save('/Users/tarunsreepada/Downloads/output.txt')
-            print(_ap.getPatternsAsDataFrame())
-            print("Total Memory in USS:", _ap.getMemoryUSS())
-            print("Total Memory in RSS", _ap.getMemoryRSS())
-            print("Total ExecutionTime in ms:", _ap.getRuntime())
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.partialPeriodicPattern.basic.PPP_ECLAT inputFile outputFile minPS period [sep]")
+        _ab._sys.exit(1)

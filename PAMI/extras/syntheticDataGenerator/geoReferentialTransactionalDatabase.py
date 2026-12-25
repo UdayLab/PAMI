@@ -24,6 +24,7 @@ import numpy as np
 import pandas as pd
 #import time
 import psutil, os, time, tqdm
+from PAMI.extras.syntheticDataGenerator._generatorUtils import boundedLengths, chooseItemPoints
 
 class geoReferentialTransactionalDatabase:
     r"""Generate a geo-referenced transactional database.
@@ -38,7 +39,7 @@ class geoReferentialTransactionalDatabase:
     databaseSize : int
         Number of transactions.
     avgItemsPerTransaction : int
-        Average number of items in a transaction (see the warning).
+        Average number of items in a transaction; it must lie in [1, ``numItems``].
     numItems : int
         Number of distinct items.
     x1 : int
@@ -66,13 +67,9 @@ class geoReferentialTransactionalDatabase:
     Notes
     -----
     Every item :math:`1, \ldots, numItems` is mapped to a point drawn uniformly from the grid
-    :math:`[x1, x2) \times [y1, y2)`; because the set of used points is never updated, two items may share a point. The
+    :math:`[x1, x2) \times [y1, y2)` without repetition, so that every item has its own point. The
     lengths sum to ``databaseSize * avgItemsPerTransaction``, and the items of a transaction are a uniform sample
-    without replacement. A point is written as the text of a Python tuple, e.g. ``(3, 1)``. The module imports ``tqdm``, which is not a dependency of PAMI; install it with ``pip install tqdm``. :meth:`create` shows a progress bar on the standard error.
-
-    .. warning::
-
-       The lengths are drawn from [1, 1.5 avg) and tuned by :meth:`tuning`, which always changes the largest or the smallest value. If the tuned lengths are all equal, :meth:`generateArray` increases one of them and tunes again, which decreases the same value, so that it never returns; this happens, e.g., for avg <= 3. Use an average of at least 4.
+    without replacement. A point is written as the text of a Python tuple, e.g. ``(3, 1)``. :meth:`create` shows a progress bar (``tqdm``) on the standard error.
 
     Examples
     --------
@@ -84,11 +81,11 @@ class geoReferentialTransactionalDatabase:
     >>> generator.create()
     >>> generator.save("geo.txt")
     >>> print(open("geo.txt").read())
-    (2, 4)	(3, 3)	(1, 6)	(7, 7)
-    (7, 6)	(7, 9)	(1, 6)	(2, 4)
-    (3, 3)	(7, 7)	(8, 1)
-    (3, 5)	(7, 9)	(3, 3)	(1, 6)	(7, 7)
-    (5, 0)	(8, 1)	(7, 9)	(3, 5)
+    (8, 1)	(1, 6)	(2, 4)	(8, 8)	(3, 3)	(7, 7)	(3, 5)
+    (7, 9)	(2, 4)	(7, 7)
+    (3, 3)	(8, 1)	(5, 0)	(7, 6)	(7, 9)	(7, 7)	(8, 8)
+    (3, 5)
+    (5, 0)	(8, 1)
     <BLANKLINE>
     >>> generator.getTransactions().shape
     (5, 1)
@@ -131,7 +128,7 @@ class geoReferentialTransactionalDatabase:
 
         numPoints = (x2 - x1) * (y2 - y1)
         if numItems > numPoints:
-            raise ValueError("Number of points is less than the number of lines * average items per line")
+            raise ValueError("numItems exceeds the number of grid points (x2 - x1) * (y2 - y1)")
 
         self.itemPoint = {}
         usedPoints = set()
@@ -141,6 +138,7 @@ class geoReferentialTransactionalDatabase:
             point = self.getPoint(x1, y1, x2, y2)
             while point in usedPoints:
                 point = self.getPoint(x1, y1, x2, y2)
+            usedPoints.add(point)
             self.itemPoint[i] = point
         self._startTime = float()
         self._endTime = float()
@@ -179,7 +177,7 @@ class geoReferentialTransactionalDatabase:
     def generateArray(self, nums, avg, maxItems) -> np.ndarray:
         """Return random transaction lengths whose sum is ``nums * avg``.
 
-        The values are drawn uniformly from [1, 1.5 avg), adjusted by :meth:`tuning`, raised to at least 1 and lowered to at most ``maxItems``, and, if all values are equal, one value is increased and the array is tuned again.
+        The values are drawn uniformly around ``avg`` within [1, ``maxItems``] and adjusted by single units, within these bounds, until their sum is ``nums * avg``; if all values are equal although they need not be, one is increased and another decreased.
 
         Parameters
         ----------
@@ -194,34 +192,13 @@ class geoReferentialTransactionalDatabase:
         -------
         numpy.ndarray of int
             ``nums`` values in [1, ``maxItems``] whose sum is ``nums * avg``.
+
+        Raises
+        ------
+        ValueError
+            If ``avg`` lies outside [1, ``maxItems``], so that no such values exist.
         """
-
-        # generate n random values
-        values = np.random.randint(1, avg*1.5, nums)
-
-        sumRes = nums * avg
-
-        self.tuning(values, sumRes)
-
-        # if any value is less than 1, increase it and tune the array again
-        while np.any(values < 1):
-            for i in range(nums):
-                if values[i] < 1:
-                    values[i] += 1
-            self.tuning(values, sumRes)
-
-        while np.any(values > maxItems):
-            for i in range(nums):
-                if values[i] > maxItems:
-                    values[i] -= 1
-            self.tuning(values, sumRes)
-
-        # if all values are same then randomly increase one value and decrease another
-        while np.all(values == values[0]):
-            values[np.random.randint(0, nums)] += 1
-            self.tuning(values, sumRes)
-
-        return values
+        return boundedLengths(nums, nums * avg, 1, maxItems)
 
     def create(self) -> None:
         """Generate the transactions.
@@ -231,7 +208,7 @@ class geoReferentialTransactionalDatabase:
         None
         """
         self._startTime = time.time()
-        #db = set()
+        self.db = []
 
         values = self.generateArray(self.databaseSize, self.avgItemsPerTransaction, self.numItems)
 
@@ -245,6 +222,9 @@ class geoReferentialTransactionalDatabase:
             self.db.append(nline)
             # self.db.append(line)
         self._endTime = time.time()
+        process = psutil.Process(os.getpid())
+        self._memoryUSS = process.memory_full_info().uss
+        self._memoryRSS = process.memory_info().rss
 
     def save(self,filename, sep='\t') -> None:
         r"""Write the database to a file, one transaction per line.
@@ -295,10 +275,8 @@ class geoReferentialTransactionalDatabase:
         Returns
         -------
         int
-            USS of the current process, in bytes, measured when this method is called.
+            USS of the current process, in bytes, measured at the end of the last call of ``create``.
         """
-        process = psutil.Process(os.getpid())
-        self._memoryUSS = process.memory_full_info().uss
         return self._memoryUSS
 
     def getMemoryRSS(self) -> float:
@@ -308,8 +286,6 @@ class geoReferentialTransactionalDatabase:
         Returns
         -------
         int
-            RSS of the current process, in bytes, measured when this method is called.
+            RSS of the current process, in bytes, measured at the end of the last call of ``create``.
         """
-        process = psutil.Process(os.getpid())
-        self._memoryRSS = process.memory_info().rss
         return self._memoryRSS

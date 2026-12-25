@@ -236,7 +236,7 @@ class _Tree:
 from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
-class SPPGrowth(CandidatePatternsMixin):
+class SPPGrowth(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
     r"""Stable periodic-frequent pattern mining with the SPP-growth algorithm.
 
     SPP-growth [1]_ discovers the complete set of stable periodic-frequent patterns in a temporal database: the
@@ -303,9 +303,7 @@ class SPPGrowth(CandidatePatternsMixin):
     are inserted into a prefix tree in descending order of support (ties by name), whose tail nodes keep the
     timestamps of their transactions. For each item, from the least frequent, the prefix paths of its nodes form the
     conditional pattern base, from which the items that satisfy minSup and maxLa build the conditional tree. Every
-    line is one transaction; repeated items of a line are dropped, and the lines are ordered by timestamp. The class
-    does not derive from the abstract class of the family, and :meth:`mine` prints a success line that names the
-    "topk" algorithm.
+    line is one transaction; repeated items of a line are dropped, and the lines are ordered by timestamp.
 
     The complete program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
@@ -327,7 +325,7 @@ class SPPGrowth(CandidatePatternsMixin):
     >>> from PAMI.stablePeriodicFrequentPattern.basic.SPPGrowth import SPPGrowth
     >>> miner = SPPGrowth(db, minSup=3, maxPer=2, maxLa=1)
     >>> miner.mine()
-    Stable Periodic Frequent patterns were generated successfully using topk algorithm
+    Stable Periodic Frequent patterns were generated successfully using SPPGrowth algorithm
     >>> for pattern, (support, la) in sorted(miner.getPatterns().items()):
     ...     print(pattern.split(), support, la)
     ['bread'] 5 0
@@ -337,7 +335,7 @@ class SPPGrowth(CandidatePatternsMixin):
     ['milk', 'bread'] 4 1
 
     The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns``,
-    ``Support`` and ``Periodicity`` (the largest lability):
+    ``Support`` and ``Lability`` (the largest lability):
 
     >>> miner.save("stablePeriodicFrequentPatterns.txt")  # doctest: +SKIP
     >>> miner.getPatternsAsDataFrame().shape
@@ -368,6 +366,7 @@ class SPPGrowth(CandidatePatternsMixin):
     SPPList = {}
 
     def __init__(self, inputFile, minSup, maxPer, maxLa, sep='\t'):
+        super().__init__(inputFile, minSup, maxPer, maxLa, sep)
         self._iFile = inputFile
         self._minSup = minSup
         self._maxPer = maxPer
@@ -509,7 +508,7 @@ class SPPGrowth(CandidatePatternsMixin):
                 value = int(value)
         return value
 
-    @deprecated("It is recommended to use mine() instead of mine() for mining process")
+    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
     def startMine(self):
         """Mine the complete set of stable periodic-frequent patterns.
 
@@ -565,7 +564,7 @@ class SPPGrowth(CandidatePatternsMixin):
         self._memoryRSS = float()
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
-        print("Stable Periodic Frequent patterns were generated successfully using topk algorithm ")
+        print("Stable Periodic Frequent patterns were generated successfully using SPPGrowth algorithm ")
 
     def getMemoryUSS(self):
         """Return the unique set size (USS) memory of the process after the last mining run.
@@ -606,17 +605,18 @@ class SPPGrowth(CandidatePatternsMixin):
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Support``, ``Periodicity``:
+            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Support``, ``Lability``:
 
             * ``Support`` (int) -- number of transactions that contain the pattern
-            * ``Periodicity`` (int) -- largest lability of the pattern (despite the column name)
+            * ``Lability`` (int) -- largest lability of the pattern
         """
 
         dataFrame = {}
         data = []
         for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' '), b[0], b[1]])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
+            # the key is a str whose items are each followed by a tab: join the items by a space, without a trailing one
+            data.append([a.strip('\t').replace('\t', ' '), b[0], b[1]])
+        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Lability'])
         return dataFrame
 
     def save(self, outFile, fileFormat="csv"):
@@ -653,23 +653,18 @@ class SPPGrowth(CandidatePatternsMixin):
         print("Total number of Stable Periodic  Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:", self.getRuntime())
+        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":
-    _ap = str()
-    if len(_ab._sys.argv) == 6 or len(_ab._sys.argv) == 7:
-        if len(_ab._sys.argv) == 7:
-            _ap = SPPGrowth(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4], _ab._sys.argv[5], _ab._sys.argv[6])
-        if len(_ab._sys.argv) == 6:
-            _ap = SPPGrowth(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4], _ab._sys.argv[5])
+    if len(_ab._sys.argv) in (6, 7):
+        _ap = SPPGrowth(_ab._sys.argv[1], *_ab._sys.argv[3:])
         _ap.mine()
-        _ap.mine()
-        print("Total number of Patterns:", len(_ap.getPatterns()))
+        print("Total number of Stable Periodic Frequent Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
-
+        print("Usage: python -m PAMI.stablePeriodicFrequentPattern.basic.SPPGrowth inputFile outputFile minSup maxPer maxLa [sep]")
+        _ab._sys.exit(1)

@@ -116,6 +116,8 @@ class BinaryDatabase:
     def create(self) -> None:
         """Generate the binary database as a (databaseSize, numItems) 0/1 matrix.
 
+        The runtime and the memory of the process are recorded at the end.
+
         Returns
         -------
         None
@@ -131,6 +133,9 @@ class BinaryDatabase:
             matrix[i, chosen] = 1
         self._matrix = matrix
         self._endTime = time.time()
+        process = psutil.Process(os.getpid())
+        self._memoryUSS = process.memory_full_info().uss
+        self._memoryRSS = process.memory_info().rss
 
     def save(self, filename) -> None:
         """Write the binary database to a text file.
@@ -162,27 +167,23 @@ class BinaryDatabase:
         return pd.DataFrame(self._matrix, columns=columns)
 
     def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) of the process.
+        """Return the unique set size (USS) recorded by the generation.
 
         Returns
         -------
         float
-            USS memory of the current process, in bytes, measured when this method is called.
+            USS memory of the process, in bytes, measured at the end of :meth:`create`.
         """
-        process = psutil.Process(os.getpid())
-        self._memoryUSS = process.memory_full_info().uss
         return self._memoryUSS
 
     def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) of the process.
+        """Return the resident set size (RSS) recorded by the generation.
 
         Returns
         -------
         float
-            RSS memory of the current process, in bytes, measured when this method is called.
+            RSS memory of the process, in bytes, measured at the end of :meth:`create`.
         """
-        process = psutil.Process(os.getpid())
-        self._memoryRSS = process.memory_info().rss
         return self._memoryRSS
 
     def getRuntime(self) -> float:
@@ -203,21 +204,20 @@ if __name__ == "__main__":
         obj.save(sys.argv[4])
         print("Total Memory in USS:", obj.getMemoryUSS())
         print("Total Memory in RSS", obj.getMemoryRSS())
-        print("Total ExecutionTime in ms:", obj.getRuntime())
+        print("Total ExecutionTime in seconds:", obj.getRuntime())
     elif len(sys.argv) == 6:
         obj = BinaryDatabase(int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]), sys.argv[4])
         obj.create()
         obj.save(sys.argv[5])
         print("Total Memory in USS:", obj.getMemoryUSS())
         print("Total Memory in RSS", obj.getMemoryRSS())
-        print("Total ExecutionTime in ms:", obj.getRuntime())
+        print("Total ExecutionTime in seconds:", obj.getRuntime())
     elif len(sys.argv) == 4:
         obj = BinaryDatabase(int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]))
         obj.create()
         print("Total Memory in USS:", obj.getMemoryUSS())
         print("Total Memory in RSS", obj.getMemoryRSS())
-        print("Total ExecutionTime in ms:", obj.getRuntime())
+        print("Total ExecutionTime in seconds:", obj.getRuntime())
     else:
-        raise ValueError(
-            "Invalid number of arguments. Args: <databaseSize> <avgItemsPerTransaction> <numItems> <filename> "
-            "or Args: <databaseSize> <avgItemsPerTransaction> <numItems> <sep> <filename>")
+        print("Usage: python BinaryDatabase.py databaseSize avgItemsPerTransaction numItems [sep] [outputFile]")
+        sys.exit(1)

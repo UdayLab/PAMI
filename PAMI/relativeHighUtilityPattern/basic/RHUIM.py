@@ -189,9 +189,9 @@ class _Dataset:
             if 'Transactions' in i:
                 itemsets = datasetPath['Transactions'].tolist()
             if 'Utilities' in i:
-                utilities = datasetPath['Patterns'].tolist()
+                utilities = datasetPath['Utilities'].tolist()
             if 'UtilitySum' in i:
-                utilityValues = datasetPath['utilitySum'].tolist()
+                utilityValues = datasetPath['UtilitySum'].tolist()
             for k in range(len(itemsets)):
                 self.transactions.append(self.createTransaction(itemsets[k], utilities[k], utilityValues[k]))
         if isinstance(datasetPath, str):
@@ -283,18 +283,20 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
 
     Parameters
     ----------
-    iFile : str or os.PathLike
-        Input utility database: the name or URL of a file. Each line of a text file is one transaction of the form
-        ``items:transactionUtility:utilities``, in which ``items`` and ``utilities`` are lists separated by ``sep``
-        and ``transactionUtility`` is the sum of the utilities of the transaction, e.g. ``bread milk:5:3 2`` for
-        ``sep=' '``. Files in the parquet, feather, json, jsonl and xlsx formats are converted to lines of this
-        form, and the format is detected from the extension.
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input utility database: the name or URL of a file, or a data frame. Each line of a text file is one
+        transaction of the form ``items:transactionUtility:utilities``, in which ``items`` and ``utilities`` are
+        lists separated by ``sep`` and ``transactionUtility`` is the sum of the utilities of the transaction, e.g.
+        ``bread milk:5:3 2`` for ``sep=' '``. Files in the parquet, feather, json, jsonl and xlsx formats are
+        converted to lines of this form, and the format is detected from the extension. A data frame has the columns
+        ``Transactions`` (lists of items), ``Utilities`` (lists of utilities) and ``UtilitySum`` (transaction
+        utilities).
     minUtil : int
         Minimum utility (minUtil), compared with the sum of the utilities of a pattern. The value is converted with
         ``int``.
-    minUR : float
+    minUR : float or str
         Minimum utility ratio (minUR), in percent: an itemset is kept if 100 times its utility ratio is at least
-        minUR. It must be a number.
+        minUR. A str is converted with ``float``.
     sep : str, default='\t'
         Separator of the items and of the utilities in a line of the input files.
     timeout : float or None, default=2700
@@ -447,12 +449,20 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
         """
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
+        self._candidateCount = 0
+        self._utilityBinArrayLU = {}
+        self._utilityBinArraySU = {}
+        self._oldNamesToNewNames = {}
+        self._newNamesToOldNames = {}
+        self._temp = [0] * 5000
+        self._patternCount = 0
         self._dataset = _Dataset(self._iFile, self._sep)
         self._finalPatterns = {}
         self._useUtilityBinArrayToCalculateLocalUtilityFirstTime(self._dataset)
-        _minUtil = int(self._minUtil)
-        _minUR = float(self._minUR)
-        # print(minUR)
+        self._minUtil = int(self._minUtil)
+        self._minUR = float(self._minUR)
+        _minUtil = self._minUtil
+        _minUR = self._minUR
         self._singleItemSetsUtilities = _ab._defaultdict(int)
         itemsToKeep = []
         for key in self._utilityBinArrayLU.keys():
@@ -839,7 +849,7 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
         print("Total number of Relative Utility Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:", self.getRuntime())
+        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == '__main__':
@@ -856,11 +866,5 @@ if __name__ == '__main__':
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        _ap = RHUIM('/Users/likhitha/Downloads/utility_datasets/Utility_T10I4D100K.csv', 150000, 0.6, '\t')
-        _ap.mine()
-        print("Total number of Relative High Utility Patterns:", len(_ap.getPatterns()))
-        _ap.save(_ab._sys.argv[2])
-        print("Total Memory in USS:", _ap.getMemoryUSS())
-        print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", _ap.getRuntime())
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.relativeHighUtilityPattern.basic.RHUIM inputFile outputFile minUtil minUR [sep]")
+        _ab._sys.exit(1)

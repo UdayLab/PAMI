@@ -9,3 +9,5 @@
 finalSphinxDocs/api/generated/
 # Python caches created by running the tools
 tools/**/__pycache__/
+__pycache__/
+*.pyc

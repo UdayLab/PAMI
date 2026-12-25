@@ -82,8 +82,8 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
     first equivalence class. A pattern :math:`X` of a class is joined with a later member :math:`Y` only if the last
     item of :math:`Y` belongs to :math:`\bigcap_{i \in X} (N(i) \cup \{i\})`, the common neighbours of the items of
     :math:`X`; the support of the join is the size of the intersection of the two tid-sets, and only the frequent
-    joins form the next class. The neighbourhood is expected to be symmetric; for an asymmetric file a pair is
-    accepted when the item that comes first by name lists the other.
+    joins form the next class. Two items are neighbours only if each lists the other (mutual rule), as the
+    definition requires, so that the patterns equal those of FSPGrowth also for an asymmetric neighbourhood file.
 
     The complete program was written by B.Sai Chitra under the supervision of Professor Rage Uday Kiran.
 
@@ -189,8 +189,7 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
                             if temp:
                                 self._Database.append(temp)
                 except IOError:
-                    print("File Not Found")
-                    quit()
+                    raise
 
     def _convert(self, value):
         """
@@ -215,7 +214,15 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
 
     def _mapNeighbours(self):
         """
-        A function to map items to their Neighbours
+        A function to map items to their Neighbours; only the pairs of mutual neighbours are kept, as the model
+        requires.
+        """
+        self._readNeighbours()
+        self._NeighboursMap = _ab._mutualNeighbours(self._NeighboursMap)
+
+    def _readNeighbours(self):
+        """
+        Read the neighbourhood file into self._NeighboursMap (item -> set of its neighbours and itself).
         """
         self._NeighboursMap = {}
         if isinstance(self._nFile, _ab._pd.DataFrame):
@@ -258,8 +265,7 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
                             neighbours.add(item)
                             self._NeighboursMap[item] = neighbours
                 except IOError:
-                    print("File Not Found")
-                    quit()
+                    raise
 
     def _getNeighbourItems(self, pattern):
         """
@@ -313,7 +319,7 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
             raise Exception("Please enter the file path or file name:")
 
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
+        self._minSup = self._convert(self._minSupInput)
         self._mapNeighbours()
 
         tid_list = {}
@@ -474,4 +480,5 @@ if __name__ == "__main__":
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: SpatialECLAT.py <inputFile> <outputFile> <neighbourFile> <minSup> [<separator>]")
+        _ab._sys.exit(1)

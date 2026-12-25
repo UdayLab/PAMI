@@ -18,3 +18,15 @@ Complete set
    :nosignatures:
 
    FCPGrowth.FCPGrowth
+
+GPU (CUDA)
+----------
+
+.. currentmodule:: PAMI.fuzzyCorrelatedPattern.cuda
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+   :nosignatures:
+
+   cuFCPGrowth.cuFCPGrowth

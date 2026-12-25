@@ -572,7 +572,9 @@ def test_command_line(sparkContext, algorithm, tmp_path, capsys):
     rows = [json.loads(line) for line in open(str(tmp_path / 'patterns.jsonl')).read().splitlines()]
     assert {frozenset(row['Patterns']): row['Support'] for row in rows} == bruteForce(transactions, 4)
     assert 'Total number of Frequent Patterns' in capsys.readouterr().out
-    engine._main(algorithm, ['program'])
+    with pytest.raises(SystemExit) as exit:
+        engine._main(algorithm, ['program'])
+    assert exit.value.code == 1
     assert 'Usage' in capsys.readouterr().out
 
 

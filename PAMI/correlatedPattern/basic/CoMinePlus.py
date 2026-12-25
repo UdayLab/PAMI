@@ -89,8 +89,9 @@ class CoMinePlus(CandidatePatternsMixin, _ab._correlatedPatterns):
 
     CoMinePlus discovers the complete set of correlated patterns in a transactional database by the pattern growth
     of CoMine [1]_ over a frequent-pattern tree (FP-tree), pruning with the anti-monotone minimum support and
-    minimum all-confidence [2]_. For the conditional tree of each single item :math:`i`, it additionally keeps only
-    the items whose conditional support lies in :math:`[minSup, \max(sup(i) / minAllConf, minSup)]`.
+    minimum all-confidence [2]_. For the conditional tree of each single item :math:`i`, it additionally removes the
+    items :math:`j` whose support exceeds :math:`sup(i) / minAllConf`, since no pattern that contains both :math:`i`
+    and :math:`j` can be correlated.
 
     Parameters
     ----------
@@ -134,9 +135,11 @@ class CoMinePlus(CandidatePatternsMixin, _ab._correlatedPatterns):
 
     The FP-tree is built as in :class:`~PAMI.correlatedPattern.basic.CoMine.CoMine`. For the first-level conditional tree
     of an item :math:`i`, an item :math:`j` of a prefix path is kept only if its conditional support :math:`sup(\{i, j\})`
-    is at most :math:`\max(sup(i) / minAllConf, minSup)`. Since :math:`sup(\{i, j\}) \leq sup(i)`, this bound never
-    removes an item, so the result equals that of CoMine; the deeper levels are grown exactly as in CoMine. Since the
-    bound divides by minAllConf, minAllConf must be positive. :meth:`mine` prints the same message as CoMine.
+    reaches minSup and its support satisfies :math:`sup(\{j\}) \leq \max(sup(i) / minAllConf, minSup)`. The bound is
+    safe, since :math:`allConf(X) \leq sup(\{i\}) / sup(\{j\})` for every pattern :math:`X \supseteq \{i, j\}`.
+    Since the items of a prefix path are in descending order of support, the scan of a path from :math:`i` towards the
+    root stops at the first item that exceeds the bound. The deeper levels are grown as in CoMine. With
+    :math:`minAllConf = 0` no item is removed.
 
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
@@ -165,7 +168,7 @@ class CoMinePlus(CandidatePatternsMixin, _ab._correlatedPatterns):
     >>> from PAMI.correlatedPattern.basic.CoMinePlus import CoMinePlus
     >>> miner = CoMinePlus(db, minSup=2, minAllConf=0.5)
     >>> miner.mine()
-    Correlated patterns were generated successfully using CoMine algorithm
+    Correlated patterns were generated successfully using CoMinePlus algorithm
     >>> for pattern, (support, allConf) in sorted(miner.getPatterns().items()):
     ...     print(pattern, support, round(allConf, 2))
     ('bread',) 5 1
@@ -271,7 +274,7 @@ class CoMinePlus(CandidatePatternsMixin, _ab._correlatedPatterns):
                 value = int(value)
         return value
 
-    @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self) -> None:
         """Mine the complete set of correlated patterns.
 
@@ -376,8 +379,9 @@ class CoMinePlus(CandidatePatternsMixin, _ab._correlatedPatterns):
         self._startTime = _ab._time.time()
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
+        self._finalPatterns = {}
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
+        self._minSup = self._convert(self._minSupInput)
 
         itemCount = Counter()
         for transaction in self._Database:
@@ -404,7 +408,12 @@ class CoMinePlus(CandidatePatternsMixin, _ab._correlatedPatterns):
         for item in itemNode:
             self._finalPatterns[tuple([item])] = [itemNode[item][1],1]
 
-            bound = max(itemNode[item][1]/self._minAllConf, self._minSup)
+            # an item j with sup(j) > sup(item) / minAllConf cannot form a correlated pattern with item, since
+            # allConf({item, j}) <= sup(item) / sup(j) < minAllConf
+            if self._minAllConf > 0:
+                bound = max(itemNode[item][1] / self._minAllConf, self._minSup)
+            else:
+                bound = float("inf")
             nroot = _Node([item], 0, None)
             nitemsCounts = {}
             ntransactions = []
@@ -417,15 +426,17 @@ class CoMinePlus(CandidatePatternsMixin, _ab._correlatedPatterns):
                         nitemsCounts[trans] = 0
                     nitemsCounts[trans] += count
 
-            nitemsCounts = {k:v for k, v in nitemsCounts.items() if bound >= v >= self._minSup}
+            nitemsCounts = {k:v for k, v in nitemsCounts.items() if v >= self._minSup and self._mapSupport[k] <= bound}
             nitemNode = {}
             for transaction, count in ntransactions:
                 temp = []
-                for i in [i for i in transaction if i in nitemsCounts][::-1]:
+                # the path is in descending order of support, so the items read from item upwards exceed the bound
+                # from the first one that does
+                for i in transaction[::-1]:
+                    if self._mapSupport[i] > bound:
+                        break
                     if i in nitemsCounts:
                         temp.append(i)
-                    else:
-                        break
                 transaction = sorted(temp, key=lambda items: (nitemsCounts[items], items), reverse=True)
                 node = nroot
                 for trans in transaction:
@@ -443,7 +454,7 @@ class CoMinePlus(CandidatePatternsMixin, _ab._correlatedPatterns):
                     self.recursive(nitem, nitemNode[nitem][0], nroot)
 
 
-        print("Correlated patterns were generated successfully using CoMine algorithm")
+        print("Correlated patterns were generated successfully using CoMinePlus algorithm")
         self._endTime = _ab._time.time()
         self._memoryUSS = float()
         self._memoryRSS = float()
@@ -490,7 +501,7 @@ class CoMinePlus(CandidatePatternsMixin, _ab._correlatedPatterns):
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern, each preceded and followed by a space) and ``Support``, ``Confidence``:
+            Columns ``Patterns`` (the items of the pattern, separated by a space) and ``Support``, ``Confidence``:
 
             * ``Support`` (int) -- number of transactions that contain the pattern
             * ``Confidence`` (float) -- all-confidence of the pattern
@@ -502,7 +513,7 @@ class CoMinePlus(CandidatePatternsMixin, _ab._correlatedPatterns):
             pat = " "
             for i in a:
                 pat += str(i) + " "
-            data.append([pat, b[0], b[1]])
+            data.append([pat.strip(), b[0], b[1]])
         dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Confidence'])
         return dataframe
 
@@ -520,13 +531,13 @@ class CoMinePlus(CandidatePatternsMixin, _ab._correlatedPatterns):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            pat = ""
-            for i in x:
-                pat += str(i) + "\t"
-            patternsAndSupport = pat.strip() + ":" + str(y[0]) + ":" + str(y[1])
-            writer.write("%s \n" % patternsAndSupport)
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self._finalPatterns.items():
+                pat = ""
+                for i in x:
+                    pat += str(i) + "\t"
+                patternsAndSupport = pat.strip() + ":" + str(y[0]) + ":" + str(y[1])
+                writer.write("%s \n" % patternsAndSupport)
 
     def getPatterns(self) -> Dict[Tuple[int], List[Union[int, float]]]:
         """Return the correlated patterns found by the last call of :meth:`mine`.
@@ -543,7 +554,7 @@ class CoMinePlus(CandidatePatternsMixin, _ab._correlatedPatterns):
         print("Total number of Correlated Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:",  self.getRuntime())
+        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 if __name__ == "__main__":
     _ap = str()
@@ -560,3 +571,5 @@ if __name__ == "__main__":
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.correlatedPattern.basic.CoMinePlus inputFile outputFile minSup minAllConf [sep]")
+        _ab._sys.exit(1)

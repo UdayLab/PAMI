@@ -21,8 +21,12 @@ Representation-specific:
 import math, os, time
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
-from numba import njit, types
-from numba.extending import intrinsic
+try:
+    from numba import njit, types
+    from numba.extending import intrinsic
+except ImportError as _error:
+    raise ImportError("GFPBitDFSPlus, GFPCBitDFSPlus and GFPTidDFSPlus need the package numba, "
+                      "the optional extra 'fast' of PAMI; install it with: pip install pami[fast]") from _error
 
 
 @intrinsic

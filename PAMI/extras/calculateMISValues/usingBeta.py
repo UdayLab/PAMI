@@ -21,6 +21,7 @@ Copyright (C)  2021 Rage Uday Kiran
 """
 
 import sys
+import math
 #import sys as _sys
 from typing import Union
 import pandas as _pd
@@ -40,8 +41,8 @@ class usingBeta:
     ----------
     iFile : str
         Input transactional database: the name or URL of a text file in which every line is a transaction whose items
-        are separated by ``sep``; empty fields are ignored. A data frame is not supported: its check
-        ``if not iFile`` raises ValueError.
+        are separated by ``sep``; empty fields are ignored. A data frame must have a column ``Transactions`` whose cells
+        are lists of items.
     beta : int or float
         Proportionality factor :math:`\beta`, usually in [0, 1].
     LS : int or float
@@ -59,7 +60,7 @@ class usingBeta:
 
     .. math:: MIS(i) = \max(\beta \cdot sup(i), LS).
 
-    The results are stored in a dictionary that is a class attribute, so it is shared by all instances of the class in a process: a second instance starts with, and adds to, the items of the first.
+    Every instance keeps its own results, which :meth:`calculateMIS` recomputes on every call.
 
     References
     ----------
@@ -81,19 +82,23 @@ class usingBeta:
     2  butter  2.0
     3     jam  2.0
     >>> mis.save("MIS.txt")
+    >>> print(open("MIS.txt").read(), end="")
+    bread	3
+    milk	2
+    butter	2
+    jam	2
 
     From a terminal:
 
     .. code-block:: console
 
-       $ python -m PAMI.extras.calculateMISValues.usingBeta inputFile outputFile beta LS sep
+       $ python -m PAMI.extras.calculateMISValues.usingBeta inputFile outputFile beta LS [sep]
     """
 
     _iFile: str = ' '
     _beta: int = int()
     _sep: str = str()
     _LS: int = int()
-    _finalPatterns: dict = {}
 
     def __init__(self, iFile: Union[str, _pd.DataFrame], beta: int, LS: int, sep: str="\t"):
         self._iFile = iFile
@@ -102,6 +107,7 @@ class usingBeta:
         self._sep = sep
         self._lno = 0
         self._oFile = str
+        self._finalPatterns = {}
 
     def _creatingItemSets(self) -> None:
         """
@@ -110,8 +116,6 @@ class usingBeta:
         self._Database = []
         self._mapSupport = {}
         if isinstance(self._iFile, _pd.DataFrame):
-            if not self._iFile:
-                print("its empty..")
             i = self._iFile.columns.tolist()
             if 'Transactions' in i:
                 self._Database = self._iFile['Transactions'].tolist()
@@ -155,20 +159,20 @@ class usingBeta:
         return frequentTidData
 
     def calculateMIS(self) -> None:
-            """Read the database and compute the MIS value of every item.
+        """Read the database and compute the MIS value of every item.
 
-            Returns
-            -------
-            None
-            """
-            self._creatingItemSets()
-            frequentItems = self._creatingFrequentItems()
-            for x, y in frequentItems.items():
-              #self._finalPatterns[x] = min([y, self._LS])
-                if y < self._LS:
-                    self._finalPatterns[x] = self._LS
-                else:
-                    self._finalPatterns[x] = y
+        Returns
+        -------
+        None
+        """
+        self._finalPatterns = {}
+        self._creatingItemSets()
+        frequentItems = self._creatingFrequentItems()
+        for x, y in frequentItems.items():
+            if y < self._LS:
+                self._finalPatterns[x] = self._LS
+            else:
+                self._finalPatterns[x] = y
 
     def getMISDataFrame(self) -> _pd.DataFrame:
         """Return the MIS values as a data frame.
@@ -187,9 +191,12 @@ class usingBeta:
         return dataFrame
 
     def save(self, outFile: str) -> None:
-        """Write the MIS values, one ``item<TAB>MIS`` line per item.
+        r"""Write the MIS values, one ``item<TAB>MIS`` line per item.
 
-        The MIS values are truncated to int and every line ends with a space. The file is not closed explicitly, so it is complete only when the object is deleted or the program ends.
+        The MIS values are rounded up to whole numbers of transactions, since a support (a count) reaches
+        :math:`MIS(i)` exactly when it reaches :math:`\lceil MIS(i) \rceil`, and the miners of
+        ``PAMI.multipleMinimumSupportBasedFrequentPattern`` read a value with a decimal point as a proportion of
+        the database size.
 
         Parameters
         ----------
@@ -201,14 +208,16 @@ class usingBeta:
         None
         """
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            patternsAndSupport = x + "\t" + str(int(y))
-            writer.write("%s \n" % patternsAndSupport)
+        with open(self._oFile, 'w') as writer:
+            for x, y in self._finalPatterns.items():
+                writer.write("%s\t%d\n" % (x, math.ceil(y)))
 
 
 
 if __name__ == '__main__':
-  cd = usingBeta(sys.argv[1], int(sys.argv[3]), int(sys.argv[4]), sys.argv[5])
-  cd.calculateMIS()
-  cd.save(sys.argv[2])
+    if len(sys.argv) not in (5, 6):
+        print("Usage: python -m PAMI.extras.calculateMISValues.usingBeta inputFile outputFile beta LS [sep]")
+        sys.exit(1)
+    cd = usingBeta(sys.argv[1], float(sys.argv[3]), float(sys.argv[4]), sys.argv[5] if len(sys.argv) == 6 else '\t')
+    cd.calculateMIS()
+    cd.save(sys.argv[2])

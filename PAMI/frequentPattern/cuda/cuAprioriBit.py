@@ -110,8 +110,7 @@ class cuAprioriBit(CandidatePatternsMixin, _ab._frequentPatterns):
     rows. The bit vectors of the frequent unions are computed in one vectorised AND. Every frequent pattern of
     length *k* + 1 is the union of two of its frequent subsets of length *k*, so that the result is complete.
 
-    The keys of :meth:`getPatterns` have two types: a single item is stored as a 1-tuple, and a longer pattern
-    as the string of its items in ascending order joined by a tab.
+    The keys of :meth:`getPatterns` are tuples of the items of the pattern in ascending order.
 
     The class requires an NVIDIA GPU with CUDA and the packages ``cupy`` and ``pycuda``: the module
     ``PAMI.frequentPattern.cuda.abstract`` imports both, and the class selects GPU 0 when it is defined, so
@@ -140,9 +139,7 @@ class cuAprioriBit(CandidatePatternsMixin, _ab._frequentPatterns):
     >>> miner = cuAprioriBit(db, minSup=3)  # doctest: +SKIP
     >>> miner.mine()  # doctest: +SKIP
     Frequent patterns were generated successfully using cuAprioriBit algorithm
-    >>> def items(pattern):
-    ...     return tuple(sorted(pattern.split("\t") if isinstance(pattern, str) else pattern))
-    >>> for pattern, support in sorted((items(p), s) for p, s in miner.getPatterns().items()):  # doctest: +SKIP
+    >>> for pattern, support in sorted(miner.getPatterns().items()):  # doctest: +SKIP
     ...     print(pattern, support)
     ('bread',) 5
     ('bread', 'butter') 3
@@ -151,7 +148,7 @@ class cuAprioriBit(CandidatePatternsMixin, _ab._frequentPatterns):
     ('milk',) 4
 
     From a terminal, the program reads ``inputFile``, mines it with ``minSup`` and writes the patterns to ``outputFile``;
-    the optional ``sep`` is the separator of the items. The program calls :meth:`mine` twice.
+    the optional ``sep`` is the separator of the items.
 
     .. code-block:: console
 
@@ -246,7 +243,8 @@ class cuAprioriBit(CandidatePatternsMixin, _ab._frequentPatterns):
         newArraysAndItems = {}
 
         self._recordCandidates(ArraysAndItems)
-        for k, v in ArraysAndItems.items():
+        for k in sorted(ArraysAndItems):
+            v = ArraysAndItems[k]
             ArraysAndItems[k] = _ab._np.array(v, dtype=_ab._np.uint32)
             if len(v) >= self._minSup:
                 self._finalPatterns[k] = len(v)
@@ -270,7 +268,7 @@ class cuAprioriBit(CandidatePatternsMixin, _ab._frequentPatterns):
 
         return bitRep
 
-    @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self):
         """Mine the complete set of frequent patterns.
 
@@ -296,9 +294,10 @@ class cuAprioriBit(CandidatePatternsMixin, _ab._frequentPatterns):
         """
         self._resetCandidatePatterns()
         self._Database = []
+        self._finalPatterns = {}
         self._startTime = _ab._time.time()
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
+        self._minSup = self._convert(self._minSupInput)
 
         ArraysAndItems = self.arraysAndItems()
         ArraysAndItems = self.createBitRepresentation(ArraysAndItems)
@@ -347,7 +346,7 @@ class cuAprioriBit(CandidatePatternsMixin, _ab._frequentPatterns):
                 newArraysAndItems[union] = None               # bit-set filled in below
                 keepLeft.append(i)
                 keepRight.append(j)
-                self._finalPatterns["\t".join(union)] = int(supportsHost[p])
+                self._finalPatterns[union] = int(supportsHost[p])
 
             if keepLeft:
                 # Build every surviving candidate's bit-set in one vectorized GPU AND.
@@ -406,19 +405,16 @@ class cuAprioriBit(CandidatePatternsMixin, _ab._frequentPatterns):
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by ``sep``) and ``Support``:
+            Columns ``Patterns`` (the items of the pattern separated by spaces) and ``Support``:
 
             * ``Support`` (int) -- number of transactions that contain the pattern
 
-        .. warning::
-            The code calls ``str.replace`` on every key, but the keys of single items are tuples, so that the call
-            raises AttributeError after every run that finds a frequent item.
         """
 
         dataFrame = {}
         data = []
         for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' '), b])
+            data.append([' '.join(map(str, a)) if isinstance(a, tuple) else a.replace('\t', ' ').strip(), b])
         dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
         # dataFrame = dataFrame.replace(r'\r+|\n+|\t+',' ', regex=True)
         return dataFrame
@@ -433,19 +429,15 @@ class cuAprioriBit(CandidatePatternsMixin, _ab._frequentPatterns):
         fileFormat : str, default='csv'
             Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
 
-        .. warning::
-            For a text format (csv, tsv, txt) the code calls ``str.strip`` on every key, which raises
-            AttributeError for the tuple keys; the other formats go through :meth:`getPatternsAsDataFrame` and
-            fail in the same way.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = x.strip() + ":" + str(y)
-            writer.write("%s \n" % s1)
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self._finalPatterns.items():
+                s1 = ("\t".join(map(str, x)) if isinstance(x, tuple) else x.strip()) + ":" + str(y)
+                writer.write("%s \n" % s1)
 
     def getPatterns(self):
         """Return the frequent patterns found by the last call of :meth:`mine`.
@@ -453,7 +445,7 @@ class cuAprioriBit(CandidatePatternsMixin, _ab._frequentPatterns):
         Returns
         -------
         dict
-            Maps each pattern (tuple of str or str, a 1-tuple for a single item, and the items in ascending order joined by a tab for a longer pattern) to the support of the pattern (int).
+            Maps each pattern (tuple of str, the items of the pattern in ascending order) to the support of the pattern (int).
         """
         return self._finalPatterns
 
@@ -462,7 +454,7 @@ class cuAprioriBit(CandidatePatternsMixin, _ab._frequentPatterns):
         print("Total number of Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:", self.getRuntime())
+        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 
@@ -474,11 +466,12 @@ if __name__ == "__main__":
         if len(_ab._sys.argv) == 4:
             _ap = cuAprioriBit(_ab._sys.argv[1], _ab._sys.argv[3])
         _ap.mine()
-        _ap.mine()
         print("Total number of Frequent Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.frequentPattern.cuda.cuAprioriBit inputFile outputFile minSup [sep]")
+        _ab._sys.exit(1)

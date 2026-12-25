@@ -26,12 +26,15 @@ from deprecated import deprecated
 from typing import List, Dict, Tuple, Union, Iterable
 from PAMI import _databaseIO as _dbIO
 
-_minWS = str()
-_weights = {}
-_rank = {}
-_neighbourList = {}
-
 _fp._sys.setrecursionlimit(20000)
+
+
+def _number(value: str) -> Union[int, float]:
+    """Read a weight: an int if the text is an integer, and a float otherwise."""
+    try:
+        return int(value)
+    except ValueError:
+        return float(value)
 
 
 class _WeightedItem:
@@ -125,10 +128,15 @@ class _Tree:
             generating the patterns from fp-tree
     """
 
-    def __init__(self) -> None:
+    def __init__(self, minWS: Union[int, float] = 0, rank: Dict[str, int] = None,
+                 neighbourList: Dict[str, set] = None) -> None:
         self.root = _Node(None, {})
         self.summaries = {}
         self.info = {}
+        # the state of one mining run, shared by the conditional trees of the run
+        self.minWS = minWS
+        self.rank = rank if rank is not None else {}
+        self.neighbourList = neighbourList if neighbourList is not None else {}
 
     def addTransaction(self, transaction: List[_WeightedItem], count: int) -> None:
         """
@@ -142,7 +150,7 @@ class _Tree:
         """
 
         # This method takes transaction as input and returns the tree
-        global _neighbourList, _rank
+        _rank = self.rank
         currentNode = self.root
         for i in range(len(transaction)):
             wei = 0
@@ -176,7 +184,7 @@ class _Tree:
             Weight of the branch from which the path was taken; every node of the path receives it.
         """
         # This method takes transaction as input and returns the tree
-        global _neighbourList, _rank
+        _rank = self.rank
         currentNode = self.root
         for i in range(len(transaction)):
             # count is the weight of the branch this pattern was taken from. It is an upper bound on the
@@ -221,7 +229,7 @@ class _Tree:
         """
         finalPatterns = []
         finalFreq = []
-        global _neighbourList
+        _neighbourList = self.neighbourList
         for node in self.summaries[alpha]:
             set1 = node.weight
             set2 = []
@@ -239,8 +247,7 @@ class _Tree:
         finalPatterns, finalFreq, info = self.getConditionalTransactions(finalPatterns, finalFreq)
         return finalPatterns, finalFreq, info
 
-    @staticmethod
-    def getConditionalTransactions(ConditionalPatterns: List[List[_Node]], conditionalFreq: List[float]) -> Tuple[List[List[_Node]], List[float], Dict[int, float]]:
+    def getConditionalTransactions(self, ConditionalPatterns: List[List[_Node]], conditionalFreq: List[float]) -> Tuple[List[List[_Node]], List[float], Dict[int, float]]:
         """
         To calculate the frequency of items in conditional patterns and sorting the patterns
 
@@ -248,7 +255,7 @@ class _Tree:
         :param conditionalFreq: frequency of each item in the path
         :return: conditional patterns and frequency of each item in transactions
         """
-        global _rank
+        _rank, _minWS = self.rank, self.minWS
         pat = []
         freq = []
         data1 = {}
@@ -280,13 +287,12 @@ class _Tree:
         :return: Frequent patterns that are extracted from fp-tree
 
         """
-        global _minWS
         for i in sorted(self.summaries, key=lambda x: (self.info.get(x))):
             pattern = prefix[:]
             pattern.append(i)
             yield pattern, self.info[i]
             patterns, freq, info = self.getFinalConditionalPatterns(i)
-            conditionalTree = _Tree()
+            conditionalTree = _Tree(self.minWS, self.rank, self.neighbourList)
             conditionalTree.info = info.copy()
             for pat in range(len(patterns)):
                 conditionalTree.addConditionalPattern(patterns[pat], freq[pat])
@@ -294,7 +300,6 @@ class _Tree:
                 for q in conditionalTree.generatePatterns(pattern):
                     yield q
 
-global _maxWeight
 from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
@@ -310,13 +315,17 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
 
     Parameters
     ----------
-    iFile : str or os.PathLike
+    iFile : str, os.PathLike or pandas.DataFrame
         Input weighted transactional database: the name or URL of a file in which every line holds the items of a
-        transaction separated by ``sep``, a colon, and the integer weights of the items, in the same order and
-        separated by ``sep``, e.g. ``Point(0 0)\tPoint(0 1):3\t2``.
-    nFile : str or os.PathLike
+        transaction separated by ``sep``, a colon, and the weights of the items, in the same order and separated by
+        ``sep``, e.g. ``Point(0 0)\tPoint(0 1):3\t2.5``; a weight is an int or, if it has a fractional part, a
+        float. A data frame has a column ``Transactions`` and a column ``Weights`` whose rows are the lists of the
+        items and of their weights; without ``Weights``, every row of ``Transactions`` is a line in the format of the
+        file.
+    nFile : str, os.PathLike or pandas.DataFrame
         Neighbourhood file: the name or URL of a file in which every line holds an item followed by its neighbours,
-        separated by ``sep``.
+        separated by ``sep``, or a data frame with the columns ``items`` and ``Neighbours`` (a list of the
+        neighbours of the item in every row).
     minWS : int, float or str
         Minimum weighted sum (minWS). An int is a weighted sum, and a float is multiplied by the number of
         transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
@@ -349,12 +358,9 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
     The items with :math:`nws(i) \geq minWS` are kept in descending order of :math:`nws` and inserted into an FP-tree,
     in which every node accumulates the weights of the items on its path. The conditional pattern base of a node
     keeps only the ancestors that are neighbours of the item of the node, so that every candidate is pairwise
-    neighbouring (the item that comes later in the order must list the earlier ones). The weighted sum of every
-    candidate is finally counted over the transactions that contain all its items, and the candidates that reach
-    minWS are the patterns.
-
-    The command-line entry of the module passes more arguments than the constructor accepts and fails with
-    TypeError; the class is therefore documented for use from Python.
+    neighbouring; two items are neighbours only if each lists the other (mutual rule), as the definition requires.
+    The weighted sum of every candidate is finally counted over the transactions that contain all its items, and the
+    candidates that reach minWS are the patterns.
 
     The complete program was written by P.Likhitha under the supervision of Professor Rage Uday Kiran.
 
@@ -397,11 +403,18 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
 
     ``Point(0 1)`` alone weighs 7 and is not a pattern, whereas ``{Point(0 0), Point(0 1)}`` weighs 15; and
     ``{Point(0 0), Point(2 0)}``, which weighs 15, is not a pattern, since its items are not neighbours. The patterns
-    can also be written to a file, or returned as a data frame with the columns ``Patterns`` and ``Support``:
+    can also be written to a file, or returned as a data frame with the columns ``Patterns`` and ``WeightedSum``:
 
     >>> miner.save("geoWeightedPatterns.csv")  # doctest: +SKIP
     >>> miner.getPatternsAsDataFrame().shape
     (6, 2)
+
+    From a terminal, the program reads ``inputFile`` and ``neighbourFile``, mines them with ``minWS`` and writes the
+    patterns to ``outputFile``; the optional ``sep`` is the separator of the items:
+
+    .. code-block:: console
+
+       $ python -m PAMI.weightedFrequentNeighbourhoodPattern.basic.SWFPGrowth inputFile outputFile neighbourFile minWS [sep]
     """
 
     __startTime = float()
@@ -424,6 +437,33 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
 
     def __init__(self, iFile: Union[str, _fp._pd.DataFrame], nFile: Union[str, _fp._pd.DataFrame], minWS: Union[int, float, str], sep='\t') -> None:
         super().__init__(iFile, nFile, minWS, sep)
+        self._minWSInput = minWS  # the user's value, converted again at every call of mine()
+        self.__finalPatterns = {}
+        self.__rank = {}
+        self.__rankDup = {}
+
+    def __weightedTransaction(self, items: List[str], weights: List[str]) -> List[_WeightedItem]:
+        """
+        Pair the items of a transaction with their weights (an int or, for a fractional weight, a float)
+
+        :param items: the items of the transaction
+        :param weights: the weights of the items, in the same order
+        :return: the weighted items of the transaction
+        """
+        items = [str(i).strip() for i in items]
+        weights = [w if isinstance(w, (int, float)) else _number(str(w).strip()) for w in weights]
+        if len(items) != len(weights):
+            raise ValueError("A transaction has %d items but %d weights: %s" % (len(items), len(weights), items))
+        return [_WeightedItem(items[i], weights[i]) for i in range(len(items)) if items[i]]
+
+    def __parseLine(self, line: str) -> List[_WeightedItem]:
+        """
+        Parse a line ``items:weights``, in which the items and the weights are separated by the separator
+        """
+        line = line.strip().split(':')
+        temp1 = [i.rstrip() for i in line[0].split(self._sep)]
+        temp2 = [i.strip() for i in line[1].split(self._sep)]
+        return self.__weightedTransaction(temp1, [w for w in temp2 if w])
 
     def __creatingItemSets(self) -> None:
         """
@@ -437,37 +477,54 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
                 print("its empty..")
             i = self._iFile.columns.values.tolist()
             if 'Transactions' in i:
-                self._Database = self._iFile['Transactions'].tolist()
-            # print(self.Database)
+                transactions = self._iFile['Transactions'].tolist()
+                if 'Weights' in i:
+                    # one transaction per row: a list of items (or a str joined by the separator) and its weights
+                    for items, weights in zip(transactions, self._iFile['Weights'].tolist()):
+                        if isinstance(items, str):
+                            items = [x for x in items.split(self._sep) if x.strip()]
+                        if isinstance(weights, str):
+                            weights = [x for x in weights.split(self._sep) if x.strip()]
+                        tr = self.__weightedTransaction(list(items), list(weights))
+                        if tr:
+                            self._Database.append(tr)
+                else:
+                    # one transaction per row, written as a line of the file: items:weights
+                    for line in transactions:
+                        if isinstance(line, str) and line.strip():
+                            self._Database.append(self.__parseLine(line))
         if isinstance(self._iFile, str):
             if _fp._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
                     line = line.decode("utf-8").strip()
-                    line = line.split(':')
-                    temp1 = [i.rstrip() for i in line[0].split(self._sep)]
-                    temp2 = [int(i.strip()) for i in line[1].split(self._sep)]
-                    self._Database.append([_WeightedItem(temp1[i], temp2[i]) for i in range(len(temp1))])
+                    if line:
+                        self._Database.append(self.__parseLine(line))
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
-                            line = line.strip()
-                            line = line.split(':')
-                            temp1 = [i.rstrip() for i in line[0].split(self._sep)]
-                            temp2 = [int(i.strip()) for i in line[1].split(self._sep)]
-                            tr = []
-                            for i in range(len(temp1)):
-                                we = _WeightedItem(temp1[i], temp2[i])
-                                tr.append(we)
-                            self._Database.append(tr)
+                            if line.strip():
+                                self._Database.append(self.__parseLine(line))
                 except IOError:
-                    print("File Not Found")
-                    quit()
+                    raise
 
     def _scanNeighbours(self) -> None:
         """
-        Scans the neighbors file and creates a dictionary of items and their corresponding neighbor lists.
+        Scans the neighbors file and creates a dictionary of items and their corresponding neighbor lists. Two items
+        are neighbours only if each lists the other, as the model requires that the items of a pattern are
+        neighbours of each other.
+
+        :return: None
+        """
+        self._readNeighbours()
+        listed = {item: set(neighbours) for item, neighbours in self._neighbourList.items()}
+        self._neighbourList = {item: [y for y in neighbours if item in listed.get(y, ())]
+                               for item, neighbours in self._neighbourList.items()}
+
+    def _readNeighbours(self) -> None:
+        """
+        Read the neighbourhood file into self._neighbourList (item -> list of the neighbours that it lists).
 
         :return: None
         """
@@ -477,33 +534,34 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
             if self._nFile.empty:
                 print("its empty..")
             i = self._nFile.columns.values.tolist()
-            if 'item' in i:
-                items = self._nFile['items'].tolist()
+            itemColumn = next((c for c in ('items', 'item', 'Items', 'Item') if c in i), None)
+            if itemColumn is not None:
+                items = self._nFile[itemColumn].tolist()
             if 'Neighbours' in i:
                 data = self._nFile['Neighbours'].tolist()
-            for k in range(len(items)):
-                self._neighbourList[items[k][0]] = data[k]
+            for k in range(min(len(items), len(data))):
+                near = data[k].split(self._sep) if isinstance(data[k], str) else data[k]
+                self._neighbourList[str(items[k]).strip()] = [str(x).strip() for x in near if str(x).strip()]
             # print(self.Database)
         if isinstance(self._nFile, str):
             if _fp._validators.url(self._nFile):
                 data = _dbIO.openUrl(self._nFile, self._sep)
                 for line in data:
-                    line.strip()
                     line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self._sep)]
+                    temp = [i.strip() for i in line.split(self._sep)]
                     temp = [x for x in temp if x]
-                    self._neighbourList[temp[0]] = temp[1:]
+                    if temp:
+                        self._neighbourList[temp[0]] = temp[1:]
             else:
                 try:
                     with _dbIO.openDatabase(self._nFile, self._sep) as f:
                         for line in f:
-                            line.strip()
-                            temp = [i.rstrip() for i in line.split(self._sep)]
+                            temp = [i.strip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
-                            self._neighbourList[temp[0]] = temp[1:]
+                            if temp:
+                                self._neighbourList[temp[0]] = temp[1:]
                 except IOError:
-                    print("File Not Found2")
-                    quit()
+                    raise
 
     def __convert(self, value: Union[int, float, str]) -> Union[int, float]:
         """
@@ -568,8 +626,7 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
                 list1.append(basket)
         return list1
 
-    @staticmethod
-    def __buildTree(transactions: List[List[_WeightedItem]], info: Dict[int, float]) -> _Tree:
+    def __buildTree(self, transactions: List[List[_WeightedItem]], info: Dict[int, float]) -> _Tree:
         """
         Builds the tree with updated transactions
 
@@ -577,7 +634,7 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
         :param info: support details of each item in transactions.
         :return: transactions compressed in fp-tree.
         """
-        rootNode = _Tree()
+        rootNode = _Tree(self._minWS, self.__rank, self._neighbourList)
         rootNode.info = info.copy()
         for i in range(len(transactions)):
             rootNode.addTransaction(transactions[i], 1)
@@ -597,7 +654,7 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
         return temp
 
     @deprecated(
-         "It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
+         "It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self) -> None:
         """Mine the complete set of spatial weighted frequent patterns.
 
@@ -622,29 +679,22 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
-        global _minWS, _neighbourList, _rank
         self.__startTime = _fp._time.time()
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
-        if self._minWS is None:
+        if self._minWSInput is None:
             raise Exception("Please enter the Minimum Support")
+        self.__finalPatterns = {}
         self.__creatingItemSets()
         self._scanNeighbours()
-        self._minWS = self.__convert(self._minWS)
-        _minWS = self._minWS
+        self._minWS = self.__convert(self._minWSInput)
         itemSet = self.__frequentOneItem()
         updatedTransactions = self.__updateTransactions(itemSet)
         info = {self.__rank[k]: v for k, v in self._mapSupport.items()}
-        _rank = self.__rank
+        self.__rankDup = {}
         for x, y in self.__rank.items():
             self.__rankDup[y] = x
         self._neighbourList = {item: set(neighbours) for item, neighbours in self._neighbourList.items()}
-        _neighbourList = self._neighbourList
-        #self._neighbourList = {k:v for k, v in self._neighbourList.items() if k in self._mapSupport.keys()}
-        # for x, y in self._neighbourList.items():
-        #     xx = [self.__rank[i] for i in y if i in self._mapSupport.keys()]
-        #     _neighbourList[self.__rank[x]] = xx
-        # print(_neighbourList)
         __Tree = self.__buildTree(updatedTransactions, info)
         patterns = __Tree.generatePatterns([])
         self.__finalPatterns = {}
@@ -717,16 +767,16 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern, each followed by a space) and ``Support``:
+            Columns ``Patterns`` (the items of the pattern joined by a space) and ``WeightedSum``:
 
-            * ``Support`` (int) -- weighted sum of the pattern
+            * ``WeightedSum`` (int or float) -- weighted sum of the pattern
         """
 
         dataframe = {}
         data = []
         for a, b in self.__finalPatterns.items():
-            data.append([a.replace('\t', ' '), b])
-        dataframe = _fp._pd.DataFrame(data, columns=['Patterns', 'Support'])
+            data.append([a.strip().replace('\t', ' '), b])
+        dataframe = _fp._pd.DataFrame(data, columns=['Patterns', 'WeightedSum'])
         return dataframe
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:
@@ -743,10 +793,10 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self.__finalPatterns.items():
-            s1 = x.strip() + ":" + str(y)
-            writer.write("%s \n" % s1)
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self.__finalPatterns.items():
+                s1 = x.strip() + ":" + str(y)
+                writer.write("%s \n" % s1)
 
     def getPatterns(self) -> Dict[str, float]:
         """Return the spatial weighted frequent patterns found by the last call of :meth:`mine`.
@@ -754,7 +804,7 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
         Returns
         -------
         dict
-            Maps each pattern (str, the items of the pattern, each followed by a tab) to the support of the pattern (int).
+            Maps each pattern (str, the items of the pattern, each followed by a tab) to the weighted sum of the pattern (int, or float for fractional weights).
         """
         return self.__finalPatterns
 
@@ -763,30 +813,22 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
         print("Total number of  Weighted Spatial Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:",  self.getRuntime())
+        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 if __name__ == "__main__":
     _ap = str()
-    if len(_fp._sys.argv) == 7 or len(_fp._sys.argv) == 8:
-        if len(_fp._sys.argv) == 8:
-            _ap = SWFPGrowth(_fp._sys.argv[1], _fp._sys.argv[3], _fp._sys.argv[4], _fp._sys.argv[5], _fp._sys.argv[6],
-                             _fp._sys.argv[7])
-        if len(_fp._sys.argv) == 7:
-            _ap = SWFPGrowth(_fp._sys.argv[1], _fp._sys.argv[3], _fp._sys.argv[4], _fp._sys.argv[5], _fp._sys.argv[6])
-        _ap.mine()
+    if len(_fp._sys.argv) == 5 or len(_fp._sys.argv) == 6:
+        if len(_fp._sys.argv) == 6:
+            _ap = SWFPGrowth(_fp._sys.argv[1], _fp._sys.argv[3], _fp._sys.argv[4], _fp._sys.argv[5])
+        if len(_fp._sys.argv) == 5:
+            _ap = SWFPGrowth(_fp._sys.argv[1], _fp._sys.argv[3], _fp._sys.argv[4])
         _ap.mine()
         print("Total number of Weighted Spatial Frequent Patterns:", len(_ap.getPatterns()))
         _ap.save(_fp._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS",  _ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        _ap = SWFPGrowth('sample.txt', 'neighbourSample.txt', 150, ' ')
-        _ap.mine()
-        print("Total number of Weighted Spatial Frequent Patterns:", len(_ap.getPatterns()))
-        _ap.save('output.txt')
-        print("Total Memory in USS:", _ap.getMemoryUSS())
-        print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: SWFPGrowth.py <inputFile> <outputFile> <neighbourFile> <minWS> [<separator>]")
+        _fp._sys.exit(1)

@@ -42,7 +42,8 @@ class UncertainTransactionalDatabase:
     ``avgItemsPerTransaction``; otherwise it is drawn uniformly from the integers
     :math:`1, \ldots, \max(2, \lfloor 2 \cdot avg \rfloor) - 1`. The length is then clipped to [1, ``numItems``], so
     that the realised mean differs slightly from ``avgItemsPerTransaction``. The items are chosen uniformly without
-    replacement, and each probability is drawn uniformly from [0, 1) and written with three decimals. A line has the
+    replacement, and each probability is drawn uniformly from {0.001, 0.002, ..., 1.000} and written with three decimals,
+    so that no item has probability 0. A line has the
     form
 
     .. code-block:: text
@@ -60,9 +61,9 @@ class UncertainTransactionalDatabase:
     >>> generator.create()
     >>> generator.save("uncertainDatabase.txt")
     >>> print(open("uncertainDatabase.txt").read())
-    3	1	5:0.438	0.892	0.964
-    3	4	1:0.648	0.368	0.957
-    5:0.520
+    3	1	5:0.805	0.600	0.071
+    4:0.552
+    3	5	4:0.710	0.848	0.432
     <BLANKLINE>
     >>> generator.getTransactions().columns.tolist()
     ['transaction']
@@ -108,7 +109,8 @@ class UncertainTransactionalDatabase:
             items = list(map(str, items))
 
             # generate a random probability for each item
-            probs = np.random.random(size=k)
+            # probabilities in {0.001, ..., 1.000}, so that no item has probability 0
+            probs = np.random.randint(1, 1001, size=k) / 1000
             probs = [f"{p:.3f}" for p in probs]
 
             # format: "item1 item2 ... itemk:prob1 prob2 ... probk"

@@ -65,6 +65,14 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
 
+def _itemOrder(item):
+    """Sort key of an item: integer items in numeric order, followed by the other items in string order."""
+    try:
+        return (0, int(item), str(item))
+    except ValueError:
+        return (1, 0, str(item))
+
+
 class cudaAprioriTID(CandidatePatternsMixin):
     r"""Frequent pattern mining with Apriori over tid-lists on a CUDA GPU (cudaAprioriTID).
 
@@ -78,8 +86,7 @@ class cudaAprioriTID(CandidatePatternsMixin):
     ----------
     iFile : str or pandas.DataFrame
         Input transactional database: the name or URL of a text file with one transaction per line and the items
-        separated by ``sep``, or a data frame with a column ``Transactions`` whose rows are lists of items. The
-        items must be integers.
+        separated by ``sep``, or a data frame with a column ``Transactions`` whose rows are lists of items.
     minSup : int, float or str
         Minimum support (minSup). An int is a number of transactions, and a float is a proportion of the number of
         transactions (multiplied by the number of transactions and not rounded). A str is read as a float if it
@@ -108,12 +115,10 @@ class cudaAprioriTID(CandidatePatternsMixin):
     At every level the patterns are sorted by decreasing support, every pair of patterns is a candidate, and
     the kernel writes the common transaction numbers of each pair. A frequent union is kept only if it was not
     found before. Every frequent pattern of length *k* + 1 is the union of two of its frequent subsets of length
-    *k*, so that the result is complete. Patterns of two or more items are formed with ``int()`` of the items,
-    so that the items must be integers.
+    *k*, so that the result is complete.
 
-    The key of a single item in :meth:`getPatterns` is the item as it was read (a str from a file); the key of a
-    longer pattern is the string of its integer items in ascending numeric order separated by a space.
-    :meth:`mine` prints no message. The class requires an NVIDIA GPU with CUDA and the package ``pycuda`` (``pycuda.autoinit`` is imported
+    The keys of :meth:`getPatterns` are strings of the items separated by a space, the integer items first in
+    ascending numeric order and then the other items in ascending string order. The class requires an NVIDIA GPU with CUDA and the package ``pycuda`` (``pycuda.autoinit`` is imported
     with the module, so that the module cannot be imported without a GPU).
 
     The program was written by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
@@ -138,8 +143,9 @@ class cudaAprioriTID(CandidatePatternsMixin):
     >>> from PAMI.frequentPattern.cuda.cudaAprioriTID import cudaAprioriTID  # doctest: +SKIP
     >>> miner = cudaAprioriTID("frequentIntegerExample.txt", 3)  # doctest: +SKIP
     >>> miner.mine()  # doctest: +SKIP
+    Frequent patterns were generated successfully using cudaAprioriTID algorithm
     >>> for pattern, support in sorted(miner.getPatterns().items()):  # doctest: +SKIP
-    ...     print(pattern, int(support))
+    ...     print(pattern, support)
     1 5
     1 2 4
     1 3 3
@@ -167,6 +173,7 @@ class cudaAprioriTID(CandidatePatternsMixin):
         self._iFile = iFile
         self._sep = sep
         self._minSup = minSup
+        self._minSupInput = minSup
         self.__time = 0
         self.__memRSS = 0
         self.__memUSS = 0
@@ -305,7 +312,7 @@ class cudaAprioriTID(CandidatePatternsMixin):
         Returns
         -------
         dict
-            Maps each pattern (str, the item for a single item, and the integer items in ascending order separated by a space for a longer pattern) to the support of the pattern (int).
+            Maps each pattern (str, the items separated by a space, integer items first in ascending numeric order) to the support of the pattern (int).
         """
         return self.Patterns
 
@@ -319,7 +326,7 @@ class cudaAprioriTID(CandidatePatternsMixin):
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by ``sep``) and ``Support``:
+            Columns ``Patterns`` (the items of the pattern separated by spaces) and ``Support``:
 
             * ``Support`` (int) -- number of transactions that contain the pattern
         """
@@ -343,7 +350,7 @@ class cudaAprioriTID(CandidatePatternsMixin):
             for pattern, support in self.Patterns.items():
                 writer.write("%s:%s\n" % ("\t".join(pattern.split()), int(support)))
 
-    @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self):
         """Mine the complete set of frequent patterns.
 
@@ -373,14 +380,13 @@ class cudaAprioriTID(CandidatePatternsMixin):
         final = {}
 
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
-       # minSup = self._minSup
+        self._minSup = self._convert(self._minSupInput)
 
 
         self._recordCandidates((key,) for key in self._Database)
         data = dict(filter(lambda x: len(x[1]) >= self._minSup, self._Database.items()))
         for key, value in data.items():
-            final[key] = len(value)
+            final[str(key)] = len(value)
 
         while len(data) > 1:
             # sort data by size of values
@@ -469,8 +475,7 @@ class cudaAprioriTID(CandidatePatternsMixin):
                     if len(newResult) >= self._minSup:
                         keyI = keys[i].split()
                         keyJ = keys[j].split()
-                        combinedKey = " ".join(list(str(x) for x in (
-                            sorted(int(x) for x in (set(keyI) | set(keyJ))))))
+                        combinedKey = " ".join(sorted(set(keyI) | set(keyJ), key=_itemOrder))
                         if combinedKey not in final:
                             data[combinedKey] = newResult
                             final[combinedKey] = len(newResult)
@@ -481,6 +486,7 @@ class cudaAprioriTID(CandidatePatternsMixin):
         self.__memRSS = psutil.Process(os.getpid()).memory_info().rss
         self.__memUSS = psutil.Process(os.getpid()).memory_full_info().uss
         self.Patterns = final
+        print("Frequent patterns were generated successfully using cudaAprioriTID algorithm ")
 
 
 if __name__ == "__main__":
@@ -496,8 +502,10 @@ if __name__ == "__main__":
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("GPU MEM: ", _ap.getGPUMemory())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.frequentPattern.cuda.cudaAprioriTID inputFile outputFile minSup [sep]")
+        _ab._sys.exit(1)
 
 

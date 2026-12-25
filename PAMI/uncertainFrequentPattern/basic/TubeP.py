@@ -27,9 +27,8 @@ from typing import List, Dict, Tuple, Set, Union, Any, Generator
 import pandas as pd
 from PAMI import _databaseIO as _dbIO
 
-_minSup = float()
+
 _fp._sys.setrecursionlimit(20000)
-_finalPatterns = {}
 
 
 class _Item:
@@ -128,10 +127,13 @@ class _Tree(object):
             starts from the root node of the tree and mines the frequent patterns
     """
 
-    def __init__(self) -> None:
+    def __init__(self, minSup=0, patterns=None) -> None:
         self.root = _Node(None, {})
         self.summaries = {}
         self.info = {}
+        # the threshold and the store of candidates of the miner that builds the tree
+        self.minSup = minSup
+        self.patterns = {} if patterns is None else patterns
 
     def addTransaction(self, transaction: list) -> None:
         """
@@ -154,9 +156,9 @@ class _Tree(object):
                     temp.append(transaction[l1].probability)
                     l1 -= 1
                 if len(temp) == 0:
-                    newNode.probability = round(transaction[i].probability, 2)
+                    newNode.probability = transaction[i].probability
                 else:
-                    newNode.probability = round(max(temp) * transaction[i].probability, 2)
+                    newNode.probability = max(temp) * transaction[i].probability
                 currentNode.addChild(newNode)
                 if transaction[i].item in self.summaries:
                     self.summaries[transaction[i].item].append(newNode)
@@ -173,10 +175,10 @@ class _Tree(object):
                     temp.append(transaction[l1].probability)
                     l1 -= 1
                 if len(temp) == 0:
-                    currentNode.probability += round(transaction[i].probability, 2)
+                    currentNode.probability += transaction[i].probability
                 else:
                     nn = max(temp) * transaction[i].probability
-                    currentNode.probability += round(nn, 2)
+                    currentNode.probability += nn
 
     def addConditionalTransaction(self, transaction: list, sup: int, second: float) -> None:
         """
@@ -244,7 +246,7 @@ class _Tree(object):
         :param support: the support of conditional pattern in tree
         :type support: list
         """
-        global _minSup
+        minSup = self.minSup
         pat = []
         sup = []
         data1 = {}
@@ -255,7 +257,7 @@ class _Tree(object):
                 else:
                     data1[j] = support[i]
         updatedDict = {}
-        updatedDict = {k: v for k, v in data1.items() if v >= _minSup}
+        updatedDict = {k: v for k, v in data1.items() if v >= minSup}
         count = 0
         for p in condPatterns:
             p1 = [v for v in p if v in updatedDict]
@@ -283,7 +285,7 @@ class _Tree(object):
         :param prefix : forms the combination of items
         :type prefix : list
         """
-        global _finalPatterns, _minSup
+        minSup = self.minSup
         for i in sorted(self.summaries, key=lambda x: (self.info.get(x))):
             pattern = prefix[:]
             pattern.append(i)
@@ -299,10 +301,10 @@ class _Tree(object):
                 elif len(pattern) >= 3:
                     n = x.probability * pow(x.prefixProbability, (x.k - 2))
                     s += n
-            _finalPatterns[tuple(pattern)] = self.info[i]
-            if s >= _minSup:
+            self.patterns[tuple(pattern)] = self.info[i]
+            if s >= minSup:
                 patterns, support, info, second = self.conditionalPatterns(i)
-                conditionalTree = _Tree()
+                conditionalTree = _Tree(self.minSup, self.patterns)
                 conditionalTree.info = info.copy()
                 for pat in range(len(patterns)):
                     conditionalTree.addConditionalTransaction(patterns[pat], support[pat], second[pat])
@@ -325,16 +327,15 @@ class TubeP(CandidatePatternsMixin, _fp._frequentPatterns):
     Parameters
     ----------
     iFile : str or os.PathLike
-        Input uncertain transactional database: the name or URL of a file. In a text file every line is one
+        Input uncertain transactional database: the name or URL of a file, or a data frame. In a text file every line is one
         transaction, ``item<sep>item...:probability<sep>probability...``: the items, a colon, and the existential
         probabilities of the items in the same order, e.g. ``a\tb:0.9\t0.8``. The format of a file (csv, tsv, txt,
         parquet, feather, json, jsonl or xlsx) is detected from its extension; any other extension is read as text.
-        A data frame is accepted by the signature but not read correctly by the current code (see Notes), so use a
-        file.
-    minSup : int or float
-        Minimum expected support (minSup). An int is an expected support, and a float is multiplied by the number of
-        transactions, so that a float in (0, 1) is a proportion of the database. A str with a decimal point is not
-        converted correctly by the current code.
+        A data frame needs a column ``Transactions`` with the items of each transaction and a column
+        ``uncertain`` with their probabilities (a list per row, or a str of values separated by ``sep``).
+    minSup : int, float or str
+        Minimum expected support (minSup). An int is an expected support, and a float is a proportion of the number
+        of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
     sep : str, default='\t'
         Separator of the items, and of the probabilities, in a line of a text file.
     timeout : float or None, default=2700
@@ -391,11 +392,10 @@ class TubeP(CandidatePatternsMixin, _fp._frequentPatterns):
 
     For a pattern of length 1 or 2 the bound is the cap. For a pattern of length three or more, TubeP multiplies
     :math:`k - 2` times the cap of a node at depth :math:`k` by the largest existential probability of the item
-    of the node, and extends the pattern only if the sum of these products reaches minSup. Node values are
-    rounded to two decimals. The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
+    of the node, and extends the pattern only if the sum of these products reaches minSup. The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
 
     The keys of :meth:`getPatterns` are the items of a pattern, each followed by a tab, in the order of the
-    conditional trees (suffix first). The data-frame and URL branches of the reader do not build the transactions, and a module-level store of candidates is not cleared between two calls of :meth:`mine` (patterns of an earlier database can reappear); these are recorded as known defects.
+    conditional trees (suffix first).
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
@@ -452,71 +452,21 @@ class TubeP(CandidatePatternsMixin, _fp._frequentPatterns):
         """
         Scans the dataset and stores the transactions into Database variable
         """
-        self._Database = []
-        if isinstance(self._iFile, _fp._pd.DataFrame):
-            uncertain, data = [], []
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                self._Database = self._iFile['Transactions'].tolist()
-            if 'uncertain' in i:
-                uncertain = self._iFile['uncertain'].tolist()
-            for k in range(len(data)):
-                tr = []
-                for j in range(len(data[k])):
-                    product = _Item(data[k][j], uncertain[k][j])
-                    tr.append(product)
-                self._Database.append(tr)
-
-            # print(self.Database)
-        if isinstance(self._iFile, str):
-            if _fp._validators.url(self._iFile):
-                data = _dbIO.openUrl(self._iFile, self._sep)
-                for line in data:
-                    line = line.strip()
-                    line = line.decode("utf-8")
-                    temp1 = line.split(':')
-                    temp = [i.rstrip() for i in temp[0].split(self._sep)]
-                    uncertain = [float(i.rstrip()) for i in temp[1].split(self._sep)]
-                    tr = []
-                    for i in range(len(temp)):
-                        item = temp[i]
-                        probability = uncertain[i]
-                        product = _Item(item, probability)
-                        tr.append(product)
-                    self._Database.append(temp)
-            else:
-                try:
-                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
-                        for line in f:
-                            temp1 = line.strip()
-                            temp1 = temp1.split(':')
-                            temp = [i.rstrip() for i in temp1[0].split(self._sep)]
-                            uncertain = [float(i.rstrip()) for i in temp1[1].split(self._sep)]
-                            tr = []
-                            for i in range(len(temp)):
-                                item = temp[i]
-                                probability = uncertain[i]
-                                product = _Item(item, probability)
-                                tr.append(product)
-                            self._Database.append(tr)
-                except IOError:
-                    print("File Not Found")
+        self._Database = [[_Item(item, probability) for item, probability in transaction]
+                          for transaction in _fp._readUncertainDatabase(self._iFile, self._sep)]
 
     def _frequentOneItem(self) -> Tuple:
         """
         Takes the transactions and calculates the support of each item in the dataset and assign the ranks to the items by decreasing support and returns the frequent items list
         """
-        global _minSup
         mapSupport = {}
         for i in self._Database:
             for j in i:
                 if j.item not in mapSupport:
-                    mapSupport[j.item] = round(j.probability, 2)
+                    mapSupport[j.item] = j.probability
                 else:
-                    mapSupport[j.item] += round(j.probability, 2)
-        mapSupport = {k: round(v, 2) for k, v in mapSupport.items() if v >= self._minSup}
+                    mapSupport[j.item] += j.probability
+        mapSupport = {k: v for k, v in mapSupport.items() if v >= self._minSup}
         plist = [k for k, v in sorted(mapSupport.items(), key=lambda x: x[1], reverse=True)]
         self._rank = dict([(index, item) for (item, index) in enumerate(plist)])
         return mapSupport, plist
@@ -530,7 +480,7 @@ class TubeP(CandidatePatternsMixin, _fp._frequentPatterns):
         :param info : it represents the support of each item
         :type info : dictionary
         """
-        rootNode = _Tree()
+        rootNode = _Tree(self._minSup, self._candidates)
         rootNode.info = info.copy()
         for i in range(len(data)):
             rootNode.addTransaction(data[i])
@@ -574,16 +524,7 @@ class TubeP(CandidatePatternsMixin, _fp._frequentPatterns):
         :param value: user specified minSup value
         :return: converted type minSup value
         """
-        if type(value) is int:
-            value = int(value)
-        if type(value) is float:
-            value = (len(self._Database) * value)
-        if type(value) is str:
-            if '.' in value:
-                value = (len(self._Database) * value)
-            else:
-                value = int(value)
-        return value
+        return _fp._convertMinSup(value, len(self._Database))
 
     def _removeFalsePositives(self) -> None:
         """
@@ -591,11 +532,10 @@ class TubeP(CandidatePatternsMixin, _fp._frequentPatterns):
 
         :return: patterns with accurate probability
         """
-        global _finalPatterns
-        self._recordCandidates(_finalPatterns)
+        self._recordCandidates(self._candidates)
         periods = {}
         for i in self._Database:
-            for x, y in _finalPatterns.items():
+            for x, y in self._candidates.items():
                 if len(x) == 1:
                     periods[x] = y
                 else:
@@ -640,13 +580,13 @@ class TubeP(CandidatePatternsMixin, _fp._frequentPatterns):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
-        global _minSup
         self._startTime = _fp._time.time()
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
-        _minSup = self._minSup
+        self._minSup = self._convert(self._userMinSup)
         self._finalPatterns = {}
         mapSupport, plist = self._frequentOneItem()
+        # the frequent items are patterns even if no transaction holds two of them, so that the tree omits them
+        self._candidates = {(item,): support for item, support in mapSupport.items()}
         transactions1 = self._updateTransactions(mapSupport)
         info = {k: v for k, v in mapSupport.items()}
         Tree1 = self._buildTree(transactions1, info)
@@ -699,7 +639,7 @@ class TubeP(CandidatePatternsMixin, _fp._frequentPatterns):
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern, each followed by a space) and ``Support``:
+            Columns ``Patterns`` (the items of the pattern separated by a space) and ``Support``:
 
             * ``Support`` (float) -- expected support of the pattern
         """
@@ -707,7 +647,7 @@ class TubeP(CandidatePatternsMixin, _fp._frequentPatterns):
         dataframe = {}
         data = []
         for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' '), b])
+            data.append([a.replace('\t', ' ').strip(), b])
         dataframe = _fp._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataframe
 
@@ -745,7 +685,7 @@ class TubeP(CandidatePatternsMixin, _fp._frequentPatterns):
         print("Total number of  Uncertain Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:",  self.getRuntime())
+        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 if __name__ == "__main__":
@@ -760,6 +700,7 @@ if __name__ == "__main__":
         _ap.save(_fp._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python TubeP.py inputFile outputFile minSup [sep]")
+        _fp._sys.exit(1)

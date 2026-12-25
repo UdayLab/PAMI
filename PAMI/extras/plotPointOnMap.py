@@ -23,7 +23,9 @@ Copyright (C)  2021 Rage Uday Kiran
 import folium
 import pandas as pd
 import re
+import sys
 from typing import List, Tuple
+from PAMI.extras.neighbours._points import parsePoint as _parsePoint
 
 class plotPointOnMap:
     r"""Map of the spatial points of the longest patterns, drawn with folium.
@@ -39,7 +41,7 @@ class plotPointOnMap:
         ``sep``; a dictionary whose keys are the patterns (strings of items separated by ``sep``, or lists of items);
         or a data frame with a ``Patterns`` column (see Notes). Every item is a point ``Point(<latitude> <longitude>)``.
     k : int, default=10
-        Number of patterns shown; at most 15, the number of colours.
+        Number of patterns shown; the 15 colours are reused from the sixteenth pattern on.
     sep : str, default='\t'
         Separator of the items of a pattern.
 
@@ -50,14 +52,27 @@ class plotPointOnMap:
 
     Notes
     -----
-    The program requires the package folium. The coordinates are read by removing every character other than digits,
-    dots and spaces, so negative coordinates lose their sign. A data frame is read only if it also has a
-    ``Transactions`` column, and :meth:`convertPOINT` uses ``pandas.DataFrame.append``, which pandas 2 no longer has.
+    The program requires the package folium. The coordinates of a point are its first two numbers, signs included.
 
     Examples
     --------
-    >>> from PAMI.extras.plotPointOnMap import plotPointOnMap  # doctest: +SKIP
-    >>> plotPointOnMap("spatialPatterns.txt", k=5).plotPointInMap()  # doctest: +SKIP
+    >>> from PAMI.extras.plotPointOnMap import plotPointOnMap
+    >>> _ = open("spatialPatterns.txt", "w").write("Point(35.6 139.7)\tPoint(-33.9 151.2):3\nPoint(51.5 -0.1):5\n")
+    >>> mapper = plotPointOnMap("spatialPatterns.txt", k=5)
+    >>> mapper.findTopKPatterns()
+    [['Point(35.6 139.7)', 'Point(-33.9 151.2)'], ['Point(51.5 -0.1)']]
+    >>> mapper.convertPOINT(mapper.findTopKPatterns())
+       patternId  latitude  longitude
+    0          1      35.6      139.7
+    1          1     -33.9      151.2
+    2          2      51.5       -0.1
+    >>> mapper.plotPointInMap()  # doctest: +SKIP
+
+    From a terminal, the program writes the map as an HTML file:
+
+    .. code-block:: console
+
+       $ python -m PAMI.extras.plotPointOnMap patternFile outputHTML [k] [sep]
     """
 
     def __init__(self, inputPatterns: str, k: int=10, sep: str='\t') ->None:
@@ -77,24 +92,25 @@ class plotPointOnMap:
         if isinstance(self.inputPatterns, pd.DataFrame):
             patterns = []
             i = self.inputPatterns.columns.values.tolist()
-            if 'Transactions' in i:
+            if 'Patterns' in i:
                 patterns = self.inputPatterns['Patterns'].tolist()
             for pattern in patterns:
                 if isinstance(pattern, str):
-                    pattern = [item for item in pattern.strip().split(self.sep)]
+                    pattern = [item for item in pattern.strip().split(self.sep) if item.strip()]
                 Database.append(pattern)
         elif isinstance(self.inputPatterns, dict):
             for pattern in self.inputPatterns:
                 if isinstance(pattern, str):
-                    pattern = [item for item in pattern.strip().split(self.sep)]
+                    pattern = [item for item in pattern.strip().split(self.sep) if item.strip()]
                 Database.append(pattern)
 
         elif isinstance(self.inputPatterns, str):
             with open(self.inputPatterns, 'r') as f:
                 for line in f:
                     pattern = [s for s in line.strip().split(':')][0]
-                    pattern = [item for item in pattern.strip().split(self.sep)]
-                    Database.append(pattern)
+                    pattern = [item for item in pattern.strip().split(self.sep) if item.strip()]
+                    if pattern:
+                        Database.append(pattern)
 
         patterns = sorted(Database, key=lambda x: len(x), reverse=True)
         # return {patternId: patterns[patternId - 1] for patternId in range(1, int(self.k) + 1)}
@@ -111,19 +127,16 @@ class plotPointOnMap:
         Returns
         -------
         pandas.DataFrame
-            One row per point with the columns ``patternId`` (1 for the first pattern), ``latitude`` and ``longitude``; the coordinates are strings.
+            One row per point with the columns ``patternId`` (1 for the first pattern), ``latitude`` and ``longitude``;
+            the coordinates are floats and keep their signs.
         """
-        locations = pd.DataFrame(columns=['patternId', 'latitude', 'longitude'])
-        patternId = 1
-        for pattern in patterns:
+        rows = []
+        for patternId, pattern in enumerate(patterns, start=1):
             for item in pattern:
-                location = item.split(' ')
-                latitude = re.sub('[^0-9. ]', '', location[0])
-                longitude = re.sub('[^0-9. ]', '', location[1])
-                df = pd.DataFrame([patternId, latitude, longitude], index=locations.columns).T
-                locations = locations.append(df, ignore_index=True)
-            patternId += 1
-        return locations
+                point = _parsePoint(item)
+                if point is not None:
+                    rows.append([patternId, point[0], point[1]])
+        return pd.DataFrame(rows, columns=['patternId', 'latitude', 'longitude'])
 
 
 
@@ -146,12 +159,16 @@ class plotPointOnMap:
                 location=[row['latitude'], row['longitude']],
                 popup=row['patternId'],
                 radius=3,
-                color=colors[int(row['patternId']) - 1],
+                color=colors[(int(row['patternId']) - 1) % len(colors)],
                 fill=True,
-                fill_color=colors[int(row['patternId']) - 1],
+                fill_color=colors[(int(row['patternId']) - 1) % len(colors)],
             ))
         return mmap
 
 if __name__ == '__main__':
-    obj = plotPointOnMap('visualizePatterns.csv')
-    mmap_ = obj.plotPointInMap()
+    if len(sys.argv) not in (3, 4, 5):
+        print("Usage: python -m PAMI.extras.plotPointOnMap patternFile outputHTML [k] [sep]")
+        sys.exit(1)
+    obj = plotPointOnMap(sys.argv[1], int(sys.argv[3]) if len(sys.argv) > 3 else 10,
+                         sys.argv[4] if len(sys.argv) > 4 else '\t')
+    obj.plotPointInMap().save(sys.argv[2])

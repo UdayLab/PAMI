@@ -239,8 +239,7 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
                             temp = [x for x in temp if x]
                             self._Database.append(temp)
                 except IOError:
-                    print("File Not Found")
-                    quit()
+                    raise
 
     # function to get frequent one pattern
     def _frequentOneItem(self):
@@ -411,10 +410,9 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
                             temp = [x for x in temp if x]
                             self._NeighboursMap[temp[0]] = temp[1:]
                 except IOError:
-                    print("File Not Found")
-                    quit()
+                    raise
 
-    @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self):
         """
         Frequent pattern mining process will start from here
@@ -434,7 +432,7 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
+        self._minSup = self._convert(self._minSupInput)
         self._mapNeighbours()
         self._finalPatterns = {}
         self._frequentOneItem()
@@ -543,7 +541,7 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
         print("Total number of Spatial Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:",  self.getRuntime())
+        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 if __name__ == "__main__":
@@ -554,11 +552,11 @@ if __name__ == "__main__":
         if len(_ab._sys.argv) == 5:
             _ap = SpatialECLAT(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4])
         _ap.mine()
-        _ap.mine()
         print("Total number of Spatial Frequent Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: SpatialECLAT.py <inputFile> <outputFile> <neighbourFile> <minSup> [<separator>]")
+        _ab._sys.exit(1)

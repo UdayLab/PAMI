@@ -112,7 +112,8 @@ class PFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         multiplied by the number of transactions, and a str without a decimal point is read as an int.
     maxPer : int, float or str
         Maximum periodicity (maxPer), in the unit of the timestamps. An int is used as it is; a float, or a str with
-        a decimal point, is multiplied by the number of transactions (not by the largest timestamp).
+        a decimal point, is multiplied by the largest timestamp (the time span, since periods are measured in
+        timestamp units).
     sep : str, default='\t'
         Separator of the timestamp and the items in a line of a text file, and of the items of a string in the
         ``Transactions`` column of a data frame. It does not change the output: the keys of :meth:`getPatterns` are
@@ -234,26 +235,30 @@ class PFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                     print("File Not Found")
                     quit()
 
-    def _convert(self, value) -> int:
+    def _convert(self, value, size=None) -> int:
         """
         To convert the given user specified value
 
         :param value: user specified value
         :return: converted value
         """
+        # a count (minSup, minPS) is a proportion of the number of transactions, a time (maxPer, period)
+        # of the largest timestamp: the caller passes that size
+        if size is None:
+            size = len(self._Database)
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (len(self._Database) * value)
+            value = (size * value)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (len(self._Database) * value)
+                value = (size * value)
             else:
                 value = int(value)
         return value
 
-    @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self) -> None:
         """Mine the complete set of periodic-frequent patterns.
 
@@ -438,11 +443,11 @@ class PFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             raise Exception("Default separator is tab space, please enter the separator if you have different separator in the input file")
 
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSupInput)
-        self._maxPer = self._convert(self._maxPerInput)
         # the periodicity of a pattern ends at the last timestamp of the database, not at the number of rows
-        _minSup, _maxPer = self._minSup, self._maxPer
         _lno = max((int(line[0]) for line in self._Database if line), default=0)
+        self._minSup = self._convert(self._minSupInput)
+        self._maxPer = self._convert(self._maxPerInput, _lno)
+        _minSup, _maxPer = self._minSup, self._maxPer
 
         items = {}
 
@@ -558,7 +563,7 @@ class PFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         print("Total number of Periodic Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:",  self.getRuntime())
+        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 if __name__ == "__main__":
@@ -573,6 +578,8 @@ if __name__ == "__main__":
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.periodicFrequentPattern.basic.PFPGrowth inputFile outputFile minSup maxPer [sep]")
+        _ab._sys.exit(1)

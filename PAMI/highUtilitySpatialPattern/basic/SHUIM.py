@@ -363,12 +363,13 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
     >>> from PAMI.highUtilitySpatialPattern.basic.SHUIM import SHUIM
     >>> miner = SHUIM("spatialUtilityDatabase.txt", "neighbours.txt", minUtil=20, sep=" ")
     >>> miner.mine()
+    Spatial High Utility patterns were generated successfully using SHUIM algorithm
     >>> for pattern, utility in sorted(miner.getPatterns().items()):
     ...     print(repr(pattern), repr(utility))
     'butter\tbread' '21'
     'milk\tbread' '21'
 
-    :meth:`mine` prints no message, and the utilities are strings. The patterns can also be written to a file, or
+    The utilities are strings. The patterns can also be written to a file, or
     returned as a data frame with the columns ``Patterns`` and ``Utility``:
 
     >>> miner.save("spatialHighUtilityPatterns.txt", fileFormat="txt")  # doctest: +SKIP
@@ -412,7 +413,7 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
     def __init__(self, iFile: str, nFile: str, minUtil: int, sep: str="\t") -> None:
         super().__init__(iFile, nFile, minUtil, sep)
 
-    @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self) -> None:
         """Mine the complete set of spatial high utility patterns.
 
@@ -440,6 +441,14 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
         self._startTime = _ab._time.time()
         self._patternCount = 0
         self._finalPatterns = {}
+        self._candidateCount = 0
+        self._utilityBinArrayLU = {}
+        self._utilityBinArraySU = {}
+        self._oldNamesToNewNames = {}
+        self._newNamesToOldNames = {}
+        self._Neighbours = {}
+        self._temp = [0] * 5000
+        self._maxMemory = 0
         self._dataset = _Dataset(self._iFile, self._sep)
         with _dbIO.openDatabase(self._nFile, self._sep) as o:
             lines = o.readlines()
@@ -494,6 +503,7 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
         self._memoryRSS = float()
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
+        print("Spatial High Utility patterns were generated successfully using SHUIM algorithm")
 
     def _backtrackingEFIM(self, transactionsOfP: List[_Transaction], itemsToKeep: List[int], itemsToExplore: List[int], prefixLength: int) -> None:
         """
@@ -890,20 +900,11 @@ if __name__ == '__main__':
         if len(_ab._sys.argv) == 5:
             _ap = SHUIM(_ab._sys.argv[1], _ab._sys.argv[3], int(_ab._sys.argv[4]))
         _ap.mine()
-        _ap.mine()
         print("Total number of Spatial High Utility Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        for i in [100000, 500000]:
-            _ap = SHUIM('/Users/Likhitha/Downloads/mushroom_main_2000.txt', '/Users/Likhitha/Downloads/mushroom_neighbors_2000.txt', i, ' ')
-            _ap.mine()
-            _ap.mine()
-            print("Total number of Spatial High Utility Patterns:", len(_ap.getPatterns()))
-            #_ap.save(_ab._sys.argv[2])
-            print("Total Memory in USS:", _ap.getMemoryUSS())
-            print("Total Memory in RSS", _ap.getMemoryRSS())
-            print("Total ExecutionTime in seconds:", _ap.getRuntime())
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.highUtilitySpatialPattern.basic.SHUIM inputFile outputFile neighbourFile minUtil [sep]")
+        _ab._sys.exit(1)

@@ -149,9 +149,7 @@ class cuApriori(CandidatePatternsMixin, _ab._frequentPatterns):
     >>> miner = cuApriori(db, minSup=3)  # doctest: +SKIP
     >>> miner.mine()  # doctest: +SKIP
     Frequent patterns were generated successfully using cuApriori algorithm
-    >>> def items(pattern):
-    ...     return tuple(sorted(pattern))
-    >>> for pattern, support in sorted((items(p), s) for p, s in miner.getPatterns().items()):  # doctest: +SKIP
+    >>> for pattern, support in sorted(miner.getPatterns().items()):  # doctest: +SKIP
     ...     print(pattern, support)
     ('bread',) 5
     ('bread', 'butter') 3
@@ -160,7 +158,7 @@ class cuApriori(CandidatePatternsMixin, _ab._frequentPatterns):
     ('milk',) 4
 
     From a terminal, the program reads ``inputFile``, mines it with ``minSup`` and writes the patterns to ``outputFile``;
-    the optional ``sep`` is the separator of the items. The program calls :meth:`mine` twice.
+    the optional ``sep`` is the separator of the items.
 
     .. code-block:: console
 
@@ -257,7 +255,8 @@ class cuApriori(CandidatePatternsMixin, _ab._frequentPatterns):
         newArraysAndItems = {}
 
         self._recordCandidates(ArraysAndItems)
-        for k, v in ArraysAndItems.items():
+        for k in sorted(ArraysAndItems):
+            v = ArraysAndItems[k]
             ArraysAndItems[k] = _ab._cp.array(v, dtype=_ab._np.uint32)
             if len(v) >= self._minSup:
                 self._finalPatterns[k] = len(v)
@@ -265,7 +264,7 @@ class cuApriori(CandidatePatternsMixin, _ab._frequentPatterns):
 
         return newArraysAndItems
 
-    @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self):
         """Mine the complete set of frequent patterns.
 
@@ -291,9 +290,10 @@ class cuApriori(CandidatePatternsMixin, _ab._frequentPatterns):
         """
         self._resetCandidatePatterns()
         self._Database = []
+        self._finalPatterns = {}
         self._startTime = _ab._time.time()
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
+        self._minSup = self._convert(self._minSupInput)
 
         ArraysAndItems = self.arraysAndItems()
 
@@ -395,19 +395,16 @@ class cuApriori(CandidatePatternsMixin, _ab._frequentPatterns):
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by ``sep``) and ``Support``:
+            Columns ``Patterns`` (the items of the pattern separated by spaces) and ``Support``:
 
             * ``Support`` (int) -- number of transactions that contain the pattern
 
-        .. warning::
-            The code calls ``str.replace`` on every key, but all keys are tuples, so that the call
-            raises AttributeError after every run that finds a frequent item.
         """
 
         dataFrame = {}
         data = []
         for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' '), b])
+            data.append([' '.join(map(str, a)) if isinstance(a, tuple) else a.replace('\t', ' ').strip(), b])
         dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
         # dataFrame = dataFrame.replace(r'\r+|\n+|\t+',' ', regex=True)
         return dataFrame
@@ -422,19 +419,15 @@ class cuApriori(CandidatePatternsMixin, _ab._frequentPatterns):
         fileFormat : str, default='csv'
             Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
 
-        .. warning::
-            For a text format (csv, tsv, txt) the code calls ``str.strip`` on every key, which raises
-            AttributeError for the tuple keys; the other formats go through :meth:`getPatternsAsDataFrame` and
-            fail in the same way.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = x.strip() + ":" + str(y)
-            writer.write("%s \n" % s1)
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self._finalPatterns.items():
+                s1 = ("\t".join(map(str, x)) if isinstance(x, tuple) else x.strip()) + ":" + str(y)
+                writer.write("%s \n" % s1)
 
     def getPatterns(self):
         """Return the frequent patterns found by the last call of :meth:`mine`.
@@ -451,7 +444,7 @@ class cuApriori(CandidatePatternsMixin, _ab._frequentPatterns):
         print("Total number of Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in s:", self.getRuntime())
+        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 if __name__ == "__main__":
     _ap = str()
@@ -461,11 +454,12 @@ if __name__ == "__main__":
         if len(_ab._sys.argv) == 4:
             _ap = cuApriori(_ab._sys.argv[1], _ab._sys.argv[3])
         _ap.mine()
-        _ap.mine()
         print("Total number of Frequent Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in s:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.frequentPattern.cuda.cuApriori inputFile outputFile minSup [sep]")
+        _ab._sys.exit(1)

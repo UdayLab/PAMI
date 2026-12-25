@@ -45,6 +45,7 @@ import math as _math
 import heapq as _heapq
 import json as _json
 import os as _os
+import sys as _sys
 from bisect import bisect_left as _bisect_left
 from collections import defaultdict as _defaultdict
 from operator import add as _add
@@ -2075,3 +2076,4 @@ def _main(algorithm, argv):
               % algorithm.__name__)
         print("Input formats (from the extension): " + ', '.join(sorted(_INPUT_EXTENSIONS)))
         print("Output formats: " + ', '.join(_OUTPUT_FORMATS) + " (default csv)")
+        _sys.exit(1)

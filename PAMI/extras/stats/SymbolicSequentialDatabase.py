@@ -44,7 +44,7 @@ class SymbolicSequentialDatabase:
     >>> stats = SymbolicSequentialDatabase("dna.txt")
     >>> stats.run()
     >>> stats.printStats()
-    Total Number of Symbols: 4
+    Number of distinct symbols: 4
     Total Size of Sequence:  7
     Symbol Frequencies:
       'A': 3
@@ -83,7 +83,7 @@ class SymbolicSequentialDatabase:
         -------
         None
         """
-        print(f"Total Number of Symbols: {self.numUniqueSymbols}")
+        print(f"Number of distinct symbols: {self.numUniqueSymbols}")
         print(f"Total Size of Sequence:  {self.length}")
         print("Symbol Frequencies:")
         for symbol, count in self.symbolCounts.items():

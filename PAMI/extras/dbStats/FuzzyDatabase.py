@@ -27,24 +27,31 @@ import pandas as pd
 import PAMI.extras.graph.plotLineGraphFromDictionary as plt
 from PAMI.extras.dbStats._frequencyRanges import frequencyRanges as _frequencyRanges
 
+def _number(value: str):
+    """Parse a value as int if it is a whole number, else as float."""
+    try:
+        return int(value)
+    except ValueError:
+        return float(value)
+
+
 class FuzzyDatabase:
     r"""Statistics of a fuzzy transactional database.
 
     In a fuzzy transactional database every item of a transaction carries a value, such as a quantity or a fuzzy
     membership. The class reports the number of transactions, the number of distinct items, the minimum, average and
     maximum transaction length, their spread, the sparsity, the frequency of every item and the total value of every
-    item. The values are parsed as integers, so that a file of fractional membership values (e.g. ``0.5``) raises
-    ``ValueError``; see Notes.
+    item. A value is parsed as an integer if it is a whole number and as a float otherwise, so that fractional
+    membership values (e.g. ``0.5``) are accepted.
 
     Parameters
     ----------
     inputFile : str or pandas.DataFrame
-        Input database: the name or URL of a text file, or a data frame. In a local file, every line is one transaction
-        of the form ``item1<sep>item2<sep>...:v1<sep>v2<sep>...``, the items and the integer value of every item, in the
-        order of the items; the transaction identifier is the line number, starting at 1. A URL is read in the format of
-        :class:`PAMI.extras.dbStats.UtilityDatabase.UtilityDatabase` (``items:transactionUtility:values``). A data frame
-        must have the columns ``Transactions`` (or ``Patterns``) and ``Utility``, whose cells are the list of items and
-        the list of their values.
+        Input database: the name or URL of a text file, or a data frame. In a file, every line is one transaction of
+        the form ``item1<sep>item2<sep>...:v1<sep>v2<sep>...``, the items and the value of every item, in the order of
+        the items; empty lines are skipped and the transaction identifier is the number of the transaction, starting at
+        1. A data frame must have the columns ``Transactions`` (or ``Patterns``) and ``Utility``, whose cells are the
+        list of items and the list of their values; for other data frames :meth:`run` raises ``ValueError``.
     sep : str, default='\t'
         Separator of the items and of the values in a line of a text file.
 
@@ -70,8 +77,8 @@ class FuzzyDatabase:
     i} u(i, t_k)`; :meth:`getSortedUtilityValuesOfItem` returns these totals and :meth:`getMinimumUtility`,
     :meth:`getAverageUtility` and :meth:`getMaximumUtility` summarise them over the items. :meth:`getTotalUtility` is
     :math:`\sum_{i \in I} u(i)`. The sparsity is the proportion of empty cells of the binary transaction-by-item matrix,
-    :math:`1 - \sum_k |t_k| / (n \cdot |I|)`. When the values are read, a value of zero is dropped, which misaligns the
-    remaining values of the transaction with its items.
+    :math:`1 - \sum_k |t_k| / (n \cdot |I|)`. A value of zero is kept, so that the values stay aligned with the
+    items.
 
     The method names and printed labels say "utility" for these values.
 
@@ -91,7 +98,7 @@ class FuzzyDatabase:
     Average utility : 6.0
     Maximum utility : 11
     Standard Deviation Transaction Size : 0.4714045207910317
-    Variance : 0.3333333333333333
+    Variance : 0.2222222222222222
     Sparsity : 0.4166666666666667
     >>> stats.getSortedUtilityValuesOfItem()
     {'a': 11, 'c': 6, 'b': 5, 'd': 2}
@@ -132,9 +139,10 @@ class FuzzyDatabase:
         self.Database = []
         self.utilityValues = []
         if isinstance(self.inputFile, pd.DataFrame):
-            if self.inputFile.empty:
-                print("its empty..")
             i = self.inputFile.columns.values.tolist()
+            if 'Utility' not in i or ('Transactions' not in i and 'Patterns' not in i):
+                raise ValueError("the data frame needs the columns 'Transactions' (or 'Patterns') and 'Utility'; "
+                                 "found " + str(i))
             if 'Transactions' in i:
                 self.Database = self.inputFile['Transactions'].tolist()
             if 'Patterns' in i:
@@ -146,23 +154,25 @@ class FuzzyDatabase:
             if validators.url(self.inputFile):
                 _data = urlopen(self.inputFile)
                 for line in _data:
-                    line.strip()
                     line = line.decode("utf-8")
+                    if not line.strip():
+                        continue
                     temp = [i.rstrip() for i in line.split(":")]
                     transaction = [s for s in temp[0].split(self.sep)]
                     self.Database.append([x for x in transaction if x])
-                    utilities = [int(s) for s in temp[2].split(self.sep)]
-                    self.utilityValues.append([x for x in utilities if x])
+                    utilities = [_number(s) for s in temp[1].split(self.sep) if s.strip()]
+                    self.utilityValues.append(utilities)
             else:
                 try:
                     with open(self.inputFile, 'r', encoding='utf-8') as f:
                         for line in f:
-                            line.strip()
+                            if not line.strip():
+                                continue
                             temp = [i.rstrip() for i in line.split(":")]
                             transaction = [s for s in temp[0].split(self.sep)]
                             self.Database.append([x for x in transaction if x])
-                            utilities = [int(s) for s in temp[1].split(self.sep)]
-                            self.utilityValues.append([x for x in utilities if x])
+                            utilities = [_number(s) for s in temp[1].split(self.sep) if s.strip()]
+                            self.utilityValues.append(utilities)
                 except IOError:
                     print("File Not Found")
                     quit()
@@ -254,9 +264,9 @@ class FuzzyDatabase:
         Returns
         -------
         float
-            Sample variance (divisor :math:`n-1`) of the transaction lengths.
+            Population variance (divisor :math:`n`) of the transaction lengths.
         """
-        return statistics.variance(self.lengthList)
+        return statistics.pvariance(self.lengthList)
 
     def getNumberOfItems(self) -> int:
         """Return the number of distinct items.
@@ -413,14 +423,13 @@ class FuzzyDatabase:
         print(f'Sparsity : {self.getSparsity()}')
         
     def plotGraphs(self) -> None:
-        """Print the item frequency ranges, then plot them and the transaction-length distribution.
+        """Plot the item frequency ranges and the transaction-length distribution.
 
         Returns
         -------
         None
         """
         rangeFrequencies = self.getFrequenciesInRange()
-        print(rangeFrequencies)
         transactionLength = self.getTransanctionalLengthDistribution()
         plt.plotLineGraphFromDictionary(rangeFrequencies, 100, 0, 'Item frequency distribution', 'Frequency (inclusive upper bound)', 'Number of items')
         plt.plotLineGraphFromDictionary(transactionLength, 100, 0, 'transaction length', 'transaction length', 'frequency')

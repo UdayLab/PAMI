@@ -3,7 +3,7 @@
 # **Importing this algorithm into a python program**
 # --------------------------------------------------------
 #
-#             from PAMI.extras.DF2DB import DF2DBPlus as dfdbp
+#             from PAMI.extras.convert._DF2DB import DF2DBPlus as dfdbp
 #
 #             obj = dfdbp.DF2DBPlus(idf, ">=", 16)
 #
@@ -34,8 +34,8 @@ Copyright (C)  2021 Rage Uday Kiran
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
-from PAMI.extras.DF2DB.DenseFormatDFPlus import *
-from PAMI.extras.DF2DB.SparseFormatDFPlus import *
+from PAMI.extras.convert._DF2DB.denseDF2DBPlus import *
+from PAMI.extras.convert._DF2DB.sparseDF2DBPlus import *
 import sys
 
 
@@ -59,7 +59,7 @@ class DF2DBPlus:
     --------------------------------------------------------
     .. code-block:: python
 
-             from PAMI.extras.DF2DB import DF2DBPlus as dfdbp
+             from PAMI.extras.convert._DF2DB import DF2DBPlus as dfdbp
 
              obj = dfdbp.DF2DBPlus(idf, ">=", 16)
 

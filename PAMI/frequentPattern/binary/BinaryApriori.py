@@ -47,8 +47,8 @@ class BinaryApriori(CandidatePatternsMixin, _ab._frequentPatterns):
         Input binary transactional database, in which rows are transactions and columns are items. It is one of: a
         two-dimensional NumPy array of 0/1 or bool values, whose items are named ``item1``, ``item2``, ... in column
         order; a data frame of 0/1 or bool values, whose column labels are the item names; a data frame with a
-        column ``Transactions`` of strings, each holding the items of one transaction separated by ``sep``, which is
-        one-hot encoded (a column of lists is not supported); or the name of a text file (txt, csv, tsv or any
+        column ``Transactions`` of lists of items, or of strings holding the items separated by ``sep``, which is
+        one-hot encoded; or the name of a text file (txt, csv, tsv or any
         unknown extension) holding a 0/1 matrix with the values of a row separated by ``sep``, or by any whitespace
         when ``sep`` is a tab or a space. The first line of a text file is a header of item names if it contains a
         value other than 0 and 1; otherwise the items are named ``item1``, ``item2``, .... A parquet, feather, json,
@@ -211,7 +211,8 @@ class BinaryApriori(CandidatePatternsMixin, _ab._frequentPatterns):
                 return
             columns = self._iFile.columns.values.tolist()
             if 'Transactions' in columns:
-                rows = [str(x).split(self._sep) for x in self._iFile['Transactions'].tolist()]
+                rows = [[str(i) for i in x] if isinstance(x, (list, tuple, set, frozenset, _np.ndarray))
+                        else str(x).split(self._sep) for x in self._iFile['Transactions'].tolist()]
                 rows = [[i for i in row if i] for row in rows]
                 matrix, names = self._matrixFromTransactions(rows)
             else:
@@ -459,7 +460,7 @@ class BinaryApriori(CandidatePatternsMixin, _ab._frequentPatterns):
         print("Total number of Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:", self.getRuntime())
+        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":
@@ -474,6 +475,8 @@ if __name__ == "__main__":
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.frequentPattern.binary.BinaryApriori inputFile outputFile minSup [sep]")
+        _ab._sys.exit(1)

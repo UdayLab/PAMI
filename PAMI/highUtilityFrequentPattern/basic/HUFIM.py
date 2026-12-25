@@ -422,8 +422,8 @@ class HUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
 
     From a terminal, the program reads ``inputFile``, mines it with the integer ``minUtil`` and
     ``minSup`` and writes the patterns to ``outputFile``; the optional ``sep`` is the separator of the
-    items. The terminal converts ``minSup`` with ``float``, so that it is always a proportion of the
-    number of transactions:
+    items. ``minSup`` is read as a string, i.e. as a proportion of the number of transactions if it contains a
+    decimal point and as a number of transactions otherwise:
 
     .. code-block:: console
 
@@ -458,6 +458,7 @@ class HUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
 
     def __init__(self, iFile: str, minUtil: Union[int, float], minSup: Union[int, float], sep: str="\t") -> None:
         super().__init__(iFile, minUtil, minSup, sep)
+        self._userMinSup = minSup
 
     def _convert(self, value) -> Union[int, float]:
         """
@@ -480,7 +481,7 @@ class HUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
                 value = int(value)
         return value
 
-    @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self) -> None:
         """Mine the complete set of high utility-frequent patterns.
 
@@ -507,13 +508,22 @@ class HUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
         self._finalPatterns = {}
+        self._candidateCount = 0
+        self._utilityBinArrayLU = {}
+        self._utilityBinArraySU = {}
+        self._oldNamesToNewNames = {}
+        self._newNamesToOldNames = {}
+        self._strToInt = {}
+        self._intToStr = {}
+        self._temp = [0] * 5000
+        self._patternCount = 0
 
         self._dataset = _Dataset(self._iFile, self._sep)
         self._singleItemSetsSupport = _ab._defaultdict(int)
         self._singleItemSetsUtility = _ab._defaultdict(int)
         self._useUtilityBinArrayToCalculateLocalUtilityFirstTime(self._dataset)
         self._minUtil = int(self._minUtil)
-        self._minSup = self._convert(self._minSup)
+        self._minSup = self._convert(self._userMinSup)
         itemsToKeep = []
         for key in self._utilityBinArrayLU.keys():
             if self._utilityBinArrayLU[key] >= self._minUtil and self._singleItemSetsSupport[key] >= self._minSup:
@@ -910,10 +920,9 @@ if __name__ == '__main__':
     _ap = str()
     if len(_ab._sys.argv) == 5 or len(_ab._sys.argv) == 6:
         if len(_ab._sys.argv) == 6:    #includes separator
-            _ap = HUFIM(_ab._sys.argv[1], int(_ab._sys.argv[3]), float(_ab._sys.argv[4]), _ab._sys.argv[5])
+            _ap = HUFIM(_ab._sys.argv[1], int(_ab._sys.argv[3]), _ab._sys.argv[4], _ab._sys.argv[5])
         if len(_ab._sys.argv) == 5:    #takes "\t" as a separator
-            _ap = HUFIM(_ab._sys.argv[1], int(_ab._sys.argv[3]), float(_ab._sys.argv[4]))
-        _ap.mine()
+            _ap = HUFIM(_ab._sys.argv[1], int(_ab._sys.argv[3]), _ab._sys.argv[4])
         _ap.mine()
         print("Total number of High Utility Frequent Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
@@ -921,5 +930,5 @@ if __name__ == '__main__':
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
-
+        print("Usage: python -m PAMI.highUtilityFrequentPattern.basic.HUFIM inputFile outputFile minUtil minSup [sep]")
+        _ab._sys.exit(1)

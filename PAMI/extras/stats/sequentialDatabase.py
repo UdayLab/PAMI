@@ -23,6 +23,7 @@ Copyright (C)  2021 Rage Uday Kiran
 import statistics
 import validators
 from urllib.request import urlopen
+from PAMI.extras.dbStats._frequencyRanges import frequencyRanges as _frequencyRanges
 import PAMI.extras.graph.plotLineGraphFromDictionary as plt
 import sys
 from typing import List, Dict, Tuple, Set, Union, Any, Generator
@@ -40,18 +41,17 @@ class sequentialDatabase:
     Parameters
     ----------
     inputFile : str
-        Name of the input text file in the SPMF format: every line is a sequence whose itemsets end with ``-1`` and
-        whose end is marked by ``-2``, e.g. ``a b -1 c -1 -2``. The line is split at ``-1``, the last part (normally
-        ``-2``) is dropped, and every remaining part is split at white space into the items of an itemset; an item of a
-        single character is kept as is. A line without the final ``-2`` therefore loses its last itemset. A URL is
-        accepted by the code but fails, since the downloaded bytes are not decoded.
+        Name or URL of the input text file in the SPMF format: every line is a sequence whose itemsets end with ``-1``
+        and whose end is marked by ``-2``, e.g. ``a b -1 c -1 -2``. The line is split at ``-1``, the tokens from ``-2``
+        on are ignored, and every part is split at white space into the distinct items of an itemset, in sorted order;
+        empty parts are ignored, so that a last itemset without ``-1`` or a line without ``-2`` is kept.
     sep : str, default='\t'
         Characters stripped from the right of every itemset; the items of an itemset are separated by white space.
 
     Attributes
     ----------
     database : dict of int to list of list of str
-        The itemsets of every sequence, keyed by line number (starting at 1); filled by :meth:`run`.
+        The itemsets of every non-empty sequence, keyed by line number (starting at 1); filled by :meth:`run`.
     seqLengthList : list of int
         The number of itemsets of every sequence.
     subSeqLengthList : list of list of int
@@ -68,7 +68,7 @@ class sequentialDatabase:
     and the subsequence size is :math:`|X_j|`. :meth:`getAverageSubsequencePerSequenceLength` is :math:`\sum_s m / n`,
     :meth:`getAverageItemPerSubsequenceLength` is :math:`\sum_s \sum_j |X_j| / \sum_s m`, and
     :meth:`getAverageItemPerSequenceLength` is :math:`\sum_s \sum_j |X_j| / n`. The standard deviations are population
-    values and the variances sample values (divisor :math:`n-1`). The frequency of an item counts its occurrences in the
+    values (divisor :math:`n`), and so are the variances. The frequency of an item counts its occurrences in the
     itemsets.
 
     The program was written by Shota Suzuki under the supervision of Professor Rage Uday Kiran.
@@ -85,17 +85,16 @@ class sequentialDatabase:
     Database size (total no of sequence) : 3
     Number of items : 7
     Minimum Sequence Size : 2
-    Total Length of all sequences: 7 and number of sequences: 3
     Average Sequence Size : 2.3333333333333335
     Maximum Sequence Size : 3
     Standard Deviation Sequence Size : 0.4714045207910317
-    Variance in Sequence Sizes : 0.3333333333333333
+    Variance in Sequence Sizes : 0.2222222222222222
     Sequence size (total no of subsequence) : 7
     Minimum subSequence Size : 1
     Average subSequence Size : 1.4285714285714286
     Maximum subSequence Size : 2
-    Standard Deviation Sequence Size : 0.4948716593053935
-    Variance in Sequence Sizes : 0.2857142857142857
+    Standard Deviation subSequence Size : 0.4948716593053935
+    Variance in subSequence Sizes : 0.24489795918367346
     >>> stats.getSubsequencialLengthDistribution()
     {1: 4, 2: 3}
 
@@ -122,51 +121,24 @@ class sequentialDatabase:
         """
         if isinstance(self.inputFile, str):
             if validators.url(self.inputFile):
-                data = urlopen(self.inputFile)
-                rowNum=0
-                for line in data:
-                    line.strip()
-                    temp = [i.rstrip() for i in line.split('-1')]
-                    temp = [x for x in temp if x]
-                    temp.pop()
-                    seq = []
-                    self.seqLengthList.append(len(temp))
-                    self.subSeqLengthList.append([len(i) for i in temp])
-                    for i in temp:
-                        if len(i) > 1:
-                            tempSorted=list(sorted(set(i.split())))
-                            seq.append(tempSorted)
-                        else:
-                            seq.append(i)
-                    rowNum+=1
-                    if seq:
-                        self.database[rowNum]=seq
+                lines = [line.decode('utf-8') for line in urlopen(self.inputFile)]
             else:
                 with open(self.inputFile, 'r') as f:
-                    rowNum = 0
-                    for line in f:
-                        temp = [i.rstrip(self.sep) for i in line.strip().split('-1')]
-                        temp = [x for x in temp if x]
-
-                        temp.pop()
-                        seq = []
-                        self.seqLengthList.append(len(temp))
-                        subseq=[]
-                        for i in temp:
-                            if len(i) > 1:
-                                tempSorted = list(sorted(set(i.split())))
-                                subseq.append(len(tempSorted))
-                                seq.append(tempSorted)
-                            else:
-                                seq.append(i)
-                                subseq.append(len(i))
-                        if subseq:
-                            self.subSeqLengthList.append(subseq)
-                        rowNum += 1
-                        if seq:
-                            self.database[rowNum] = seq
-
-
+                    lines = f.readlines()
+            rowNum = 0
+            for line in lines:
+                rowNum += 1
+                seq = []
+                for part in line.split('-1'):
+                    tokens = part.strip(self.sep).split()
+                    if '-2' in tokens:
+                        tokens = tokens[:tokens.index('-2')]
+                    if tokens:
+                        seq.append(list(sorted(set(tokens))))
+                if seq:
+                    self.seqLengthList.append(len(seq))
+                    self.subSeqLengthList.append([len(itemset) for itemset in seq])
+                    self.database[rowNum] = seq
 
     def getDatabaseSize(self) -> int:
         """Return the number of sequences.
@@ -199,7 +171,7 @@ class sequentialDatabase:
         return min(self.seqLengthList)
 
     def getAverageSubsequencePerSequenceLength(self) -> float:
-        """Print the totals, then return the average number of itemsets of a sequence.
+        """Return the average number of itemsets of a sequence.
 
         Returns
         -------
@@ -207,7 +179,6 @@ class sequentialDatabase:
             Total number of itemsets divided by the number of sequences.
         """
         totalLength = sum(self.seqLengthList)
-        print(f"Total Length of all sequences: {totalLength} and number of sequences: {len(self.database)}")
         return totalLength / len(self.database)
 
     def getAverageItemPerSubsequenceLength(self) -> float:
@@ -249,9 +220,9 @@ class sequentialDatabase:
         Returns
         -------
         float
-            Sample variance (divisor :math:`n-1`) of the numbers of itemsets.
+            Population variance (divisor :math:`n`) of the numbers of itemsets.
         """
-        return statistics.variance(self.seqLengthList)
+        return statistics.pvariance(self.seqLengthList)
 
     def getSequenceSize(self) -> int:
         """Return the total number of itemsets.
@@ -313,12 +284,12 @@ class sequentialDatabase:
         Returns
         -------
         float
-            Sample variance (divisor :math:`n-1`) of the numbers of items of all itemsets.
+            Population variance (divisor :math:`n`) of the numbers of items of all itemsets.
         """
         allList = []
         for i in self.subSeqLengthList:
             allList = allList + i
-        return statistics.variance(allList)
+        return statistics.pvariance(allList)
 
     def getSortedListOfItemFrequencies(self) -> Dict[str, int]:
         """Return the frequency of every item, most frequent first.
@@ -336,29 +307,20 @@ class sequentialDatabase:
                     itemFrequencies[item] += 1
         return {k: v for k, v in sorted(itemFrequencies.items(), key=lambda x: x[1], reverse=True)}
 
-    def getFrequenciesInRange(self) -> Dict[int, int]:
-        r"""Return the number of items in five ranges of item frequency.
+    def getFrequenciesInRange(self, numberOfRanges: int = 6) -> Dict[int, int]:
+        """Return the number of items in equal-width ranges of item frequency.
 
-        The bounds are :math:`b_j = \lfloor j \cdot m / 6 \rfloor`, :math:`j = 1, \ldots, 5`, where :math:`m` is the
-        maximum item frequency; the ranges are the open intervals :math:`(0, b_1)` and :math:`(b_{j-1}, b_j)`, so that a
-        value equal to a bound or greater than :math:`b_5` is not counted.
+        Parameters
+        ----------
+        numberOfRanges : int, default=6
+            Number of ranges into which (0, maximum frequency] is divided.
 
         Returns
         -------
         dict of int to int
-            Maps the upper bound :math:`b_j` of every range to the number of items in it. Ranges with the same bound
-            (possible when the maximum is small) overwrite one another.
+            Maps the inclusive upper bound of every range to the number of items whose frequency lies in it.
         """
-        fre = self.getSortedListOfItemFrequencies()
-        rangeFrequencies = {}
-        maximum = max([i for i in fre.values()])
-        values = [int(i * maximum / 6) for i in range(1, 6)]
-        va = len({key: val for key, val in fre.items() if 0 < val < values[0]})
-        rangeFrequencies[values[0]] = va
-        for i in range(1, len(values)):
-            va = len({key: val for key, val in fre.items() if values[i] > val > values[i - 1]})
-            rangeFrequencies[values[i]] = va
-        return rangeFrequencies
+        return _frequencyRanges(self.getSortedListOfItemFrequencies().values(), numberOfRanges)
 
     def getSequencialLengthDistribution(self) -> Dict[int, int]:
         """Return the distribution of the sequence sizes.
@@ -416,8 +378,8 @@ class sequentialDatabase:
         print(f'Minimum subSequence Size : {self.getMinimumSubsequenceLength()}')
         print(f'Average subSequence Size : {self.getAverageItemPerSubsequenceLength()}')
         print(f'Maximum subSequence Size : {self.getMaximumSubsequenceLength()}')
-        print(f'Standard Deviation Sequence Size : {self.getStandardDeviationSubsequenceLength()}')
-        print(f'Variance in Sequence Sizes : {self.getVarianceSubsequenceLength()}')
+        print(f'Standard Deviation subSequence Size : {self.getStandardDeviationSubsequenceLength()}')
+        print(f'Variance in subSequence Sizes : {self.getVarianceSubsequenceLength()}')
 
     def plotGraphs(self) -> None:
         """Plot the item frequencies, the sequence sizes and the subsequence sizes.

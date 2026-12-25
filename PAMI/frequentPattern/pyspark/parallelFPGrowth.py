@@ -104,12 +104,12 @@ class parallelFPGrowth(_engine._DistributedFrequentPatternMiner, _ab._frequentPa
         Spark settings for the SparkContext that :meth:`mine` starts; a key that starts with ``fs.`` is a Hadoop
         setting and is also applied to a running context.
     timeout : float or None, default=2700
-        Not an argument of the constructor: the limit is the attribute ``timeout`` (2700 seconds, or the value of
-        the environment variable ``PAMI_MINING_TIMEOUT``) or the keyword argument ``mine(timeout=...)``. Maximum
-        wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit.
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default. It can also be passed to
+        :meth:`mine` as ``mine(timeout=...)``.
     memoryLimitMB : float or None, default=None
-        Not an argument of the constructor: set the attribute ``memoryLimitMB`` or pass ``mine(memoryLimitMB=...)``.
         Maximum resident memory of the driver process during :meth:`mine`, in mebibytes; None disables the limit.
+        It can also be passed to :meth:`mine` as ``mine(memoryLimitMB=...)``.
 
     See Also
     --------
@@ -204,7 +204,7 @@ class parallelFPGrowth(_engine._DistributedFrequentPatternMiner, _ab._frequentPa
                  maxSubSplits=None, costSampleFraction=1.0, scheduling='lpt', numPartitions=None, seed=42,
                  aggregatePrefixes=False, costFeedback=None, pilotFraction=0.0, pilotBudget=1.0, graphSample=20000,
                  graphBalance=0.05, outputDir=None, unitVolumeBudget=None, maxUnitNodes=None, maxRetries=3,
-                 maxRefinements=8, stopContext=None, sparkConf=None):
+                 maxRefinements=8, stopContext=None, sparkConf=None, **kwargs):
         _engine._DistributedFrequentPatternMiner.__init__(
             self, iFile, minSup, numWorkers, sep, distribution=distribution, numGroups=numGroups,
             heavyFactor=heavyFactor, maxSubSplits=maxSubSplits, costSampleFraction=costSampleFraction,
@@ -212,7 +212,7 @@ class parallelFPGrowth(_engine._DistributedFrequentPatternMiner, _ab._frequentPa
             costFeedback=costFeedback, pilotFraction=pilotFraction, pilotBudget=pilotBudget, graphSample=graphSample,
             graphBalance=graphBalance, outputDir=outputDir, unitVolumeBudget=unitVolumeBudget,
             maxUnitNodes=maxUnitNodes, maxRetries=maxRetries, maxRefinements=maxRefinements,
-            keepCandidates=False, stopContext=stopContext, sparkConf=sparkConf)
+            keepCandidates=False, stopContext=stopContext, sparkConf=sparkConf, **kwargs)
 
 
 if __name__ == "__main__":

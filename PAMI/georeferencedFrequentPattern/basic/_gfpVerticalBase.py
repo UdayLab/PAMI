@@ -25,7 +25,7 @@ class _GFPVerticalMiner(FSPGrowth):
 
     def _minSupArgument(self):
         """An int is a count and a float a proportion of the transactions, as in FSPGrowth."""
-        v = self._minSup
+        v = self._minSupInput
         if isinstance(v, str):
             v = float(v) if "." in v else int(v)
         return v
@@ -49,7 +49,9 @@ class _GFPVerticalMiner(FSPGrowth):
 
     def mine(self):
         """Mine the complete set of GFPs and their supports."""
+        self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
+        self._finalPatterns = {}
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
         local = self._isLocalFile(self._iFile) and self._isLocalFile(self._nFile)

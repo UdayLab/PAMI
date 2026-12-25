@@ -132,8 +132,9 @@ class F3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
         Input database: the name or URL of a file, or a data frame. Each line of a text file is one transaction (a
         period of the series), written ``times:labels:degrees``: the time of every event, the fuzzy item of every
         event (``item.region``) and its membership degree, each list separated by ``sep`` and in the same order.
-        Every event becomes the label ``(time,item.region)``. A data frame has the columns ``Transactions`` (lists
-        of labels, used as they are) and ``fuzzyValues`` (lists of degrees).
+        Every event becomes the label ``(time,item.region)``; if an event occurs twice in a line, the larger of its
+        degrees is used. A data frame has the columns ``Transactions`` (lists of labels, used as they are) and
+        ``fuzzyValues`` (lists of degrees).
     minSup : int, float or str
         Minimum fuzzy support (minSup), a sum of membership degrees. An int is used as it is, and a float is
         multiplied by the number of transactions. A str is read as a float (and multiplied) if it contains a decimal
@@ -143,7 +144,7 @@ class F3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
     k : int, default=1
         Number of fuzzy regions kept per timed item. A label is split at its last ``.`` into the timed item, such as
         ``(1,a``, and the region, and for every timed item only the k regions with the largest fuzzy support are
-        kept. A k smaller than 1 keeps every region.
+        kept. A k smaller than 1 keeps every region. A pattern never contains two regions of one timed item.
     timeout : float or None, default=2700
         Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
@@ -301,15 +302,14 @@ class F3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
             if _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
-                    line = line.decode("utf-8")
-                    line = line.split("\n")[0]
+                    line = line.decode("utf-8").strip()
                     parts = line.split(":")
-                    parts[0] = parts[0].strip()
-                    parts[2] = parts[2].strip()
-                    items = parts[0].split(self._sep)
-                    quantities = parts[2].split(self._sep)
-                    self._transactions.append([x for x in items])
-                    self._fuzzyValues.append([x for x in quantities])
+                    times = [x for x in parts[0].strip().split(self._sep) if x]
+                    items = [x for x in parts[1].strip().split(self._sep) if x]
+                    quantities = [float(x) for x in parts[2].strip().split(self._sep) if x]
+                    self._ts.append(times)
+                    self._transactions.append(["(" + t + "," + i + ")" for t, i in zip(times, items)])
+                    self._fuzzyValues.append(quantities)
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
@@ -363,9 +363,22 @@ class F3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
         """
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
+        self._dbLen = 0
+        self._itemsCnt = 0
+        self._joinsCnt = 0
+        self._mapItemSum = {}
+        self._mapItemRegions = {}
+        self._itemSetBuffer = []
+        self._finalPatterns = {}
         self._creatingItemsets()
         for line in range(len(self._transactions)):
-            #times = self._ts[line]
+            # an event that occurs twice in a line keeps its larger degree
+            degrees = {}
+            for item, degree in zip(self._transactions[line], self._fuzzyValues[line]):
+                degrees[item] = max(degrees.get(item, degree), degree)
+            self._transactions[line] = list(degrees)
+            self._fuzzyValues[line] = list(degrees.values())
+        for line in range(len(self._transactions)):
             items = self._transactions[line]
             quantities = self._fuzzyValues[line]
             self._dbLen += 1
@@ -391,13 +404,11 @@ class F3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
 
         listOfffilist = []
         mapItemsToFFLIST = {}
-        #self._minSup = float(self._minSup)
-        self._minSup = self._convert(self._minSup)
-        #minSup = self._minSup
+        minSup = self._convert(self._minSup)
         for item1 in self._mapItemSum.keys():
             item = item1
             # print(type(self._mapItemSum[item]))
-            if self._mapItemSum[item] >= self._minSup:
+            if self._mapItemSum[item] >= minSup:
                 fuList = _FFList(item)
                 mapItemsToFFLIST[item] = fuList
                 listOfffilist.append(fuList)
@@ -412,7 +423,7 @@ class F3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
                 pair.item = items[i]
                 pair.quantity = quantities[i]
                 item = pair.item
-                if self._mapItemSum.get(item, 0) >= self._minSup:
+                if self._mapItemSum.get(item, 0) >= minSup:
                     if pair.quantity > 0:
                         revisedTransaction.append(pair)
             revisedTransaction.sort(key=_ab._functools.cmp_to_key(self._compareItems))
@@ -423,13 +434,18 @@ class F3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
                     element = _Element(tid, pair.quantity)
                     FFListOfItem.addElement(element)
             tid += 1
-        self._F3PMining(self._itemSetBuffer, 0, listOfffilist, self._minSup)
+        self._F3PMining(self._itemSetBuffer, 0, listOfffilist, minSup)
         self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
         self._memoryUSS = float()
         self._memoryRSS = float()
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
+
+    @staticmethod
+    def _baseItem(label):
+        """Return the timed item of an event label, the part before its last ``.``."""
+        return label.rsplit('.', 1)[0] if '.' in label else label
 
     def _F3PMining(self, prefix, prefixLen, FSFIM, minSup):
         """
@@ -452,9 +468,12 @@ class F3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
                 self._WriteOut(prefix, prefixLen, X.item, X.sumIUtil)
                 for j in range(i + 1, len(FSFIM)):
                     Y = FSFIM[j]
+                    if self._baseItem(Y.item) == self._baseItem(X.item):
+                        # a pattern holds at most one region of a timed item
+                        continue
                     exULs.append(self._construct(X, Y))
                     self._joinsCnt += 1
-                self._itemSetBuffer.insert(prefixLen, X.item)
+                self._itemSetBuffer[prefixLen:] = [X.item]
                 self._F3PMining(self._itemSetBuffer, prefixLen + 1, exULs, minSup)
 
     def getMemoryUSS(self):
@@ -617,9 +636,9 @@ if __name__ == "__main__":
         if len(_ab._sys.argv) == 4:
             _ap = F3PMiner(_ab._sys.argv[1], _ab._sys.argv[3])
         _ap.mine()
-        _ap.mine()
         _ap.save(_ab._sys.argv[2])
         _ap.printResults()
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.fuzzyPartialPeriodicPatterns.basic.F3PMiner inputFile outputFile minSup [sep]")
+        _ab._sys.exit(1)
 

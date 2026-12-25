@@ -100,7 +100,7 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     >>> from PAMI.periodicFrequentPattern.topk.kPFPMiner.kPFPMiner import kPFPMiner
     >>> miner = kPFPMiner(db, k=3)
     >>> miner.mine()
-    kPFPMiner has successfully generated top-k frequent patterns
+    kPFPMiner has successfully generated top-k periodic patterns
     >>> for pattern, value in sorted(miner.getPatterns().items()):
     ...     print(repr(pattern), value)
     'bread' 2
@@ -363,7 +363,7 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             if itemSets:
                 self._Generation([itemI], itemSets, tidSets)
         self._finalPatterns = dict(sorted(self._finalPatterns.items(), key=lambda x: x[1]))
-        print("kPFPMiner has successfully generated top-k frequent patterns")
+        print("kPFPMiner has successfully generated top-k periodic patterns")
         self._endTime = _ab._time.time()
         self._memoryUSS = float()
         self._memoryRSS = float()
@@ -410,7 +410,7 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by ``sep``) and ``periodicity``:
+            Columns ``Patterns`` (str, the items of the pattern joined by a space) and ``periodicity``:
 
             * ``periodicity`` (int) -- largest period of the pattern
         """
@@ -418,7 +418,7 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         dataFrame = {}
         data = []
         for a, b in self._finalPatterns.items():
-            data.append([a, b])
+            data.append([a.rstrip(' '), b])
         dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'periodicity'])
         return dataFrame
 
@@ -456,7 +456,7 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         print("Total number of  Top-k Periodic Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:",  self.getRuntime())
+        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 if __name__ == "__main__":
@@ -475,8 +475,8 @@ if __name__ == "__main__":
         _memRSS = _ap.getMemoryRSS()
         print("Total Memory in RSS", _memRSS)
         _run = _ap.getRuntime()
-        print("Total ExecutionTime in ms:", _run)
+        print("Total ExecutionTime in seconds:", _run)
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
-
-
+        print("Usage: python -m PAMI.periodicFrequentPattern.topk.kPFPMiner.kPFPMiner inputFile outputFile k [sep]")
+        _ab._sys.exit(1)

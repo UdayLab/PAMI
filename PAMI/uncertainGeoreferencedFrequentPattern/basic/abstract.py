@@ -75,6 +75,8 @@ class _frequentPatterns(_ABC):
         self._iFile = iFile
         self._nFile = nFile
         self._minSup = minSup
+        # the threshold as given by the user, so that every call of mine() converts the same value
+        self._userMinSup = minSup
         self._sep = sep
         self._oFile = " "
         self._finalPatterns = {}

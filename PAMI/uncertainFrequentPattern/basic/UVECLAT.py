@@ -24,8 +24,6 @@ from PAMI.uncertainFrequentPattern.basic import abstract as _ab
 import deprecated
 from PAMI import _databaseIO as _dbIO
 
-_minSup = float()
-_finalPatterns = {}
 
 
 class _Item:
@@ -61,15 +59,15 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
     Parameters
     ----------
     iFile : str or os.PathLike
-        Input uncertain transactional database: the name or URL of a file. In a text file every line is one
+        Input uncertain transactional database: the name or URL of a file, or a data frame. In a text file every line is one
         transaction, ``item<sep>item...:probability<sep>probability...``: the items, a colon, and the existential
         probabilities of the items in the same order, e.g. ``a\tb:0.9\t0.8``. The format of a file (csv, tsv, txt,
         parquet, feather, json, jsonl or xlsx) is detected from its extension; any other extension is read as text.
-        A data frame is accepted by the signature but not read correctly by the current code (see Notes), so use a
-        file.
+        A data frame needs a column ``Transactions`` with the items of each transaction and a column
+        ``uncertain`` with their probabilities (a list per row, or a str of values separated by ``sep``).
     minSup : int, float or str
-        Minimum expected support (minSup), used as it is: a float is an absolute expected support, not a proportion.
-        A str is read as a float if it contains a decimal point and as an int otherwise.
+        Minimum expected support (minSup). An int is an expected support, and a float is a proportion of the number
+        of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
     sep : str, default='\t'
         Separator of the items, and of the probabilities, in a line of a text file.
     timeout : float or None, default=2700
@@ -120,8 +118,8 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
     it reaches minSup. The found patterns are counted once more against the database before they are
     reported. The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
 
-    Unlike the tree-based miners, a float minSup is used as an absolute expected support. The keys of
-    :meth:`getPatterns` are the items of a pattern, each followed by a tab. The data-frame and URL branches of the reader do not build the transactions, and a module-level store of candidates is not cleared between two calls of :meth:`mine` (patterns of an earlier database can reappear); these are recorded as known defects.
+    The keys of
+    :meth:`getPatterns` are the items of a pattern, each followed by a tab.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
@@ -138,7 +136,7 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
     >>> from PAMI.uncertainFrequentPattern.basic.UVECLAT import UVEclat
     >>> miner = UVEclat("uncertainDB.txt", minSup=2)
     >>> miner.mine()
-    Frequent patterns were generated from uncertain databases successfully using PUF algorithm
+    Frequent patterns were generated from uncertain databases successfully using UVEclat algorithm
     >>> for pattern, support in sorted(miner.getPatterns().items()):
     ...     print(repr(pattern), round(support, 2))
     'a\t' 4.3
@@ -176,57 +174,8 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
         """
         Scans the dataset and stores the transactions into Database variable
         """
-        self._Database = []
-        if isinstance(self._iFile, _ab._pd.DataFrame):
-            uncertain, data = [], []
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                self._Database = self._iFile['Transactions'].tolist()
-            if 'uncertain' in i:
-                uncertain = self._iFile['uncertain'].tolist()
-            for k in range(len(data)):
-                tr = []
-                for j in range(len(data[k])):
-                    product = _Item(data[k][j], uncertain[k][j])
-                    tr.append(product)
-                self._Database.append(tr)
-
-            # print(self.Database)
-        if isinstance(self._iFile, str):
-            if _ab._validators.url(self._iFile):
-                data = _dbIO.openUrl(self._iFile, self._sep)
-                for line in data:
-                    line = line.strip()
-                    line = line.decode("utf-8")
-                    temp1 = line.split(':')
-                    temp = [i.rstrip() for i in temp[0].split(self._sep)]
-                    uncertain = [float(i.rstrip()) for i in temp[1].split(self._sep)]
-                    tr = []
-                    for i in range(len(temp)):
-                        item = temp[i]
-                        probability = uncertain[i]
-                        product = _Item(item, probability)
-                        tr.append(product)
-                    self._Database.append(temp)
-            else:
-                try:
-                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
-                        for line in f:
-                            temp1 = line.strip()
-                            temp1 = temp1.split(':')
-                            temp = [i.rstrip() for i in temp1[0].split(self._sep)]
-                            uncertain = [float(i.rstrip()) for i in temp1[1].split(self._sep)]
-                            tr = []
-                            for i in range(len(temp)):
-                                item = temp[i]
-                                probability = uncertain[i]
-                                product = _Item(item, probability)
-                                tr.append(product)
-                            self._Database.append(tr)
-                except IOError:
-                    print("File Not Found")
+        self._Database = [[_Item(item, probability) for item, probability in transaction]
+                          for transaction in _ab._readUncertainDatabase(self._iFile, self._sep)]
 
     def _frequentOneItem(self):
         """
@@ -262,24 +211,14 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
                 return 0
         return 1
 
-    @staticmethod
-    def _convert(value):
+    def _convert(self, value):
         """
         To convert the type of user specified minSup value
 
         :param value: user specified minSup value
         :return: converted type minSup value
         """
-        if type(value) is int:
-            value = int(value)
-        if type(value) is float:
-            value = float(value)
-        if type(value) is str:
-            if '.' in value:
-                value = float(value)
-            else:
-                value = int(value)
-        return value
+        return _ab._convertMinSup(value, len(self._Database))
 
     def _removeFalsePositives(self):
         """
@@ -287,10 +226,9 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
 
         :return: patterns with accurate probability
         """
-        global _finalPatterns
         periods = {}
         for i in self._Database:
-            for x, y in _finalPatterns.items():
+            for x, y in self._candidates.items():
                 if len(x) == 1:
                     periods[x] = y
                 else:
@@ -321,16 +259,7 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
         :param tidSetY: the timestamp of a patterns
         :type tidSetY: dict
         """
-        tids = []
-        support = []
-        tidDict = {}
-        for x, y in tidSetx.items():
-            for x1, y1 in tidSetY.items():
-                if x == x1:
-                    tids.append(x)
-                    support.append(y * y1)
-                    tidDict.update({x: y * y1})
-        return tidDict
+        return {x: y * tidSetY[x] for x, y in tidSetx.items() if x in tidSetY}
 
     def _calculateExpSup(self, tidList):
         """
@@ -353,13 +282,12 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
         :type tidSetI: dict
         """
 
-        global _finalPatterns
         if prefix is None:
             prefix = suffix
         else:
             prefix = prefix + suffix
         val = self._calculateExpSup(tidSetI)
-        _finalPatterns[tuple(prefix)] = val
+        self._candidates[tuple(prefix)] = val
 
     def _Generation(self, prefix, itemSets, tidSets):
         """
@@ -389,7 +317,9 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
                 itemJ = itemSets[j]
                 tidSetJ = tidSets[j]
                 self._recordCandidate(tuple(prefix) + (itemI, itemJ))
-                y = self._Intersection(tidSetI, tidSetJ)
+                # tidSetJ already holds the probability of the prefix, so that tidSetI is joined with the
+                # probabilities of the single item itemJ to give the probabilities of prefix + itemI + itemJ
+                y = self._Intersection(tidSetI, self._tidList[itemJ])
                 if self._calculateExpSup(y) >= self._minSup:
                     classItemSets.append(itemJ)
                     classTidSets.append(y)
@@ -421,11 +351,12 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
-        global _minSup
         self._startTime = _ab._time.time()
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
-        _minSup = self._minSup
+        self._minSup = self._convert(self._userMinSup)
+        self._finalPatterns = {}
+        self._tidList = {}
+        self._candidates = {}
         plist = self._frequentOneItem()
         for i in range(len(plist)):
             itemI = plist[i]
@@ -444,7 +375,7 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
             self._Generation(itemSetX, itemSets, tidSets)
             self._save(None, itemSetX, tidSetI)
         self._removeFalsePositives()
-        print("Frequent patterns were generated from uncertain databases successfully using PUF algorithm")
+        print("Frequent patterns were generated from uncertain databases successfully using UVEclat algorithm")
         self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
         self._memoryRSS = float()
@@ -491,7 +422,7 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern, each followed by a space) and ``Support``:
+            Columns ``Patterns`` (the items of the pattern separated by a space) and ``Support``:
 
             * ``Support`` (float) -- expected support of the pattern
         """
@@ -499,7 +430,7 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
         dataframe = {}
         data = []
         for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' '), b])
+            data.append([a.replace('\t', ' ').strip(), b])
         dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataframe
 
@@ -537,7 +468,7 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
         print("Total number of  Uncertain Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:", self.getRuntime())
+        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":
@@ -552,6 +483,7 @@ if __name__ == "__main__":
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python UVECLAT.py inputFile outputFile minSup [sep]")
+        _ab._sys.exit(1)

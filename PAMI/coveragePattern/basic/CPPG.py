@@ -33,6 +33,7 @@ _minSup = float()
 _lno = int()
 
 
+import numbers as _numbers
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
@@ -53,12 +54,12 @@ class CPPG(CandidatePatternsMixin, _ab._coveragePatterns):
         txt, parquet, feather, json, jsonl or xlsx) is detected from its extension; any other extension is read as
         text.
     minRF : int, float or str
-        Minimum relative frequency (minRF) of an item: an item is a coverage item if the proportion of transactions
-        that contain it is at least minRF. The value is compared with a proportion in [0, 1] whatever its type, so
-        give a float; a str is converted to a float if it contains a decimal point and to an int otherwise.
+        Minimum relative frequency (minRF) of an item: an item is a coverage item if it occurs in at least minRF of
+        the transactions. An int is a number of transactions, and a float in [0, 1] is a proportion of the number of
+        transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
     minCS : int, float or str
-        Minimum coverage support (minCS): a pattern is reported if the proportion of transactions that contain at
-        least one of its items is at least minCS. As for minRF, the value is a proportion in [0, 1].
+        Minimum coverage support (minCS): a pattern is reported if at least minCS of the transactions contain at
+        least one of its items. It is converted like minRF.
     maxOR : int, float or str
         Maximum overlap ratio (maxOR), a proportion in [0, 1]: a pattern is extended with an item only if at most
         maxOR of the transactions of the item are already covered by the pattern.
@@ -98,7 +99,7 @@ class CPPG(CandidatePatternsMixin, _ab._coveragePatterns):
     :math:`X` with an item :math:`i`, the gain :math:`g` is the number of transactions of the projected database of
     :math:`X` that contain :math:`i`, so that :math:`|CSet(X \cup \{i\})| = |CSet(X)| + g` and the overlap is
     :math:`|T^{i}| - g`. Unlike the other coverage miners, the keys of :meth:`getPatterns` join the items with a
-    space. :meth:`mine` raises an exception if a threshold exceeds the number of transactions.
+    space. :meth:`mine` raises an exception if minRF, minCS or maxOR, as a proportion, lies outside [0, 1].
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
@@ -183,11 +184,25 @@ class CPPG(CandidatePatternsMixin, _ab._coveragePatterns):
                     quit()
 
 
+    def _proportion(self, value) -> float:
+        """
+        To convert a user-specified minRF or minCS to a proportion of the database: an int is a number of
+        transactions, a float a proportion, and a str is parsed as an int or a float
+
+        :param value: user specified value
+        :return: the value as a proportion of the number of transactions
+        :rtype: float
+        """
+        value = self._convert(value)
+        if isinstance(value, _numbers.Integral) and len(self._Database) > 0:
+            return value / len(self._Database)
+        return value
+
     def _coverageOneItem(self) -> Tuple[Dict[str, List[int]], List[str]]:
         """ Calculates the support of each item in the database and assign ranks to the items
             by decreasing support and returns the frequent items list
 
-            :returns: return the one-length periodic frequent patterns
+            :returns: the coverage items with their transaction ids, and the coverage items sorted by decreasing support
             :rtype: tuple
         """
         data = {}
@@ -315,7 +330,7 @@ class CPPG(CandidatePatternsMixin, _ab._coveragePatterns):
                 value = int(value)
         return value
 
-    @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self) -> None:
         """Mine the complete set of coverage patterns.
 
@@ -352,9 +367,9 @@ class CPPG(CandidatePatternsMixin, _ab._coveragePatterns):
         if self._minCS is None:
             raise Exception("Please enter the Coverage Ratio")
         self._creatingItemSets()
-        self._minRF = self._convert(self._minRF)
+        self._minRF = self._proportion(self._minRF)
         self._maxOR = self._convert(self._maxOR)
-        self._minCS = self._convert(self._minCS)
+        self._minCS = self._proportion(self._minCS)
         if not self._Database:
             # an empty database has no coverage patterns (and the ratios below would divide by zero)
             self._finalPatterns = {}
@@ -362,9 +377,9 @@ class CPPG(CandidatePatternsMixin, _ab._coveragePatterns):
             process = _ab._psutil.Process(_ab._os.getpid())
             self._memoryUSS = process.memory_full_info().uss
             self._memoryRSS = process.memory_info().rss
-            print("Coverage patterns were generated successfully using CPPG algorithm ")
+            print("Coverage patterns were generated successfully using CPPG algorithm")
             return
-        if self._minRF > len(self._Database) or self._minCS > len(self._Database) or self._maxOR > len(self._Database):
+        if not (0 <= self._minRF <= 1 and 0 <= self._minCS <= 1 and 0 <= self._maxOR <= 1):
             raise Exception("Please enter the constraints in range between 0 to 1")
         generatedItems, pfList = self._coverageOneItem()
         self._mapSupport = {k: len(v) for k, v in generatedItems.items()}
@@ -382,7 +397,7 @@ class CPPG(CandidatePatternsMixin, _ab._coveragePatterns):
         self._memoryRSS = float()
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
-        print("Coverage patterns were generated successfully using CPPG algorithm ")
+        print("Coverage patterns were generated successfully using CPPG algorithm")
 
     def getMemoryUSS(self) -> float:
         """Return the unique set size (USS) memory of the process after the last mining run.
@@ -449,10 +464,10 @@ class CPPG(CandidatePatternsMixin, _ab._coveragePatterns):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = x.strip() + ":" + str(y)
-            writer.write("%s \n" % s1)
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self._finalPatterns.items():
+                s1 = x.strip() + ":" + str(y)
+                writer.write("%s \n" % s1)
 
     def getPatterns(self) -> Dict[str, int]:
         """Return the coverage patterns found by the last call of :meth:`mine`.
@@ -469,7 +484,7 @@ class CPPG(CandidatePatternsMixin, _ab._coveragePatterns):
         print("Total number of Coverage Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:",  self.getRuntime())
+        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 if __name__ == "__main__":
@@ -480,11 +495,12 @@ if __name__ == "__main__":
         if len(_ab._sys.argv) == 6:
             _ap = CPPG(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4], _ab._sys.argv[5])
         _ap.mine()
-        _ap.mine()
         print("Total number of Coverage Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:",  _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.coveragePattern.basic.CPPG inputFile outputFile minRF minCS maxOR [sep]")
+        _ab._sys.exit(1)

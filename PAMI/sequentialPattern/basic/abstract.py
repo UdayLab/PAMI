@@ -38,6 +38,103 @@ import os.path as _ospath
 import psutil as _psutil
 import sys as _sys
 import validators as _validators
+from PAMI import _databaseIO as _dbIO
+
+
+def _itemsetItems(text, sep):
+    """Split an itemset written as text into its items: on white space if sep is white space, else on sep."""
+    if not sep or sep.isspace():
+        return text.split()
+    return [item.strip() for item in text.split(sep) if item.strip()]
+
+
+def _parseSequence(line, sep, sepSeq):
+    """
+    Parse one sequence written ``item<sep>item<sep>sepSeq<sep>item...`` into its itemsets.
+
+    The items of an itemset are separated by sep (by any white space if sep is white space), and two itemsets by
+    the token sepSeq; if sepSeq is not a token of the line, it is taken as a separator written without sep around it.
+    The SPMF end-of-sequence marker ``-2`` at the end of a line is ignored.
+
+    :return: list of itemsets, each a sorted list of distinct items
+    """
+    tokens = _itemsetItems(line, sep)
+    if tokens and tokens[-1] == '-2' and sepSeq != '-2':
+        tokens = tokens[:-1]
+    if sepSeq in tokens or not any(sepSeq in token for token in tokens):
+        itemsets, current = [], []
+        for token in tokens:
+            if token == sepSeq:
+                itemsets.append(current)
+                current = []
+            else:
+                current.append(token)
+        itemsets.append(current)
+    else:
+        itemsets = [_itemsetItems(part, sep) for part in ' '.join(tokens).split(sepSeq)]
+    return [sorted(set(itemset)) for itemset in itemsets if itemset]
+
+
+def _frameSequence(value, sep, sepSeq):
+    """Convert a data-frame cell (a str, a flat list of tokens, or a list of itemsets) into a list of itemsets."""
+    if isinstance(value, str):
+        return _parseSequence(value, sep, sepSeq)
+    value = list(value)
+    if any(not isinstance(element, str) for element in value):
+        itemsets = [[element] if isinstance(element, str) else [str(item) for item in element] for element in value]
+        return [sorted(set(itemset)) for itemset in itemsets if itemset]
+    return _parseSequence(' '.join(value) if not sep or sep.isspace() else sep.join(value), sep, sepSeq)
+
+
+def _readSequences(iFile, sep, sepSeq, fallbackSepSeq=None):
+    """
+    Read a sequence database from a data frame, a URL or a file.
+
+    A data frame has a column ``Transactions`` (or ``Sequences``). Without a column ``tid``, every row is one
+    sequence: a str in the text format, a list of itemsets (each a list of items), or a flat list of items and sepSeq
+    tokens. With a column ``tid``, every row is one itemset (a list of items or a str), and the consecutive rows with
+    the same tid form one sequence.
+
+    :param fallbackSepSeq: itemset separator used instead of sepSeq for a text file or URL in which sepSeq does
+        not occur but fallbackSepSeq does (None for no fallback)
+    :return: list of sequences, each a list of itemsets, each a sorted list of distinct items
+    """
+    database = []
+    if isinstance(iFile, _pd.DataFrame):
+        columns = iFile.columns.values.tolist()
+        column = 'Transactions' if 'Transactions' in columns else 'Sequences' if 'Sequences' in columns else None
+        if column is None:
+            return database
+        values = iFile[column].tolist()
+        if 'tid' in columns:
+            previous = object()
+            for tid, value in zip(iFile['tid'].tolist(), values):
+                itemset = _itemsetItems(value, sep) if isinstance(value, str) else [str(item) for item in value]
+                if tid != previous:
+                    database.append([])
+                    previous = tid
+                if itemset:
+                    database[-1].append(sorted(set(itemset)))
+        else:
+            database = [_frameSequence(value, sep, sepSeq) for value in values]
+        return [sequence for sequence in database if sequence]
+    if isinstance(iFile, str) and _validators.url(iFile):
+        lines = [line.decode("utf-8") for line in _dbIO.openUrl(iFile, sep)]
+    else:
+        try:
+            with _dbIO.openDatabase(iFile, sep) as f:
+                lines = list(f)
+        except IOError:
+            print("File Not Found")
+            lines = []
+    if fallbackSepSeq is not None and not any(sepSeq in line for line in lines) \
+            and any(fallbackSepSeq in line for line in lines):
+        sepSeq = fallbackSepSeq
+    for line in lines:
+        sequence = _parseSequence(line, sep, sepSeq)
+        if sequence:
+            database.append(sequence)
+    return database
 from urllib.request import urlopen as _urlopen
 import functools as _functools
 
@@ -108,6 +205,8 @@ class _sequentialPatterns(_ABC):
         self._iFile = iFile
         self._sep = sep
         self._minSup = minSup
+        # the threshold as given by the user, so that every call of mine() converts the same value
+        self._userMinSup = minSup
         self._finalPatterns = {}
         self._oFile = str()
         self._memoryUSS = float()
@@ -167,3 +266,72 @@ class _sequentialPatterns(_ABC):
         """ To print result of the execution"""
 
         pass
+
+
+def _prefixSpan(database, minSup, maxlen=float("inf"), maxGap=float("inf")):
+    """
+    Mine the complete set of sequential patterns by prefix projection (PrefixSpan).
+
+    The projected database of a prefix keeps, for every sequence that contains the prefix, the positions of the
+    itemsets at which an occurrence of the prefix ends. An I-extension by an item i keeps the positions whose itemset
+    contains i, and an S-extension by i takes the later itemsets that contain i and lie at most maxGap itemsets after
+    one of those positions. Since every occurrence of an extended prefix extends an occurrence of the prefix, the
+    support never increases along an extension, so that the search stops at an infrequent prefix. A pattern has at
+    most maxlen itemsets.
+
+    :param database: list of sequences, each a list of itemsets, each a sorted list of distinct items
+    :param minSup: minimum number of sequences
+    :param maxlen: maximum number of itemsets of a pattern
+    :param maxGap: maximum difference of the positions of two consecutive itemsets of a pattern in a sequence
+    :return: dict that maps each pattern (tuple of itemsets, each a tuple of sorted items) to its support
+    """
+    sequences = [[set(itemset) for itemset in sequence] for sequence in database]
+    patterns = {}
+    if maxlen < 1:
+        return patterns
+    support = {}
+    for sequence in sequences:
+        for item in set().union(*sequence):
+            support[item] = support.get(item, 0) + 1
+    items = sorted(item for item, count in support.items() if count >= minSup)
+
+    def occurrences(item, projection, sameItemset):
+        result = {}
+        for sid, positions in projection.items():
+            sequence = sequences[sid]
+            if sameItemset:
+                ends = [j for j in positions if item in sequence[j]]
+            else:
+                first = positions[0]
+                ends = [k for k in range(first + 1, len(sequence)) if item in sequence[k]
+                        and any(j < k <= j + maxGap for j in positions)]
+            if ends:
+                result[sid] = ends
+        return result
+
+    def grow(pattern, projection):
+        lastItem = pattern[-1][-1]
+        for item in items:
+            if item > lastItem:
+                extended = occurrences(item, projection, True)
+                if len(extended) >= minSup:
+                    newPattern = pattern[:-1] + (pattern[-1] + (item,),)
+                    patterns[newPattern] = len(extended)
+                    grow(newPattern, extended)
+        if len(pattern) < maxlen:
+            for item in items:
+                extended = occurrences(item, projection, False)
+                if len(extended) >= minSup:
+                    newPattern = pattern + ((item,),)
+                    patterns[newPattern] = len(extended)
+                    grow(newPattern, extended)
+
+    for item in items:
+        projection = {}
+        for sid, sequence in enumerate(sequences):
+            ends = [j for j, itemset in enumerate(sequence) if item in itemset]
+            if ends:
+                projection[sid] = ends
+        patterns[((item,),)] = len(projection)
+        grow(((item,),), projection)
+    return patterns

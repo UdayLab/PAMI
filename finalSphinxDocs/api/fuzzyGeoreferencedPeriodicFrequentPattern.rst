@@ -18,3 +18,15 @@ Complete set
    :nosignatures:
 
    FGPFPMiner.FGPFPMiner
+
+GPU (CUDA)
+----------
+
+.. currentmodule:: PAMI.fuzzyGeoreferencedPeriodicFrequentPattern.cuda
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+   :nosignatures:
+
+   cuFGPFPMiner.cuFGPFPMiner

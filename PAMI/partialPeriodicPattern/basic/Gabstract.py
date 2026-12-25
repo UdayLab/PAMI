@@ -56,7 +56,7 @@ class _partialPeriodicPatterns(_ABC):
             Total amount of runtime taken by the program will be retrieved from this function
     """
 
-    def __init__(self, iFile: str, minPS: Union[int, float, str], period: Union[int, float, str], relativePS: bool, sep: str='\t') -> None:
+    def __init__(self, iFile: str, minPS: Union[int, float, str], period: Union[int, float, str], relativePS: float, sep: str='\t') -> None:
         """
         :param iFile: Input file name or path of the input file
         :type iFile: str

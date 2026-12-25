@@ -70,9 +70,9 @@ class GFPTidDFS(_GFPVerticalMiner):
     neighbouring. The number of joins is therefore at most :math:`\max_k |N_>(k)|` times the number of GFPs. The
     patterns and supports are those of FSP-growth [1]_.
 
-    The neighbourhood is expected to be symmetric. Two items are neighbours only if each lists the other (mutual
-    rule) and, when an item has several lines, the last line is used; for an asymmetric file the result therefore
-    can differ from that of FSPGrowth, which accepts a pair that is listed in one direction.
+    Two items are neighbours only if each lists the other (mutual rule), as the definition requires, and, when an
+    item has several lines, the last line is used; the patterns therefore equal those of FSPGrowth, also for an
+    asymmetric neighbourhood file.
 
     A local text file is read directly by the engine; any other input (another file format, a URL or a data frame)
     is first read by the reader of :class:`FSPGrowth` and written to temporary tab-separated files.
@@ -148,3 +148,4 @@ if __name__ == "__main__":
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Usage: GFPTidDFS.py <inputFile> <outputFile> <neighbourFile> <minSup> [<separator>]")
+        _ab._sys.exit(1)

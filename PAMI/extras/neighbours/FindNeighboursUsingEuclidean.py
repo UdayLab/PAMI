@@ -27,6 +27,7 @@ import time
 import sys, psutil, os
 import pandas as pd
 import numpy as np
+from PAMI.extras.neighbours._points import readPoints as _readPoints
 
 
 class FindNeighboursUsingEuclidean:
@@ -42,8 +43,9 @@ class FindNeighboursUsingEuclidean:
     iFile : str
         Name of the input file. With ``DBtype='temp'`` (default), every line is a spatio-temporal (or geo-referenced
         transactional) transaction ``ts<sep>Point(x y)<sep>Point(x y)...``: the first field is skipped and every other
-        field is a point, whose characters other than digits, dots and spaces are removed (so a minus sign is lost). With ``DBtype='csv'``, the file is read by :func:`pandas.read_csv` with
-        ``sep`` and the first two columns are the x and y coordinates.
+        field is a point whose first two numbers, signs included, are its x and y coordinates. With ``DBtype='csv'``, the
+        file is read by :func:`pandas.read_csv` with ``sep``, the first two columns are the x and y coordinates and a
+        point is named ``Point(x y)``.
     maxDist : int or float
         Maximum distance (maxDist): two distinct points are neighbours if their Euclidean distance is at most maxDist,
         in the unit of the coordinates.
@@ -66,9 +68,9 @@ class FindNeighboursUsingEuclidean:
     and the neighbourhood of :math:`p` is :math:`N(p) = \{ q \mid 0 < d(p, q) \leq maxDist \}`. All pairwise distances
     are computed at once as an :math:`n \times n` array, so the memory grows with the square of the number of points.
 
-    In the output file every line is ``Point(x, y)<TAB>Point(x, y)...``, the point followed by its neighbours, and
-    points without neighbours are not written. The first point keeps its float coordinates, whereas the neighbours
-    (and all points in :meth:`getNeighboringInformationAsDataFrame`) are truncated to int.
+    In the output file every line is the point followed by its neighbours, separated by ``sep``; every point is written
+    as in the input database (e.g. ``Point(1.5 2)``), so that the geo-referenced miners can match the neighbourhood
+    file with the database, and points without neighbours are not written.
 
     Examples
     --------
@@ -81,9 +83,23 @@ class FindNeighboursUsingEuclidean:
     Number of neighbors: 6
     >>> neighbours.save("neighbourhood.txt")
     >>> print(open("neighbourhood.txt").read(), end="")
-    Point(0.0, 0.0)	Point(3, 4)	Point(1, 2)
-    Point(3.0, 4.0)	Point(0, 0)	Point(1, 2)
-    Point(1.5, 2.0)	Point(0, 0)	Point(3, 4)
+    Point(0 0)	Point(3 4)	Point(1.5 2)
+    Point(3 4)	Point(0 0)	Point(1.5 2)
+    Point(1.5 2)	Point(0 0)	Point(3 4)
+
+    Negative coordinates keep their sign:
+
+    >>> _ = open("negative.txt", "w").write("1\tPoint(-1.5 2)\tPoint(1.5 2)\n")
+    >>> neighbours = FindNeighboursUsingEuclidean("negative.txt", maxDist=2)
+    >>> neighbours.create()
+    Number of points: 2
+    Number of neighbors: 0
+
+    From a terminal, the program writes the neighbourhood file ``oFile`` of ``iFile``:
+
+    .. code-block:: console
+
+       $ python -m PAMI.extras.neighbours.FindNeighboursUsingEuclidean iFile oFile maxDist [sep] [DBtype]
     """
 
     def __init__(self, iFile: str, maxDist: int, sep='\t', DBtype="temp") -> None:
@@ -96,6 +112,10 @@ class FindNeighboursUsingEuclidean:
         self._endTime = float()
         self._memoryUSS = float()
         self._memoryRSS = float()
+        self.coords = None
+        self.within_dist = None
+        self.names = []
+
     def create(self):
         """Read the points, compute their neighbourhoods and print the numbers of points and of neighbour pairs.
 
@@ -108,24 +128,14 @@ class FindNeighboursUsingEuclidean:
         self._startTime = time.time()
         # Load coordinates
         if self.DBtype == "csv":
-            df = pd.read_csv(self.iFile, sep=self.seperator)
-            self.coords = df.iloc[:, [0, 1]].astype(float).values
+            df = pd.read_csv(self.iFile, sep=self.seperator, dtype=str)
+            points = {}
+            for x, y in zip(df.iloc[:, 0].str.strip(), df.iloc[:, 1].str.strip()):
+                points.setdefault(f"Point({x} {y})", (float(x), float(y)))
         else:
-            coords = []
-            seen = set()
-            with open(self.iFile, "r") as f:
-                for line in f:
-                    parts = line.rstrip().split(self.seperator)
-                    for part in parts[1:]:
-                        cleaned = re.sub(r'[^0-9. ]', '', part).strip()
-                        if cleaned and cleaned not in seen:
-                            seen.add(cleaned)
-                            try:
-                                x, y = map(float, cleaned.split())
-                                coords.append([x, y])
-                            except ValueError:
-                                continue
-            self.coords = np.array(coords)
+            points = _readPoints(self.iFile, self.seperator, skipFirst=True)
+        self.names = list(points)
+        self.coords = np.array(list(points.values()), dtype=float).reshape(-1, 2)
 
         if self.coords.shape[0] == 0:
             print("No coordinates found.")
@@ -133,7 +143,7 @@ class FindNeighboursUsingEuclidean:
 
         # Compute Euclidean distances
         dists = np.linalg.norm(self.coords[:, None, :] - self.coords[None, :, :], axis=2)
-        self.within_dist = (dists <= self.maxEucledianDistance) & (dists > 0)
+        self.within_dist = (dists <= float(self.maxEucledianDistance)) & (dists > 0)
 
         print(f"Number of points: {self.coords.shape[0]}")
         print(f"Number of neighbors: {self.within_dist.sum()}")
@@ -164,14 +174,10 @@ class FindNeighboursUsingEuclidean:
 
         with open(oFile, "w") as f:
             for i in tqdm(range(self.coords.shape[0]), desc="Saving"):
-                point = self.coords[i]
                 neighbor_mask = self.within_dist[i]
                 if neighbor_mask.any():
-                    line = f"Point({point[0]}, {point[1]})"
-                    neighbors = self.coords[neighbor_mask]
-                    for neighbor in neighbors:
-                        line += f"\tPoint({int(neighbor[0])}, {int(neighbor[1])})"
-                    f.write(line + "\n")
+                    neighbors = [self.names[j] for j in np.flatnonzero(neighbor_mask)]
+                    f.write(self.seperator.join([self.names[i]] + neighbors) + "\n")
 
     def getNeighboringInformationAsDataFrame(self):
         """Return the neighbourhoods as a data frame.
@@ -179,12 +185,13 @@ class FindNeighboursUsingEuclidean:
         Returns
         -------
         pandas.DataFrame
-            One row per point, including points without neighbours, and the column ``Neighbors``: the point and its neighbours as ``Point(x, y)`` strings with int coordinates, joined by ``sep``.
+            One row per point, including points without neighbours, and the column ``Neighbors``: the point and its
+            neighbours, written as in the input, joined by ``sep``.
         """
         data = []
-        for line in self.result:
-            formatted = self.seperator.join([f"Point({int(x)}, {int(y)})" for x, y in line])
-            data.append([formatted])
+        for i in range(len(self.names)):
+            neighbors = [self.names[j] for j in np.flatnonzero(self.within_dist[i])]
+            data.append([self.seperator.join([self.names[i]] + neighbors)])
 
         return pd.DataFrame(data, columns=['Neighbors'])
 
@@ -226,4 +233,10 @@ class FindNeighboursUsingEuclidean:
 
 
 if __name__ == "__main__":
-    obj = FindNeighboursUsingEuclidean(sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4])
+    if len(sys.argv) not in (4, 5, 6):
+        print("Usage: python -m PAMI.extras.neighbours.FindNeighboursUsingEuclidean iFile oFile maxDist [sep] [DBtype]")
+        sys.exit(1)
+    obj = FindNeighboursUsingEuclidean(sys.argv[1], float(sys.argv[3]), *sys.argv[4:])
+    obj.create()
+    obj.save(sys.argv[2])
+    print("Total ExecutionTime in seconds:", obj.getRuntime())

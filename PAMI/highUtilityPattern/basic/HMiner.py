@@ -333,7 +333,7 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
                     print("File Not Found")
                     quit()
 
-    @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self):
         """Mine the complete set of high utility patterns.
 
@@ -361,6 +361,10 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
         self._startTime = _ab._time.time()
         self._creteItemsets()
         self._finalPatterns = {}
+        self._huiCount = 0
+        self._candidates = 0
+        self._mapOfTWU = {}
+        self._mapFMAP = {}
         for line in range(len(self._transactions)):
             items_str = self._transactions[line]
             #utility_str = self._utilities[line]
@@ -743,12 +747,11 @@ if __name__ == "__main__":
         if len(_ab._sys.argv) == 4:  # to consider "\t" as a separator
             _ap = HMiner(_ab._sys.argv[1], int(_ab._sys.argv[3]))
         _ap.mine()
-        _ap.mine()
         print("Total number of huis:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS",  _ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
-
+        print("Usage: python -m PAMI.highUtilityPattern.basic.HMiner inputFile outputFile minUtil [sep]")
+        _ab._sys.exit(1)

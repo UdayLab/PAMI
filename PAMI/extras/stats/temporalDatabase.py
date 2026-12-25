@@ -28,7 +28,12 @@ import pandas as pd
 import validators
 import numpy as np
 from urllib.request import urlopen
+from PAMI.extras.dbStats._frequencyRanges import frequencyRanges as _frequencyRanges
+from PAMI.extras.dbStats._temporalStats import readTemporalDatabase as _readTemporalDatabase, \
+    interArrivalPeriods as _interArrivalPeriods, itemPeriodicities as _itemPeriodicities, \
+    timeStampCounts as _timeStampCounts
 from typing import Dict, Union
+import PAMI.extras.graph.plotLineGraphFromDictionary as plt
 
 
 class temporalDatabase:
@@ -44,9 +49,9 @@ class temporalDatabase:
     ----------
     inputFile : str or pandas.DataFrame
         Input temporal database: the name or URL of a text file. Every line is one transaction of the form
-        ``ts<sep>item1<sep>item2<sep>...``, whose first field is an integer time stamp; empty fields are ignored. A data
-        frame is accepted by the signature but cannot be read: a column ``TS`` raises ``KeyError`` and a column ``ts``
-        gives an empty database.
+        ``ts<sep>item1<sep>item2<sep>...``, whose first field is an integer time stamp; empty fields and empty lines
+        are ignored. A data frame must have a time-stamp column ``ts`` (or ``TS``) and a column ``Transactions`` (or
+        ``Patterns``) whose cells are lists of items; otherwise :meth:`run` raises ``ValueError``.
     sep : str, default='\t'
         Separator of the time stamp and the items in a line.
 
@@ -54,6 +59,8 @@ class temporalDatabase:
     ----------
     database : dict of int to list of str
         The items of every transaction, keyed by its line number (starting at 1); filled by :meth:`run`.
+    timeStamps : dict of int to int
+        The time stamp of every transaction, with the keys of ``database``.
     periods : dict of str to int
         The periodicity of every item.
     timeStampCount : dict of int to int
@@ -67,18 +74,16 @@ class temporalDatabase:
 
     Notes
     -----
-    Let :math:`D = \langle t_1, \ldots, t_n \rangle` be the transactions in the order of the lines of the input. The
-    code measures time by the position :math:`k` of a transaction (its line number), not by its time stamp:
+    Let :math:`D = \langle t_1, \ldots, t_n \rangle` be the transactions and :math:`ts_1 \le \cdots \le ts_n` their
+    time stamps in increasing order. Time is measured by the time stamps:
 
-    * the inter-arrival periods are :math:`k - (k-1) = 1` for all transactions, so that their minimum, average and
-      maximum are 1;
-    * the periodicity of an item :math:`i` that occurs at positions :math:`k_1 < \cdots < k_m` is the largest gap
-      :math:`\max(k_1, k_2 - k_1, \ldots, k_m - k_{m-1}, n - k_m)`, as defined for periodic-frequent patterns;
-      :meth:`getMinimumPeriodOfItem`, :meth:`getAveragePeriodOfItem` and :meth:`getMaximumPeriodOfItem` summarise it
-      over the items.
+    * the inter-arrival periods are :math:`ts_1 - 0, ts_2 - ts_1, \ldots, ts_n - ts_{n-1}`;
+    * the periodicity of an item :math:`i` that occurs at the time stamps :math:`ts_{k_1} \le \cdots \le ts_{k_m}` is
+      the largest gap :math:`\max(ts_{k_1}, ts_{k_2} - ts_{k_1}, \ldots, ts_n - ts_{k_m})`, as defined for
+      periodic-frequent patterns; :meth:`getMinimumPeriodOfItem`, :meth:`getAveragePeriodOfItem` and
+      :meth:`getMaximumPeriodOfItem` summarise it over the items.
 
-    The time stamps are used only by :meth:`getNumberOfTransactionsPerTimestamp`. The sparsity, the transaction lengths
-    and the item frequencies are defined as for a transactional database:
+    The sparsity, the transaction lengths and the item frequencies are defined as for a transactional database:
 
     Let :math:`D = \{t_1, \ldots, t_n\}` be a database of :math:`n` transactions over a set of items :math:`I`. The
     length of a transaction is :math:`|t_k|`, and the frequency of an item is the number of transactions that contain
@@ -86,8 +91,8 @@ class temporalDatabase:
 
     .. math:: sparsity(D) = 1 - \frac{\sum_{k=1}^{n} |t_k|}{n \cdot |I|}.
 
-    :meth:`getStandardDeviationTransactionLength` returns the population standard deviation of the transaction lengths,
-    whereas :meth:`getVarianceTransactionLength` returns the sample variance (divisor :math:`n-1`).
+    :meth:`getStandardDeviationTransactionLength` and :meth:`getVarianceTransactionLength` return the population
+    standard deviation and the population variance (divisor :math:`n`) of the transaction lengths.
 
     Examples
     --------
@@ -102,21 +107,20 @@ class temporalDatabase:
     Average Transaction Size : 2.2
     Maximum Transaction Size : 3
     Minimum Inter Arrival Period : 1
-    Average Inter Arrival Period : 1.0
-    Maximum Inter Arrival Period : 1
+    Average Inter Arrival Period : 1.4
+    Maximum Inter Arrival Period : 2
     Minimum periodicity : 2
-    Average periodicity : 2.25
-    Maximum periodicicty : 3
+    Average periodicity : 3.25
+    Maximum periodicicty : 5
     Standard Deviation Transaction Size : 0.7483314773547883
-    Variance : 0.7
+    Variance : 0.56
     Sparsity : 0.45
     >>> stats.periods
-    {'a': 2, 'b': 2, 'c': 2, 'd': 3}
+    {'a': 3, 'b': 3, 'c': 2, 'd': 5}
     >>> stats.getNumberOfTransactionsPerTimestamp()
     {1: 1, 2: 1, 3: 0, 4: 1, 5: 1, 6: 0, 7: 1}
 
-    From a terminal, the program reads ``inputFile`` with the separator ``sep``; it then prints and plots the statistics
-    of a built-in example data frame, which fails (see Notes):
+    From a terminal, the program prints and plots the statistics of ``inputFile``, read with the separator ``sep``:
 
     .. code-block:: console
 
@@ -128,6 +132,7 @@ class temporalDatabase:
         self.database = {}
         self.lengthList = []
         self.timeStampCount = {}
+        self.timeStamps = {}
         self.periodList = []
         self.sep = sep
         self.periods = {}
@@ -151,61 +156,11 @@ class temporalDatabase:
         -------
         None
         """
-        numberOfTransaction = 0
-        if isinstance(self.inputFile, pd.DataFrame):
-            if self.inputFile.empty:
-                print("its empty..")
-            i = self.inputFile.columns.values.tolist()
-            if 'TS' in i and 'Transactions' in i:
-                self.database = self.inputFile.set_index('ts').T.to_dict(orient='records')[0]
-            if 'TS' in i and 'Patterns' in i:
-                self.database = self.inputFile.set_index('ts').T.to_dict(orient='records')[0]
-            self.timeStampCount = self.inputFile.groupby('ts').count().T.to_dict(orient='records')[0]
-
-        if isinstance(self.inputFile, str):
-            if validators.url(self.inputFile):
-                data_ = urlopen(self.inputFile)
-                for line in data_:
-                    numberOfTransaction += 1
-                    line.strip()
-                    line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self.sep)]
-                    temp = [x for x in temp if x]
-                    self.database[numberOfTransaction] = temp[1:]
-                    self.timeStampCount[int(temp[0])] = self.timeStampCount.get(int(line[0]), 0)
-                    self.timeStampCount[int(temp[0])] += 1
-            else:
-                try:
-                    with open(self.inputFile, 'r', encoding='utf-8') as f:
-                        for line in f:
-                            numberOfTransaction += 1
-                            line.strip()
-                            temp = [i.rstrip() for i in line.split(self.sep)]
-                            temp = [x for x in temp if x]
-                            if len(temp) > 0:
-                                self.database[numberOfTransaction] = temp[1:]
-                                self.timeStampCount[int(temp[0])] = self.timeStampCount.get(int(line[0]), 0)
-                                self.timeStampCount[int(temp[0])] += 1
-                except IOError:
-                    print("File Not Found")
-                    quit()
+        self.database, self.timeStamps = _readTemporalDatabase(self.inputFile, self.sep)
         self.lengthList = [len(s) for s in self.database.values()]
-        timeStampList = sorted(list(self.database.keys()))
-        preTimeStamp = 0
-        for ts in timeStampList:
-            self.periodList.append(int(ts) - preTimeStamp)
-            preTimeStamp = ts
-
-        for x, y in self.database.items():
-            for i in y:
-                if i not in self.periods:
-                    self.periods[i] = [x, x]
-                else:
-                    self.periods[i][0] = max(self.periods[i][0], x - self.periods[i][1])
-                    self.periods[i][1] = x
-        for key in self.periods:
-            self.periods[key][0] = max(self.periods[key][0], abs(len(self.database) - self.periods[key][1]))
-        self.periods = {k: v[0] for k, v in self.periods.items()}
+        self.timeStampCount = _timeStampCounts(self.timeStamps)
+        self.periodList = _interArrivalPeriods(self.timeStamps)
+        self.periods = _itemPeriodicities(self.database, self.timeStamps)
 
     def getDatabaseSize(self) -> int:
         """Return the number of transactions.
@@ -264,9 +219,9 @@ class temporalDatabase:
         Returns
         -------
         float
-            Sample variance (divisor :math:`n-1`) of the transaction lengths.
+            Population variance (divisor :math:`n`) of the transaction lengths.
         """
-        return statistics.variance(self.lengthList)
+        return statistics.pvariance(self.lengthList)
 
     def convertDataIntoMatrix(self) -> np.ndarray:
         """Return the binary item-by-transaction matrix of the database.
@@ -308,17 +263,16 @@ class temporalDatabase:
         return n_zeros / big_array.size
 
     def getDensity(self) -> float:
-        """Return one minus the proportion of non-empty cells of the item matrix.
+        """Return the density of the database.
 
         Returns
         -------
         float
-            ``1 - (number of 1 entries) / (matrix size)`` of :meth:`convertDataIntoMatrix`. This equals the sparsity,
-            not the density, of the database.
+            Proportion of non-empty cells of the transaction-by-item matrix, in [0, 1]; equal to ``1 - getSparsity()``.
         """
         big_array = self.convertDataIntoMatrix()
-        n_zeros = np.count_nonzero(big_array == 1)
-        return 1.0 - n_zeros / big_array.size
+        n_ones = np.count_nonzero(big_array == 1)
+        return n_ones / big_array.size
 
     def getTotalNumberOfItems(self) -> int:
         """Return the number of distinct items.
@@ -345,55 +299,35 @@ class temporalDatabase:
                 itemFrequencies[item] += 1
         return {k: v for k, v in sorted(itemFrequencies.items(), key=lambda x: x[1], reverse=True)}
 
-    def getFrequenciesInRange(self) -> Dict[int, int]:
-        r"""Return the number of items in five ranges of item frequency.
+    def getFrequenciesInRange(self, numberOfRanges: int = 6) -> Dict[int, int]:
+        r"""Return the number of items in equal-width ranges of item frequency.
 
-        The bounds are :math:`b_j = \lfloor j \cdot m / 6 \rfloor`, :math:`j = 1, \ldots, 5`, where :math:`m` is the
-        maximum item frequency; the ranges are the open intervals :math:`(0, b_1)` and :math:`(b_{j-1}, b_j)`, so that a
-        value equal to a bound or greater than :math:`b_5` is not counted.
-
-        Returns
-        -------
-        dict of int to int
-            Maps the number of items in a range to the upper bound :math:`b_j` of the range. Since the number is the
-            key, ranges with the same number of items overwrite one another.
-        """
-        fre = self.getSortedListOfItemFrequencies()
-        rangeFrequencies = {}
-        maximum = max([i for i in fre.values()])
-        values = [int(i * maximum / 6) for i in range(1, 6)]
-        # print(maximum)
-        va = len({key: val for key, val in fre.items() if 0 < val < values[0]})
-        rangeFrequencies[va] = values[0]
-        for i in range(1, len(values)):
-            va = len({key: val for key, val in fre.items() if values[i] > val > values[i - 1]})
-            rangeFrequencies[va] = values[i]
-        return rangeFrequencies
-
-    def getPeriodsInRange(self) -> Dict[int, int]:
-        r"""Return the number of items in five ranges of periodicity.
-
-        The bounds are :math:`b_j = \lfloor j \cdot m / 6 \rfloor`, :math:`j = 1, \ldots, 5`, where :math:`m` is the
-        maximum item periodicity; the ranges are the open intervals :math:`(0, b_1)` and :math:`(b_{j-1}, b_j)`, so that
-        a value equal to a bound or greater than :math:`b_5` is not counted.
+        Parameters
+        ----------
+        numberOfRanges : int, default=6
+            Number of ranges into which (0, maximum frequency] is divided.
 
         Returns
         -------
         dict of int to int
-            Maps the number of items in a range to the upper bound :math:`b_j` of the range. Since the number is the
-            key, ranges with the same number of items overwrite one another.
+            Maps the inclusive upper bound of every range to the number of items whose frequency lies in it.
         """
-        fre = {k: v for k, v in sorted(self.periods.items(), key=lambda x: x[1])}
-        rangePeriods = {}
-        maximum = max([i for i in fre.values()])
-        values = [int(i * maximum / 6) for i in range(1, 6)]
-        # print(maximum)
-        va = len({key: val for key, val in fre.items() if 0 < val < values[0]})
-        rangePeriods[va] = values[0]
-        for i in range(1, len(values)):
-            va = len({key: val for key, val in fre.items() if values[i] > val > values[i - 1]})
-            rangePeriods[va] = values[i]
-        return rangePeriods
+        return _frequencyRanges(self.getSortedListOfItemFrequencies().values(), numberOfRanges)
+
+    def getPeriodsInRange(self, numberOfRanges: int = 6) -> Dict[int, int]:
+        r"""Return the number of items in equal-width ranges of periodicity.
+
+        Parameters
+        ----------
+        numberOfRanges : int, default=6
+            Number of ranges into which (0, maximum periodicity] is divided.
+
+        Returns
+        -------
+        dict of int to int
+            Maps the inclusive upper bound of every range to the number of items whose periodicity lies in it.
+        """
+        return _frequencyRanges(self.periods.values(), numberOfRanges)
 
     def getTransanctionalLengthDistribution(self) -> Dict[int, int]:
         """Return the distribution of the transaction lengths.
@@ -433,7 +367,7 @@ class temporalDatabase:
         Returns
         -------
         int
-            Minimum difference of the positions of consecutive transactions.
+            Minimum difference of consecutive time stamps (see Notes).
         """
         return min(self.periodList)
 
@@ -454,7 +388,7 @@ class temporalDatabase:
         Returns
         -------
         int
-            Maximum difference of the positions of consecutive transactions.
+            Maximum difference of consecutive time stamps (see Notes).
         """
         return max(self.periodList)
 
@@ -504,9 +438,8 @@ class temporalDatabase:
         Returns
         -------
         dict of int to int
-            Maps every time stamp from 1 to the largest time stamp to the number of transactions counted for it (0 if
-            none). For a time stamp that shares its first digit with an earlier, different time stamp the count is wrong
-            (see the bug list of the module).
+            Maps every time stamp from 1 to the largest time stamp to the number of transactions with that time stamp
+            (0 if none).
         """
         maxTS = max(list(self.timeStampCount.keys()))
         return {ts: self.timeStampCount.get(ts, 0) for ts in range(1, maxTS + 1)}
@@ -548,24 +481,13 @@ class temporalDatabase:
 
 
 if __name__ == '__main__':
-    data = {'tid': [1, 2, 3, 4, 5, 6, 7],
-
-            'Transactions': [['a', 'd', 'e'], ['b', 'a', 'f', 'g', 'h'], ['b', 'a', 'd', 'f'], ['b', 'a', 'c'],
-                             ['a', 'd', 'g', 'k'],
-
-                             ['b', 'd', 'g', 'c', 'i'], ['b', 'd', 'g', 'e', 'j']]}
-
-    # data = pd.DataFrame.from_dict('temporal_T10I4D100K.csv')
-    import PAMI.extras.graph.plotLineGraphFromDictionary as plt
-
-    if len(sys.argv) < 3:
-        print("Please provide two arguments.")
+    if len(sys.argv) not in (2, 3):
+        print("Usage: python -m PAMI.extras.stats.temporalDatabase inputFile [sep]")
+        sys.exit(1)
+    obj = temporalDatabase(sys.argv[1], sys.argv[2] if len(sys.argv) == 3 else '\t')
+    obj.run()
+    if obj.getDatabaseSize() > 0:
+        obj.printStats()
+        obj.plotGraphs()
     else:
-        obj = temporalDatabase(sys.argv[1], sys.argv[2])
-        obj1 = temporalDatabase(pd.DataFrame(data))
-        obj1.run()
-        if obj1.getDatabaseSize() > 0:
-            obj1.printStats()
-            obj1.plotGraphs()
-        else:
-            print("No data found in the database.")
+        print("No data found in the database.")

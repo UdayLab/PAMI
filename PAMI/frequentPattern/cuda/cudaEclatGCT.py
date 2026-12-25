@@ -51,8 +51,7 @@ class cudaEclatGCT(CandidatePatternsMixin):
     ----------
     filePath : str or pandas.DataFrame
         Input transactional database: the name or URL of a text file with one transaction per line and the items
-        separated by ``sep``, or a data frame with a column ``Transactions`` whose rows are lists of items. The
-        items must be integers.
+        separated by ``sep``, or a data frame with a column ``Transactions`` whose rows are lists of items.
     minSup : int, float or str
         Minimum support (minSup). An int is a number of transactions, and a float is a proportion of the number of
         transactions (multiplied by the number of transactions and not rounded). A str is read as a float if it
@@ -80,11 +79,10 @@ class cudaEclatGCT(CandidatePatternsMixin):
 
     The items of a pattern are kept sorted as strings (so that ``'10'`` precedes ``'2'``), and the prefix joins
     proceed level by level by recursion, which is breadth-first rather than the depth-first search of ECLAT.
-    The items must be integers (or strings of integers): every item is converted with ``int()``, and any
-    other item raises ValueError.
+    The supports are summed in 32-bit integers.
 
     The keys of :meth:`getPatterns` are strings of the items in ascending string order separated by a space,
-    and the values are the 0-d NumPy arrays returned by ``GPUArray.get()``. :meth:`mine` prints no message.
+    and the values are the supports (int).
     The class requires an NVIDIA GPU with CUDA and the package ``pycuda`` (``pycuda.autoinit`` is imported
     with the module, so that the module cannot be imported without a GPU).
 
@@ -110,8 +108,9 @@ class cudaEclatGCT(CandidatePatternsMixin):
     >>> from PAMI.frequentPattern.cuda.cudaEclatGCT import cudaEclatGCT  # doctest: +SKIP
     >>> miner = cudaEclatGCT("frequentIntegerExample.txt", 3)  # doctest: +SKIP
     >>> miner.mine()  # doctest: +SKIP
+    Frequent patterns were generated successfully using cudaEclatGCT algorithm
     >>> for pattern, support in sorted(miner.getPatterns().items()):  # doctest: +SKIP
-    ...     print(pattern, int(support))
+    ...     print(pattern, support)
     1 5
     1 2 4
     1 3 3
@@ -119,8 +118,7 @@ class cudaEclatGCT(CandidatePatternsMixin):
     3 3
 
     From a terminal, the program reads ``inputFile``, mines it with ``minSup`` and writes the patterns to
-    ``outputFile``; the optional ``sep`` is the separator of the items. The program calls
-    :meth:`mine` twice.
+    ``outputFile``; the optional ``sep`` is the separator of the items.
 
     .. code-block:: console
 
@@ -138,6 +136,7 @@ class cudaEclatGCT(CandidatePatternsMixin):
         self._iFile = filePath
         self._sep = sep
         self._minSup = minSup
+        self._minSupInput = minSup
         self.__time = 0
         self.__memRSS = 0
         self.__memUSS = 0
@@ -226,7 +225,7 @@ class cudaEclatGCT(CandidatePatternsMixin):
                 if not item in item2idx:
                     item2idx[item] = idx
                     idx += 1
-        idx2item = {idx: str(int(item)) for item, idx in item2idx.items()}
+        idx2item = {idx: str(item) for item, idx in item2idx.items()}
         # ---build vertical data---#
         vb_data = np.zeros((len(item2idx), len(self.__Database)), dtype=np.uint16)
         for trans_id, transaction in enumerate(self.__Database):
@@ -280,7 +279,7 @@ class cudaEclatGCT(CandidatePatternsMixin):
         Returns
         -------
         dict
-            Maps each pattern (str, the items in ascending string order, separated by a space) to the support of the pattern (0-d numpy.ndarray).
+            Maps each pattern (str, the items in ascending string order, separated by a space) to the support of the pattern (int).
         """
         return self._finalPatterns
 
@@ -295,7 +294,7 @@ class cudaEclatGCT(CandidatePatternsMixin):
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by ``sep``) and ``Support``:
+            Columns ``Patterns`` (the items of the pattern separated by spaces) and ``Support``:
 
             * ``Support`` (int) -- number of transactions that contain the pattern
         """
@@ -349,7 +348,7 @@ class cudaEclatGCT(CandidatePatternsMixin):
                     total = vb_data[valueList[0]]
                     for k in range(1, len(valueList)):
                         total = total.__mul__(vb_data[valueList[k]])
-                    support = _gpuarray.sum(total).get()
+                    support = int(_gpuarray.sum(total, dtype=np.uint32).get())
                     if support >= self._minSup:
                         newBasePattern.append(" ".join(unionOfKey))
                         final[" ".join(unionOfKey)] = support
@@ -357,7 +356,7 @@ class cudaEclatGCT(CandidatePatternsMixin):
         if len(newBasePattern) > 0:
             self.eclat(newBasePattern, final, vb_data, idx2item, item2idx)
 
-    @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self):
         """Mine the complete set of frequent patterns.
 
@@ -387,15 +386,15 @@ class cudaEclatGCT(CandidatePatternsMixin):
         final = {}
 
         self.__creatingItemSets()
-        self._minSup = self.__convert(self._minSup)
-        #minSup = self._minSup
+        self._minSup = self.__convert(self._minSupInput)
         vb_data, idx2item = self.compute_vertical_bitvector_data()
 
         self._recordCandidates((idx2item[j],) for j in range(len(vb_data)))
         for i in range(len(vb_data)):
-            if _gpuarray.sum(vb_data[i]).get() >= self._minSup:
+            support = int(_gpuarray.sum(vb_data[i], dtype=np.uint32).get())
+            if support >= self._minSup:
                 basePattern.append(idx2item[i])
-                final[idx2item[i]] = _gpuarray.sum(vb_data[i]).get()
+                final[idx2item[i]] = support
 
         # reverse idx2item
         item2idx = {idx2item[i]: i for i in idx2item}
@@ -405,6 +404,7 @@ class cudaEclatGCT(CandidatePatternsMixin):
         self.__memUSS = psutil.Process(os.getpid()).memory_full_info().uss
         self._finalPatterns = final
         self.__GPU_MEM = vb_data.nbytes
+        print("Frequent patterns were generated successfully using cudaEclatGCT algorithm ")
 
 
 if __name__ == "__main__":
@@ -415,12 +415,13 @@ if __name__ == "__main__":
         if len(_ab._sys.argv) == 4:
             _ap = cudaEclatGCT(_ab._sys.argv[1], _ab._sys.argv[3])
         _ap.mine()
-        _ap.mine()
         print("Total number of Frequent Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("GPU MEM: ", _ap.getGPUMemory())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.frequentPattern.cuda.cudaEclatGCT inputFile outputFile minSup [sep]")
+        _ab._sys.exit(1)

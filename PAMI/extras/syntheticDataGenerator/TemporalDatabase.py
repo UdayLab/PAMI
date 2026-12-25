@@ -47,9 +47,10 @@ class TemporalDatabase:
     ``occurrenceProbabilityOfSameTimestamp`` decides whether it reuses the current timestamp; otherwise the timestamp
     increases by 2 with probability ``occurrenceProbabilityToSkipSubsequentTimestamp`` and by 1 otherwise. The
     transaction lengths are then drawn as integers in [1, ``numItems``], scaled and rounded so that their sum is
-    ``databaseSize * avgItemsPerTransaction``, and adjusted by single units until the sum is exact. Rounding can give a
-    transaction 0 items, which is written as a line with only its timestamp. The items of a transaction are chosen
-    uniformly without replacement; a length above ``numItems`` raises ``ValueError``. The generator uses
+    ``databaseSize * avgItemsPerTransaction``, and adjusted by single units until the sum is exact. Every length is kept
+    in [1, ``numItems``], so that no transaction is empty. The items of a transaction are chosen
+    uniformly without replacement; if ``avgItemsPerTransaction`` exceeds ``numItems``, :meth:`create` raises
+    ``ValueError``. The generator uses
     ``numpy.random``, so that ``numpy.random.seed`` makes the output reproducible.
 
     Examples
@@ -75,9 +76,7 @@ class TemporalDatabase:
     3         4  [5, 3, 8, 2]
     4         4  [7, 2, 6, 4]
 
-    From a terminal, the program reads seven arguments (the ``outputFile`` argument is currently ignored and the
-    database is written to ``temporalDatabase.txt``; see the bug list of the documentation); with other arguments it
-    generates a demonstration database of 100000 transactions:
+    From a terminal, the program generates a database from the seven arguments and writes it to ``outputFile``:
 
     .. code-block:: console
 
@@ -148,6 +147,8 @@ class TemporalDatabase:
         # normalize values to ensure sum equals sumRes
         values = values / np.sum(values) * sumRes
         values = np.round(values).astype(int)
+        # Rounding can give 0 (or more than numItems); keep every length in [1, numItems]
+        values = np.clip(values, 1, self.numItems)
 
 
         # Adjust values to ensure sum equals sumRes
@@ -298,31 +299,17 @@ class TemporalDatabase:
         return self.df
 
 if __name__ == '__main__':
-    if len(sys.argv) == 7:
-        obj = TemporalDatabase(
-            databaseSize=int(sys.argv[1]),
-            avgItemsPerTransaction=int(sys.argv[2]),
-            numItems=int(sys.argv[3]),
-            occurrenceProbabilityOfSameTimestamp=float(sys.argv[5]),
-            occurrenceProbabilityToSkipSubsequentTimestamp=float(sys.argv[6]),
-            sep=sys.argv[7]
-        )
-        obj.create()
-        obj.save()
-    else:
-        print("Usage: python TemporalDatabase.py <databaseSize> <avgItemsPerTransaction> <numItems> <outputFile> <occurrenceProbabilityOfSameTimestamp> <occurrenceProbabilityToSkipSubsequentTimestamp> <sep> ")
-
-        obj = TemporalDatabase(
-            databaseSize=100000,
-            avgItemsPerTransaction=10,
-            numItems=50,
-            sep="\t",
-            occurrenceProbabilityOfSameTimestamp=0.1,
-            occurrenceProbabilityToSkipSubsequentTimestamp=0.1
-        )
-        obj.create()
-        obj.save("temporalDatabase.txt")
-
-        print(obj.getTransactions())
-
+    if len(sys.argv) != 8:
+        print("Usage: python TemporalDatabase.py databaseSize avgItemsPerTransaction numItems outputFile "
+              "occurrenceProbabilityOfSameTimestamp occurrenceProbabilityToSkipSubsequentTimestamp sep")
         sys.exit(1)
+    obj = TemporalDatabase(
+        databaseSize=int(sys.argv[1]),
+        avgItemsPerTransaction=int(sys.argv[2]),
+        numItems=int(sys.argv[3]),
+        occurrenceProbabilityOfSameTimestamp=float(sys.argv[5]),
+        occurrenceProbabilityToSkipSubsequentTimestamp=float(sys.argv[6]),
+        sep=sys.argv[7]
+    )
+    obj.create()
+    obj.save(sys.argv[4])

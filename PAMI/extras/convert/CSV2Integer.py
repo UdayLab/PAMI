@@ -77,8 +77,8 @@ def csvToBitInteger(file, output, sep = "\t"):
     Timestamp :math:`ts` sets bit :math:`31 - (ts \bmod 32)` of word :math:`\lfloor ts / 32 \rfloor`, so the most
     significant bit of the first word is timestamp 0. The items are renamed to the integers 0, 1, 2, ... in the order of
     their first occurrence; the rows (index ``index``) are these integers, in increasing order of the number of
-    occurrences, and the columns are the word numbers ``'0'``, ``'1'``, ... The mapping from items to integers is not
-    saved.
+    occurrences, and the columns are the word numbers ``'0'``, ``'1'``, ... The mapping from items to integers is
+    returned.
 
     Examples
     --------
@@ -86,6 +86,7 @@ def csvToBitInteger(file, output, sep = "\t"):
     >>> from PAMI.extras.convert.CSV2Integer import csvToBitInteger
     >>> _ = open("temporal.txt", "w").write("1\ta\tb\n2\tb\n4\ta\tc\n")
     >>> csvToBitInteger("temporal.txt", "words.parquet")
+    {'a': 0, 'b': 1, 'c': 2}
     >>> pd.read_parquet("words.parquet")
                     0
     index
@@ -141,6 +142,7 @@ def csvToBitInteger(file, output, sep = "\t"):
     df.columns = cols
 
     df.to_parquet(output)
+    return rename
 
 
 

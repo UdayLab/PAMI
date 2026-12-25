@@ -4,7 +4,7 @@ The generator is implemented by the class :class:`syntheticUtilityDatabase`.
 """
 
 import random as _rd
-import psutil,os,time
+import psutil,os,time,sys
 
 class syntheticUtilityDatabase:
     r"""Generator of a synthetic utility database in the colon-separated format.
@@ -22,28 +22,24 @@ class syntheticUtilityDatabase:
     maxUtilRange : int
         Largest utility of an item (inclusive); utilities are drawn from [1, ``maxUtilRange``].
     avgTransactionLength : int
-        Controls the transaction lengths, which are drawn uniformly from [1, ``avgTransactionLength + 20``]; it must
-        not exceed ``numOfItems``.
+        Average number of items per transaction; it must not exceed ``numOfItems``.
 
     See Also
     --------
-    PAMI.extras.syntheticDataGenerator.UtilityDatabase.UtilityDatabase : Dense table of internal utilities.
+    PAMI.extras.syntheticDataGenerator.UtilityDatabase.UtilityDatabase : Utilities as quantities times unit profits.
 
     Notes
     -----
-    For every transaction, a length :math:`L` is drawn uniformly from [1, ``avgTransactionLength + 20``], so that the
-    mean length is ``avgTransactionLength / 2 + 10.5`` rather than ``avgTransactionLength``. :math:`L` items are drawn
-    uniformly *with* replacement, so that an item can repeat in a transaction, and :math:`L` utilities are drawn
-    uniformly from [1, ``maxUtilRange``]; their sum is written as the transaction utility. The third section of the line
-    is not these utilities but 13 random integers whose sum is approximately 2000, independent of :math:`L` (see the bug
-    list of the documentation). A line is therefore
+    For every transaction, a length :math:`L` is drawn uniformly from [1, ``2 * avgTransactionLength - 1``], so that
+    the mean length is ``avgTransactionLength``, and clipped to ``numOfItems``. :math:`L` distinct items are drawn
+    uniformly without replacement, and :math:`L` utilities are drawn uniformly from [1, ``maxUtilRange``]; their sum is
+    written as the transaction utility. A line is therefore
 
     .. code-block:: text
 
-       i1<TAB>...<TAB>iL<TAB>:sum of the L utilities:u1<TAB>...<TAB>u13<TAB>
+       i1<TAB>...<TAB>iL:u1 + ... + uL:u1<TAB>...<TAB>uL
 
-    The generator uses the module :mod:`random`, so that ``random.seed`` makes the output reproducible. Importing the
-    module prints an error message because of a stray ``else`` branch of its ``__main__`` test.
+    The generator uses the module :mod:`random`, so that ``random.seed`` makes the output reproducible.
 
     The program was written by A. Hemanth Sree Sai under the supervision of Professor Rage Uday Kiran.
 
@@ -54,17 +50,16 @@ class syntheticUtilityDatabase:
     >>> random.seed(0)
     >>> generator = syntheticUtilityDatabase(2, 10, 5, 3)
     >>> generator.createSyntheticUtilityDatabase("utilityDatabase.txt")
-    >>> for line in open("utilityDatabase.txt"):
-    ...     items, utility, utilities = line.rstrip("\n").split(":")
-    ...     print(len(items.split()), utility, len(utilities.split()))
-    13 38 13
-    23 76 13
+    >>> print(open("utilityDatabase.txt").read())
+    7	1	5	8:15:4	4	3	4
+    10	4	3:6:3	2	1
+    <BLANKLINE>
 
-    From a terminal, the program writes a demonstration database of 100000 transactions to ``T10_util-12.csv``:
+    From a terminal, the program generates a database from the arguments and writes it to ``outputFile``:
 
     .. code-block:: console
 
-       $ python -m PAMI.extras.syntheticDataGenerator.syntheticUtilityDatabase
+       $ python -m PAMI.extras.syntheticDataGenerator.syntheticUtilityDatabase totalTransactions numOfItems maxUtilRange avgTransactionLength outputFile
     """
 
     def __init__(self, totalTransactions: int, numOfItems: int, maxUtilRange: int, avgTransactionLength: int) -> None:
@@ -81,7 +76,7 @@ class syntheticUtilityDatabase:
     def createSyntheticUtilityDatabase(self, outputFile: str) -> None:
         """Generate the utility database and write it to a file.
 
-        If ``avgTransactionLength`` exceeds ``numOfItems``, an error message is printed and nothing is written. The runtime and the memory of the process are recorded at the end.
+        The transactions are stored in :attr:`transactions` and written by :meth:`save`. The runtime and the memory of the process are recorded at the end.
 
         Parameters
         ----------
@@ -91,30 +86,23 @@ class syntheticUtilityDatabase:
         Returns
         -------
         None
+
+        Raises
+        ------
+        ValueError
+            If ``avgTransactionLength`` exceeds ``numOfItems``.
         """
         self._startTime = time.time()
         if self.avgTransactionLength > self.numOfItems:
-            print("Error: avgTransactionLength cannot exceed numOfItems.")
-            return
-
-        with open(outputFile, 'w') as writer:
-            for _ in range(self.totalTransactions):
-                length = _rd.randint(1, self.avgTransactionLength + 20)
-                items = [_rd.randint(1, self.numOfItems) for _ in range(length)]
-                utilities = [_rd.randint(1, self.maxUtilRange) for _ in range(length)]
-
-                # Generating 13 random numbers with a target sum of 2000
-                randomNumbers = self.createRandomNumbers(13, 2000)
-
-                # Checking if avgTransactionLength exceeds numOfItems
-                if self.avgTransactionLength > self.numOfItems:
-                    print("Error: avgTransactionLength cannot exceed numOfItems.")
-                    return
-
-                st = '\t'.join(map(str, items)) + '\t:' + str(sum(utilities)) + ':'
-                st1 = '\t'.join(map(str, randomNumbers)) + '\t'
-
-                writer.write(f"{st}{st1}\n")
+            raise ValueError("avgTransactionLength cannot exceed numOfItems")
+        self.transactions = []
+        for _ in range(self.totalTransactions):
+            # uniform in [1, 2 * avg - 1], so that the mean length is avgTransactionLength
+            length = min(_rd.randint(1, max(1, 2 * self.avgTransactionLength - 1)), self.numOfItems)
+            items = _rd.sample(range(1, self.numOfItems + 1), length)
+            utilities = [_rd.randint(1, self.maxUtilRange) for _ in range(length)]
+            self.transactions.append((items, utilities))
+        self.save(outputFile)
         process = psutil.Process(os.getpid())
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
@@ -145,9 +133,9 @@ class syntheticUtilityDatabase:
         return result
 
     def save(self, outputFile: str) -> None:
-        """Write :attr:`transactions` to a tab-separated file.
+        """Write :attr:`transactions` to a file in the format ``items:transactionUtility:utilities``.
 
-        The generated database is written by :meth:`createSyntheticUtilityDatabase`; :attr:`transactions` is never filled, so that this method writes an empty file.
+        :meth:`createSyntheticUtilityDatabase` fills :attr:`transactions` and calls this method.
 
         Parameters
         ----------
@@ -159,8 +147,9 @@ class syntheticUtilityDatabase:
         None
         """
         with open(outputFile, 'w') as f:
-            for transaction in self.transactions:
-                f.write('\t'.join(map(str, transaction)) + '\n')
+            for items, utilities in self.transactions:
+                f.write('\t'.join(map(str, items)) + ':' + str(sum(utilities)) + ':' + '\t'.join(map(str, utilities))
+                        + '\n')
 
     def getMemoryUSS(self) -> float:
         """Return the unique set size (USS) recorded by the generation.
@@ -196,11 +185,12 @@ class syntheticUtilityDatabase:
         return self._endTime - self._startTime
 
 if __name__ == "__main__":
-    obj = syntheticUtilityDatabase(100000, 870, 100, 10)
-    obj.createSyntheticUtilityDatabase("T10_util-12.csv")
-    print("create SyntheticUtilityDatabase is complete.")
+    if len(sys.argv) != 6:
+        print("Usage: python syntheticUtilityDatabase.py totalTransactions numOfItems maxUtilRange "
+              "avgTransactionLength outputFile")
+        sys.exit(1)
+    obj = syntheticUtilityDatabase(*[int(value) for value in sys.argv[1:5]])
+    obj.createSyntheticUtilityDatabase(sys.argv[5])
     print("Total Memory in USS:", obj.getMemoryUSS())
     print("Total Memory in RSS", obj.getMemoryRSS())
-    print("Total ExecutionTime in ms:", obj.getRuntime())
-else:
-    print("Error! The number of input parameters does not match the total number of parameters provided")
+    print("Total ExecutionTime in seconds:", obj.getRuntime())

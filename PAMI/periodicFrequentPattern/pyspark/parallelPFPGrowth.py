@@ -7,8 +7,10 @@ used as the base model ("basic DPF-growth") of the DPF-growth experiments. The a
 defects that prevented the shipped file from running were repaired: (R1) SparkConf and SparkContext were looked
 up in the abstract module, which does not define them; (R2) the call of getFrequentItemsets() was commented out
 in startMine() and Mine(), so that no pattern was mined; (R3) the constructor passed numWorker to the base class
-as the separator. Not repaired: relative thresholds (len(self.__Database) is 0), so the thresholds must be given
-as integers. The output maps a pattern to its support only (no periodicity).
+as the separator. Later repairs: (R4) thresholds given as proportions were multiplied by the length of an empty
+list and became 0; (R5) a SparkContext was created without a master and always stopped, so that mine() failed
+outside spark-submit and stopped a context of the user. The output maps a pattern to its support only (no
+periodicity).
 """
 
 __copyright__ = """
@@ -34,6 +36,7 @@ from PAMI.periodicFrequentPattern.pyspark import abstract as _ab
 from pyspark import SparkContext, SparkConf
 
 from PAMI.periodicFrequentPattern.basic import abstract as _ab
+from PAMI import _sparkStorage as _storage
 import pandas as pd
 from deprecated import deprecated
 
@@ -250,11 +253,12 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         Input temporal database: a text file that Spark reads with ``textFile``, on the local disk or on any file
         system that Hadoop reaches (``hdfs://``, ``s3a://``, ``gs://``, ``abfss://``, ...). Every line is a
         timestamp followed by the items, all integers separated by ``sep``. A data frame is not accepted.
-    minSup : int or str
-        Minimum support (minSup), a number of transactions. Proportions are not supported: a float, or a str with a
-        decimal point, becomes 0.
-    maxPer : int or str
-        Maximum periodicity (maxPer), in the unit of the timestamps. As for minSup, a proportion becomes 0.
+    minSup : int, float or str
+        Minimum support (minSup). An int is a number of transactions; a float, or a str with a decimal point, is
+        multiplied by the number of transactions, and a str without a decimal point is read as an int.
+    maxPer : int, float or str
+        Maximum periodicity (maxPer), in the unit of the timestamps. An int is used as it is; a float, or a str with
+        a decimal point, is multiplied by the largest timestamp (the time span of the database).
     numWorker : int
         Minimum number of partitions of the input (``minPartitions`` of ``textFile``).
     sep : str, default='\t'
@@ -289,9 +293,10 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     (periodicity 2) and {bread, milk} (support 4, periodicity 2) are periodic-frequent.
 
     The search is that of the basic version: periodic-frequent items by one map-reduce pass, conditional
-    transactions per partition, local PF-trees mined independently. ``mine`` always creates a SparkContext with the
-    application name ``parallelPFPGrowth`` from the default Spark configuration and stops it afterwards. The
-    algorithm needs PySpark and Java, and the Python workers must be able to import PAMI.
+    transactions per partition, local PF-trees mined independently. ``mine`` uses the active SparkContext; when there
+    is none, it starts one with the application name ``parallelPFPGrowth`` (master ``local[*]`` unless a master is
+    configured) and stops it afterwards. The algorithm needs PySpark and Java, and the Python workers must be able
+    to import PAMI.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
@@ -513,65 +518,34 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         """
         return key % nPartitions
 
-    def __convert(self, value):
+    def __convert(self, value, size):
         """
         to convert the type of user specified minSup value
 
         :param value: user specified minSup value
+        :param size: the quantity of which a proportion is taken (number of transactions or largest timestamp)
         :return: converted type
         """
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (len(self.__Database) * value)
+            value = (size * value)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (len(self.__Database) * value)
+                value = (size * value)
             else:
                 value = int(value)
         return value
 
-    @deprecated("It is recommended to use mine() instead of mine() for mining process")
+    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
     def startMine(self):
         """Mine the complete set of periodic-frequent patterns.
 
         .. deprecated:: 2024.1
             Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
-        self._resetCandidatePatterns()
-        self.__startTime = _ab._time.time()
-
-        APP_NAME = "parallelPFPGrowth"
-        conf = SparkConf().setAppName(APP_NAME)
-        # conf = conf.setMaster("local[*]")
-        sc = SparkContext(conf=conf).getOrCreate()
-        # sc = SparkContext.getOrCreate();
-        # The closures of this run pickle self: the broadcasts and patterns of an earlier run (whose context has been
-        # stopped) must not be part of it. The patterns were a class attribute shared by all objects and runs.
-        self._numTrans, self._maxTS, self._perFreqItems, self.__tarunpat = None, None, None, {}
-        sep = self._sep
-        data = sc.textFile(self._iFile, minPartitions=self._numWorkers).map(
-            lambda x: [int(y) for y in x.strip().split(sep)])
-        # data = sc.textFile(finput).map(lambda x: [int(y) for y in x.strip().split(' ')])
-        data.cache()
-        # minSupport = data.count() * threshold/100
-        # maxPer = data.count() * periodicity_threshold/100
-        self._minSup = self.__convert(self._minSup)
-        self._maxPer = self.__convert(self._maxPer)
-        self._numTrans = sc.broadcast(data.count())
-        # the periodicity of a pattern ends at the last timestamp of the database, not at the number of transactions
-        self._maxTS = sc.broadcast(data.map(lambda x: x[0]).max())
-        self._perFreqItems = self.getFrequentItems(data)
-        freqItemsets = self.getFrequentItemsets(data, self._perFreqItems)
-        self.__finalPatterns = self.__tarunpat
-        sc.stop()
-        self.__endTime = _ab._time.time()
-        self.__memoryUSS = float()
-        self.__memoryRSS = float()
-        process = _ab._psutil.Process(_ab._os.getpid())
-        self.__memoryUSS = process.memory_full_info().uss
-        self.__memoryRSS = process.memory_info().rss
+        self.Mine()
 
     def Mine(self):
         """
@@ -582,29 +556,30 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self.__startTime = _ab._time.time()
 
         APP_NAME = "parallelPFPGrowth"
-        conf = SparkConf().setAppName(APP_NAME)
-        # conf = conf.setMaster("local[*]")
-        sc = SparkContext(conf=conf).getOrCreate()
-        # sc = SparkContext.getOrCreate();
+        # the active context of the user is used and kept; a context started here (local[*] unless a master is
+        # configured) is stopped at the end
+        self._iFile = _storage.normalize(self._iFile)
+        sc, createdContext = _storage.sparkContext(APP_NAME, None, [self._iFile])
         # The closures of this run pickle self: the broadcasts and patterns of an earlier run (whose context has been
         # stopped) must not be part of it. The patterns were a class attribute shared by all objects and runs.
         self._numTrans, self._maxTS, self._perFreqItems, self.__tarunpat = None, None, None, {}
         sep = self._sep
         data = sc.textFile(self._iFile, minPartitions=self._numWorkers).map(
-            lambda x: [int(y) for y in x.strip().split(sep)])
-        # data = sc.textFile(finput).map(lambda x: [int(y) for y in x.strip().split(' ')])
+            lambda x: [int(y) for y in x.strip().split(sep) if y.strip()]).filter(lambda x: len(x) > 0)
         data.cache()
-        # minSupport = data.count() * threshold/100
-        # maxPer = data.count() * periodicity_threshold/100
-        self._minSup = self.__convert(self._minSup)
-        self._maxPer = self.__convert(self._maxPer)
         self._numTrans = sc.broadcast(data.count())
         # the periodicity of a pattern ends at the last timestamp of the database, not at the number of transactions
         self._maxTS = sc.broadcast(data.map(lambda x: x[0]).max())
+        # a proportion of minSup is one of the number of transactions, and one of maxPer one of the largest timestamp
+        # (the time span); the thresholds are converted from the values that the user gave in every run
+        self._minSup = self.__convert(self._minSupInput, self._numTrans.value)
+        self._maxPer = self.__convert(self._maxPerInput, self._maxTS.value)
         self._perFreqItems = self.getFrequentItems(data)
         freqItemsets = self.getFrequentItemsets(data, self._perFreqItems)
         self.__finalPatterns = self.__tarunpat
-        sc.stop()
+        data.unpersist()
+        if createdContext:
+            sc.stop()
         self.__endTime = _ab._time.time()
         self.__memoryUSS = float()
         self.__memoryRSS = float()
@@ -654,17 +629,16 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns`` (str, the items joined by a space) and ``Support``:
+            Columns ``Patterns`` (str, the items joined by a space) and ``Support``; without patterns the data frame
+            is empty:
 
             * ``Support`` (int) -- number of transactions that contain the pattern
         """
 
-        dataframe = {}
         data = []
         for a, b in self.__tarunpat.items():
-            data.append([a.replace('\t', ' '), b])
-            dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        return dataframe
+            data.append([a.replace('\t', ' ').strip(), b])
+        return _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
 
     def save(self, outFile):
         """Write the periodic-frequent patterns to a file.
@@ -694,33 +668,31 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
 
     def printResults(self):
         """Print the number of periodic-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Frequent Patterns:", len(self.getPatterns()))
+        print("Total number of Periodic-Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:", self.getRuntime())
+        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":
+    # Spark pickles the methods of a class of __main__ by value, together with the globals of this module, which
+    # fails; the class imported under its module name is pickled by reference
+    from PAMI.periodicFrequentPattern.pyspark.parallelPFPGrowth import parallelPFPGrowth
     _ap = str()
     if len(_ab._sys.argv) == 6 or len(_ab._sys.argv) == 7:
         if len(_ab._sys.argv) == 7:
             _ap = parallelPFPGrowth(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4], _ab._sys.argv[5],
                                     _ab._sys.argv[6])
-        if len(_ab._sys.argv) == 4:
+        else:
             _ap = parallelPFPGrowth(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4], _ab._sys.argv[5])
         _ap.mine()
-        print("Total number of Frequent Patterns:", _ab.getPatterns())
+        print("Total number of Periodic-Frequent Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        _ap = parallelPFPGrowth('Temporal_T10I4D100K.csv', 500, 5000, 5, '\t')
-        _ap.mine()
-        # print("Total number of Frequent Patterns:", len( _ab.getPatterns()))
-        # _ap.save(_ab._sys.argv[2])
-        _ap.printResults()
-        # print("Total Memory in USS:", _ap.getMemoryUSS())
-        # print("Total Memory in RSS", _ap.getMemoryRSS())
-        # print("Total ExecutionTime in ms:", _ap.getRuntime())
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.periodicFrequentPattern.pyspark.parallelPFPGrowth inputFile outputFile minSup"
+              " maxPer numWorker [sep]")
+        _ab._sys.exit(1)

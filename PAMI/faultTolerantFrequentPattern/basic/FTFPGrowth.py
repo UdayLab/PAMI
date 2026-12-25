@@ -58,8 +58,8 @@ class FTFPGrowth(CandidatePatternsMixin, _fp._faultTolerantFrequentPatterns):
         proportion of the number of transactions. A str is read as a float if it contains a decimal point and as an
         int otherwise.
     itemSup : int, float or str
-        Minimum support of an item (itemSup): only the items that occur in at least itemSup transactions are items
-        of a pattern. It is converted like minSup.
+        Minimum item support (itemSup): every item of a pattern must occur in at least itemSup of the transactions
+        that fault-tolerantly contain the pattern. It is converted like minSup.
     minLength : int
         Minimum number of items of a reported pattern (minLength). Shorter patterns are still used to grow longer
         ones but are not reported.
@@ -85,12 +85,13 @@ class FTFPGrowth(CandidatePatternsMixin, _fp._faultTolerantFrequentPatterns):
     subset of :math:`I`. For a fault tolerance :math:`\delta \geq 0`, a transaction :math:`T` fault-tolerantly contains a
     pattern :math:`X \subseteq I` if :math:`|X \cap T| \geq |X| - \delta`, i.e., if it misses at most :math:`\delta`
     items of :math:`X`. The fault-tolerant support :math:`sup_{\delta}(X)` is the number of transactions that
-    fault-tolerantly contain :math:`X`. Only the items whose (exact) support is at least itemSup are considered, and
-    :math:`X` is a fault-tolerant frequent pattern if :math:`sup_{\delta}(X) \geq minSup` and
-    :math:`|X| \geq minLength`. Removing an item from :math:`X` cannot decrease the fault-tolerant support, which is
-    therefore anti-monotone and prunes the search. In the problem of [1]_, itemSup is also required of every item within
-    the transactions that support :math:`X`; this implementation applies itemSup to the support of the item in the whole
-    database only. A pattern with at most :math:`\delta` items is contained by every transaction.
+    fault-tolerantly contain :math:`X`, and the item support of an item :math:`i \in X` is the number of these
+    transactions that contain :math:`i`. As in [1]_, :math:`X` is a fault-tolerant frequent pattern if
+    :math:`sup_{\delta}(X) \geq minSup`, the item support of every item of :math:`X` is at least itemSup, and
+    :math:`|X| \geq minLength`. Removing an item from :math:`X` cannot remove a transaction that fault-tolerantly
+    contains it, so both the fault-tolerant support and the item supports are anti-monotone and prune the search. A
+    pattern with at most :math:`\delta` items is contained by every transaction, so that the item support of its items
+    is their support in the whole database.
 
     The items that satisfy itemSup are ordered by descending support (ties by item) and stored as the columns of a
     binary transaction-by-item matrix. A prefix is extended by every later item; the number of items of the extension
@@ -250,6 +251,15 @@ class FTFPGrowth(CandidatePatternsMixin, _fp._faultTolerantFrequentPatterns):
                     matrix[row, j] = 1
         return items, matrix
 
+    def _itemSupported(self, columns, presentCount, length: int, matrix: _np.ndarray) -> bool:
+        """
+        Checks the item-support constraint: every item of the pattern must occur in at least ``itemSup`` of the
+        transactions that fault-tolerantly contain the pattern. Since these transactions can only become fewer when
+        items are added, a pattern that fails the check has no fault-tolerant frequent superset.
+        """
+        mask = presentCount >= length - self._faultTolerance
+        return bool((matrix[mask][:, list(columns)].sum(axis=0) >= self._itemSup).all())
+
     @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self) -> None:
         """Mine the complete set of fault-tolerant frequent patterns.
@@ -283,8 +293,8 @@ class FTFPGrowth(CandidatePatternsMixin, _fp._faultTolerantFrequentPatterns):
         self._Database = []
         self._finalPatterns = {}
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
-        self._itemSup = self._convert(self._itemSup)
+        self._minSup = self._convert(self._minSupInput)
+        self._itemSup = self._convert(self._itemSupInput)
         self._minLength = int(self._minLength)
         self._faultTolerance = int(self._faultTolerance)
         self._oneLengthFrequentItems()
@@ -304,7 +314,7 @@ class FTFPGrowth(CandidatePatternsMixin, _fp._faultTolerantFrequentPatterns):
                     newCount = presentCount + matrix[:, x]
                     length = len(prefix) + 1
                     support = int((newCount >= length - c).sum())
-                    if support < minSup:
+                    if support < minSup or not self._itemSupported(prefix + [x], newCount, length, matrix):
                         continue  # downward closure: no superset of this itemset can be frequent
                     prefix.append(x)
                     if length >= minLength:
@@ -386,10 +396,10 @@ class FTFPGrowth(CandidatePatternsMixin, _fp._faultTolerantFrequentPatterns):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = '\t'.join(x) + ":" + str(y)
-            writer.write("%s \n" % s1)
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self._finalPatterns.items():
+                s1 = '\t'.join(x) + ":" + str(y)
+                writer.write("%s \n" % s1)
 
     def getPatterns(self) -> Dict[Tuple[str, ...], int]:
         """Return the fault-tolerant frequent patterns found by the last call of :meth:`mine`.
@@ -406,7 +416,7 @@ class FTFPGrowth(CandidatePatternsMixin, _fp._faultTolerantFrequentPatterns):
         print("Total number of Fault-Tolerant Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:", self.getRuntime())
+        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":
@@ -422,6 +432,8 @@ if __name__ == "__main__":
         _ap.save(_fp._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.faultTolerantFrequentPattern.basic.FTFPGrowth inputFile outputFile minSup itemSup minLength faultTolerance [sep]")
+        _fp._sys.exit(1)

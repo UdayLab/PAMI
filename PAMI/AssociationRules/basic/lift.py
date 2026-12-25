@@ -37,6 +37,37 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
 
+def _subsetSupport(patterns, subset):
+    """Return the support of ``subset``, which must be one of the input patterns."""
+    try:
+        return patterns[subset]
+    except KeyError:
+        raise KeyError("The pattern %r, a subset of an input pattern, is not in the input; the input must hold every "
+                       "subset of its patterns, e.g. the complete set of frequent patterns, not only the closed, "
+                       "maximal or top-k ones" % (subset,)) from None
+
+
+def _readSupport(value):
+    """Return a support read from a file or a data frame: an int if it is written as an integer, else a float."""
+    if isinstance(value, str):
+        value = value.strip()
+        return float(value) if any(c in value for c in '.eE') else int(value)
+    if float(value).is_integer() and not isinstance(value, float):
+        return int(value)
+    return float(value)
+
+
+def _toProportions(fp, dbLen, countLines):
+    """Divide the supports by the number of transactions if they are counts, i.e., if any exceeds 1 or all are ints."""
+    if not fp or not (any(v > 1 for v in fp.values()) or all(isinstance(v, int) for v in fp.values())):
+        return {k: float(v) for k, v in fp.items()}
+    denom = dbLen or countLines()
+    if not denom:
+        raise ValueError("The supports of the input are counts: give dbLen (or dbFile), the number of transactions "
+                         "of the database, to convert them into proportions")
+    return {k: v / denom for k, v in fp.items()}
+
+
 class lift(CandidatePatternsMixin):
     r"""Association rule mining with the lift measure.
 
@@ -91,10 +122,10 @@ class lift(CandidatePatternsMixin):
     the antecedent and :math:`C = X \setminus A` as the consequent; the supports of :math:`A` and :math:`C` are looked up
     in the input, so that the database itself is not read.
 
-    If a support of the input exceeds 1, the supports are taken as counts and divided by ``dbLen``; if ``dbLen`` is None,
-    by the number of lines of ``dbFile``; and if both are None, by the largest support of the input, which equals the
-    number of transactions only if some item occurs in every transaction. The supports stored with the rules are
-    therefore proportions.
+    If a support of the input exceeds 1, or every support is written as an integer, the supports are taken as counts and
+    divided by ``dbLen``; if ``dbLen`` is None, by the number of non-empty lines of ``dbFile``; and if both are None,
+    :meth:`mine` raises :class:`ValueError`, since the number of transactions is unknown. The supports stored with the
+    rules are therefore proportions. The results of a call of :meth:`mine` replace those of earlier calls.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
@@ -140,11 +171,12 @@ class lift(CandidatePatternsMixin):
     milk are slightly negatively correlated (0.4 / (0.6 * 0.8) = 0.833).
 
     From a terminal, the program reads the patterns from ``inputFile`` and writes the rules to ``outputFile``; the
-    optional ``sep`` is the separator of the items, and ``dbLen`` cannot be given:
+    optional ``sep`` is the separator of the items, and the optional ``dbLen`` the number of transactions (required if
+    the supports are counts):
 
     .. code-block:: console
 
-       $ python -m PAMI.AssociationRules.basic.lift inputFile outputFile minLift [sep]
+       $ python -m PAMI.AssociationRules.basic.lift inputFile outputFile minLift [sep [dbLen]]
     """
 
     # _minLift = float()
@@ -203,7 +235,7 @@ class lift(CandidatePatternsMixin):
             pat_col = next(c for c in self._iFile.columns if 'pattern' in c.lower())
             sup_col = next(c for c in self._iFile.columns if 'support' in c.lower())
             for pat, sup in zip(self._iFile[pat_col], self._iFile[sup_col]):
-                fp[tuple(sorted(str(pat).split(self._sep)))] = float(sup)
+                fp[tuple(sorted(str(pat).split(self._sep)))] = _readSupport(sup)
 
         # ▲ File / URL ---------------------------------------------------
         else:
@@ -215,29 +247,26 @@ class lift(CandidatePatternsMixin):
                     line = line.decode() if not isinstance(line, str) else line
                     items, sup = [s.strip() for s in line.strip().split(':', 1)]
                     pat = tuple(sorted(it for it in items.split(self._sep) if it))
-                    fp[pat] = float(sup)
+                    fp[pat] = _readSupport(sup)
 
-        # ▲ Scale counts → probabilities (if needed) ---------------------
-        if any(v > 1 for v in fp.values()):                # looks like counts
-            denom = (self._dbLen or
-                     self._count_db_lines() or
-                     max(fp.values()))                     # fallback guess
-            fp = {k: v / denom for k, v in fp.items()}
-
-        self._frequentPatterns = fp
+        # the supports become proportions; counts are divided by the number of transactions
+        self._frequentPatterns = _toProportions(fp, self._dbLen, self._count_db_lines)
 
 
 
     def mine(self):
         """Derive the association rules whose lift reaches the threshold from the input patterns.
 
-        The rules are appended to those of earlier calls and are read with :meth:`getAssociationRules`,
+        The rules replace those of any earlier call and are read with :meth:`getAssociationRules`,
         :meth:`getAssociationRulesAsDataFrame` or :meth:`save`.
 
         Raises
         ------
         KeyError
-            If a subset of an input pattern is not in the input.
+            If a subset of an input pattern is not in the input (e.g. if the input holds only the closed, maximal or
+            top-k patterns).
+        ValueError
+            If the supports are counts and neither ``dbLen`` nor ``dbFile`` is given.
         TimeoutError
             If mining runs longer than ``timeout`` seconds.
         MemoryError
@@ -246,6 +275,7 @@ class lift(CandidatePatternsMixin):
         self._resetCandidatePatterns()
         self._startTime = time.time()
         self._readPatterns()
+        self._associationRules = []
 
         for itemset, sup_xy in self._frequentPatterns.items():
             if len(itemset) < 2:
@@ -255,8 +285,8 @@ class lift(CandidatePatternsMixin):
                     ante = tuple(sorted(ante))
                     cons = tuple(sorted(set(itemset) - set(ante)))
                     self._recordCandidate((ante, cons))
-                    pa   = self._frequentPatterns[ante]
-                    pb   = self._frequentPatterns[cons]
+                    pa   = _subsetSupport(self._frequentPatterns, ante)
+                    pb   = _subsetSupport(self._frequentPatterns, cons)
                     lift_val = sup_xy / (pa * pb)          # ← correct formula
                     if lift_val >= self._minLift:
                         self._associationRules.append((ante, cons, sup_xy, lift_val))
@@ -357,22 +387,25 @@ class lift(CandidatePatternsMixin):
         print("Total number of Association Rules:", len(self.getAssociationRules()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:", self.getRuntime())
+        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":
     _ap = str()
-    if len(_ab._sys.argv) == 4 or len(_ab._sys.argv) == 5:
+    if 4 <= len(_ab._sys.argv) <= 6:
+        if len(_ab._sys.argv) == 6:
+            _ap = lift(_ab._sys.argv[1], float(_ab._sys.argv[3]), _ab._sys.argv[4], int(_ab._sys.argv[5]))
         if len(_ab._sys.argv) == 5:
             _ap = lift(_ab._sys.argv[1], float(_ab._sys.argv[3]), _ab._sys.argv[4])
         if len(_ab._sys.argv) == 4:
             _ap = lift(_ab._sys.argv[1], float(_ab._sys.argv[3]),sep='\t')
         _ap.mine()
-        _ap.mine()
         print("Total number of Association Rules:", len(_ap.getAssociationRules()))
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.AssociationRules.basic.lift inputFile outputFile minLift [sep [dbLen]]")
+        _ab._sys.exit(1)

@@ -10,6 +10,109 @@ import psutil as _psutil
 import sys as _sys
 import validators as _validators
 from urllib.request import urlopen as _urlopen
+from PAMI import _databaseIO as _dbIO
+
+
+def _convertMinSup(value, size):
+    """
+    Convert a user-specified minimum expected support into an absolute expected support.
+
+    An int is an expected support, a float is a proportion of the number of transactions, and a str is read as
+    an int if it has no decimal point and as a float otherwise.
+
+    :param value: user-specified minSup
+    :type value: int or float or str
+    :param size: number of transactions of the database
+    :type size: int
+    :return: the minimum expected support
+    :rtype: int or float
+    """
+    if isinstance(value, str):
+        value = float(value) if '.' in value else int(value)
+    if isinstance(value, float):
+        return size * value
+    return value
+
+
+def _splitValues(values, sep):
+    """Return the values of a data-frame cell: a list as it is, a str split on sep."""
+    if isinstance(values, str):
+        return [value.strip() for value in values.split(sep) if value.strip()]
+    return list(values)
+
+
+def _bracketItem(token):
+    """Split a token ``item(probability)`` into the item and its probability."""
+    i1 = token.index('(')
+    i2 = token.index(')')
+    return token[0:i1], float(token[i1 + 1:i2])
+
+
+def _parseUncertainLine(line, sep, bracketFormat):
+    """
+    Parse one line of an uncertain transactional database.
+
+    :param line: the line, either ``item<sep>item...:probability<sep>probability...`` or, if bracketFormat is
+        True, ``item(probability)<sep>item(probability)...``
+    :return: list of (item, probability) pairs; an empty list for a blank line
+    """
+    line = line.strip()
+    if not line:
+        return []
+    if bracketFormat:
+        return [_bracketItem(token.strip()) for token in line.split(sep) if token.strip()]
+    sections = line.split(':')
+    items = [item.strip() for item in sections[0].split(sep) if item.strip()]
+    probabilities = [float(value) for value in sections[1].split(sep) if value.strip()]
+    return list(zip(items, probabilities))
+
+
+def _readUncertainDatabase(iFile, sep, bracketFormat=False):
+    """
+    Read an uncertain transactional database from a data frame, a URL or a file.
+
+    A data frame has a column ``Transactions`` with the items of each transaction and a column ``uncertain`` with
+    their probabilities (each cell a list, or a str of values separated by sep); without the column
+    ``uncertain``, every item of ``Transactions`` is written ``item(probability)``.
+
+    :param iFile: the data frame, URL or name of the file
+    :param sep: separator of the items and of the probabilities
+    :param bracketFormat: True if the lines of a file are written ``item(probability)<sep>...``
+    :return: list of transactions, each a list of (item, probability) pairs
+    :rtype: list
+    """
+    database = []
+    if isinstance(iFile, _pd.DataFrame):
+        columns = iFile.columns.values.tolist()
+        if 'Transactions' not in columns:
+            return database
+        transactions = iFile['Transactions'].tolist()
+        if 'uncertain' in columns:
+            uncertain = iFile['uncertain'].tolist()
+            for items, probabilities in zip(transactions, uncertain):
+                items = [str(item) for item in _splitValues(items, sep)]
+                probabilities = [float(value) for value in _splitValues(probabilities, sep)]
+                database.append(list(zip(items, probabilities)))
+        else:
+            for items in transactions:
+                database.append([_bracketItem(str(token)) for token in _splitValues(items, sep)])
+        return [transaction for transaction in database if transaction]
+    if isinstance(iFile, str) and _validators.url(iFile):
+        lines = (line.decode("utf-8") for line in _dbIO.openUrl(iFile, sep))
+        for line in lines:
+            transaction = _parseUncertainLine(line, sep, bracketFormat)
+            if transaction:
+                database.append(transaction)
+        return database
+    try:
+        with _dbIO.openDatabase(iFile, sep) as f:
+            for line in f:
+                transaction = _parseUncertainLine(line, sep, bracketFormat)
+                if transaction:
+                    database.append(transaction)
+    except IOError:
+        print("File Not Found")
+    return database
 
 
 class _frequentPatterns(_ABC):
@@ -70,6 +173,8 @@ class _frequentPatterns(_ABC):
 
         self._iFile = iFile
         self._minSup = minSup
+        # the threshold as given by the user, so that every call of mine() converts the same value
+        self._userMinSup = minSup
         self._sep = sep
         self._oFile = " "
         self._finalPatterns = {}

@@ -33,6 +33,7 @@ __global__ void supportAndPeriod(uint64_t *bitArray, // containing transactions
         uint64_t holder = 0;
         uint64_t periodCounter = 0;
         uint64_t numbersCounter = 0;
+        bool seen = false; // the gap before the first occurrence is not an inter-arrival time
         short int bitRepresentation[64];
         short int index = numberOfBits - 1;
 
@@ -61,7 +62,8 @@ __global__ void supportAndPeriod(uint64_t *bitArray, // containing transactions
                 periodCounter++;
                 numbersCounter++;
                 if (bitRepresentation[j] == 1){
-                    if (periodCounter <= maxPeriod) period[threadIDX]++;
+                    if (seen && periodCounter <= maxPeriod) period[threadIDX]++;
+                    seen = true;
                     periodCounter = 0;
                 }
                 if (numbersCounter == maxTimeStamp){
@@ -96,12 +98,14 @@ class gPPMiner(CandidatePatternsMixin):
     filePath : str, os.PathLike or pandas.DataFrame
         Input temporal database, read through ``PAMI._databaseIO.openDatabase`` (a text file of any supported
         format, or a data frame with the columns ``TS`` and ``Transactions``). Every transaction is a positive
-        integer timestamp followed by its items; the transactions must be in ascending order of timestamp, since the
-        last one gives the largest timestamp.
-    periodicSupport : int
-        Minimum periodic support (minPS), a count; it is not converted.
-    maxPeriod : int
-        Maximum inter-arrival time (period), in the unit of the timestamps.
+        integer timestamp followed by its items; the transactions may come in any order of timestamp.
+    periodicSupport : int, float or str
+        Minimum periodic support (minPS). An int is a count; a float, or a str with a decimal point, is multiplied
+        by the number of transactions, and a str without a decimal point is read as an int.
+    maxPeriod : int, float or str
+        Maximum inter-arrival time (period), in the unit of the timestamps. An int is used as it is; a float, or a
+        str with a decimal point, is multiplied by the largest timestamp, and a str without a decimal point is read
+        as an int.
     sep : str, default='\t'
         Separator of the timestamp and the items in a line of a text file.
     timeout : float or None, default=2700
@@ -131,12 +135,12 @@ class gPPMiner(CandidatePatternsMixin):
     (:math:`PS = 4`), milk has 1, 2 and 2 (:math:`PS = 3`), butter has 1 and 3 (:math:`PS = 1`), and {bread, milk} has
     :math:`PS = 3`.
 
-    Bit :math:`t - 1` of the vector of an item is set if the item occurs at timestamp :math:`t`. A single item is
-    kept if its periodic support is at least ``periodicSupport``, but a longer pattern only if it is larger, and
-    the value stored for a single item stops counting once it exceeds the threshold. The keys of
+    Bit :math:`t - 1` of the vector of an item is set if the item occurs at timestamp :math:`t`, so that the
+    timestamps must be positive integers. A pattern of any length is kept if its periodic support is at least
+    ``periodicSupport``. The keys of
     :meth:`getPatterns` are tuples of str (sorted for patterns of two or more items). The class needs an NVIDIA GPU
     and PyCUDA (``pycuda``); its module cannot be imported without it. It has no ``getPatternsAsDataFrame`` or
-    ``save`` method, and its ``__main__`` block mines the fixed file ``temporal_pumsb.csv``. The example below was
+    ``save`` method. The example below was
     not run on a GPU; it shows the calls only.
 
     The module gives no credits.
@@ -156,14 +160,22 @@ class gPPMiner(CandidatePatternsMixin):
     >>> miner = gPPMiner(db, periodicSupport=2, maxPeriod=2)  # doctest: +SKIP
     >>> miner.mine()  # doctest: +SKIP
     >>> patterns = miner.getPatterns()  # doctest: +SKIP
+
+    From a terminal (arguments in the order that the ``__main__`` block of the module reads them):
+
+    .. code-block:: console
+
+       $ python -m PAMI.partialPeriodicPattern.cuda.gPPMiner inputFile periodicSupport maxPeriod [sep]
     """
     supportAndPeriod = supportAndPeriod.get_function("supportAndPeriod")
 
     def __init__(self, filePath, periodicSupport, maxPeriod, sep="\t"):
         self.filePath = filePath
         self.sep = sep
+        self.periodicSupportInput = periodicSupport
         self.periodicSupport = periodicSupport
         self.Patterns = {}
+        self.periodInput = maxPeriod
         self.period = maxPeriod
         self.__time = 0
         self.__memRSS = 0
@@ -178,25 +190,50 @@ class gPPMiner(CandidatePatternsMixin):
         :return: dict: dictionary of the data
         """
         basePattern = {}
+        self.maxTimeStamp = 0
+        numberOfTransactions = 0
         with _dbIO.openDatabase(self.filePath, self.sep) as f:
             reader = csv.reader(f, delimiter=self.sep)
             for row in reader:
                 line = [str(item) for item in row if item != ""]
-                self.maxTimeStamp = int(line[0])
+                if not line:
+                    continue
+                numberOfTransactions += 1
+                timeStamp = int(line[0])
+                # the largest timestamp, not the one of the last line: the input need not be sorted
+                self.maxTimeStamp = max(self.maxTimeStamp, timeStamp)
                 line = line[1:]
                 for item in line:
                     if item not in basePattern:
-                        basePattern[item] = [self.maxTimeStamp]
+                        basePattern[item] = [timeStamp]
                     else:
-                        basePattern[item].append(self.maxTimeStamp)
+                        basePattern[item].append(timeStamp)
 
-        if self.periodicSupport < 0:
-            self.periodicSupport = self.maxTimeStamp * self.periodicSupport
+        # minPS is a count or a proportion of the number of transactions; period is in timestamp units, so that
+        # a proportion is one of the largest timestamp
+        self.periodicSupport = self._convert(self.periodicSupportInput, numberOfTransactions)
+        self.period = self._convert(self.periodInput, self.maxTimeStamp)
 
         basePattern = dict(
             sorted(basePattern.items(), key=lambda x: len(x[1])))
 
         return basePattern
+
+    @staticmethod
+    def _convert(value, base):
+        """
+        Convert a user-specified threshold: an int is a count, a float (or a str with a decimal point) is a
+        proportion of ``base``, and a str without a decimal point is an int.
+
+        :param value: user-specified value
+        :param base: the quantity of which a proportion is taken
+        :return: converted value
+        """
+        if type(value) is str:
+            value = float(value) if '.' in value else int(value)
+        if type(value) is float:
+            value = base * value
+        return value
 
     def __getPeriodicSupport(self, array):
         """
@@ -214,9 +251,7 @@ class gPPMiner(CandidatePatternsMixin):
         for i in range(1,len(array)):
             if array[i] - array[i-1] <= self.period:
                 periodicSupport += 1
-            if periodicSupport > self.periodicSupport:
-                return periodicSupport
-               
+
         return periodicSupport
 
     def __generateBitArray(self, fileData):
@@ -239,7 +274,8 @@ class gPPMiner(CandidatePatternsMixin):
         index2id = []
         bitValues = []
         for key, value in fileData.items():
-            if self.__getPeriodicSupport(value) >= self.periodicSupport:
+            periodicSupport = self.__getPeriodicSupport(value)
+            if periodicSupport >= self.periodicSupport:
                 index2id.append(key)
                 bits = np.zeros(self.bitsToGen, dtype=np.uint64)
                 for item in value:
@@ -248,14 +284,14 @@ class gPPMiner(CandidatePatternsMixin):
                 self.lengthOfArray = len(bits)
                 bitValues.append(bits)
                 index += 1
-                self.Patterns[tuple([key])] = self.__getPeriodicSupport(value)
+                self.Patterns[tuple([key])] = periodicSupport
         bitValues = np.array(bitValues, dtype=np.uint64)
         gpuBitArray = cuda.mem_alloc(bitValues.nbytes)
         self.bvnb = bitValues.nbytes
         cuda.memcpy_htod(gpuBitArray, bitValues)
         return gpuBitArray, index2id
 
-    @deprecated("It is recommended to use mine() instead of mine() for mining process")
+    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
     def startMine(self):
         """Mine the complete set of partial periodic patterns.
 
@@ -355,6 +391,8 @@ class gPPMiner(CandidatePatternsMixin):
         """
         self._resetCandidatePatterns()
         startTime = time.time()
+        self.Patterns = {}
+        self.__GPU_MEM = 0
         data = self.__readFile()
         self._recordCandidates((key,) for key in data)
         bitValues, index2id = self.__generateBitArray(data)
@@ -367,7 +405,7 @@ class gPPMiner(CandidatePatternsMixin):
             self.__eclat(bitValues, keys, index2id)
 
         print(
-            "Periodic-Frequent patterns were generated successfully using gPPMiner"
+            "Partial periodic patterns were generated successfully using gPPMiner"
         )
         self.__time = time.time() - startTime
         self.__memRSS = psutil.Process(os.getpid()).memory_info().rss
@@ -382,7 +420,6 @@ class gPPMiner(CandidatePatternsMixin):
         :param keys (list): list of keys
         :param index2id (list): list of index to id
         """
-        print("Number of Keys: " + str(len(keys)))
         locations = [0]
         newKeys = []
         for i in range(len(keys)):
@@ -436,11 +473,12 @@ class gPPMiner(CandidatePatternsMixin):
             for i in range(len(locations)-1):
                 # print(support[i], period[i])
                 # print("i: " + str(i), end="\r")
-                if period[i] > self.periodicSupport:
+                # the same threshold as for single items: PS >= minPS
+                if period[i] >= self.periodicSupport:
                     key = keys[locations[i]:locations[i+1]]
                     nkey = sorted([index2id[key[i]] for i in range(len(key))])
                     if tuple(nkey) not in self.Patterns:
-                        self.Patterns[tuple(nkey)] = period[i]
+                        self.Patterns[tuple(nkey)] = int(period[i])
                         newKeys.append(list(key))
             # print()
 
@@ -501,11 +539,12 @@ class gPPMiner(CandidatePatternsMixin):
 
 
 if __name__ == "__main__":
-    filePath = "temporal_pumsb.csv"
-    sep = "\t"
-    periodicSupport = 45000
-    period = 10
-    obj = gPPMiner(filePath, periodicSupport, period, sep)
+    import sys
+    if len(sys.argv) not in (4, 5):
+        print("Usage: python -m PAMI.partialPeriodicPattern.cuda.gPPMiner inputFile periodicSupport maxPeriod [sep]")
+        sys.exit(1)
+    sep = sys.argv[4] if len(sys.argv) == 5 else "\t"
+    obj = gPPMiner(sys.argv[1], sys.argv[2], sys.argv[3], sep)
     obj.mine()
     print("Time: ", obj.getRuntime())
     print("Patterns: ", len(obj.getPatterns()))

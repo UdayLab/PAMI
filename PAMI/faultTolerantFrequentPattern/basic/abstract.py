@@ -110,6 +110,9 @@ class _faultTolerantFrequentPatterns(_ABC):
         self._sep = sep
         self._minSup = minSup
         self._itemSup = itemSup
+        # the user's thresholds; mine() converts them again at every run, so that a float is not scaled twice
+        self._minSupInput = minSup
+        self._itemSupInput = itemSup
         self._minLength = minLength
         self._faultTolerance = faultTolerance
         self._finalPatterns = {}

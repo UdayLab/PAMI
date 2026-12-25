@@ -279,13 +279,6 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
     conditional tree is a single path, all combinations of its nodes are generated at once. The items of a pattern key
     appear in the order of the growth, i.e., the suffix item first.
 
-    .. warning::
-
-       In the single-path case, the current implementation assigns the count of the deepest node of the path to every
-       combination, so that some patterns are reported with a support lower than their true support (in the example
-       below, ``butter bread`` has support 3 but is reported with 2), and patterns may be missed or reported with a wrong
-       relative support.
-
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
        :alt: The five transactions of the running example
@@ -314,13 +307,13 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
     ...     print(repr(pattern), repr(value))
     'bread\t' '5 : 1.0'
     'butter\t' '3 : 1.0'
-    'butter\tbread\t' '2 : 0.6666666666666666'
+    'butter\tbread\t' '3 : 1.0'
     'butter\tbread\tmilk\t' '2 : 0.6666666666666666'
     'butter\tmilk\t' '2 : 0.6666666666666666'
     'milk\t' '4 : 1.0'
     'milk\tbread\t' '4 : 1.0'
 
-    Each value is the string ``'<support> : <relative support>'`` (see the warning in Notes about ``butter bread``). The
+    Each value is the string ``'<support> : <relative support>'``. The
     patterns can also be written to a file, or returned as a data frame with the columns ``Patterns`` and ``Support``:
 
     >>> miner.save("relativeFrequentPatterns.csv")  # doctest: +SKIP
@@ -358,6 +351,8 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         super().__init__(iFile, minSup, minRS, sep)
         # the abstract class keeps the threshold as _minRatio, while this class reads _minRS
         self._minRS = minRS
+        # the user's threshold, converted to a count at every run of mine()
+        self.__minSupInput = minSup
         self.__finalPatterns = {}
 
     def __creatingItemSets(self) -> None:
@@ -397,7 +392,8 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         """
         self.__mapSupport = {}
         for i in self.__Database:
-            for j in i:
+            # an item repeated in a transaction is counted once
+            for j in dict.fromkeys(i):
                 if j not in self.__mapSupport:
                     self.__mapSupport[j] = 1
                 else:
@@ -440,14 +436,18 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         max1 = 1 << position
         for i in range(1, max1):
             newPrefixLength = prefixLength
+            support = s
             for j in range(position):
                 isSet = i & (1 << j)
                 if isSet > 0:
                     prefix.insert(newPrefixLength, tempBuffer[j].itemId)
                     newPrefixLength += 1
-            ratio = s / self.__mapSupport[self.__getMinItem(prefix, newPrefixLength)]
+                    # the counts decrease along the path, so the support of a combination is the count of its
+                    # deepest selected node
+                    support = tempBuffer[j].counter
+            ratio = support / self.__mapSupport[self.__getMinItem(prefix, newPrefixLength)]
             if ratio >= self._minRS:
-                self.__saveItemSet(prefix, newPrefixLength, s, ratio)
+                self.__saveItemSet(prefix, newPrefixLength, support, ratio)
 
     def __frequentPatternGrowthGenerate(self, frequentPatternTree: '_Tree', prefix: List[int], prefixLength: int, __mapSupport: Dict[int, int], minConf: float) -> None:
         """
@@ -503,20 +503,18 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
                             prefixPath = [path]
                             pathCount = path.counter
                             parent1 = path.parent
-                            if __mapSupport.get(parent1.itemId) >= CminSup:
-                                while parent1.itemId != -1:
-                                    mins = CminSup
-                                    if __mapSupport.get(parent1.itemId) >= mins:
-                                        prefixPath.append(parent1)
-                                        if __mapSupportBeta.get(parent1.itemId) is None:
-                                            __mapSupportBeta[parent1.itemId] = pathCount
-                                        else:
-                                            __mapSupportBeta[parent1.itemId] = __mapSupportBeta[
-                                                                                   parent1.itemId] + pathCount
-                                        parent1 = parent1.parent
+                            # an ancestor whose support is below CminSup is skipped, not the rest of the path,
+                            # since the supports of the ancestors are not monotone along a path of a conditional tree
+                            while parent1.itemId != -1:
+                                if __mapSupport.get(parent1.itemId) >= CminSup:
+                                    prefixPath.append(parent1)
+                                    if __mapSupportBeta.get(parent1.itemId) is None:
+                                        __mapSupportBeta[parent1.itemId] = pathCount
                                     else:
-                                        break
-                                prefixPaths.append(prefixPath)
+                                        __mapSupportBeta[parent1.itemId] = __mapSupportBeta[
+                                                                               parent1.itemId] + pathCount
+                                parent1 = parent1.parent
+                            prefixPaths.append(prefixPath)
                         path = path.nodeLink
                     __treeBeta = _Tree()
                     for k in prefixPaths:
@@ -545,7 +543,7 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
                 value = int(value)
         return value
 
-    @deprecated("It is recommended to use mine() instead of mine() for mining process")
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self) -> None:
         """Mine the complete set of relative frequent patterns.
 
@@ -554,40 +552,7 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         """
 
         self._resetCandidatePatterns()
-        self.__startTime = _ab._time.time()
-        if self._iFile is None:
-            raise Exception("Please enter the file path or file name:")
-        if self._minSup is None:
-            raise Exception("Please enter the Minimum Support")
-        self.__creatingItemSets()
-        self._minSup = self.__convert(self._minSup)
-        self._minRS = float(self._minRS)
-        self.__frequentOneItem()
-        self.__finalPatterns = {}
-        # a new tree and buffers for every run, since a second run must not reuse the first one's
-        self.__tree = _Tree()
-        self.__fpNodeTempBuffer = []
-        self.__itemSetCount = 0
-        self.__mapSupport = {k: v for k, v in self.__mapSupport.items() if v >= self._minSup}
-        __itemSetBuffer = [k for k, v in sorted(self.__mapSupport.items(), key=lambda x: x[1], reverse=True)]
-        for i in self.__Database:
-            transaction = []
-            for j in i:
-                if j in __itemSetBuffer:
-                    transaction.append(j)
-            transaction.sort(key=lambda val: self.__mapSupport[val], reverse=True)
-            self.__tree.addTransaction(transaction)
-        self.__tree.createHeaderList(self.__mapSupport, self._minSup)
-        if len(self.__tree.headerList) > 0:
-            self.__itemSetBuffer = []
-            self.__frequentPatternGrowthGenerate(self.__tree, self.__itemSetBuffer, 0, self.__mapSupport, self._minRS)
-        print("Relative support frequent patterns were generated successfully using RSFPGrowth algorithm")
-        self.__endTime = _ab._time.time()
-        process = _ab._psutil.Process(_ab._os.getpid())
-        self.__memoryRSS = float()
-        self.__memoryUSS = float()
-        self.__memoryUSS = process.memory_full_info().uss
-        self.__memoryRSS = process.memory_info().rss
+        self.mine()
 
     def mine(self) -> None:
             """Mine the complete set of relative frequent patterns from the input database.
@@ -611,7 +576,7 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             if self._minSup is None:
                 raise Exception("Please enter the Minimum Support")
             self.__creatingItemSets()
-            self._minSup = self.__convert(self._minSup)
+            self._minSup = self.__convert(self.__minSupInput)
             self._minRS = float(self._minRS)
             self.__frequentOneItem()
             self.__finalPatterns = {}
@@ -621,12 +586,15 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             self.__itemSetCount = 0
             self.__mapSupport = {k: v for k, v in self.__mapSupport.items() if v >= self._minSup}
             __itemSetBuffer = [k for k, v in sorted(self.__mapSupport.items(), key=lambda x: x[1], reverse=True)]
+            # one total order of the items (descending support, ties by first occurrence), the same for every
+            # transaction, so that the items of equal support are not inserted in different orders
+            rank = {item: index for index, item in enumerate(__itemSetBuffer)}
             for i in self.__Database:
                 transaction = []
                 for j in i:
-                    if j in __itemSetBuffer:
+                    if j in rank and j not in transaction:
                         transaction.append(j)
-                transaction.sort(key=lambda val: self.__mapSupport[val], reverse=True)
+                transaction.sort(key=lambda val: rank[val])
                 self.__tree.addTransaction(transaction)
             self.__tree.createHeaderList(self.__mapSupport, self._minSup)
             if len(self.__tree.headerList) > 0:
@@ -690,7 +658,7 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern, each followed by a space) and ``Support``:
+            Columns ``Patterns`` (the items of the pattern, separated by a space) and ``Support``:
 
             * ``Support`` (str) -- the support and the relative support of the pattern, as ``'<support> : <relative support>'``
         """
@@ -701,7 +669,7 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             pattern = str()
             for i in a:
                 pattern = pattern + i + " "
-            data.append([pattern, b])
+            data.append([pattern.strip(), b])
         dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataframe
 
@@ -719,13 +687,13 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self.__oFile = outFile
-        writer = open(self.__oFile, 'w+')
-        for x, y in self.__finalPatterns.items():
-            pattern = str()
-            for i in x:
-                pattern = pattern + i + "\t"
-            s1 = pattern.strip() + ": " + str(y)
-            writer.write("%s \n" % s1)
+        with open(self.__oFile, 'w+') as writer:
+            for x, y in self.__finalPatterns.items():
+                pattern = str()
+                for i in x:
+                    pattern = pattern + i + "\t"
+                s1 = pattern.strip() + ": " + str(y)
+                writer.write("%s \n" % s1)
 
     def getPatterns(self) -> Dict[str, str]:
         """Return the relative frequent patterns found by the last call of :meth:`mine`.
@@ -749,7 +717,7 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         print("Total number of Relative Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:",  self.getRuntime())
+        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 if __name__ == "__main__":
@@ -764,6 +732,8 @@ if __name__ == "__main__":
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.relativeFrequentPattern.basic.RSFPGrowth inputFile outputFile minSup minRS [sep]")
+        _ab._sys.exit(1)
