@@ -4002,6 +4002,20 @@ class ADFPGrowth(_frequentPatterns):
         """
         return self._endTime - self._startTime
 
+    def getCandidatePatterns(self):
+        """Return the candidate patterns of the last run; always empty for ADFPGrowth.
+
+        The pattern growth on the executors does not generate explicit candidates, as in the other Spark miners of
+        PAMI (whose ``keepCandidates`` is False). The method is defined here, rather than inherited from PAMI's
+        candidate mixin, because this module is self-contained so that it can be shipped to executors without PAMI.
+
+        Returns
+        -------
+        list
+            An empty list.
+        """
+        return []
+
     def getPatterns(self):
         """Return the frequent patterns found by the last call of :meth:`mine`.
 
