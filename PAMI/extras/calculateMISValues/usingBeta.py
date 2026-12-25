@@ -191,7 +191,7 @@ class usingBeta:
         return dataFrame
 
     def save(self, outFile: str) -> None:
-        """Write the MIS values, one ``item<TAB>MIS`` line per item.
+        r"""Write the MIS values, one ``item<TAB>MIS`` line per item.
 
         The MIS values are rounded up to whole numbers of transactions, since a support (a count) reaches
         :math:`MIS(i)` exactly when it reaches :math:`\lceil MIS(i) \rceil`, and the miners of
