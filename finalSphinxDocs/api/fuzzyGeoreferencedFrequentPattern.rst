@@ -18,3 +18,15 @@ Complete set
    :nosignatures:
 
    FFSPMiner.FFSPMiner
+
+GPU (CUDA)
+----------
+
+.. currentmodule:: PAMI.fuzzyGeoreferencedFrequentPattern.cuda
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+   :nosignatures:
+
+   cuFFSPMiner.cuFFSPMiner

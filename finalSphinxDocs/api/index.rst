@@ -67,7 +67,7 @@ Items are locations, linked by a neighbourhood file.
    * - :doc:`Georeferenced frequent patterns <georeferencedFrequentPattern>`
      - ``PAMI.georeferencedFrequentPattern`` (14 algorithms)
    * - :doc:`Georeferenced frequent sequential patterns <georeferencedFrequentSequencePattern>`
-     - ``PAMI.georeferencedFrequentSequencePattern`` (1 algorithm)
+     - ``PAMI.georeferencedFrequentSequencePattern`` (2 algorithms)
    * - :doc:`Georeferenced partial periodic patterns <georeferencedPartialPeriodicPattern>`
      - ``PAMI.georeferencedPartialPeriodicPattern`` (1 algorithm)
    * - :doc:`Georeferenced periodic-frequent patterns <geoReferencedPeriodicFrequentPattern>`
@@ -91,15 +91,13 @@ Each item of a transaction carries a utility, such as a profit.
    * - :doc:`High-utility georeferenced frequent patterns <highUtilityGeoreferencedFrequentPattern>`
      - ``PAMI.highUtilityGeoreferencedFrequentPattern`` (1 algorithm)
    * - :doc:`High-utility patterns <highUtilityPattern>`
-     - ``PAMI.highUtilityPattern`` (5 algorithms)
-   * - :doc:`High-utility patterns (GPU) <highUtilityPatterns>`
-     - ``PAMI.highUtilityPatterns`` (1 algorithm)
+     - ``PAMI.highUtilityPattern`` (6 algorithms)
    * - :doc:`High-utility patterns in data streams <highUtilityPatternsInStreams>`
      - ``PAMI.highUtilityPatternsInStreams`` (2 algorithms)
    * - :doc:`High-utility spatial patterns <highUtilitySpatialPattern>`
      - ``PAMI.highUtilitySpatialPattern`` (3 algorithms)
    * - :doc:`Relative high-utility patterns <relativeHighUtilityPattern>`
-     - ``PAMI.relativeHighUtilityPattern`` (2 algorithms)
+     - ``PAMI.relativeHighUtilityPattern`` (3 algorithms)
 
 Fuzzy databases
 ---------------
@@ -111,13 +109,13 @@ Each item of a transaction carries a membership degree in [0, 1].
    :header-rows: 0
 
    * - :doc:`Fuzzy correlated patterns <fuzzyCorrelatedPattern>`
-     - ``PAMI.fuzzyCorrelatedPattern`` (1 algorithm)
+     - ``PAMI.fuzzyCorrelatedPattern`` (2 algorithms)
    * - :doc:`Fuzzy frequent patterns <fuzzyFrequentPattern>`
      - ``PAMI.fuzzyFrequentPattern`` (4 algorithms)
    * - :doc:`Fuzzy georeferenced frequent patterns <fuzzyGeoreferencedFrequentPattern>`
-     - ``PAMI.fuzzyGeoreferencedFrequentPattern`` (1 algorithm)
+     - ``PAMI.fuzzyGeoreferencedFrequentPattern`` (2 algorithms)
    * - :doc:`Fuzzy georeferenced periodic-frequent patterns <fuzzyGeoreferencedPeriodicFrequentPattern>`
-     - ``PAMI.fuzzyGeoreferencedPeriodicFrequentPattern`` (1 algorithm)
+     - ``PAMI.fuzzyGeoreferencedPeriodicFrequentPattern`` (2 algorithms)
    * - :doc:`Fuzzy partial periodic patterns <fuzzyPartialPeriodicPatterns>`
      - ``PAMI.fuzzyPartialPeriodicPatterns`` (2 algorithms)
    * - :doc:`Fuzzy partial periodic-frequent patterns <fuzzyPartialPeriodicFrequentPattern>`
@@ -226,7 +224,6 @@ Datasets and utilities
    weightedFrequentNeighbourhoodPattern
    sequentialSpatialPattern
    highUtilityPattern
-   highUtilityPatterns
    highUtilityFrequentPattern
    highUtilitySpatialPattern
    highUtilityGeoreferencedFrequentPattern

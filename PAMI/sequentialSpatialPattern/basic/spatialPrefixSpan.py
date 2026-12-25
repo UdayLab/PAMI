@@ -32,17 +32,20 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
 
     Parameters
     ----------
-    iFile : str or os.PathLike
-        Input sequence database: the name of a text file in which every line is a sequence; the itemsets of a
-        sequence are separated by ``-1``, the items of an itemset by white space, and the line ends with ``-2``.
-        Items therefore cannot contain white space or the text ``-1``.
-    nFile : str or os.PathLike
-        Neighbourhood file: the name of a text file in which every line holds an item followed by its neighbours,
-        separated by ``sep``.
-    minSup : int or float
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input sequence database: the name or URL of a text file in which every line is a sequence, or a data frame.
+        In a line every itemset is closed by ``-1`` and the sequence by ``-2``, and the items of an itemset are
+        separated by white space, so that an item cannot contain white space or be the token ``-1`` or ``-2``. A data
+        frame has a column ``Transactions``: without a column ``tid`` every row is a sequence (a str in the format of
+        a line, or a list of itemsets); with a column ``tid`` every row is one itemset (a list of items or a str of
+        items separated by white space), and the rows with the same ``tid`` form a sequence in the order of the rows.
+    nFile : str, os.PathLike or pandas.DataFrame
+        Neighbourhood file: the name or URL of a text file in which every line holds an item followed by its
+        neighbours, separated by ``sep``, or a data frame with the columns ``items`` and ``Neighbours`` (a list of the
+        neighbours of the item in every row).
+    minSup : int, float or str
         Minimum support (minSup). An int is a number of sequences, and a float in (0, 1) is a proportion of the
-        number of sequences. The infrequent items are removed with the value before it is converted, so that a str
-        raises TypeError and a float removes no item at that step.
+        number of sequences. A str is read as a float if it contains a decimal point and as an int otherwise.
     sep : str, default='\t'
         Separator of the items in a line of the neighbourhood file.
     maxlen : int or float, default=inf
@@ -71,17 +74,17 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
     neighbours :math:`N(i)` of every item, :math:`\alpha` is a geo-referenced frequent sequential pattern if
     :math:`sup(\alpha) \geq minSup` and its distinct items are pairwise neighbours.
 
-    The infrequent items are first removed from the database. Every frequent item that has a line in the
-    neighbourhood file is a pattern of length one, and its projected database holds the suffixes of the sequences
-    after its first occurrence. A prefix :math:`P` is extended by an item :math:`h`, either in a new itemset or in the
-    last itemset of :math:`P`, only if :math:`h` has a line in the neighbourhood file, its support in the projected
-    database reaches minSup, and every item of :math:`P` belongs to :math:`N(h)`; the distinct items of every pattern are
-    therefore pairwise neighbours. An item without a line in the neighbourhood file is never reported, not even
-    alone. A pattern is stored as the string form of a list in which every itemset is followed by ``-1``; for example
+    Every frequent item is a pattern of length one, whether or not it has neighbours. The projected database of a
+    prefix :math:`P` is pseudo-projected: for every sequence that contains :math:`P` it holds the positions of the
+    itemsets at which an occurrence of :math:`P` can end, so that the gap constraint is checked for every occurrence
+    and not only for the first. :math:`P` is extended by an item :math:`h`, either in a new itemset (one of the itemsets
+    after an end position, within ``maxGap``, if :math:`P` has fewer than ``maxlen`` itemsets) or in the last itemset
+    of :math:`P` (an item that follows its items in sorted order, at an end position), only if the support of the
+    extension in the projected database reaches minSup and :math:`h` is one of the items of :math:`P` or a neighbour
+    of each of them; the distinct items of every pattern are therefore pairwise neighbours. Two items are neighbours
+    only if each lists the other (mutual rule), as the definition requires. A pattern is stored as the string form of
+    a list in which every itemset (with its items in sorted order) is followed by ``-1``; for example
     ``"['a', -1, 'c', 'd', -1]"`` is the sequence ``(a)(c d)``.
-
-    The command-line entry of the module passes ``minSup`` as a str, which raises TypeError, and its forms with six or
-    seven arguments index past the end of the argument list; the class is therefore documented for use from Python.
 
     The complete program was written by Suzuki Shota under the supervision of Professor Rage Uday Kiran.
 
@@ -139,6 +142,14 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
     >>> miner.save("geoSequentialPatterns.csv")  # doctest: +SKIP
     >>> miner.getPatternsAsDataFrame().shape
     (8, 2)
+
+    From a terminal, the program reads ``inputFile`` and ``neighbourFile``, mines them with ``minSup`` and writes the
+    patterns to ``outputFile``; the optional ``sep``, ``maxlen`` and ``maxGap`` are the separator of the
+    neighbourhood file and the two constraints:
+
+    .. code-block:: console
+
+       $ python -m PAMI.sequentialSpatialPattern.basic.spatialPrefixSpan inputFile outputFile neighbourFile minSup [sep [maxlen [maxGap]]]
     """
     def __init__(self,iFile,nFile, minSup, sep="\t",maxlen=float("inf"),maxGap=float("inf")):
         super().__init__( iFile,nFile, minSup, sep)
@@ -150,98 +161,130 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
         self._memoryUSS = float()
         self._memoryRSS = float()
         self._Database = []
-        self._sepDatabase={}
         self._maxLength=maxlen
         self._maxGap=maxGap
         self._NeighboursMap = {}
+        self._minSupInput = minSup  # the user's value, converted again at every call of mine()
     def _mapNeighbours(self):
         """
-            A function to map items to their Neighbours
+        A function to map items to their Neighbours. Two items are neighbours only if each lists the other, as the
+        model requires that the distinct items of a pattern are neighbours of each other.
         """
-        self._NeighboursMap = {}
+        listed = {}
         if isinstance(self._nFile, _ab._pd.DataFrame):
             data, items = [], []
             if self._nFile.empty:
                 print("its empty..")
             i = self._nFile.columns.values.tolist()
-            if 'item' in i:
-                items = self._nFile['items'].tolist()
+            itemColumn = next((c for c in ('items', 'item', 'Items', 'Item') if c in i), None)
+            if itemColumn is not None:
+                items = self._nFile[itemColumn].tolist()
             if 'Neighbours' in i:
                 data = self._nFile['Neighbours'].tolist()
-            for k in range(len(items)):
-                self._NeighboursMap[items[k]] = data[k]
-            # print(self.Database)
+            for k in range(min(len(items), len(data))):
+                near = data[k].split(self._sep) if isinstance(data[k], str) else data[k]
+                listed[str(items[k]).strip()] = {str(x).strip() for x in near if str(x).strip()}
         if isinstance(self._nFile, str):
             if _ab._validators.url(self._nFile):
-                data = _dbIO.openUrl(self._nFile, self._sep)
-                for line in data:
-                    line.strip()
-                    line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self._sep)]
-                    temp = [x for x in temp if x]
-                    if temp[0] in self._Database.keys():
-                        self._NeighboursMap[temp[0]] = temp[1:]
+                lines = [line.decode("utf-8") for line in _dbIO.openUrl(self._nFile, self._sep)]
             else:
                 try:
                     with _dbIO.openDatabase(self._nFile, self._sep) as f:
-                        for line in f:
-                            line.strip()
-                            temp = [i.rstrip() for i in line.split(self._sep)]
-                            temp = [x for x in temp if x]
-                            self._NeighboursMap[temp[0]] = temp[1:]
+                        lines = list(f)
                 except IOError:
-                    print("File Not Found")
-                    quit()
+                    raise
+            for line in lines:
+                temp = [i.strip() for i in line.split(self._sep)]
+                temp = [x for x in temp if x]
+                if temp:
+                    listed[temp[0]] = set(temp[1:])
+        self._NeighboursMap = {item: {y for y in near if item in listed.get(y, ())} for item, near in listed.items()}
+
+    @staticmethod
+    def _parseSequence(line):
+        """
+        Parse one line of a sequence file: the itemsets are closed by ``-1`` and the sequence by ``-2``, and the
+        items of an itemset are separated by white space.
+
+        :param line: one line of the sequence file
+        :type line: str
+        :return: the sequence, a list of itemsets (each a sorted list of distinct items)
+        :rtype: list
+        """
+        sequence, itemset = [], []
+        for token in line.split():
+            if token == '-1':
+                if itemset:
+                    sequence.append(sorted(set(itemset)))
+                itemset = []
+            elif token == '-2':
+                break
+            else:
+                itemset.append(token)
+        if itemset:
+            sequence.append(sorted(set(itemset)))
+        return sequence
+
+    @staticmethod
+    def _toItemset(value):
+        """
+        Convert one value of a data frame into an itemset: a str holds items separated by white space.
+        """
+        if isinstance(value, str):
+            return sorted(set(value.split()))
+        if isinstance(value, (list, tuple, set, frozenset)):
+            return sorted(set(str(x) for x in value))
+        return [str(value)]
+
     def _creatingItemSets(self):
         """
-            Storing the complete transactions of the database/input file in a database variable
+            Storing the complete sequences of the database/input file in a database variable
         """
         self._Database = []
 
         if isinstance(self._iFile, _ab._pd.DataFrame):
-            temp = []
             if self._iFile.empty:
                 print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                temp = self._iFile['Transactions'].tolist()
-
-            for k in temp:
-                self._Database.append(set(k))
+            columns = self._iFile.columns.values.tolist()
+            values = []
+            if 'Transactions' in columns:
+                values = self._iFile['Transactions'].tolist()
+            elif 'Patterns' in columns:
+                values = self._iFile['Patterns'].tolist()
+            if 'tid' in columns:
+                # one row per itemset: the rows with the same tid form a sequence, in the order of the rows
+                sequences = {}
+                for tid, value in zip(self._iFile['tid'].tolist(), values):
+                    itemset = self._toItemset(value)
+                    if itemset:
+                        sequences.setdefault(tid, []).append(itemset)
+                self._Database = list(sequences.values())
+            else:
+                # one row per sequence: a str in the format of a line of the file, or a list of itemsets
+                for value in values:
+                    if isinstance(value, str):
+                        sequence = self._parseSequence(value)
+                    else:
+                        sequence = [self._toItemset(x) for x in value]
+                        sequence = [x for x in sequence if x]
+                    if sequence:
+                        self._Database.append(sequence)
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
-                    line.strip()
-                    line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self._sep)]
-                    temp = [x for x in temp if x]
-                    self._Database.append(set(temp))
+                    sequence = self._parseSequence(line.decode("utf-8"))
+                    if sequence:
+                        self._Database.append(sequence)
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
-                            line.strip()
-                            temp = [i.rstrip() for i in line.split('-1')]
-                            temp = [x for x in temp if x ]
-                            temp.pop()
-
-                            seq = []
-                            for i in temp:
-                                if len(i)>1:
-                                   for j in list(sorted(set(i.split()))):
-                                       seq.append(j)
-                                   seq.append(-1)
-
-                                else:
-                                    seq.append(i)
-                                    seq.append(-1)
-                            self._Database.append(seq)
-
-
+                            sequence = self._parseSequence(line)
+                            if sequence:
+                                self._Database.append(sequence)
                 except IOError:
-                    print("File Not Found")
-                    quit()
+                    raise
 
     def _convert(self, value):
         """
@@ -260,288 +303,60 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
             else:
                 value = int(value)
         return value
-    def makeNext(self,sepDatabase,startrow):
-        """Extend the prefix ``startrow`` by every frequent neighbouring item in a new itemset.
 
-        Parameters
-        ----------
-        sepDatabase : dict
-            Maps every candidate item to the projected lines that contain it.
-        startrow : list
-            The prefix, with ``-1`` after every itemset.
+    def _store(self, pattern, support):
         """
-        for head in sepDatabase.keys():
-            if head not in self._NeighboursMap.keys():
-                continue
-            newrow=[i for i in startrow]
-            checkrow={i for i in startrow if i!=-1}
-
-            if len(sepDatabase[head])>=self._minSup  and checkrow.issubset(self._NeighboursMap[head]):
-                if newrow:
-                    newrow.append(-1)
-                newrow.append(head)
-                newrow.append(-1)
-                if str(newrow) not in self._finalPatterns:
-                    self._finalPatterns[str(newrow)]=len(sepDatabase[head])
-                    give = [head]
-                    sepDatabase[head] = self.makeSupDatabase(sepDatabase[head], give)
-                    newrow.pop()
-                    self.makeSeqDatabaseSame(sepDatabase[head], newrow)
-                elif len(sepDatabase[head]) > self._finalPatterns[str(newrow)]:
-                    self._finalPatterns[str(newrow)] = len(sepDatabase[head])
-                    give = [head]
-                    sepDatabase[head] = self.makeSupDatabase(sepDatabase[head], give)
-                    newrow.pop()
-                    self.makeSeqDatabaseSame(sepDatabase[head], newrow)
-
-
-
-    def makeSupDatabase(self,database,head):
-        """Remove the infrequent items from a projected database.
-
-        Parameters
-        ----------
-        database : list
-            The projected lines.
-        head : list or str
-            Items that are kept whatever their support (the items of the last itemset of the prefix).
-
-        Returns
-        -------
-        list
-            The projected lines without the infrequent items.
+        Store a pattern (a tuple of itemsets) under the string form of its list, e.g. "['a', -1, 'c', 'd', -1]".
         """
+        flat = []
+        for itemset in pattern:
+            flat.extend(itemset)
+            flat.append(-1)
+        self._finalPatterns[str(flat)] = support
 
-        supDatabase={}
-        alreadyInData=[]
-        newDatabase = []
-
-        for line in database:
-            alreadyInLine = []
-            for data in line:
-                    if data not in alreadyInLine:
-                        if data not in alreadyInData:
-                            supDatabase[data]=1
-                            alreadyInData.append(data)
-                        else:
-                            supDatabase[data]+=1
-                        alreadyInLine.append(data)
-        for line in database:
-                newLine=[]
-                for i in line:
-                    if supDatabase[i]>=self._minSup or i in head:
-                        if len(newLine)>1:
-                            if newLine[-1]!=-1 or i!=-1:
-                                newLine.append(i)
-                        else:
-                            newLine.append(i)
-                newDatabase.append(newLine)
-
-        return newDatabase
-
-    def makeNextSame(self,sepDatabase,startrow):
-        """Extend the prefix ``startrow`` by every frequent neighbouring item in its last itemset.
-
-        Parameters
-        ----------
-        sepDatabase : dict
-            Maps every candidate item to the projected lines that contain it.
-        startrow : list
-            The prefix, with ``-1`` after every itemset.
+    def _grow(self, pattern, items, projection):
         """
-        for head in sepDatabase.keys():
-            if head not in self._NeighboursMap.keys():
-                continue
-            checkrow = {i for i in startrow if i != -1}
-            if len(sepDatabase[head])>=self._minSup and checkrow.issubset(self._NeighboursMap[head]):
-                newrow = startrow.copy()
-                newrow.append(head)
-                newrow.append(-1)
+        Grow a prefix by every item that is frequent in its projected database and is one of its items or a
+        neighbour of each of them.
 
-                if str(newrow) not in self._finalPatterns.keys():
-                    self._finalPatterns[str(newrow)]=len(sepDatabase[head])
-                    if -1 in startrow:
-                        give = self.getSameSeq(startrow)
-                    else:
-                        give = startrow.copy()
-                    give.append(head)
-                    sepDatabase[head] = self.makeSupDatabase(sepDatabase[head], give)
-                    newrow.pop()
-                    self.makeSeqDatabaseSame(sepDatabase[head], newrow)
-                elif len(sepDatabase[head])>self._finalPatterns[str(newrow)]:
-                    self._finalPatterns[str(newrow)] = len(sepDatabase[head])
-                    if -1 in startrow:
-                        give = self.getSameSeq(startrow)
-                    else:
-                        give = startrow.copy()
-                    give.append(head)
-                    sepDatabase[head] = self.makeSupDatabase(sepDatabase[head], give)
-                    newrow.pop()
-                    self.makeSeqDatabaseSame(sepDatabase[head], newrow)
-
-
-
-
-
-
-
-
-    def makeSeqDatabaseFirst(self,database):
-        """Build the projected database of every item and mine the patterns that start with it.
-
-        Parameters
-        ----------
-        database : list
-            The sequences, with ``-1`` after every itemset.
+        :param pattern: the prefix, a tuple of itemsets (tuples of items in sorted order)
+        :type pattern: tuple
+        :param items: the distinct items of the prefix
+        :type items: set
+        :param projection: the projected database of the prefix: maps every sequence that contains the prefix to
+                           the sorted positions of the itemsets at which an occurrence of the prefix can end
+        :type projection: dict
         """
-        startrow=[]
-        seqDatabase={}
+        def allowed(item):
+            return item in items or all(item in self._NeighboursMap.get(x, ()) for x in items)
 
-        for line in database:
-            alreadyInLine=[]
-            for data in range(len(line)):
-                if line[data] not in alreadyInLine and line[data]!=-1:
-                    if line[data] not in seqDatabase.keys():
-                        seqDatabase[line[data]]=[]
-                        seqDatabase[line[data]].append(line[data+1:])
-                        alreadyInLine.append(line[data])
-                    else:
-                        seqDatabase[line[data]].append(line[data+1:])
-                        alreadyInLine.append(line[data])
-
-        if len(seqDatabase)>0:
-            self.makeNext(seqDatabase,startrow)
-
-    def serchSame(self,database,startrow,give):
-        """Collect the projections of a prefix extended in its last itemset.
-
-        Parameters
-        ----------
-        database : list
-            The projected lines of the prefix.
-        startrow : list
-            The last item of the prefix followed by the candidate item.
-        give : list
-            The items of the last itemset of the prefix.
-
-        Returns
-        -------
-        list
-            The projected lines that contain the extended last itemset.
-        """
-        sepDatabaseSame= {startrow[-1]: []}
-        for line in database:
-            addLine=0
-            i=0
-            if len(line)>1:
-                while line[i]!=-1:
-                    if line[i]==startrow[-1]:
-                        sepDatabaseSame[startrow[-1]].append(line[i+1:])
-                        addLine=1
-                        break
-                    i+=1
-                if addLine!=1:
-                    ok=[]
-                    while i <len(line):
-                        if line[i]==-1:
-                            ok=[]
-                        elif line[i]==startrow[-1]:
-                            ok.append("sk1")
-                        for x in give:
-                            if x==line[i]:
-                                ok.append(x)
-                        if len(ok)==1+len(give):
-                            sepDatabaseSame[startrow[-1]].append(line[i+1:])
-                            break
-                        i+=1
-        startrow2=[startrow[0]]
-        startrow.append(-1)
-        if str(startrow) not in self._finalPatterns.keys():
-                self.makeNextSame(sepDatabaseSame,startrow2)
-        elif self._finalPatterns[str(startrow)]<len(sepDatabaseSame[startrow[-2]]):
-            self.makeNextSame(sepDatabaseSame,startrow2)
-        return sepDatabaseSame[startrow[-2]]
-
-    def getSameSeq(self,startrow):
-        """Return the items of the last itemset of a prefix.
-
-        Parameters
-        ----------
-        startrow : list
-            The prefix, with ``-1`` after every itemset.
-
-        Returns
-        -------
-        list
-            The items after the last ``-1``.
-        """
-        give = []
-        newrow = startrow.copy()
-        while newrow[-1] != -1:
-            y = newrow.pop()
-            give.append(y)
-        return give
-
-
-    def makeSeqDatabaseSame(self,database,startrow):
-        """Build the projected databases of the extensions of a prefix and mine them.
-
-        Parameters
-        ----------
-        database : list
-            The projected lines of the prefix.
-        startrow : list
-            The prefix, with ``-1`` after every itemset.
-        """
-        seqDatabase={}
-        seqDatabaseSame={}
-        seqLength=startrow.count(-1)+1
-        for line in database:
-            if len(line)>1:
-                alreadyInLine=[]
-                i = 0
-                while line[i] != -1:
-                        if line[i] not in seqDatabaseSame:
-                            if -1 in startrow:
-                                give=self.getSameSeq(startrow)
-                            else:
-                                give=startrow.copy()
-                            newrow= [startrow[-1], line[i]]
-                            seqDatabaseSame[line[i]] = self.serchSame(database, newrow,give)
-
-                        i += 1
-                same=0
-                seqCount=0
-                if self._maxLength>seqLength:
-                    while len(line)>i and self._maxGap>seqCount:
-                        if line[i]!=-1:
-                            if line[i] not in alreadyInLine:
-                                if line[i] not in seqDatabase:
-                                    seqDatabase[line[i]]=[]
-                                seqDatabase[line[i]].append(line[i + 1:])
-                                alreadyInLine.append(line[i])
-                            if line[i]==startrow[-1]:
-                                same=1
-
-
-                            elif same==1 and line[i] not in seqDatabaseSame:
-                                if -1 in startrow:
-                                    give=self.getSameSeq(startrow)
-                                else:
-                                    give=startrow.copy()
-                                newrow= [startrow[-1], line[i]]
-                                seqDatabaseSame[line[i]] = self.serchSame(database, newrow,give)
-
-                        else:
-                            same=0
-                            seqCount+=1
-                        i+=1
-
-
-        if len(seqDatabase)!=0:
-            self.makeNext(seqDatabase,startrow)
-        if len(seqDatabaseSame)!=0:
-            self.makeNextSame(seqDatabaseSame,startrow)
+        last = pattern[-1]
+        later, same = {}, {}
+        for sid, ends in projection.items():
+            sequence = self._Database[sid]
+            if len(pattern) < self._maxLength:
+                # the itemsets that may hold the next itemset of the prefix: after an end, within maxGap
+                window = set()
+                for p in ends:
+                    stop = len(sequence) if self._maxGap == float("inf") else min(len(sequence), p + int(self._maxGap))
+                    window.update(range(p + 1, stop))
+                for q in sorted(window):
+                    for item in sequence[q]:
+                        later.setdefault(item, {}).setdefault(sid, []).append(q)
+            for p in ends:
+                for item in sequence[p]:
+                    if item > last[-1]:
+                        same.setdefault(item, {}).setdefault(sid, []).append(p)
+        for item in sorted(later):
+            if len(later[item]) >= self._minSup and allowed(item):
+                newPattern = pattern + ((item,),)
+                self._store(newPattern, len(later[item]))
+                self._grow(newPattern, items | {item}, later[item])
+        for item in sorted(same):
+            if len(same[item]) >= self._minSup and allowed(item):
+                newPattern = pattern[:-1] + (last + (item,),)
+                self._store(newPattern, len(same[item]))
+                self._grow(newPattern, items | {item}, same[item])
 
     def startMine(self) -> None:
         """Mine the complete set of geo-referenced frequent sequential patterns.
@@ -568,19 +383,28 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
         """
         self._resetCandidatePatterns()
         self._Database = []
+        self._finalPatterns = {}
         self._startTime = _ab._time.time()
         self._creatingItemSets()
-        self._Database=self.makeSupDatabase(self._Database,"")
-        self._minSup = self._convert(self._minSup)
+        self._minSup = self._convert(self._minSupInput)
         self._mapNeighbours()
-        self.makeSeqDatabaseFirst(self._Database)
+        # the projected database of every item: the positions of the itemsets that contain it, per sequence
+        projections = {}
+        for sid, sequence in enumerate(self._Database):
+            for position, itemset in enumerate(sequence):
+                for item in itemset:
+                    projections.setdefault(item, {}).setdefault(sid, []).append(position)
+        for item in sorted(projections):
+            if len(projections[item]) >= self._minSup:
+                self._store(((item,),), len(projections[item]))
+                self._grow(((item,),), {item}, projections[item])
         self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
         self._memoryUSS = float()
         self._memoryRSS = float()
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
-        print("Frequent patterns were generated successfully using spatialPrefixSpan algorithm ")
+        print("Frequent patterns were generated successfully using spatialPrefixSpan algorithm")
 
     def getMemoryUSS(self):
         """Return the unique set size (USS) memory of the process after the last mining run.
@@ -647,10 +471,10 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = x + ":" + str(y)
-            writer.write("%s \n" % s1)
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self._finalPatterns.items():
+                s1 = x + ":" + str(y)
+                writer.write("%s \n" % s1)
 
     def getPatterns(self):
         """Return the geo-referenced frequent sequential patterns found by the last call of :meth:`mine`.
@@ -673,34 +497,20 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
 if __name__ == "__main__":
     _ap = str()
     if 5 <= len(_ab._sys.argv) <= 8:
-        if len(_ab._sys.argv) == 8:
-            _ap = spatialPrefixSpan(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4],_ab._sys.argv[5],_ab._sys.argv[7],_ab._sys.argv[8])
-        if len(_ab._sys.argv) == 7:
-            _ap = spatialPrefixSpan(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4],_ab._sys.argv[5],_ab._sys.argv[7])
-        if len(_ab._sys.argv) == 6:
-            _ap = spatialPrefixSpan(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4],_ab._sys.argv[5])
-        if len(_ab._sys.argv) == 5:
-            _ap = spatialPrefixSpan(_ab._sys.argv[1], _ab._sys.argv[3],_ab._sys.argv[4])
+        # inputFile outputFile neighbourFile minSup [sep [maxlen [maxGap]]]; the numbers are read from str
+        _args = [_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4]]
+        if len(_ab._sys.argv) >= 6:
+            _args.append(_ab._sys.argv[5])
+        for _value in _ab._sys.argv[6:8]:
+            _args.append(float(_value) if _value.lower() in ("inf", "infinity") else int(_value))
+        _ap = spatialPrefixSpan(*_args)
         _ap.mine()
         _Patterns = _ap.getPatterns()
         print("Total number of Frequent Patterns:", len(_Patterns))
         _ap.save(_ab._sys.argv[2])
-        _memUSS = _ap.getMemoryUSS()
-        print("Total Memory in USS:", _memUSS)
-        _memRSS = _ap.getMemoryRSS()
-        print("Total Memory in RSS", _memRSS)
-        _run = _ap.getRuntime()
-        print("Total ExecutionTime in seconds:", _run)
+        print("Total Memory in USS:", _ap.getMemoryUSS())
+        print("Total Memory in RSS", _ap.getMemoryRSS())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        _ap = spatialPrefixSpan('testdayo.txt',"testN.txt",2, ' ')
-        _ap.mine()
-        _Patterns = _ap.getPatterns()
-        _memUSS = _ap.getMemoryUSS()
-        print("Total Memory in USS:", _memUSS)
-        _memRSS = _ap.getMemoryRSS()
-        print("Total Memory in RSS", _memRSS)
-        _run = _ap.getRuntime()
-        print("Total ExecutionTime in seconds:", _run)
-        print("Total number of Frequent Patterns:", len(_Patterns))
-        print("Error! The number of input parameters do not match the total number of parameters provided")
-        _ap.save("priOut2.txt")
+        print("Usage: spatialPrefixSpan.py <inputFile> <outputFile> <neighbourFile> <minSup> [<separator> [<maxlen> [<maxGap>]]]")
+        _ab._sys.exit(1)

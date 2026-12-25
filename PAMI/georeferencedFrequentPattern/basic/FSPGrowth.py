@@ -119,10 +119,9 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
     common neighbours of the items of the prefix :math:`P`, so that conditional trees never hold an item that
     cannot be added.
 
-    The neighbourhood is expected to be symmetric (:math:`j \in N(i)` whenever :math:`i \in N(j)`), as it is when it
-    is derived from a distance threshold. For an asymmetric file the pair :math:`\{i, j\}` is accepted when the item
-    that comes later in the order of descending support (ties broken by name) lists the other, whereas the
-    GeoVert miners (:class:`GFPBitDFS` and its variants) require that each item lists the other.
+    Two items are neighbours only if each lists the other (mutual rule), as the definition requires; for an
+    asymmetric neighbourhood file a pair that is listed in one direction only is therefore not a pair of neighbours,
+    and the patterns equal those of the other miners of the family.
 
     The original program was written by Yudai Masu under the supervision of Professor Rage Uday Kiran.
     This optimized, API-compatible implementation retains that public interface while replacing the
@@ -282,12 +281,19 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
                             if transaction:
                                 self._Database.append(self._dedupe_transaction(transaction))
                 except IOError:
-                    print("File Not Found1")
-                    quit()
+                    raise
 
         self._lno = len(self._Database)
 
     def _mapNeighbours(self):
+        """
+        Read the neighbourhood file (see _readNeighbours) and keep in self._NeighboursMap only the pairs of mutual
+        neighbours, as the model requires.
+        """
+        self._readNeighbours()
+        self._NeighboursMap = _ab._mutualNeighbours(self._NeighboursMap)
+
+    def _readNeighbours(self):
         """
         Read the neighbourhood file. Maintains the original self._neighbourList (item -> list of neighbours) and an
         internal set-based self._NeighboursMap (item -> set of neighbours including the item itself) used for fast
@@ -344,8 +350,7 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
                             neigh_set.add(item)
                             self._NeighboursMap[item] = neigh_set
                 except IOError:
-                    print("File Not Found2")
-                    quit()
+                    raise
 
     def _readDatabase(self):
         """
@@ -571,7 +576,7 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
             raise Exception("Please enter the file path or file name:")
 
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
+        self._minSup = self._convert(self._minSupInput)
         self._mapNeighbours()
 
         item_counts = _ab._defaultdict(int)
@@ -730,10 +735,9 @@ class SpatialFPGrowth(FSPGrowth):
     common neighbours of the items of the prefix :math:`P`, so that conditional trees never hold an item that
     cannot be added.
 
-    The neighbourhood is expected to be symmetric (:math:`j \in N(i)` whenever :math:`i \in N(j)`), as it is when it
-    is derived from a distance threshold. For an asymmetric file the pair :math:`\{i, j\}` is accepted when the item
-    that comes later in the order of descending support (ties broken by name) lists the other, whereas the
-    GeoVert miners (:class:`GFPBitDFS` and its variants) require that each item lists the other.
+    Two items are neighbours only if each lists the other (mutual rule), as the definition requires; for an
+    asymmetric neighbourhood file a pair that is listed in one direction only is therefore not a pair of neighbours,
+    and the patterns equal those of the other miners of the family.
 
     The original program was written by Yudai Masu under the supervision of Professor Rage Uday Kiran.
     This optimized, API-compatible implementation retains that public interface while replacing the
@@ -801,4 +805,5 @@ if __name__ == "__main__":
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: FSPGrowth.py <inputFile> <outputFile> <neighbourFile> <minSup> [<separator>]")
+        _ab._sys.exit(1)

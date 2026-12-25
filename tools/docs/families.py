@@ -107,9 +107,6 @@ FAMILIES = {
         "The utility of a pattern in a transaction is the sum of the utilities of its items there, and a pattern is "
         "a high-utility pattern if its total utility reaches a minimum utility (minUtil). Utility is not "
         "anti-monotone, so these miners prune with upper bounds such as the transaction-weighted utility."),
-    "highUtilityPatterns": (
-        "High-utility patterns (GPU)", "utility",
-        "GPU implementations of high-utility pattern mining."),
     "highUtilityFrequentPattern": (
         "High-utility frequent patterns", "utility",
         "A high-utility frequent pattern reaches both a minimum utility and a minimum support."),
@@ -199,8 +196,6 @@ VARIANTS = {
 
 # Modules that cannot be imported, and are therefore left out of the API reference until they are fixed.
 UNIMPORTABLE = {
-    "PAMI.georeferencedFrequentSequencePattern.basic.GFSP_Miner":
-        "derives from abstract._sequentialSpatialPatterns, which the abstract module does not define",
     "PAMI.partialPeriodicPattern.cuda.cpucuGPPMiner": "uses abstract._cp (cupy), which the basic abstract module lacks",
     "PAMI.periodicFrequentPattern.cuda.cuGPFMiner": "uses abstract._cp (cupy), which the basic abstract module lacks",
 }

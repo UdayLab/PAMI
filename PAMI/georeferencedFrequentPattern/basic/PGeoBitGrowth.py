@@ -5,9 +5,14 @@ The algorithm is implemented by the class :class:`PGeoBitGrowth`; :class:`PGeoBi
 import math, os, time  # noqa: E401
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
-import numba as nb
-from numba import njit, uint64, int64
+try:
+    from numba import njit
+except ImportError as _error:
+    raise ImportError("PGeoBitGrowth needs the package numba, the optional extra 'fast' of PAMI; "
+                      "install it with: pip install pami[fast]") from _error
+from PAMI import _databaseIO as _dbIO
 from PAMI.georeferencedFrequentPattern.basic.FSPGrowth import FSPGrowth, _ab
+from PAMI.georeferencedFrequentPattern.basic._gfpFastIO import TokenTable, csr_transpose, remap
 
 _DEB = np.uint64(0x03F79D71B4CA8B09)
 _TAB = np.zeros(64, dtype=np.int64)
@@ -336,8 +341,10 @@ class PGeoBitGrowth(FSPGrowth):
         Number of threads that mine the local bases. None reads the environment variable ``GEOBIT_THREADS``, and one
         thread is used if it is not set.
     fastio : bool, default=True
-        If True, the files are read by the compiled reader ``TokenTable`` of the module ``fastio``; if False, they
-        are read by the reader of :class:`FSPGrowth` and the item names are mapped to integers.
+        If True, local text files (csv, tsv, txt) with a one-byte separator are read by the compiled reader
+        ``TokenTable`` of PAMI's module ``_gfpFastIO``; any other input (a data frame, a URL or another file
+        format), and every input if False, is read by the reader of :class:`FSPGrowth` and the item names are mapped
+        to integers. Both readers give the same patterns.
     timeout : float or None, default=2700
         Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
@@ -381,15 +388,13 @@ class PGeoBitGrowth(FSPGrowth):
     ``threads`` threads that take the next chunk when they become idle (dynamic list scheduling). The phase times
     are stored in ``phases``.
 
-    The class requires the package ``numba``. :meth:`mine` imports ``csr_transpose`` and ``remap`` (and, with
-    ``fastio=True``, ``TokenTable``) from a top-level module ``fastio`` that is not part of PAMI, so that it fails
-    with ModuleNotFoundError unless such a module is on the Python path; for this reason the example is not run.
-    :meth:`mine` neither prints a message nor measures memory.
+    The class requires the package ``numba``, the optional extra ``fast`` of PAMI (``pip install pami[fast]``);
+    without it, importing the module raises ImportError. Since ``numba`` is an optional dependency, the example is
+    not run by the tests.
 
-    The neighbourhood is expected to be symmetric (:math:`j \in N(i)` whenever :math:`i \in N(j)`), as it is when it
-    is derived from a distance threshold. For an asymmetric file the pair :math:`\{i, j\}` is accepted when the item
-    that comes later in the order of descending support (ties broken by name) lists the other, whereas the
-    GeoVert miners (:class:`GFPBitDFS` and its variants) require that each item lists the other.
+    Two items are neighbours only if each lists the other (mutual rule), as the definition requires; for an
+    asymmetric neighbourhood file a pair that is listed in one direction only is therefore not a pair of neighbours,
+    and the patterns equal those of the other miners of the family.
 
     References
     ----------
@@ -415,6 +420,7 @@ class PGeoBitGrowth(FSPGrowth):
     >>> from PAMI.georeferencedFrequentPattern.basic.PGeoBitGrowth import PGeoBitGrowth  # doctest: +SKIP
     >>> miner = PGeoBitGrowth(db, nb, minSup=3, threads=2)  # doctest: +SKIP
     >>> miner.mine()  # doctest: +SKIP
+    Frequent Spatial Patterns successfully generated using PGeoBitGrowth
     >>> patterns = {tuple(sorted(p.split("\t"))): s for p, s in miner.getPatterns().items()}  # doctest: +SKIP
     >>> for pattern, support in sorted(patterns.items()):  # doctest: +SKIP
     ...     print(pattern, support)
@@ -442,12 +448,23 @@ class PGeoBitGrowth(FSPGrowth):
         self.fastio = fastio
         self.phases = {}
 
+    def _canReadFast(self):
+        """True if both inputs are local text files with a one-byte separator, which the compiled reader parses."""
+        for source in (self._iFile, self._nFile):
+            if not isinstance(source, (str, os.PathLike)):
+                return False
+            source = os.fspath(source)
+            if _ab._validators.url(source) or not os.path.isfile(source):
+                return False
+            if _dbIO.getFileFormat(source) not in _dbIO.textFormats:
+                return False
+        return len(self._sep.encode("utf-8")) == 1
+
     def _read_fast(self):
-        """Compiled reader (fastio.py): integer item ids per transaction and per neighbour line."""
-        from fastio import TokenTable
+        """Compiled reader (_gfpFastIO.py): integer item ids per transaction and per neighbour line."""
         tt = TokenTable()
-        ids, ptr = tt.parse(self._iFile, self._sep)
-        nids, nptr_ = tt.parse(self._nFile, self._sep)
+        ids, ptr = tt.parse(os.fspath(self._iFile), self._sep)
+        nids, nptr_ = tt.parse(os.fspath(self._nFile), self._sep)
         return tt, ids, ptr, nids, nptr_
 
     def _read_pami(self):
@@ -489,14 +506,16 @@ class PGeoBitGrowth(FSPGrowth):
         MemoryError
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
+        self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
+        self._finalPatterns = {}
         T = time.time
         t0 = T()
-        tt, ids, ptr, nids, nptr_ = self._read_fast() if self.fastio else self._read_pami()
+        tt, ids, ptr, nids, nptr_ = self._read_fast() if self.fastio and self._canReadFast() else self._read_pami()
         t1 = T()
         m = len(ptr) - 1
         self._lno = m
-        self._minSup = minSup = self._convert(self._minSup)
+        self._minSup = minSup = self._convert(self._minSupInput)
         thr = int(math.ceil(minSup))  # sup >= minSup  <=>  sup >= ceil(minSup) for integer supports
         nid = tt.n_ids
         counts = np.bincount(ids, minlength=nid)
@@ -506,7 +525,6 @@ class PGeoBitGrowth(FSPGrowth):
         fp = [names[r] for r in order]  # L order
         rank_of = np.full(nid, -1, dtype=np.int64)
         rank_of[freq[order]] = np.arange(len(fp))
-        from fastio import csr_transpose, remap
         tptr, titems = remap(ptr, ids, rank_of)
         xptr, xtids = csr_transpose(tptr, titems, len(fp))
         # neighbour lists in rank space; the last line of an item wins, as in PAMI's dictionary
@@ -520,6 +538,10 @@ class PGeoBitGrowth(FSPGrowth):
         sel = (lastline[head][lineof] == lineof) & (hr >= 0) & (nr >= 0) & (nr != hr)
         sel[nptr_[:-1]] = False  # the item itself
         hr, nr = hr[sel], nr[sel]
+        # keep the pairs of mutual neighbours only, as the model requires (and as FSPGrowth's reader does)
+        L = np.int64(max(len(fp), 1))
+        mutual = np.isin(hr * L + nr, nr * L + hr)
+        hr, nr = hr[mutual], nr[mutual]
         o = np.lexsort((nr, hr))
         hr, nbrs = hr[o], nr[o]
         nptr = np.zeros(len(fp) + 1, dtype=np.int64)
@@ -568,12 +590,16 @@ class PGeoBitGrowth(FSPGrowth):
                        "chunks": len(chunks), "tasks": int(len(items)), "work": float(sum(self.chunkTimes)),
                        "maxChunk": float(max(self.chunkTimes, default=0.0)), "threads": P}
         self._endTime = _ab._time.time()
+        process = _ab._psutil.Process(_ab._os.getpid())
+        self._memoryUSS = process.memory_full_info().uss
+        self._memoryRSS = process.memory_info().rss
+        print("Frequent Spatial Patterns successfully generated using %s" % type(self).__name__)
 
 
 class PGeoBitGrowth1(PGeoBitGrowth):
     r"""Geo-referenced frequent pattern mining with PGeoBit-growth on a single thread.
 
-    PGeoBitGrowth1 is :class:`PGeoBitGrowth` with ``threads=1`` and the default compiled reader. It discovers the
+    PGeoBitGrowth1 is :class:`PGeoBitGrowth` with ``threads=1`` and the default reader. It discovers the
     geo-referenced frequent patterns (GFPs) of FSP-growth [1]_ and serves as the sequential baseline of the
     parallel version.
 
@@ -636,15 +662,13 @@ class PGeoBitGrowth1(PGeoBitGrowth):
     ``threads`` threads that take the next chunk when they become idle (dynamic list scheduling). The phase times
     are stored in ``phases``.
 
-    The class requires the package ``numba``. :meth:`mine` imports ``csr_transpose`` and ``remap`` (and, with
-    ``fastio=True``, ``TokenTable``) from a top-level module ``fastio`` that is not part of PAMI, so that it fails
-    with ModuleNotFoundError unless such a module is on the Python path; for this reason the example is not run.
-    :meth:`mine` neither prints a message nor measures memory.
+    The class requires the package ``numba``, the optional extra ``fast`` of PAMI (``pip install pami[fast]``);
+    without it, importing the module raises ImportError. Since ``numba`` is an optional dependency, the example is
+    not run by the tests.
 
-    The neighbourhood is expected to be symmetric (:math:`j \in N(i)` whenever :math:`i \in N(j)`), as it is when it
-    is derived from a distance threshold. For an asymmetric file the pair :math:`\{i, j\}` is accepted when the item
-    that comes later in the order of descending support (ties broken by name) lists the other, whereas the
-    GeoVert miners (:class:`GFPBitDFS` and its variants) require that each item lists the other.
+    Two items are neighbours only if each lists the other (mutual rule), as the definition requires; for an
+    asymmetric neighbourhood file a pair that is listed in one direction only is therefore not a pair of neighbours,
+    and the patterns equal those of the other miners of the family.
 
     References
     ----------
@@ -670,6 +694,7 @@ class PGeoBitGrowth1(PGeoBitGrowth):
     >>> from PAMI.georeferencedFrequentPattern.basic.PGeoBitGrowth import PGeoBitGrowth1  # doctest: +SKIP
     >>> miner = PGeoBitGrowth1(db, nb, minSup=3)  # doctest: +SKIP
     >>> miner.mine()  # doctest: +SKIP
+    Frequent Spatial Patterns successfully generated using PGeoBitGrowth1
     >>> patterns = {tuple(sorted(p.split("\t"))): s for p, s in miner.getPatterns().items()}  # doctest: +SKIP
     >>> for pattern, support in sorted(patterns.items()):  # doctest: +SKIP
     ...     print(pattern, support)

@@ -46,8 +46,8 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
         Input geo-referenced temporal database: the name or URL of a file, or a data frame. In a file every line is
         a transaction whose first value is an integer timestamp, followed by the items, all separated by ``sep``;
         the format (csv, tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from the extension. A data
-        frame has the columns ``TS`` and ``Transactions`` (lists of items); the code takes the first element of each
-        ``TS`` value as the timestamp, so that every value must be a sequence such as ``[1]``.
+        frame has the columns ``TS`` (integer timestamps; a list such as ``[1]`` is read as its first element) and
+        ``Transactions`` (lists of items). Blank lines are skipped.
     nFile : str, os.PathLike or pandas.DataFrame
         Neighbourhood file: the name or URL of a file in which every line holds an item followed by its neighbours,
         separated by ``sep``, or a data frame with a column ``Neighbours`` whose rows are lists that start with the
@@ -84,20 +84,16 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
 
        ps(X) = |\{j : 1 \leq j < k,\ ts_{j+1} - ts_j \leq maxIAT\}|.
 
-    :math:`X` is a geo-referenced partial periodic pattern if :math:`ps(X) \geq minPS` and its items are neighbours.
+    :math:`X` is a geo-referenced partial periodic pattern if :math:`ps(X) \geq minPS` and its items are pairwise
+    neighbours, that is, :math:`j \in N(i)` for every two distinct items :math:`i, j \in X`.
     Since the timestamps of a superset are a subset of those of :math:`X`, the periodic support is anti-monotone.
 
     The first scan computes the periodic support and the timestamps of every item and keeps the items with
     :math:`ps \geq minPS`, in descending order of periodic support. Every item :math:`x` forms an equivalence class with
-    the later items that are listed as its neighbours (and have a line of their own in the neighbourhood file) and
-    whose joint periodic support reaches minPS; the class is then mined depth-first by intersecting the lists of
-    timestamps.
-
-    .. warning::
-
-       Within a class the code does not test whether two members are neighbours of each other, so that a pattern is a
-       set of items that are all neighbours of its first item :math:`x` (a common neighbour), and not necessarily a
-       set of pairwise neighbours as in GPFPMiner and FSP-growth.
+    the later items that are its neighbours and whose joint periodic support reaches minPS; the class is then mined
+    depth-first by intersecting the lists of timestamps, and two members of a class are joined only if they are
+    neighbours of each other, so that every pattern is a set of pairwise neighbours. Two items are neighbours only if
+    each lists the other (mutual rule), as the definition requires.
 
     The complete program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
@@ -127,7 +123,7 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
     >>> from PAMI.georeferencedPartialPeriodicPattern.basic.STEclat import STEclat
     >>> miner = STEclat("geoTemporalDB.txt", "geoNeighbours.txt", minPS=2, maxIAT=2)
     >>> miner.mine()
-    Spatial Periodic Frequent patterns were generated successfully using SpatialEclat algorithm
+    Geo-referenced partial periodic patterns were generated successfully using STEclat algorithm
     >>> patterns = {tuple(sorted(p)): ps for p, ps in miner.getPatterns().items()}
     >>> for pattern, periodicSupport in sorted(patterns.items()):
     ...     print(pattern, periodicSupport)
@@ -173,6 +169,9 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
     def __init__(self, iFile, nFile, minPS, maxIAT, sep="\t"):
         super().__init__(iFile, nFile, minPS, maxIAT,  sep)
         self._NeighboursMap = {}
+        # the user's thresholds, converted again at every call of mine()
+        self._minPSInput = minPS
+        self._maxIATInput = maxIAT
 
     def _creatingItemSets(self):
         """
@@ -189,30 +188,32 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
             if 'Transactions' in i:
                 data = self._iFile['Transactions'].tolist()
             for i in range(len(data)):
-                tr = [ts[i][0]]
-                tr = tr + data[i]
+                stamp = ts[i]
+                if isinstance(stamp, (list, tuple)) or (hasattr(stamp, '__len__') and hasattr(stamp, 'dtype')):
+                    stamp = stamp[0]
+                tr = [stamp]
+                tr = tr + list(data[i])
                 self._Database.append(tr)
 
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
-                    line.strip()
                     line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self._sep)]
+                    temp = [i.strip() for i in line.split(self._sep)]
                     temp = [x for x in temp if x]
-                    self._Database.append(temp)
+                    if temp:
+                        self._Database.append(temp)
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
-                            line.strip()
-                            temp = [i.rstrip() for i in line.split(self._sep)]
+                            temp = [i.strip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
-                            self._Database.append(temp)
+                            if temp:
+                                self._Database.append(temp)
                 except IOError:
-                    print("File Not Found")
-                    quit()
+                    raise
 
     # function to get frequent one pattern
     def _frequentOneItem(self):
@@ -221,7 +222,7 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
         """
         self._tidList = {}
         self._mapSupport = {}
-        self._maxIAT = self._convert(self._maxIAT)
+        self._maxIAT = self._convert(self._maxIATInput)
         for line in self._Database:
             s = line
             n = int(s[0])
@@ -236,7 +237,7 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
                         self._mapSupport[si][0] += 1
                     self._mapSupport[si][1] = n
                     self._tidList[si].append(n)
-        self._minPS = self._convert(self._minPS)
+        self._minPS = self._convert(self._minPSInput)
         self._mapSupport = {k: v[0] for k, v in self._mapSupport.items() if v[0] >= self._minPS}
         plist = [key for key, value in sorted(self._mapSupport.items(), key=lambda x: x[1], reverse=True)]
         self._recordCandidates((item,) for item in self._tidList)
@@ -325,8 +326,12 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
             classItemSets = []
             classTidSets = []
             itemSetX = [itemI]
+            neighboursItemsI = self._getNeighbourItems(itemI)
             for j in range(i + 1, len(itemSets)):
                 itemJ = itemSets[j]
+                # the members of a class are neighbours of the prefix; itemI and itemJ must be neighbours as well
+                if itemJ not in neighboursItemsI:
+                    continue
                 tidSetJ = tidSets[j]
                 self._recordCandidate(tuple(prefix) + (itemI, itemJ))
                 y = list(set(tidSetX).intersection(tidSetJ))
@@ -361,7 +366,17 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
 
     def mapNeighbours(self):
         """
-        A function to map items to their Neighbours
+        A function to map items to their Neighbours. Two items are neighbours only if each lists the other, as the
+        model requires that the items of a pattern are neighbours of each other.
+        """
+        self._readNeighbours()
+        listed = {item: set(neighbours) for item, neighbours in self._NeighboursMap.items()}
+        self._NeighboursMap = {item: [y for y in neighbours if item in listed.get(y, ())]
+                               for item, neighbours in self._NeighboursMap.items()}
+
+    def _readNeighbours(self):
+        """
+        Read the neighbourhood file into self._NeighboursMap (item -> list of the neighbours that it lists).
         """
         self._NeighboursMap = {}
         if isinstance(self._nFile, _ab._pd.DataFrame):
@@ -372,27 +387,28 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
             if 'Neighbours' in i:
                 data = self._nFile['Neighbours'].tolist()
             for i in data:
-                self._NeighboursMap[i[0]] = i[1:]
+                i = list(i)
+                if i:
+                    self._NeighboursMap[i[0]] = i[1:]
         if isinstance(self._nFile, str):
             if _ab._validators.url(self._nFile):
                 data = _dbIO.openUrl(self._nFile, self._sep)
                 for line in data:
-                    line.strip()
                     line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self._sep)]
+                    temp = [i.strip() for i in line.split(self._sep)]
                     temp = [x for x in temp if x]
-                    self._NeighboursMap[temp[0]] = temp[1:]
+                    if temp:
+                        self._NeighboursMap[temp[0]] = temp[1:]
             else:
                 try:
                     with _dbIO.openDatabase(self._nFile, self._sep) as f:
                         for line in f:
-                            line.strip()
-                            temp = [i.rstrip() for i in line.split(self._sep)]
+                            temp = [i.strip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
-                            self._NeighboursMap[temp[0]] = temp[1:]
+                            if temp:
+                                self._NeighboursMap[temp[0]] = temp[1:]
                 except IOError:
-                    print("File Not Found")
-                    quit()
+                    raise
 
     @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self):
@@ -426,7 +442,6 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
         self._creatingItemSets()
-        #self._minSup = self._convert(self._minSup)
         self.mapNeighbours()
         self._finalPatterns = {}
         plist = self._frequentOneItem()
@@ -456,7 +471,7 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
         self._memoryRSS = float()
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
-        print("Spatial Periodic Frequent patterns were generated successfully using SpatialEclat algorithm")
+        print("Geo-referenced partial periodic patterns were generated successfully using STEclat algorithm")
 
     def getMemoryUSS(self):
         """Return the unique set size (USS) memory of the process after the last mining run.
@@ -497,7 +512,7 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
         Returns
         -------
         pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern, each followed by a space) and ``periodicSupport``:
+            Columns ``Patterns`` (the items of the pattern joined by a space) and ``periodicSupport``:
 
             * ``periodicSupport`` (int) -- periodic support of the pattern
         """
@@ -505,9 +520,7 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
         dataFrame = {}
         data = []
         for a, b in self._finalPatterns.items():
-            pat = ""
-            for i in a:
-                pat += str(i) + ' '
+            pat = " ".join(str(i) for i in a)
             data.append([pat, b])
         dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'periodicSupport'])
         return dataFrame
@@ -526,13 +539,13 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            pat = ""
-            for i in x:
-                pat += str(i) + '\t'
-            patternsAndSupport = pat.strip() + ": " + str(y)
-            writer.write("%s \n" % patternsAndSupport)
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self._finalPatterns.items():
+                pat = ""
+                for i in x:
+                    pat += str(i) + '\t'
+                patternsAndSupport = pat.strip() + ": " + str(y)
+                writer.write("%s \n" % patternsAndSupport)
 
     def getPatterns(self):
         """Return the geo-referenced partial periodic patterns found by the last call of :meth:`mine`.
@@ -560,14 +573,14 @@ if __name__ == "__main__":
         if len(_ab._sys.argv) == 6:
             _ap = STEclat(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4], _ab._sys.argv[5])
         _ap.mine()
-        _ap.mine()
-        print("Total number of Spatial Frequent Patterns:", len(_ap.getPatterns()))
+        print("Total number of Spatial Partial Periodic Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in seconds:",  _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: STEclat.py <inputFile> <outputFile> <neighbourFile> <minPS> <maxIAT> [<separator>]")
+        _ab._sys.exit(1)
 
 
 

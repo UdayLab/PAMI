@@ -73,9 +73,9 @@ class GFPCBitDFSPlus(_GFPVerticalMiner):
     neighbouring. The number of joins is therefore at most :math:`\max_k |N_>(k)|` times the number of GFPs. The
     patterns and supports are those of FSP-growth [1]_.
 
-    The neighbourhood is expected to be symmetric. Two items are neighbours only if each lists the other (mutual
-    rule) and, when an item has several lines, the last line is used; for an asymmetric file the result therefore
-    can differ from that of FSPGrowth, which accepts a pair that is listed in one direction.
+    Two items are neighbours only if each lists the other (mutual rule), as the definition requires, and, when an
+    item has several lines, the last line is used; the patterns therefore equal those of FSPGrowth, also for an
+    asymmetric neighbourhood file.
 
     A local text file is read directly by the engine; any other input (another file format, a URL or a data frame)
     is first read by the reader of :class:`FSPGrowth` and written to temporary tab-separated files.
@@ -91,7 +91,8 @@ class GFPCBitDFSPlus(_GFPVerticalMiner):
     tid-list of a neighbour onto :math:`T(x)`; (iii) compiled kernels (Numba, LLVM) on 64-bit words with hardware
     population count; (iv) an iterative depth-first search with an explicit stack; (v) independent class tasks,
     executed by ``threads`` threads that release the global interpreter lock, in largest-estimated-cost-first
-    order; and (vi) a compiled reader of the input files. They require the package ``numba``.
+    order; and (vi) a compiled reader of the input files. They require the package ``numba``, the optional extra
+    ``fast`` of PAMI (``pip install pami[fast]``); without it, importing the module raises ImportError.
 
     In GFP-CBitDFS+ the transactions are stored as
     complementary bitsets :math:`D(Px)` stored sparsely (non-zero words only),
@@ -171,3 +172,4 @@ if __name__ == "__main__":
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Usage: GFPCBitDFSPlus.py <inputFile> <outputFile> <neighbourFile> <minSup> [<separator>]")
+        _ab._sys.exit(1)

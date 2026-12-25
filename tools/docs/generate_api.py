@@ -35,6 +35,9 @@ def algorithms(path):
     except SyntaxError:
         return []
     classes = {n.name: n for n in tree.body if isinstance(n, ast.ClassDef)}
+    # public classes imported from another PAMI module: a subclass of one of them is an algorithm under a former name
+    imported = {a.asname or a.name: n.module for n in tree.body if isinstance(n, ast.ImportFrom) and n.module
+                and n.module.startswith("PAMI.") for a in n.names}
 
     def isAlgorithm(node, seen=()):
         if any(ast.unparse(b).split(".")[-1] == "Thread" for b in node.bases):   # worker threads of a miner
@@ -45,6 +48,8 @@ def algorithms(path):
             name = ast.unparse(b).split(".")[-1]
             if name.startswith("_") and name not in classes:   # abstract or shared bases such as _frequentPatterns
                 return True
+            if name in imported and name not in classes and imported[name].rsplit(".", 1)[-1] == name:
+                return True                                     # e.g. class GFSP_Miner(GFSPminer)
             if name in classes and name not in seen and isAlgorithm(classes[name], seen + (name,)):
                 return True
         return False
