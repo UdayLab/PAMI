@@ -12,7 +12,7 @@ class GFPBitDFS(_GFPVerticalMiner):
 
     GFP bit-vector depth-first search (GFP-BitDFS) discovers the complete set of geo-referenced frequent patterns (GFPs), the sets of pairwise
     neighbouring items whose support reaches minSup, by a depth-first search over the vertical layout of the
-    database in the GeoVert framework [1]_. Within the framework it stores the transactions :math:`T(X)` of a pattern as a bit vector over all transactions, so that a
+    database in the GeoVert framework. Within the framework it stores the transactions :math:`T(X)` of a pattern as a bit vector over all transactions, so that a
     join is one AND and one population count.
 
     Parameters
@@ -61,14 +61,14 @@ class GFPBitDFS(_GFPVerticalMiner):
     whether or not it has neighbours. Since both conditions are anti-monotone, no superset of a pattern that
     violates either of them is examined.
 
-    The GeoVert (geo-referenced vertical mining) framework [1]_ scans the database twice, for the supports and then
+    The GeoVert (geo-referenced vertical mining) framework scans the database twice, for the supports and then
     for the vertical lists of the frequent items. It orders the frequent items by increasing support (ties broken by
     name) and gives every item :math:`k` only its neighbours that follow it, :math:`N_>(k)`, so that every pairwise
     neighbouring set is enumerated exactly once, as an ordered path :math:`k_1 < k_2 < \dots`. The class of a prefix
     :math:`P` is grown by joining two members :math:`Px` and :math:`Py` (:math:`x < y`) only if :math:`y` is a
     neighbour of :math:`x`; since :math:`Px` and :math:`Py` are GFPs, :math:`P \cup \{x, y\}` is pairwise
     neighbouring. The number of joins is therefore at most :math:`\max_k |N_>(k)|` times the number of GFPs. The
-    patterns and supports are those of FSP-growth [2]_.
+    patterns and supports are those of FSP-growth [1]_.
 
     The neighbourhood is expected to be symmetric. Two items are neighbours only if each lists the other (mutual
     rule) and, when an item has several lines, the last line is used; for an asymmetric file the result therefore
@@ -82,9 +82,7 @@ class GFPBitDFS(_GFPVerticalMiner):
 
     References
     ----------
-    .. [1] P. Veena and R. Uday Kiran, "GeoVert: Neighborhood-Restricted Vertical Mining of Geo-referenced
-       Frequent Patterns in Very Large Spatiotemporal Databases" (manuscript).
-    .. [2] R. U. Kiran, S. Shrivastava, P. Fournier-Viger, K. Zettsu, M. Toyoda and M. Kitsuregawa, "Discovering
+    .. [1] R. U. Kiran, S. Shrivastava, P. Fournier-Viger, K. Zettsu, M. Toyoda and M. Kitsuregawa, "Discovering
        frequent spatial patterns in very large spatiotemporal databases," in *Proc. 28th International
        Conference on Advances in Geographic Information Systems (SIGSPATIAL)*, 2020, pp. 445-448.
        https://doi.org/10.1145/3397536.3422206

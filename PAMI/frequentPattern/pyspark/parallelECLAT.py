@@ -134,7 +134,7 @@ class parallelECLAT(_engine._DistributedFrequentPatternMiner, _ab._frequentPatte
     than the support of that item.
 
     The database is divided among the work units with the load-balanced and memory-aware techniques of
-    DPF-growth [2]_: a cost model estimates the work of every item from the size of its conditional database;
+    DPF-growth: a cost model estimates the work of every item from the size of its conditional database;
     the items are distributed to ``numGroups`` groups (``distribution``); an item whose cost exceeds
     ``heavyFactor`` average groups is split into at most ``maxSubSplits`` sub-units; the units are placed on
     the ``numPartitions`` partitions by LPT (``scheduling``); units larger than ``unitVolumeBudget`` are refined
@@ -164,8 +164,6 @@ class parallelECLAT(_engine._DistributedFrequentPatternMiner, _ab._frequentPatte
     ----------
     .. [1] M. J. Zaki, "Scalable algorithms for association mining," *IEEE Transactions on Knowledge and Data
        Engineering*, vol. 12, no. 3, pp. 372-390, 2000. https://doi.org/10.1109/69.846291
-    .. [2] R. Veena and R. Uday Kiran, "DPF-growth: Load-Balanced and Memory-Aware Distributed Mining of
-       Periodic-Frequent Patterns."
 
     Examples
     --------

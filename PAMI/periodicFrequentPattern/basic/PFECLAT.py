@@ -98,7 +98,9 @@ class PFECLAT(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     References
     ----------
     .. [1] P. Ravikumar, P. Likhitha, R. Uday Kiran, Y. Watanobe and K. Zettsu, "Towards efficient discovery of
-       periodic-frequent patterns in columnar temporal databases," IEA/AIE 2021.
+       periodic-frequent patterns in columnar temporal databases," in *Proc. International Conference on Industrial,
+       Engineering and Other Applications of Applied Intelligent Systems (IEA/AIE)*, LNCS, 2021,
+       pp. 28-40. https://doi.org/10.1007/978-3-030-79457-6_3
 
     Examples
     --------

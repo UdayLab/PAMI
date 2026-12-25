@@ -130,7 +130,7 @@ class parallelFPGrowth(_engine._DistributedFrequentPatternMiner, _ab._frequentPa
     always False), so that ``getCandidatePatterns()`` is empty.
 
     The database is divided among the work units with the load-balanced and memory-aware techniques of
-    DPF-growth [2]_: a cost model estimates the work of every item from the size of its conditional database;
+    DPF-growth: a cost model estimates the work of every item from the size of its conditional database;
     the items are distributed to ``numGroups`` groups (``distribution``); an item whose cost exceeds
     ``heavyFactor`` average groups is split into at most ``maxSubSplits`` sub-units; the units are placed on
     the ``numPartitions`` partitions by LPT (``scheduling``); units larger than ``unitVolumeBudget`` are refined
@@ -161,8 +161,6 @@ class parallelFPGrowth(_engine._DistributedFrequentPatternMiner, _ab._frequentPa
     .. [1] H. Li, Y. Wang, D. Zhang, M. Zhang and E. Y. Chang, "PFP: parallel FP-growth for query
        recommendation," in *Proc. ACM Conference on Recommender Systems (RecSys)*, 2008, pp. 107-114.
        https://doi.org/10.1145/1454008.1454027
-    .. [2] R. Veena and R. Uday Kiran, "DPF-growth: Load-Balanced and Memory-Aware Distributed Mining of
-       Periodic-Frequent Patterns."
 
     Examples
     --------

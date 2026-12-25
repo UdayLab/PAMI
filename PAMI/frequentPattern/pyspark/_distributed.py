@@ -1,7 +1,7 @@
 # The engine shared by the Apache Spark algorithms of this folder (parallelFPGrowth and parallelECLAT).
 #
-# It applies the techniques of DPF-growth (R. Veena and R. Uday Kiran, "DPF-growth: Load-Balanced and Memory-Aware
-# Distributed Mining of Periodic-Frequent Patterns") to frequent pattern mining. A frequent pattern has a support
+# It applies the load-balanced, memory-aware planning of the distributed periodic-frequent miner DPF-growth to
+# frequent pattern mining. A frequent pattern has a support
 # and no periodicity, so the timestamps of DPF-growth become counts:
 #
 #   Stage 1  item scan        every partition counts its items; one number per item and partition is shuffled.

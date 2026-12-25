@@ -2629,7 +2629,7 @@ class ADFPGrowth(_frequentPatterns):
     with ``costModel='output_aware'``, its pair potential, optionally on a sample and corrected by measured
     times; (iii) the driver distributes the items to groups, splits heavy items into sub-units, places the
     units on the partitions with LPT and refines the units whose input exceeds the volume budget, following
-    the planning of DPF-growth [3]_; (iv) every work unit builds a local FP-tree, stored in three arrays, and
+    the planning of DPF-growth; (iv) every work unit builds a local FP-tree, stored in three arrays, and
     mines its patterns by pattern growth, with FP-arrays that count the item pairs before a conditional tree is
     built; (v) failed units are re-planned with finer units without repeating their completed items. The units
     are independent, so that no pattern is produced twice. The behaviour of PFP is obtained with
@@ -2662,8 +2662,6 @@ class ADFPGrowth(_frequentPatterns):
     .. [2] H. Li, Y. Wang, D. Zhang, M. Zhang and E. Y. Chang, "PFP: parallel FP-growth for query
        recommendation," in *Proc. ACM Conference on Recommender Systems (RecSys)*, 2008, pp. 107-114.
        https://doi.org/10.1145/1454008.1454027
-    .. [3] R. Veena and R. Uday Kiran, "DPF-growth: Load-Balanced and Memory-Aware Distributed Mining of
-       Periodic-Frequent Patterns."
 
     Examples
     --------
