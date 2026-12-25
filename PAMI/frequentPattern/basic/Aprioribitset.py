@@ -1,38 +1,7 @@
-# AprioriBitset is one of the fundamental algorithm to discover frequent patterns in a transactional database.
-#
-# **Importing this algorithm into a python program**
-#
-#             import PAMI.frequentPattern.basic.AprioriBitset as alg
-#
-#             iFile = 'sampleDB.txt'
-#
-#             minSup = 10  # can also be specified between 0 and 1
-#
-#             obj = alg.AprioriBitset(iFile, minSup)
-#
-#             obj.mine()
-#
-#             frequentPatterns = obj.getPatterns()
-#
-#             print("Total number of Frequent Patterns:", len(frequentPatterns))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""Aprioribitset: frequent pattern mining in transactional databases.
 
+The algorithm is implemented by the class :class:`Aprioribitset`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -60,84 +29,90 @@ from PAMI import _databaseIO as _dbIO
 
 
 class Aprioribitset(CandidatePatternsMixin, _ab._frequentPatterns):
-    """
-    **About this algorithm**
+    r"""Frequent pattern mining with Apriori over bit-vector tid-sets.
 
-    :**Description**:  AprioriBitset is one of the fundamental algorithm to discover frequent patterns in a transactional database.
+    Aprioribitset discovers the complete set of frequent patterns in a transactional database by the level-wise
+    search of Apriori, but represents the tid-set of each item as a bit vector [1]_. The support of a candidate is
+    the number of set bits of the bitwise AND of the bit vectors of its items, which replaces set intersections by
+    word-level operations on dense databases.
 
-    :**Reference**:  Mohammed Javeed Zaki: Scalable Algorithms for Association Mining. IEEE Trans. Knowl. Data Eng. 12(3):
-                     372-390 (2000), https://ieeexplore.ieee.org/document/846291
+    Parameters
+    ----------
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input transactional database: the name or URL of a file, or a data frame. The format of a file (csv, tsv,
+        txt, parquet, feather, json, jsonl or xlsx) is detected from its extension; any other extension is read as
+        text.
+    minSup : int, float or str
+        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1) is a proportion of the
+        number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
+    sep : str, default='\t'
+        Separator of the items in a line of a text file, and of the items of a pattern in the output.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :**Parameters**:    - **iFile** (*str or URL or dataFrame*) -- *Name of the Input file to mine complete set of frequent patterns. The format of the file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from its extension.*
-                        - **oFile** (*str*) -- *Name of the output file to store complete set of frequent patterns. The format of the file is chosen with the fileFormat parameter of save(); the default format is csv.*
-                        - **minSup** (*int or float or str*) -- *The user can specify minSup either in count or proportion of database size. If the program detects the data type of minSup is integer, then it treats minSup is expressed in count. Otherwise, it will be treated as float.*
-                        - **sep** (*str*) -- *This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.*
+    See Also
+    --------
+    Apriori : Apriori with set-based tid-sets.
+    ECLATbitset : Depth-first search over bit vectors.
 
-    :**Attributes**:    - **startTime** (*float*) -- *To record the start time of the mining process.*
-                        - **endTime** (*float*) -- *To record the completion time of the mining process.*
-                        - **finalPatterns** (*dict*) -- *Storing the complete set of patterns in a dictionary variable.*
-                        - **memoryUSS** (*float*) -- *To store the total amount of USS memory consumed by the program.*
-                        - **memoryRSS** (*float*) -- *To store the total amount of RSS memory consumed by the program.*
-                        - **Database** (*list*) -- *To store the transactions of a database in list.*
+    Notes
+    -----
+    Let :math:`I` be a set of items and let a transactional database :math:`TDB` be a list of transactions, each a
+    subset of :math:`I`. The support of a pattern :math:`X \subseteq I`, :math:`sup(X)`, is the number of transactions
+    that contain :math:`X`, and :math:`X` is a frequent pattern if :math:`sup(X) \geq minSup`. Since every subset of a
+    frequent pattern is frequent (the downward-closure property), a pattern with an infrequent subset is never
+    extended.
 
+    Bit *t* of the vector of an item is set if transaction *t* contains the item. Two frequent patterns of length
+    *k* are joined into a candidate only if they share their first *k* - 1 items.
 
+    .. figure:: /images/transactionalDatabaseExample.png
+       :width: 560px
+       :alt: The five transactions of the running example and their frequent patterns at minSup = 3
 
-    **Execution methods**
+       The running example of the frequent-pattern miners: five transactions and the frequent patterns at minSup = 3.
 
-    **Terminal command**
+    The program was written by Yudai Masu and revised by Tarun Sreepada under the supervision of Professor
+    Rage Uday Kiran.
+
+    References
+    ----------
+    .. [1] M. J. Zaki, "Scalable algorithms for association mining," *IEEE Transactions on Knowledge and Data Engineering*, vol. 12, no. 3, pp. 372-390, 2000. https://doi.org/10.1109/69.846291
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({"Transactions": [
+    ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
+    ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
+    >>> from PAMI.frequentPattern.basic.Aprioribitset import Aprioribitset
+    >>> miner = Aprioribitset(db, minSup=3)
+    >>> miner.mine()
+    Frequent patterns were generated successfully using Apriori algorithm
+    >>> for pattern, support in sorted(miner.getPatterns().items()):
+    ...     print(pattern, support)
+    ('bread',) 5
+    ('bread', 'butter') 3
+    ('bread', 'milk') 4
+    ('butter',) 3
+    ('milk',) 4
+
+    The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns``
+    and ``Support``:
+
+    >>> miner.save("frequentPatterns.csv")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (5, 2)
+
+    From a terminal, the program reads ``inputFile``, mines it with ``minSup`` and writes the patterns to
+    ``outputFile``; the optional ``sep`` is the separator of the items:
 
     .. code-block:: console
 
-      Format:
-
-      (.venv) $ python3 AprioriBitset.py <inputFile> <outputFile> <minSup>
-
-      Example Usage:
-
-      (.venv) $ python3 AprioriBitset.py sampleDB.txt patterns.txt 10.0
-
-    .. note:: minSup can be specified  in support count or a value between 0 and 1.
-
-
-    **Calling from a python program**
-
-    .. code-block:: python
-
-            import PAMI.frequentPattern.basic.Aprioribitset as alg
-
-            iFile = 'sampleDB.txt'
-
-            minSup = 10  # can also be specified between 0 and 1
-
-            obj = alg.Aprioribitset(iFile, minSup)
-
-            obj.mine()
-
-            frequentPattern = obj.getPatterns()
-
-            print("Total number of Frequent Patterns:", len(frequentPattern))
-
-            obj.save(oFile)
-
-            Df = obj.getPatternsAsDataFrame()
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-
-
-    **Credits**
-
-    The complete program was written by Yudai Masu and revised by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
-
+       $ python -m PAMI.frequentPattern.basic.Aprioribitset inputFile outputFile minSup [sep]
     """
 
     _startTime = float()
@@ -185,9 +160,14 @@ class Aprioribitset(CandidatePatternsMixin, _ab._frequentPatterns):
         self._Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
         self._minSup = self._convert(self._minSupInput)
 
-    @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
 
     def startMine(self):
+        """Mine the complete set of frequent patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
+        """
         self._resetCandidatePatterns()
         self.mine()
 
@@ -216,8 +196,22 @@ class Aprioribitset(CandidatePatternsMixin, _ab._frequentPatterns):
             return bin(x).count('1')
 
     def mine(self, memorySaver = True) -> None:
-        """
-        Frequent pattern mining process will start from here
+        """Mine the complete set of frequent patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+        Parameters
+        ----------
+        memorySaver : bool, default=True
+            If True, the candidates of each level are joined within groups that share a prefix and only the item and prefix tid-sets are kept, which reduces memory at the cost of recomputing intersections. If False, the tid-set of every pattern of the previous level is kept.
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
@@ -297,42 +291,47 @@ class Aprioribitset(CandidatePatternsMixin, _ab._frequentPatterns):
         print("Frequent patterns were generated successfully using Apriori algorithm ")
 
     def getMemoryUSS(self):
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self):
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self._memoryRSS
 
     def getRuntime(self):
-        """
-        Calculating the total amount of runtime taken by the mining process
+        """Return the wall-clock time of the last mining run.
 
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self) -> _ab._pd.DataFrame:
-        """
-        Storing final frequent patterns in a dataframe
+        """Return the frequent patterns as a data frame, one row per pattern.
 
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern joined by ``sep``) and ``Support``:
 
+            * ``Support`` (int) -- number of transactions that contain the pattern
         """
 
         # time = _ab._time.time()
@@ -350,36 +349,35 @@ class Aprioribitset(CandidatePatternsMixin, _ab._frequentPatterns):
         return dataFrame
 
     def save(self, outFile: str, seperator = "\t", fileFormat = "csv") -> None:
-        """
-        Complete set of frequent patterns will be loaded in to an output file
+        r"""Write the frequent patterns to a file.
 
-        :param outFile: name of the output file
-        :type outFile: str
-        :param seperator: separator of the items of a pattern in a csv, tsv or txt file. The default separator is tab space.
-        :type seperator: str
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default format is csv.
-        :type fileFormat: str
-        :return: None
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        seperator : str, default='\t'
+            Separator of the items of a pattern in a csv, tsv or txt file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         _dbIO.savePatterns(self._finalPatterns, outFile, fileFormat, seperator)
 
     def getPatterns(self):
-        """
-        Function to send the set of frequent patterns after completion of the mining process
+        """Return the frequent patterns found by the last call of :meth:`mine`.
 
-        :return: returning frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (tuple of str, the items of the pattern) to the support of the pattern (int).
         """
         return self._finalPatterns
 
     def printResults(self):
-        """
-        This function is used to print the result
-        """
+        """Print the number of frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:", self.getRuntime())
+        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":
@@ -390,16 +388,13 @@ if __name__ == "__main__":
         if len(_ab._sys.argv) == 4:
             _ap = Aprioribitset(_ab._sys.argv[1], _ab._sys.argv[3])
         _ap.mine()
-        _ap.mine()
         print("Total number of Frequent Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.frequentPattern.basic.Aprioribitset inputFile outputFile minSup [sep]")
+        _ab._sys.exit(1)
 
-
-    obj = Aprioribitset("/Users/tarunsreepada/Downloads/Transactional_T10I4D100K.csv", 75)
-    obj.mine(memorySaver=True)
-    print(obj.printResults())

@@ -1,4 +1,7 @@
+"""edge: labelled edge with an existence probability, used by MUSE."""
+
 class Edge:
+    """Undirected edge between two vertex ids, with an edge label and an existence probability."""
     def __init__(self, v1, v2, edgeLabel, existenceProbability=1.0):
         self.v1 = v1
         self.v2 = v2

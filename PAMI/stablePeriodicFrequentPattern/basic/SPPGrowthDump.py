@@ -1,35 +1,7 @@
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#
-#             from PAMI.stablePeriodicFrequentPattern.basic import SPPGrowthDump as alg
-#
-#             obj = alg.SPPGrowthDump(iFile, minSup, maxPer, maxLa)
-#
-#             obj.mine()
-#
-#             Patterns = obj.getPatterns()
-#
-#             print("Total number of Stable Periodic Frequent Patterns:", len(Patterns))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""SPPGrowthDump: an earlier version of SPPGrowth, kept for reference.
 
-
+The algorithm is implemented by the class :class:`SPPGrowth`.
+"""
 
 __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
@@ -51,6 +23,7 @@ __copyright__ = """
 """
 
 from PAMI.stablePeriodicFrequentPattern.basic import abstract as _ab
+from PAMI import _databaseIO as _dbIO
 #import pandas as pd
 from deprecated import deprecated
 
@@ -270,7 +243,112 @@ class _Tree:
 from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
-class SPPGrowth(CandidatePatternsMixin):
+class SPPGrowth(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
+    r"""Stable periodic-frequent pattern mining with an earlier version of the SPP-growth algorithm.
+
+    This module keeps an earlier version of :class:`~PAMI.stablePeriodicFrequentPattern.basic.SPPGrowth.SPPGrowth`
+    [1]_, under the same class name. It discovers the stable periodic-frequent patterns of a temporal database by
+    pattern growth over a prefix tree and gives the same patterns, but the items of its pattern keys are each
+    followed by a space rather than a tab. Use ``PAMI.stablePeriodicFrequentPattern.basic.SPPGrowth`` instead.
+
+    Parameters
+    ----------
+    inputFile : str or pandas.DataFrame
+        Input temporal database: the name or URL of a file, or a data frame with the columns ``TS`` (int
+        timestamps) and ``Transactions`` (lists of items). In a text file every line is one transaction,
+        ``timestamp<sep>item<sep>item...``, with an integer timestamp; several lines may share a timestamp. Lines
+        need not be sorted by timestamp. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx)
+        is detected from its extension; any other extension is read as text.
+    minSup : int, float or str
+        Minimum support (minSup). An int is used as it is, and a float is multiplied by the number of transactions
+        (lines) of the database. A str is read as a float if it contains a decimal point and as an int otherwise.
+    maxPer : int, float or str
+        Maximum period (maxPer), in units of the timestamps. An int is used as it is, and a float is multiplied by
+        the number of transactions (lines) of the database, not by the largest timestamp. A str is read as a float
+        if it contains a decimal point and as an int otherwise.
+    maxLa : int, float or str
+        Maximum lability (maxLa), in units of the timestamps. An int is used as it is, and a float is multiplied by
+        the number of transactions (lines) of the database, not by the largest timestamp. A str is read as a float
+        if it contains a decimal point and as an int otherwise.
+    sep : str, default='\t'
+        Separator of the timestamp and the items in a line of a text file.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+
+    See Also
+    --------
+    SPPGrowth : The current version of this algorithm.
+    SPPEclat : Depth-first search over tid-lists.
+
+    Notes
+    -----
+    Let :math:`I` be a set of items. A temporal database :math:`TDB` is a list of transactions
+    :math:`t_k = (ts_k, Y_k)`, where :math:`ts_k` is an integer timestamp and :math:`Y_k \subseteq I`; several
+    transactions may share a timestamp. The ts-list :math:`TS^X = (ts^X_1, \ldots, ts^X_m)` of a pattern
+    :math:`X \subseteq I` is the list of the timestamps of the transactions that contain :math:`X`, in increasing
+    order and with repetition, and the support of :math:`X` is :math:`sup(X) = m`.
+
+    The periods of :math:`X` are :math:`per_1 = ts^X_1 - ts_{initial}`, :math:`per_k = ts^X_k - ts^X_{k-1}` for
+    :math:`1 < k \leq m`, and :math:`per_{m+1} = ts_{final} - ts^X_m`, where :math:`ts_{initial} = 0` and
+    :math:`ts_{final}` is the largest timestamp of the database; two transactions with the same timestamp give a
+    period of 0. The lability of :math:`X` accumulates the excess of its periods over the user-specified maximum
+    period: :math:`la_0 = 0` and :math:`la_k = \max(0, la_{k-1} + per_k - maxPer)`; the largest lability of
+    :math:`X` is :math:`maxla(X) = \max_k la_k`. :math:`X` is stable if :math:`maxla(X) \leq maxLa`, so that a few
+    long periods are tolerated as long as they are compensated by short ones, whereas the periodic-frequent model
+    rejects any period above maxPer. Both support and the stability condition are anti-monotone, which bounds the
+    search space.
+
+    The running example of the temporal families is the five transactions of the frequent-pattern miners with the
+    timestamps 1, 2, 3, 5 and 6, so that timestamp 4 is empty. With maxPer = 2, butter (timestamps 2, 3, 6) has the
+    periods 2, 1, 3, 0 and the labilities 0, 0, 1, 0, so that :math:`maxla(butter) = 1`.
+
+    The first scan computes the support and the largest lability of every item. The stable periodic-frequent items
+    are inserted into a prefix tree in descending order of support (ties by name), whose tail nodes keep the
+    timestamps of their transactions. For each item, from the least frequent, the prefix paths of its nodes form the
+    conditional pattern base, from which the items that satisfy minSup and maxLa build the conditional tree. Every
+    line is one transaction; repeated items of a line are dropped, and the lines are ordered by timestamp.
+
+    References
+    ----------
+    .. [1] P. Fournier-Viger, P. Yang, J. C.-W. Lin and R. U. Kiran, "Discovering stable periodic-frequent patterns in
+       transactional data," in *Proc. IEA/AIE*, LNCS, 2019, pp. 230-244.
+       https://doi.org/10.1007/978-3-030-22999-3_21
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({"TS": [1, 2, 3, 5, 6], "Transactions": [
+    ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
+    ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
+    >>> from PAMI.stablePeriodicFrequentPattern.basic.SPPGrowthDump import SPPGrowth
+    >>> miner = SPPGrowth(db, minSup=3, maxPer=2, maxLa=1)
+    >>> miner.mine()
+    Stable Periodic Frequent patterns were generated successfully using SPPGrowth algorithm
+    >>> for pattern, (support, la) in sorted(miner.getPatterns().items()):
+    ...     print(pattern.split(), support, la)
+    ['bread'] 5 0
+    ['butter'] 3 1
+    ['butter', 'bread'] 3 1
+    ['milk'] 4 1
+    ['milk', 'bread'] 4 1
+
+    The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns``,
+    ``Support`` and ``Lability`` (the largest lability):
+
+    >>> miner.save("stablePeriodicFrequentPatterns.txt")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (5, 3)
+
+    From a terminal, the program reads ``inputFile``, mines it with ``minSup``, ``maxPer`` and ``maxLa`` and writes
+    the patterns to ``outputFile``; the optional ``sep`` is the separator of a line:
+
+    .. code-block:: console
+
+       $ python -m PAMI.stablePeriodicFrequentPattern.basic.SPPGrowthDump inputFile outputFile minSup maxPer maxLa [sep]
+    """
     _startTime = float()
     _endTime = float()
     _minSup = str()
@@ -289,10 +367,13 @@ class SPPGrowth(CandidatePatternsMixin):
     SPPList = {}
 
     def __init__(self, inputFile, minSup, maxPer, maxLa, sep='\t'):
+        super().__init__(inputFile, minSup, maxPer, maxLa, sep)
         self._iFile = inputFile
         self._minSup = minSup
         self._maxPer = maxPer
         self._maxLa = maxLa
+        # the thresholds are converted from these inputs in every run, so that a second mine() gives the same result
+        self._minSupInput, self._maxPerInput, self._maxLaInput = minSup, maxPer, maxLa
         self._sep = sep
 
     def _creatingItemSets(self):
@@ -300,43 +381,28 @@ class SPPGrowth(CandidatePatternsMixin):
         Storing the complete transactions of the database/input file in a database variable
         """
         self._Database = []
-        if isinstance(self._iFile, pd.DataFrame):
-            data, ts = [], []
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'TS' in i:
-                ts = self._iFile['TS'].tolist()
-            if 'Transactions' in i:
-                data = self._iFile['Transactions'].tolist()
-            for i in range(len(data)):
-                # a timestamp is a number (or a list holding it), and a transaction a list of items or a string of
-                # items joined by sep
-                tr = [ts[i][0] if isinstance(ts[i], (list, tuple)) else ts[i]]
-                items = data[i] if isinstance(data[i], (list, tuple)) else str(data[i]).split(self._sep)
-                tr = tr + [str(x) for x in items if str(x)]
-                self._Database.append(tr)
-
-        if isinstance(self._iFile, str):
-            if validators.url(self._iFile):
-                data = urlopen(self._iFile)
+        if isinstance(self._iFile, (str, pd.DataFrame)):
+            if isinstance(self._iFile, str) and validators.url(self._iFile):
+                data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
-                    line.strip()
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._sep)]
                     temp = [x for x in temp if x]
                     self._Database.append(temp)
             else:
                 try:
-                    with open(self._iFile, 'r', encoding='utf-8') as f:
+                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
-                            line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
                             self._Database.append(temp)
                 except IOError:
                     print("File Not Found")
                     quit()
+        # every line is one transaction: drop the empty lines and the repeated items of a line, and order the
+        # transactions by timestamp (a stable sort keeps the order of the lines that share a timestamp)
+        self._Database = [[row[0]] + list(dict.fromkeys(row[1:])) for row in self._Database if row]
+        self._Database.sort(key=lambda row: int(row[0]))
 
     def _periodicFrequentOneItem(self):
         """
@@ -347,7 +413,6 @@ class SPPGrowth(CandidatePatternsMixin):
         global _last
         tidLast = {}
         la = {}
-        # SPPList is a class attribute: a second run must not start from the items of the first one
         self.SPPList = {}
         for transaction in self._Database:
             ts = int(transaction[0])
@@ -443,18 +508,30 @@ class SPPGrowth(CandidatePatternsMixin):
                 value = int(value)
         return value
 
-    @deprecated("It is recommended to use mine() instead of mine() for mining process")
+    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
     def startMine(self):
-        """
-        Mining process will start from this function
+        """Mine the complete set of stable periodic-frequent patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
 
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self):
-        """
-        Mining process will start from this function
+        """Mine the complete set of stable periodic-frequent patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
 
         self._resetCandidatePatterns()
@@ -465,13 +542,11 @@ class SPPGrowth(CandidatePatternsMixin):
         if self._minSup is None:
             raise Exception("Please enter the Minimum Support")
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
-        self._maxPer = self._convert(self._maxPer)
-        self._maxLa = self._convert(self._maxLa)
+        self._minSup = self._convert(self._minSupInput)
+        self._maxPer = self._convert(self._maxPerInput)
+        self._maxLa = self._convert(self._maxLaInput)
         _minSup, _maxPer, _maxLa, _lno = self._minSup, self._maxPer, self._maxLa, len(self._Database)
-        print(_minSup, _maxPer, _maxLa)
-        if self._minSup > len(self._Database):
-            raise Exception("Please enter the minSup in range between 0 to 1")
+        self._rankedUp = {}
         generatedItems, pfList = self._periodicFrequentOneItem()
         updatedDatabases = self._updateDatabases(generatedItems)
         for x, y in self._rank.items():
@@ -489,102 +564,101 @@ class SPPGrowth(CandidatePatternsMixin):
         self._memoryRSS = float()
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
-        print("Stable Periodic Frequent patterns were generated successfully using topk algorithm ")
+        print("Stable Periodic Frequent patterns were generated successfully using SPPGrowth algorithm ")
 
 
     def getMemoryUSS(self):
-        """Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self):
-        """Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self._memoryRSS
 
     def getRuntime(self):
-        """Calculating the total amount of runtime taken by the mining process
+        """Return the wall-clock time of the last mining run.
 
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self):
-        """Storing final periodic-frequent patterns in a dataframe
+        """Return the stable periodic-frequent patterns as a data frame, one row per pattern.
 
-        :return: returning periodic-frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Support``, ``Lability``:
+
+            * ``Support`` (int) -- number of transactions that contain the pattern
+            * ``Lability`` (int) -- largest lability of the pattern
         """
 
         dataFrame = {}
         data = []
         for a, b in self._finalPatterns.items():
-            data.append([a, b[0], b[1]])
-            dataFrame = pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
+            # the key is a str whose items are each followed by a space: drop the trailing space
+            data.append([a.rstrip(' '), b[0], b[1]])
+        dataFrame = pd.DataFrame(data, columns=['Patterns', 'Support', 'Lability'])
         return dataFrame
 
-    def save(self, outFile):
-        """
-        Complete set of periodic-frequent patterns will be loaded in to an output file
+    def save(self, outFile, fileFormat="csv"):
+        """Write the stable periodic-frequent patterns to a file.
 
-        :param outFile: name of the output file
-        :type outFile: csv file
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = x + ":" + str(y[0]) + ":" + str(y[1])
-            writer.write("%s \n" % s1)
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self._finalPatterns.items():
+                s1 = x + ":" + str(y[0]) + ":" + str(y[1])
+                writer.write("%s \n" % s1)
 
     def getPatterns(self):
-        """ Function to send the set of periodic-frequent patterns after completion of the mining process
+        """Return the stable periodic-frequent patterns found by the last call of :meth:`mine`.
 
-        :return: returning periodic-frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern each followed by a space) to the support and the largest lability of the pattern (a list for an item, a tuple for a longer pattern) (list or tuple of int).
         """
         return self._finalPatterns
 
 
 if __name__ == "__main__":
-    _ap = str()
-    if len(sys.argv) == 6 or len(sys.argv) == 7:
-        if len(sys.argv) == 7:
-            _ap = SPPGrowth(sys.argv[1], sys.argv[3], sys.argv[4], sys.argv[5],sys.argv[6])
-        if len(sys.argv) == 6:
-            _ap = SPPGrowth(sys.argv[1], sys.argv[3], sys.argv[4],sys.argv[5])
+    if len(sys.argv) in (6, 7):
+        _ap = SPPGrowth(sys.argv[1], *sys.argv[3:])
         _ap.mine()
-        _ap.mine()
-        _Patterns = _ap.getPatterns()
-        print("Total number of Patterns:", len(_Patterns))
+        print("Total number of Stable Periodic Frequent Patterns:", len(_ap.getPatterns()))
         _ap.save(sys.argv[2])
-        _memUSS = _ap.getMemoryUSS()
-        print("Total Memory in USS:", _memUSS)
-        _memRSS = _ap.getMemoryRSS()
-        print("Total Memory in RSS", _memRSS)
-        _run = _ap.getRuntime()
-        print("Total ExecutionTime in ms:", _run)
+        print("Total Memory in USS:", _ap.getMemoryUSS())
+        print("Total Memory in RSS", _ap.getMemoryRSS())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        '''ap = topk('https://www.u-aizu.ac.jp/~udayrage/datasets/temporalDatabases/temporal_retail.csv', 0.001, 0.005, 0.004)
-        #ap = topk('/Users/likhitha/Downloads/contextPrefixSpan.txt', 3, 6, 2, ' ')
-        ap.mine()
-        Patterns = ap.getPatterns()
-        print("Total number of Frequent Patterns:", len(Patterns))
-        ap.save('/Users/Likhitha/Downloads/output')
-        memUSS = ap.getMemoryUSS()
-        print("Total Memory in USS:", memUSS)
-        memRSS = ap.getMemoryRSS()
-        print("Total Memory in RSS", memRSS)
-        run = ap.getRuntime()
-        print("Total ExecutionTime in ms:", run)'''
-        print("Error! The number of input parameters do not match the total number of parameters provided")
-
+        print("Usage: python -m PAMI.stablePeriodicFrequentPattern.basic.SPPGrowthDump inputFile outputFile minSup maxPer maxLa [sep]")
+        sys.exit(1)

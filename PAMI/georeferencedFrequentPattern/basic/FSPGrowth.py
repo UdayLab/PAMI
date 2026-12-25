@@ -1,34 +1,7 @@
-# FSPGrowth: given a transactional database and a spatial (or neighbourhood) file, FSPM aims to discover all of those
-# patterns that satisfy the user-specified minimum support (minSup) and neighbourhood (maxDist) constraints.
-#
-# **Importing this algorithm into a python program**
-# -------------------------------------------------------
-#
-#             from PAMI.georeferencedFrequentPattern.basic import FSPGrowth as alg
-#
-#             obj = alg.FSPGrowth("sampleTDB.txt", "sampleN.txt", 5)
-#
-#             obj.mine()
-#
-#             spatialFrequentPatterns = obj.getPatterns()
-#
-#             print("Total number of Spatial Frequent Patterns:", len(spatialFrequentPatterns))
-#
-#             obj.save("outFile")
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""FSPGrowth: geo-referenced frequent pattern mining in transactional databases.
 
+The algorithm is implemented by the class :class:`FSPGrowth`; :class:`SpatialFPGrowth` is its former name.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -89,120 +62,122 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
 class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
-    """
-    :Description:   Given a transactional database and a spatial (or neighbourhood) file, FSPM aims to discover all of
-                    those patterns that satisfy the user-specified minimum support (minSup) and neighbourhood (maxDist)
-                    constraints. A pattern is spatially valid when all of its items are mutual neighbours.
+    r"""Geo-referenced frequent pattern mining with the frequent spatial pattern growth (FSP-growth) algorithm.
 
-                    This implementation preserves the public API of the original PAMI FSPGrowth class but replaces the
-                    earlier tree/prefix internals with a compact, parent-linked FP-tree, header-table mining, weighted
-                    conditional pattern bases, dictionary-based frequency ordering, and recursive spatial pruning that
-                    enforces the neighbourhood constraint during recursion rather than only at output time. It produces
-                    the same set of patterns and supports as the original.
+    FSP-growth [1]_ discovers the complete set of geo-referenced frequent patterns (GFPs) in a transactional
+    database whose items are spatial objects, given a neighbourhood file that lists the neighbours of every
+    item. A GFP is a set of pairwise neighbouring items whose support reaches minSup. FSP-growth extends
+    FP-growth: the database is compressed into a frequent-pattern tree (FP-tree), and the patterns are grown from
+    conditional pattern bases, in which only the common neighbours of the current prefix are kept, so that no
+    candidate pattern with a pair of non-neighbouring items is ever counted.
 
-    :Reference:   Rage, Uday & Fournier Viger, Philippe & Zettsu, Koji & Toyoda, Masashi & Kitsuregawa, Masaru. (2020).
-                  Discovering Frequent Spatial Patterns in Very Large Spatiotemporal Databases.
+    Parameters
+    ----------
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input transactional database: the name or URL of a file, or a data frame. In a file every line is a
+        transaction whose items (e.g. locations such as ``Point(0 0)``) are separated by ``sep``; the format (csv,
+        tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from the extension. A data frame has a column
+        ``Transactions`` (or ``Patterns``) whose rows are lists of items or strings of items joined by ``sep``.
+        Duplicate items of a transaction are removed.
+    nFile : str, os.PathLike or pandas.DataFrame
+        Neighbourhood file: the name or URL of a file in which every line holds an item followed by its neighbours,
+        separated by ``sep``, or a data frame with the columns ``items`` and ``Neighbours`` (a list of the
+        neighbours of the item in every row). An item without a line has no neighbours.
+    minSup : int, float or str
+        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1) is a proportion of the
+        number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
+    sep : str, default='\t'
+        Separator of the items in a line of a text file, and of the items of a pattern in the output.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :param  iFile: str or pd.DataFrame :
-                   Name/path of the input transactional database, or a DataFrame containing a 'Transactions' column.
-    :param  nFile: str or pd.DataFrame :
-                   Name/path of the input neighbourhood file, or a DataFrame containing item and neighbour columns.
-    :param  minSup: int or float or str :
-                   The user can specify minSup either as a count or as a proportion of the database size. If the data
-                   type of minSup is integer, it is treated as a count. Otherwise (float or decimal string), it is
-                   treated as a proportion of the number of transactions.
-    :param  sep: str :
-                   Separator used to distinguish items within a transaction. Default is a tab space; users may override.
+    See Also
+    --------
+    SpatialECLAT : Depth-first search over tid-sets.
+    GFPBitDFS : Vertical mining over bit vectors (GeoVert).
+    GeoBitGrowth : Pattern growth over neighbourhood-local bitsets.
 
-    :Attributes:
+    Notes
+    -----
+    Let :math:`I` be a set of items (spatial objects such as the locations ``Point(x y)``), let a transactional
+    database :math:`TDB` be a list of transactions, each a subset of :math:`I`, and let :math:`N(i) \subseteq I` be
+    the neighbours of item :math:`i` given by the neighbourhood file. The support of a pattern :math:`X \subseteq I`,
+    :math:`sup(X)`, is the number of transactions that contain :math:`X`. :math:`X` is a geo-referenced frequent
+    pattern (GFP) if :math:`sup(X) \geq minSup` and its items are pairwise neighbours, that is,
+    :math:`j \in N(i)` for every two distinct items :math:`i, j \in X`; a single item is a GFP if it is frequent,
+    whether or not it has neighbours. Since both conditions are anti-monotone, no superset of a pattern that
+    violates either of them is examined.
 
-        iFile : str or pd.DataFrame
-            Input file name/path of the transactional database.
-        nFile : str or pd.DataFrame
-            Input file name/path of the neighbourhood file.
-        oFile : str
-            Name/path of the output file.
-        minSup : int or float
-            Minimum support, as a count or as a proportion of database size.
-        finalPatterns : dict
-            Complete set of discovered patterns: tab-joined pattern string -> support.
-        startTime : float
-            Start time of the mining process.
-        endTime : float
-            Completion time of the mining process.
-        memoryUSS : float
-            Total USS memory consumed by the mining process.
-        memoryRSS : float
-            Total RSS memory consumed by the mining process.
+    The database is scanned to count the support of every item, and the frequent items are ordered by descending
+    support (ties broken by name). The mining engine builds a compact, parent-linked FP-tree with a header table,
+    and grows the patterns recursively from weighted conditional pattern bases, starting from the least frequent
+    item. The neighbourhood constraint is enforced during the recursion and not only at output time: an item of a
+    conditional base extends the prefix only if it belongs to :math:`\bigcap_{i \in P} (N(i) \cup \{i\})`, the
+    common neighbours of the items of the prefix :math:`P`, so that conditional trees never hold an item that
+    cannot be added.
 
-    :Methods:
+    Two items are neighbours only if each lists the other (mutual rule), as the definition requires; for an
+    asymmetric neighbourhood file a pair that is listed in one direction only is therefore not a pair of neighbours,
+    and the patterns equal those of the other miners of the family.
 
-        mine()
-            Starts the pattern-mining process.
-        getPatterns()
-            Returns the complete set of patterns as a dictionary.
-        save(oFile)
-            Writes the complete set of patterns to an output file.
-        getPatternsAsDataFrame()
-            Returns the complete set of patterns as a pandas DataFrame.
-        getMemoryUSS()
-            Returns the total USS memory consumed by the mining process.
-        getMemoryRSS()
-            Returns the total RSS memory consumed by the mining process.
-        getRuntime()
-            Returns the total runtime taken by the mining process.
-        printResults()
-            Prints a summary of the results.
+    The original program was written by Yudai Masu under the supervision of Professor Rage Uday Kiran.
+    This optimized, API-compatible implementation retains that public interface while replacing the
+    internal mining engine.
 
-    **Executing the code on terminal :**
-    ----------------------------------------
+    References
+    ----------
+    .. [1] R. U. Kiran, S. Shrivastava, P. Fournier-Viger, K. Zettsu, M. Toyoda and M. Kitsuregawa, "Discovering
+       frequent spatial patterns in very large spatiotemporal databases," in *Proc. 28th International
+       Conference on Advances in Geographic Information Systems (SIGSPATIAL)*, 2020, pp. 445-448.
+       https://doi.org/10.1145/3397536.3422206
+
+    Examples
+    --------
+    The running example of the geo-referenced frequent-pattern miners has seven transactions over five locations.
+    Two locations are neighbours when their Euclidean distance is at most 1.5, so that ``Point(0 0)``,
+    ``Point(0 1)`` and ``Point(1 0)`` are pairwise neighbours, ``Point(2 0)`` is a neighbour of ``Point(1 0)`` only, and
+    ``Point(5 5)`` has no neighbour. Although ``{Point(0 0), Point(2 0)}`` occurs in four transactions, it is not a
+    GFP, since its items are not neighbours.
+
+    >>> import pandas as pd
+    >>> A, B, C, F, D = "Point(0 0)", "Point(0 1)", "Point(1 0)", "Point(2 0)", "Point(5 5)"
+    >>> db = pd.DataFrame({"Transactions": [
+    ...     [A, B, C, F], [A, B, C], [A, B, F], [A, C, F, D], [B, C, D], [A, F, D], [A, B, C]]})
+    >>> nb = pd.DataFrame({"items": [A, B, C, F, D],
+    ...                    "Neighbours": [[B, C], [A, C], [A, B, F], [C], []]})
+    >>> from PAMI.georeferencedFrequentPattern.basic.FSPGrowth import FSPGrowth
+    >>> miner = FSPGrowth(db, nb, minSup=3)
+    >>> miner.mine()
+    Frequent Spatial Patterns successfully generated using FSPGrowth
+    >>> patterns = {tuple(sorted(p.split("\t"))): s for p, s in miner.getPatterns().items()}
+    >>> for pattern, support in sorted(patterns.items()):
+    ...     print(pattern, support)
+    ('Point(0 0)',) 6
+    ('Point(0 0)', 'Point(0 1)') 4
+    ('Point(0 0)', 'Point(0 1)', 'Point(1 0)') 3
+    ('Point(0 0)', 'Point(1 0)') 4
+    ('Point(0 1)',) 5
+    ('Point(0 1)', 'Point(1 0)') 4
+    ('Point(1 0)',) 5
+    ('Point(2 0)',) 4
+    ('Point(5 5)',) 3
+
+    The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns``
+    and ``Support``:
+
+    >>> miner.save("geoFrequentPatterns.csv")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (9, 2)
+
+    From a terminal, the program reads ``inputFile`` and ``neighbourFile``, mines them with ``minSup``
+    and writes the patterns to ``outputFile``; the optional ``sep`` is the separator of the items:
 
     .. code-block:: console
 
-      Format:
-
-      (.venv) $ python3 FSPGrowth.py <inputFile> <outputFile> <neighbourFile> <minSup>
-
-      Example Usage:
-
-      (.venv) $ python3 FSPGrowth.py sampleTDB.txt output.txt sampleN.txt 0.5
-
-    .. note:: A float minSup is interpreted as a proportion of the database transactions.
-
-
-    **Sample run of importing the code :**
-    ----------------------------------------
-    .. code-block:: python
-
-        from PAMI.georeferencedFrequentPattern.basic import FSPGrowth as alg
-
-        obj = alg.FSPGrowth("sampleTDB.txt", "sampleN.txt", 5)
-
-        obj.mine()
-
-        spatialFrequentPatterns = obj.getPatterns()
-
-        print("Total number of Spatial Frequent Patterns:", len(spatialFrequentPatterns))
-
-        obj.save("outFile")
-
-        memUSS = obj.getMemoryUSS()
-
-        print("Total Memory in USS:", memUSS)
-
-        memRSS = obj.getMemoryRSS()
-
-        print("Total Memory in RSS", memRSS)
-
-        run = obj.getRuntime()
-
-        print("Total ExecutionTime in seconds:", run)
-
-    **Credits:**
-    --------------
-        The original program was written by Yudai Masu under the supervision of Professor Rage Uday Kiran.
-        This optimized, API-compatible implementation retains that public interface while replacing the internal
-        mining engine.
+       $ python -m PAMI.georeferencedFrequentPattern.basic.FSPGrowth inputFile outputFile neighbourFile minSup [sep]
     """
 
     _minSup = float()
@@ -306,12 +281,19 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
                             if transaction:
                                 self._Database.append(self._dedupe_transaction(transaction))
                 except IOError:
-                    print("File Not Found1")
-                    quit()
+                    raise
 
         self._lno = len(self._Database)
 
     def _mapNeighbours(self):
+        """
+        Read the neighbourhood file (see _readNeighbours) and keep in self._NeighboursMap only the pairs of mutual
+        neighbours, as the model requires.
+        """
+        self._readNeighbours()
+        self._NeighboursMap = _ab._mutualNeighbours(self._NeighboursMap)
+
+    def _readNeighbours(self):
         """
         Read the neighbourhood file. Maintains the original self._neighbourList (item -> list of neighbours) and an
         internal set-based self._NeighboursMap (item -> set of neighbours including the item itself) used for fast
@@ -368,8 +350,7 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
                             neigh_set.add(item)
                             self._NeighboursMap[item] = neigh_set
                 except IOError:
-                    print("File Not Found2")
-                    quit()
+                    raise
 
     def _readDatabase(self):
         """
@@ -565,15 +546,27 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
     @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for the mining process. "
                 "Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self):
-        """
-        Start the pattern-mining process (deprecated alias for mine()).
+        """Mine the complete set of geo-referenced frequent patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self):
-        """
-        Start the pattern-mining process.
+        """Mine the complete set of geo-referenced frequent patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
@@ -583,7 +576,7 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
             raise Exception("Please enter the file path or file name:")
 
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
+        self._minSup = self._convert(self._minSupInput)
         self._mapNeighbours()
 
         item_counts = _ab._defaultdict(int)
@@ -609,38 +602,44 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
         print("Frequent Spatial Patterns successfully generated using FSPGrowth")
 
     def getMemoryUSS(self):
-        """
-        Total amount of USS memory consumed by the mining process.
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: USS memory consumed.
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
         return self._memoryUSS
 
     def getMemoryRSS(self):
-        """
-        Total amount of RSS memory consumed by the mining process.
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: RSS memory consumed.
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
         return self._memoryRSS
 
     def getRuntime(self):
-        """
-        Total runtime taken by the mining process.
+        """Return the wall-clock time of the last mining run.
 
-        :return: Runtime in seconds.
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self):
-        """
-        Store the discovered frequent spatial patterns in a DataFrame.
+        """Return the geo-referenced frequent patterns as a data frame, one row per pattern.
 
-        :return: Patterns as a DataFrame with columns ['Patterns', 'Support'].
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Support``:
+
+            * ``Support`` (int) -- number of transactions that contain the pattern
         """
         data = []
         for pattern, support in self._finalPatterns.items():
@@ -648,13 +647,14 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
         return _ab._pd.DataFrame(data, columns=["Patterns", "Support"])
 
     def save(self, oFile, fileFormat="csv"):
-        """
-        Write the complete set of frequent patterns to an output file.
+        """Write the geo-referenced frequent patterns to a file.
 
-        :param oFile: Name of the output file.
-        :type oFile: str
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        Parameters
+        ----------
+        oFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), oFile, fileFormat)
@@ -665,24 +665,129 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
                 writer.write("%s:%s \n" % (pattern.strip(), str(support)))
 
     def getPatterns(self):
-        """
-        Return the complete set of frequent patterns after mining.
+        """Return the geo-referenced frequent patterns found by the last call of :meth:`mine`.
 
-        :return: Patterns as { tab-joined pattern string : support }.
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern joined by a tab) to the support of the pattern (int).
         """
         return self._finalPatterns
 
     def printResults(self):
-        """
-        Print a summary of the results.
-        """
+        """Print the number of geo-referenced frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Spatial Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
         print("Total ExecutionTime in seconds:", self.getRuntime())
 
 class SpatialFPGrowth(FSPGrowth):
+    r"""Geo-referenced frequent pattern mining with FSP-growth under its former name SpatialFPGrowth.
+
+    SpatialFPGrowth is a subclass of :class:`FSPGrowth` that adds nothing, so that programs written for the
+    former name keep working. It discovers the complete set of geo-referenced frequent patterns (GFPs), the
+    sets of pairwise neighbouring items whose support reaches minSup, with the FSP-growth algorithm [1]_.
+
+    Parameters
+    ----------
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input transactional database: the name or URL of a file, or a data frame. In a file every line is a
+        transaction whose items (e.g. locations such as ``Point(0 0)``) are separated by ``sep``; the format (csv,
+        tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from the extension. A data frame has a column
+        ``Transactions`` (or ``Patterns``) whose rows are lists of items or strings of items joined by ``sep``.
+        Duplicate items of a transaction are removed.
+    nFile : str, os.PathLike or pandas.DataFrame
+        Neighbourhood file: the name or URL of a file in which every line holds an item followed by its neighbours,
+        separated by ``sep``, or a data frame with the columns ``items`` and ``Neighbours`` (a list of the
+        neighbours of the item in every row). An item without a line has no neighbours.
+    minSup : int, float or str
+        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1) is a proportion of the
+        number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
+    sep : str, default='\t'
+        Separator of the items in a line of a text file, and of the items of a pattern in the output.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+
+    See Also
+    --------
+    FSPGrowth : The same algorithm under its current name.
+    SpatialECLAT : Depth-first search over tid-sets.
+
+    Notes
+    -----
+    Let :math:`I` be a set of items (spatial objects such as the locations ``Point(x y)``), let a transactional
+    database :math:`TDB` be a list of transactions, each a subset of :math:`I`, and let :math:`N(i) \subseteq I` be
+    the neighbours of item :math:`i` given by the neighbourhood file. The support of a pattern :math:`X \subseteq I`,
+    :math:`sup(X)`, is the number of transactions that contain :math:`X`. :math:`X` is a geo-referenced frequent
+    pattern (GFP) if :math:`sup(X) \geq minSup` and its items are pairwise neighbours, that is,
+    :math:`j \in N(i)` for every two distinct items :math:`i, j \in X`; a single item is a GFP if it is frequent,
+    whether or not it has neighbours. Since both conditions are anti-monotone, no superset of a pattern that
+    violates either of them is examined.
+
+    The database is scanned to count the support of every item, and the frequent items are ordered by descending
+    support (ties broken by name). The mining engine builds a compact, parent-linked FP-tree with a header table,
+    and grows the patterns recursively from weighted conditional pattern bases, starting from the least frequent
+    item. The neighbourhood constraint is enforced during the recursion and not only at output time: an item of a
+    conditional base extends the prefix only if it belongs to :math:`\bigcap_{i \in P} (N(i) \cup \{i\})`, the
+    common neighbours of the items of the prefix :math:`P`, so that conditional trees never hold an item that
+    cannot be added.
+
+    Two items are neighbours only if each lists the other (mutual rule), as the definition requires; for an
+    asymmetric neighbourhood file a pair that is listed in one direction only is therefore not a pair of neighbours,
+    and the patterns equal those of the other miners of the family.
+
+    The original program was written by Yudai Masu under the supervision of Professor Rage Uday Kiran.
+    This optimized, API-compatible implementation retains that public interface while replacing the
+    internal mining engine.
+
+    References
+    ----------
+    .. [1] R. U. Kiran, S. Shrivastava, P. Fournier-Viger, K. Zettsu, M. Toyoda and M. Kitsuregawa, "Discovering
+       frequent spatial patterns in very large spatiotemporal databases," in *Proc. 28th International
+       Conference on Advances in Geographic Information Systems (SIGSPATIAL)*, 2020, pp. 445-448.
+       https://doi.org/10.1145/3397536.3422206
+
+    Examples
+    --------
+    The running example of the geo-referenced frequent-pattern miners has seven transactions over five locations.
+    Two locations are neighbours when their Euclidean distance is at most 1.5, so that ``Point(0 0)``,
+    ``Point(0 1)`` and ``Point(1 0)`` are pairwise neighbours, ``Point(2 0)`` is a neighbour of ``Point(1 0)`` only, and
+    ``Point(5 5)`` has no neighbour. Although ``{Point(0 0), Point(2 0)}`` occurs in four transactions, it is not a
+    GFP, since its items are not neighbours.
+
+    >>> import pandas as pd
+    >>> A, B, C, F, D = "Point(0 0)", "Point(0 1)", "Point(1 0)", "Point(2 0)", "Point(5 5)"
+    >>> db = pd.DataFrame({"Transactions": [
+    ...     [A, B, C, F], [A, B, C], [A, B, F], [A, C, F, D], [B, C, D], [A, F, D], [A, B, C]]})
+    >>> nb = pd.DataFrame({"items": [A, B, C, F, D],
+    ...                    "Neighbours": [[B, C], [A, C], [A, B, F], [C], []]})
+    >>> from PAMI.georeferencedFrequentPattern.basic.FSPGrowth import SpatialFPGrowth
+    >>> miner = SpatialFPGrowth(db, nb, minSup=3)
+    >>> miner.mine()
+    Frequent Spatial Patterns successfully generated using FSPGrowth
+    >>> patterns = {tuple(sorted(p.split("\t"))): s for p, s in miner.getPatterns().items()}
+    >>> for pattern, support in sorted(patterns.items()):
+    ...     print(pattern, support)
+    ('Point(0 0)',) 6
+    ('Point(0 0)', 'Point(0 1)') 4
+    ('Point(0 0)', 'Point(0 1)', 'Point(1 0)') 3
+    ('Point(0 0)', 'Point(1 0)') 4
+    ('Point(0 1)',) 5
+    ('Point(0 1)', 'Point(1 0)') 4
+    ('Point(1 0)',) 5
+    ('Point(2 0)',) 4
+    ('Point(5 5)',) 3
+
+    The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns``
+    and ``Support``:
+
+    >>> miner.save("geoFrequentPatterns.csv")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (9, 2)
+    """
     pass
 
 
@@ -700,4 +805,5 @@ if __name__ == "__main__":
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: FSPGrowth.py <inputFile> <outputFile> <neighbourFile> <minSup> [<separator>]")
+        _ab._sys.exit(1)

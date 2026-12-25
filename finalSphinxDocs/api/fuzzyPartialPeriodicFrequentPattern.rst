@@ -1,0 +1,21 @@
+.. _api-fuzzyPartialPeriodicFrequentPattern:
+
+Fuzzy partial periodic-frequent patterns
+========================================
+
+``PAMI.fuzzyPartialPeriodicFrequentPattern`` -- fuzzy databases.
+
+Fuzzy patterns of a fuzzy temporal database that are frequent and partially periodic.
+
+Complete set
+------------
+
+.. currentmodule:: PAMI.fuzzyPartialPeriodicFrequentPattern.basic
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+   :nosignatures:
+
+   FPPFPMiner.FPPFPMiner
+   FPPFPTwoPhase.FPPFPTwoPhase

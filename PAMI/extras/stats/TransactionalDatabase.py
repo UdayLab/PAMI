@@ -1,21 +1,10 @@
-# Transactional Database is a class used to get stats of database.
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#             from PAMI.extras.stats import transactionalDatabase as db
-#
-#             obj = db.transactionalDatabase(iFile, "\t")
-#
-#             obj.save(oFile)
-#
-#             obj.run()
-#
-#             obj.printStats()
-#
+"""TransactionalDatabase: statistics of a transactional database.
 
+The statistics are computed by the class :class:`TransactionalDatabase`.
 
-
+This module is an older copy of :mod:`PAMI.extras.dbStats.TransactionalDatabase`, in which
+:meth:`TransactionalDatabase.run` reads the database itself.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -40,77 +29,78 @@ import validators
 import numpy as np
 from urllib.request import urlopen
 from typing import List, Dict, Tuple, Set, Union, Any, Generator
+from PAMI.extras.dbStats._frequencyRanges import frequencyRanges as _frequencyRanges
 import PAMI.extras.graph.plotLineGraphFromDictionary as plt
 
 
 class TransactionalDatabase:
-    """
-    :Description:  TransactionalDatabase is class to get stats of database.
+    r"""Statistics of a transactional database.
 
-    :Attributes:
+    The class reads a transactional database, in which every transaction is a set of items, and reports the number of
+    transactions, the number of distinct items, the minimum, average and maximum transaction length, their spread, the
+    sparsity, the frequency of every item and the distribution of the transaction lengths. It computes the same values
+    as :class:`PAMI.extras.dbStats.TransactionalDatabase.TransactionalDatabase`, which should be preferred.
 
-        :param inputFile: file :
-            input file path
-        :param sep: str
-            separator in file. Default is tab space.
+    Parameters
+    ----------
+    inputFile : str or pandas.DataFrame
+        Input transactional database: the name or URL of a text file, or a data frame. In a file, every line is one
+        transaction and its items are separated by ``sep``; empty fields are ignored and the transaction identifier is
+        the line number, starting at 1. A data frame must have the columns ``tid`` and ``Transactions`` (or ``tid`` and
+        ``Patterns``), where every cell of ``Transactions`` is a list of items; for other data frames :meth:`run`
+        raises ``ValueError``.
+    sep : str, default='\t'
+        Separator of the items in a line of a text file.
 
-    :Methods:
+    Attributes
+    ----------
+    database : dict of int to list of str
+        The transactions, keyed by transaction identifier; filled by :meth:`run`.
+    lengthList : list of int
+        The length of every transaction, in the order of ``database``.
 
-        run()
-            execute readDatabase function
-        readDatabase()
-            read database from input file
-        getDatabaseSize()
-            get the size of database
-        getMinimumTransactionLength()
-            get the minimum transaction length
-        getAverageTransactionLength()
-            get the average transaction length. It is sum of all transaction length divided by database length.
-        getMaximumTransactionLength()
-            get the maximum transaction length
-        getStandardDeviationTransactionLength()
-            get the standard deviation of transaction length
-        getSortedListOfItemFrequencies()
-            get sorted list of item frequencies
-        getSortedListOfTransactionLength()
-            get sorted list of transaction length
-        save(data, outputFile)
-            store data into outputFile
-        getMinimumPeriod()
-            get the minimum period
-        getAveragePeriod()
-            get the average period
-        getMaximumPeriod()
-            get the maximum period
-        getStandardDeviationPeriod()
-            get the standard deviation period
-        getNumberOfTransactionsPerTimestamp()
-            get number of transactions per time stamp. This time stamp range is 1 to max period.
+    See Also
+    --------
+    PAMI.extras.dbStats.TransactionalDatabase.TransactionalDatabase : The maintained version of this class.
 
-    **Importing this algorithm into a python program**
-    --------------------------------------------------------
-    .. code-block:: python
+    Notes
+    -----
+    Let :math:`D = \{t_1, \ldots, t_n\}` be a database of :math:`n` transactions over a set of items :math:`I`. The
+    length of a transaction is :math:`|t_k|`, and the frequency of an item is the number of transactions that contain
+    it. The sparsity of the database is the proportion of empty cells of its binary transaction-by-item matrix,
 
-            from PAMI.extras.stats import TransactionalDatabase as db
+    .. math:: sparsity(D) = 1 - \frac{\sum_{k=1}^{n} |t_k|}{n \cdot |I|}.
 
-            obj = db.TransactionalDatabase(iFile, "\t")
+    :meth:`getStandardDeviationTransactionLength` and :meth:`getVarianceTransactionLength` return the population
+    standard deviation and the population variance (divisor :math:`n`) of the transaction lengths.
 
-            obj.save(oFile)
+    Examples
+    --------
+    >>> from PAMI.extras.stats.TransactionalDatabase import TransactionalDatabase
+    >>> _ = open("transactions.txt", "w").write(
+    ...     "bread\tmilk\nbread\tbutter\tmilk\nbread\tbutter\nbread\tmilk\tjam\nbread\tbutter\tmilk\n")
+    >>> stats = TransactionalDatabase("transactions.txt", sep="\t")
+    >>> stats.run()
+    >>> stats.printStats()
+    Database size (total no of transactions) : 5
+    Number of items : 4
+    Minimum Transaction Size : 2
+    Average Transaction Size : 2.6
+    Maximum Transaction Size : 3
+    Standard Deviation Transaction Size : 0.4898979485566356
+    Variance in Transaction Sizes : 0.24
+    Sparsity : 0.35
+    >>> stats.getTransanctionalLengthDistribution()
+    {2: 2, 3: 3}
 
-            obj.run()
+    From a terminal, the program prints the statistics of ``inputFile`` and plots them:
 
-            obj.printStats()
+    .. code-block:: console
 
+       $ python -m PAMI.extras.stats.TransactionalDatabase inputFile sep
     """
 
     def __init__(self, inputFile: Union[str, pd.DataFrame], sep: str = '\t') -> None:
-        """
-        :param inputFile: input file name or path
-        :type inputFile: str
-        :param sep: separator
-        :type sep: str
-        :return: None
-        """
         self.inputFile = inputFile
         self.lengthList = []
         self.sep = sep
@@ -118,15 +108,21 @@ class TransactionalDatabase:
         self.itemFrequencies = {}
 
     def run(self) -> None:
-        """
-        read database from input file and store into database and size of each transaction.
+        """Read the input database into :attr:`database` and :attr:`lengthList`; call it before any other method.
+
+        A file that cannot be opened prints ``File Not Found`` and ends the program.
+
+        Returns
+        -------
+        None
         """
         # self.creatingItemSets()
         numberOfTransaction = 0
         if isinstance(self.inputFile, pd.DataFrame):
-            if self.inputFile.empty:
-                print("its empty..")
             i = self.inputFile.columns.values.tolist()
+            if 'tid' not in i or ('Transactions' not in i and 'Patterns' not in i):
+                raise ValueError("the data frame needs the columns 'tid' and 'Transactions' (or 'Patterns'); "
+                                 "found " + str(i))
             if 'tid' in i and 'Transactions' in i:
                 self.database = self.inputFile.set_index('tid').T.to_dict(orient='records')[0]
             if 'tid' in i and 'Patterns' in i:
@@ -156,71 +152,95 @@ class TransactionalDatabase:
         self.lengthList = [len(s) for s in self.database.values()]
 
     def getDatabaseSize(self) -> int:
-        """
-        get the size of database
-        :return: dataset size
-        :rtype: int
+        """Return the number of transactions.
+
+        Returns
+        -------
+        int
+            Number of transactions of the database.
         """
         return len(self.database)
 
     def getTotalNumberOfItems(self) -> int:
-        """
-        get the number of items in database.
-        :return: number of items
-        :rtype: int
+        """Return the number of distinct items.
+
+        Returns
+        -------
+        int
+            Number of distinct items of the database.
         """
         return len(self.getSortedListOfItemFrequencies())
 
     def getMinimumTransactionLength(self) -> int:
-        """
-        get the minimum transaction length
-        :return: minimum transaction length
-        :rtype: int
+        """Return the length of the shortest transaction.
+
+        Returns
+        -------
+        int
+            Minimum number of items in a transaction.
         """
         return min(self.lengthList)
 
     def getAverageTransactionLength(self) -> float:
-        """
-        get the average transaction length. It is sum of all transaction length divided by database length.
-        :return: average transaction length
-        :rtype: float
+        """Return the average transaction length.
+
+        Returns
+        -------
+        float
+            Sum of the transaction lengths divided by the number of transactions.
         """
         totalLength = sum(self.lengthList)
         return totalLength / len(self.database)
 
     def getMaximumTransactionLength(self) -> int:
-        """
-        get the maximum transaction length
-        :return: maximum transaction length
-        :rtype: int
+        """Return the length of the longest transaction.
+
+        Returns
+        -------
+        int
+            Maximum number of items in a transaction.
         """
         return max(self.lengthList)
 
     def getStandardDeviationTransactionLength(self) -> float:
-        """
-        get the standard deviation transaction length
-        :return: standard deviation transaction length
-        :rtype: float
+        """Return the standard deviation of the transaction lengths.
+
+        Returns
+        -------
+        float
+            Population standard deviation (divisor :math:`n`) of the transaction lengths.
         """
         return statistics.pstdev(self.lengthList)
 
     def getVarianceTransactionLength(self) -> float:
+        """Return the variance of the transaction lengths.
+
+        Returns
+        -------
+        float
+            Population variance (divisor :math:`n`) of the transaction lengths.
         """
-        get the variance transaction length
-        :return: variance transaction length
-        :rtype: float
-        """
-        return statistics.variance(self.lengthList)
+        return statistics.pvariance(self.lengthList)
 
     def getNumberOfItems(self) -> int:
-        """
-        get the number of items in database.
-        :return: number of items
-        :rtype: int
+        """Return the number of distinct items.
+
+        Returns
+        -------
+        int
+            Number of distinct items; the same as :meth:`getTotalNumberOfItems`.
         """
         return len(self.getSortedListOfItemFrequencies())
 
     def convertDataIntoMatrix(self) -> np.ndarray:
+        """Return the binary item-by-transaction matrix of the database.
+
+        Returns
+        -------
+        numpy.ndarray
+            Array of shape (number of items, number of transactions); entry :math:`(i, k)` is 1 if transaction :math:`k`
+            contains the :math:`i`-th item in the order of :meth:`getSortedListOfItemFrequencies`, else 0.
+        """
         singleItems = self.getSortedListOfItemFrequencies()
         # big_array = np.zeros((self.getDatabaseSize(), len(self.getSortedListOfItemFrequencies())))
         itemsets = {}
@@ -242,30 +262,36 @@ class TransactionalDatabase:
         return an_array
 
     def getSparsity(self) -> float:
-        """
-        get the sparsity of database. sparsity is percentage of 0 of database.
-        :return: database sparsity
-        :rtype: float
+        """Return the sparsity of the database.
+
+        Returns
+        -------
+        float
+            Proportion of empty cells of the transaction-by-item matrix, in [0, 1].
         """
         big_array = self.convertDataIntoMatrix()
         n_zeros = np.count_nonzero(big_array == 0)
         return n_zeros / big_array.size
 
     def getDensity(self) -> float:
-        """
-        get the sparsity of database. sparsity is percentage of 0 of database.
-        :return: database sparsity
-        :rtype: float
+        """Return the density of the database.
+
+        Returns
+        -------
+        float
+            Proportion of non-empty cells of the transaction-by-item matrix, in [0, 1]; equal to ``1 - getSparsity()``.
         """
         big_array = self.convertDataIntoMatrix()
         n_zeros = np.count_nonzero(big_array != 0)
         return n_zeros / big_array.size
 
     def getSortedListOfItemFrequencies(self) -> dict:
-        """
-        get sorted list of item frequencies
-        :return: item frequencies
-        :rtype: dict
+        """Return the frequency of every item, most frequent first.
+
+        Returns
+        -------
+        dict of str to int
+            Maps every item to the number of transactions that contain it, in decreasing order of frequency.
         """
         itemFrequencies = {}
         for tid in self.database:
@@ -275,23 +301,28 @@ class TransactionalDatabase:
         self.itemFrequencies = {k: v for k, v in sorted(itemFrequencies.items(), key=lambda x: x[1], reverse=True)}
         return self.itemFrequencies
     
-    def getFrequenciesInRange(self) -> dict:
-        fre = self.getSortedListOfItemFrequencies()
-        rangeFrequencies = {}
-        maximum = max([i for i in fre.values()])
-        values = [int(i*maximum/6) for i in range(1,6)]
-        va = len({key: val for key, val in fre.items() if 0 < val < values[0]})
-        rangeFrequencies[va] = values[0]
-        for i in range(1,len(values)):
-            va = len({key: val for key, val in fre.items() if values[i] > val > values[i - 1]})
-            rangeFrequencies[va] = values[i]
-        return rangeFrequencies
+    def getFrequenciesInRange(self, numberOfRanges: int = 6) -> dict:
+        """Return the number of items in equal-width ranges of item frequency.
+
+        Parameters
+        ----------
+        numberOfRanges : int, default=6
+            Number of ranges into which (0, maximum frequency] is divided.
+
+        Returns
+        -------
+        dict of int to int
+            Maps the inclusive upper bound of every range to the number of items whose frequency lies in it.
+        """
+        return _frequencyRanges(self.getSortedListOfItemFrequencies().values(), numberOfRanges)
 
     def getTransanctionalLengthDistribution(self) -> dict:
-        """
-        Get transaction length
-        :return: a dictionary with transaction
-        :rtype: dict
+        """Return the distribution of the transaction lengths.
+
+        Returns
+        -------
+        dict of int to int
+            Maps every transaction length to the number of transactions of that length, in increasing order of length.
         """
         transactionLength = {}
         for length in self.lengthList:
@@ -300,19 +331,30 @@ class TransactionalDatabase:
         return {k: v for k, v in sorted(transactionLength.items(), key=lambda x: x[0])}
 
     def save(self, data_: dict, outputFile: str) -> None:
-        """
-        store data into outputFile
-        :param data_: input data
-        :type data_: dict
-        :param outputFile: output file name or path to store
-        :type outputFile: str
-        :return: None
+        r"""Write a dictionary to a text file, one ``key<TAB>value`` pair per line.
+
+        Parameters
+        ----------
+        data\_ : dict
+            The data to write, e.g. the result of :meth:`getSortedListOfItemFrequencies`.
+        outputFile : str
+            Name of the output file.
+
+        Returns
+        -------
+        None
         """
         with open(outputFile, 'w') as f:
             for key, value in data_.items():
                 f.write(f'{key}\t{value}\n')
                    
     def printStats(self) -> None:
+        """Print the main statistics of the database.
+
+        Returns
+        -------
+        None
+        """
         print(f'Database size (total no of transactions) : {self.getDatabaseSize()}')
         print(f'Number of items : {self.getNumberOfItems()}')
         print(f'Minimum Transaction Size : {self.getMinimumTransactionLength()}')
@@ -324,6 +366,15 @@ class TransactionalDatabase:
   
     def plotGraphs(self) -> None:
         # itemFrequencies = self.getFrequenciesInRange()
+        """Plot the item frequencies and the transaction-length distribution.
+
+        The item frequencies are those of the last call of :meth:`getSortedListOfItemFrequencies` (made, e.g., by
+        :meth:`printStats`).
+
+        Returns
+        -------
+        None
+        """
         transactionLength = self.getTransanctionalLengthDistribution()
         plt.plotLineGraphFromDictionary(self.itemFrequencies, 100, 0, 'Frequency', 'No of items', 'frequency')
         plt.plotLineGraphFromDictionary(transactionLength, 100, 0, 'transaction length', 'transaction length', 'frequency')

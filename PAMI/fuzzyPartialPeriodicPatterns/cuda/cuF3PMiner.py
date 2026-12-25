@@ -1,38 +1,7 @@
-# cuF3PMiner algorithm discovers the fuzzy partial periodic patterns in quantitative irregular multiple timeseries databases using CUDA. This program employs the downward closure property to reduce the search space effectively. This algorithm employs breadth-first search technique to find the complete set of fuzzy partial periodic patterns.
-#
-#
-# **Importing this algorithm into a python program**
-# ----------------------------------------------------
-#
-#             import PAMI.fuzzyPartialPeriodicPatterns.cuda.cuF3PMiner as alg
-#
-#             obj = alg.cuF3PMiner(iFile, minSup)
-#
-#             obj.mine()
-#
-#             fuzzyPartialPeriodicPatterns = obj.getPatterns()
-#
-#             print("Total number of Fuzzy Partial Periodic Patterns:", len(fuzzyPartialPeriodicPatterns))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""cuF3PMiner: fuzzy partial periodic pattern mining in quantitative irregular multiple time series on a GPU.
 
-
-
+The algorithm is implemented by the class :class:`cuF3PMiner`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -60,93 +29,91 @@ from PAMI import _databaseIO as _dbIO
 
 
 class cuF3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
-    """
-    :Description: cuF3PMiner algorithm discovers the fuzzy partial periodic patterns in quantitative irregular multiple timeseries databases using Cuda. This program employs the downward closure property to reduce the search space effectively. This algorithm employs breadth-first search technique to find the complete set of fuzzy partial periodic patterns.
+    r"""Fuzzy partial periodic pattern mining on a GPU with the cuF3PMiner algorithm.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of fuzzy partial periodic patterns
-    :param  oFile: str :
-                   Name of the output file to store complete set of fuzzy partial periodic patterns
-    :param  minSup: int :
-                   The user can specify minSup either in count or proportion of database size. If the program detects the data type of minSup is integer, then it treats minSup is expressed in count. Otherwise, it will be treated as float.
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    cuF3PMiner discovers the fuzzy partial periodic patterns of F3P-Miner [1]_ with a breadth-first (level-wise) search
+    on a GPU. Every timed fuzzy event is stored as a dense vector of its degrees in all periods, and a CUDA kernel
+    computes the fuzzy support of every candidate as the sum of the element-wise minimum of two vectors. Unlike
+    :class:`~PAMI.fuzzyPartialPeriodicPatterns.basic.F3PMiner.F3PMiner`, it keeps every region.
 
-    :Attributes:
+    Parameters
+    ----------
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input database: the name or URL of a file, or a data frame. Each line of a text file is one transaction (a
+        period of the series), written ``times:labels:degrees``: the time of every event, the fuzzy item of every
+        event (``item.region``) and its membership degree, each list separated by ``sep`` and in the same order.
+        Every event becomes the label ``(time,item.region)``. If an event occurs twice in a line, the larger of its
+        degrees is used. A data frame has the columns ``Transactions`` (lists of labels, used as they are) and ``fuzzyValues``
+        (lists of degrees).
+    minSup : int, float or str
+        Minimum fuzzy support (minSup), a sum of membership degrees. An int is used as it is, and a float is
+        multiplied by the number of transactions. A str is read as a float (and multiplied) if it contains a decimal
+        point and as an int otherwise.
+    sep : str, default='\t'
+        Separator of the labels and of the degrees in a line of a text file.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-        startTime : float
-          To record the start time of the mining process
+    See Also
+    --------
+    F3PMiner : Depth-first CPU version.
+    cuFFIMiner : GPU fuzzy frequent patterns.
 
-        endTime : float
-          To record the completion time of the mining process
+    Notes
+    -----
+    Every line of the input is one transaction, and every event of a line is the fuzzy item ``(t,i.R)``, the fuzzy item
+    :math:`i.R` at the time :math:`t`; two events match only if they have the same time and the same fuzzy item. When
+    each line holds one period of an irregular multiple time series and :math:`t` is the position within the period, a
+    pattern is a set of events that recurs in the periods, and its fuzzy support is the sum over the periods of its
+    degree, that is, its fuzzy periodic-support. The code computes
 
-        finalPatterns : dict
-          Storing the complete set of patterns in a dictionary variable
+    .. math:: fsup(X) = \sum_{T,\; X \subseteq T} \min_{e \in X} \mu_e(T),
 
-        memoryUSS : float
-          To store the total amount of USS memory consumed by the program
+    and reports :math:`X` if :math:`fsup(X) \geq minSup`; no other periodicity measure (such as a maximum period) is
+    computed.
 
-        memoryRSS : float
-          To store the total amount of RSS memory consumed by the program
+    The events that reach minSup form the first level. At each level, every pair of patterns is joined into the union of
+    their events, unless the union is already known, the fuzzy supports of all unions are computed in one kernel launch,
+    and the unions that reach minSup form the next level. A pattern never contains two regions of one timed item (the
+    part of a label before its last ``.``). The keys of :meth:`getPatterns` are sorted tuples.
 
-        Database : list
-          To store the transactions of a database in list
+    The class needs an NVIDIA GPU and the package ``cupy``; it uses device 0. Without ``cupy`` the module cannot be
+    imported, so that the example below is not run by the tests. Its output was produced with a CPU stand-in for the
+    CUDA kernels.
 
+    References
+    ----------
+    .. [1] P. Veena, P. Likhitha, R. U. Kiran, J. M. Luna, P. Fournier-Viger and K. Zettsu, "Discovering fuzzy partial
+       periodic patterns in quantitative irregular multiple time series," in *Proc. IEEE International Conference on
+       Fuzzy Systems (FUZZ-IEEE)*, 2023, pp. 1-7. https://doi.org/10.1109/FUZZ52849.2023.10309773
 
+    Examples
+    --------
+    >>> _ = open("fuzzyTimeSeries.txt", "w").write(
+    ...     "1\t2\t2:a.L\tb.M\tc.L:0.8\t0.6\t1.0\n"
+    ...     "1\t2\t3:a.L\tb.M\tc.L:0.6\t0.2\t0.4\n"
+    ...     "1\t2:a.L\tc.L:0.8\t0.6\n"
+    ...     "2\t2:b.M\tc.L:0.4\t1.0\n")
+    >>> from PAMI.fuzzyPartialPeriodicPatterns.cuda.cuF3PMiner import cuF3PMiner  # doctest: +SKIP
+    >>> miner = cuF3PMiner("fuzzyTimeSeries.txt", minSup=1)  # doctest: +SKIP
+    >>> miner.mine()  # doctest: +SKIP
+    Fuzzy partial periodic patterns were generated successfully using cuF3PMiner algorithm
+    >>> for pattern, support in sorted(miner.getPatterns().items()):  # doctest: +SKIP
+    ...     print(pattern, round(support, 2))
+    ('(1,a.L)',) 2.2
+    ('(1,a.L)', '(2,c.L)') 1.4
+    ('(2,b.M)',) 1.2
+    ('(2,b.M)', '(2,c.L)') 1.0
+    ('(2,c.L)',) 2.6
 
-    **Methods to execute code on terminal**
-    ----------------------------------------------------
+    From a terminal, the program reads ``inputFile``, mines it and writes the patterns to ``outputFile``:
 
     .. code-block:: console
 
-      Format:
-
-      (.venv) $ python3 cuF3PMiner.py <inputFile> <outputFile> <minSup>
-
-      Example Usage:
-
-      (.venv) $ python3 cuF3PMiner.py sampleDB.txt patterns.txt 10.0
-
-    .. note:: minSup will be considered in percentage of database transactions
-
-
-    **Importing this algorithm into a python program**
-    ----------------------------------------------------
-
-    .. code-block:: python
-
-             import PAMI.fuzzyPartialPeriodicPatterns.cuda.cuF3PMiner as alg
-
-             obj = alg.cuF3PMiner(iFile, minSup)
-
-             obj.mine()
-
-             fuzzyPartialPeriodicPatterns = obj.getPatterns()
-
-             print("Total number of Fuzzy Partial Periodic Patterns:", len(fuzzyPartialPeriodicPatterns))
-
-             obj.save(oFile)
-
-             Df = obj.getPatternsAsDataFrame()
-
-             memUSS = obj.getMemoryUSS()
-
-             print("Total Memory in USS:", memUSS)
-
-             memRSS = obj.getMemoryRSS()
-
-             print("Total Memory in RSS", memRSS)
-
-             run = obj.getRuntime()
-
-             print("Total ExecutionTime in seconds:", run)
-
-
-    **Credits:**
-    -------------
-
-             The complete program was written by Mithun Thangaraj under the supervision of Professor Rage Uday Kiran.
-
+       $ python -m PAMI.fuzzyPartialPeriodicPatterns.cuda.cuF3PMiner inputFile outputFile minSup [sep]
     """
 
     _minSup = float()
@@ -264,7 +231,15 @@ class cuF3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
                 value = int(value)
         return value
 
-    def arraysAndItems(self):
+    @staticmethod
+    def _baseItem(label):
+        """Return the timed item of an event label, the part before its last ``.``."""
+        return label.rsplit('.', 1)[0] if '.' in label else label
+
+    def arraysAndItems(self, minSup=None):
+        """Build the degree vector of every event and return those of the events that reach minSup."""
+        if minSup is None:
+            minSup = self._convert(self._minSup)
         ArraysAndItems = {}
 
         for i in range(self._dbLen):
@@ -272,14 +247,15 @@ class cuF3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
                 j = tuple([item])
                 if j not in ArraysAndItems:
                     ArraysAndItems[j] = _ab._np.zeros(self._dbLen, dtype=_ab._np.float32)
-                ArraysAndItems[j][i] += fuzzyValue
+                # an event that occurs twice in a line keeps its larger degree
+                ArraysAndItems[j][i] = max(ArraysAndItems[j][i], fuzzyValue)
 
         newArraysAndItems = {}
 
         self._recordCandidates(ArraysAndItems)
         for k, v in ArraysAndItems.items():
             support = float(v.sum())
-            if support >= self._minSup:
+            if support >= minSup:
                 self._finalPatterns[k] = support
                 newArraysAndItems[k] = _ab._cp.array(v)
 
@@ -287,24 +263,37 @@ class cuF3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
 
     @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self):
-        """
-        Fuzzy partial periodic pattern mining process will start from here
+        """Mine the complete set of fuzzy partial periodic patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self):
-        """
-        Fuzzy partial periodic pattern mining process will start from here
+        """Mine the complete set of fuzzy partial periodic patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         _ab._cp.cuda.Device(0).use()
         self._startTime = _ab._time.time()
         self._creatingItemSets()
         self._dbLen = len(self._transactions)
-        self._minSup = self._convert(self._minSup)
+        self._finalPatterns = {}
+        minSup = self._convert(self._minSup)
 
-        ArraysAndItems = self.arraysAndItems()
+        ArraysAndItems = self.arraysAndItems(minSup)
 
         while len(ArraysAndItems) > 0:
             # print("Total number of ArraysAndItems:", len(ArraysAndItems))
@@ -320,6 +309,9 @@ class cuF3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
                     jList = list(keys[j])
                     union = tuple(sorted(set(iList + jList)))
                     if union in self._finalPatterns or union in seen:
+                        continue
+                    if len({self._baseItem(label) for label in union}) < len(union):
+                        # a pattern holds at most one region of a timed item
                         continue
                     seen.add(union)
                     pairsA.append(i)
@@ -338,7 +330,7 @@ class cuF3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
                                      _ab._np.uint32(self._dbLen), _ab._np.uint32(numPairs)))
                 supports = supports.get()
 
-                survivors = _ab._np.where(supports >= self._minSup)[0]
+                survivors = _ab._np.where(supports >= minSup)[0]
                 if len(survivors) > 0:
                     survA = _ab._cp.array(pairsA[survivors])
                     survB = _ab._cp.array(pairsB[survivors])
@@ -360,37 +352,47 @@ class cuF3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
         print("Fuzzy partial periodic patterns were generated successfully using cuF3PMiner algorithm ")
 
     def getMemoryUSS(self):
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        """Return the unique set size (USS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self):
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        """Return the resident set size (RSS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self._memoryRSS
 
     def getRuntime(self):
-        """
-        Calculating the total amount of runtime taken by the mining process
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        """Return the wall-clock time of the last mining run.
+
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self):
-        """
-        Storing final fuzzy partial periodic patterns in a dataframe
-        :return: returning fuzzy partial periodic patterns in a dataframe
-        :rtype: pd.DataFrame
+        """Return the fuzzy partial periodic patterns as a data frame, one row per pattern.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the events of the pattern joined by a space) and ``Support``:
+
+            * ``Support`` (float) -- fuzzy support of the pattern
         """
 
         dataFrame = {}
@@ -402,12 +404,14 @@ class cuF3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
         return dataFrame
 
     def save(self, outFile, fileFormat="csv"):
-        """
-        Complete set of fuzzy partial periodic patterns will be loaded in to an output file
-        :param outFile: name of the output file
-        :type outFile: csvfile
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        """Write the fuzzy partial periodic patterns to a file.
+
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -419,17 +423,17 @@ class cuF3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
             writer.write("%s \n" % s1)
 
     def getPatterns(self):
-        """
-        Function to send the set of fuzzy partial periodic patterns after completion of the mining process
-        :return: returning fuzzy partial periodic patterns
-        :rtype: dict
+        """Return the fuzzy partial periodic patterns found by the last call of :meth:`mine`.
+
+        Returns
+        -------
+        dict
+            Maps each pattern (tuple of str, the events ``(time,item.region)`` of the pattern, sorted) to the support of the pattern (float).
         """
         return self._finalPatterns
 
     def printResults(self):
-        """
-        This function is used to print results
-        """
+        """Print the number of fuzzy partial periodic patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Fuzzy Partial Periodic Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
@@ -449,4 +453,5 @@ if __name__ == "__main__":
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in s:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.fuzzyPartialPeriodicPatterns.cuda.cuF3PMiner inputFile outputFile minSup [sep]")
+        _ab._sys.exit(1)

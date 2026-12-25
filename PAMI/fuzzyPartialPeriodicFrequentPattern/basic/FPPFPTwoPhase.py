@@ -1,37 +1,7 @@
-# FPPFPTwoPhase is the two-phase baseline for mining fuzzy partial periodic-frequent patterns (FPPFPs), against
-# which FPPFP-Miner is evaluated in Chapter 4 of the dissertation of P. Veena and in the article
-# "Efficient Discovery of Fuzzy Partial Periodic-Frequent Patterns Within Quantitative Temporal Databases"
-# (IEEE Transactions on Fuzzy Systems, 2025).
-#
-# Phase 1 mines all fuzzy frequent patterns of the representative terms in the manner of FFI-Miner (J. C.-W. Lin,
-# T. Li, P. Fournier-Viger, and T.-P. Hong, "A fast algorithm for mining fuzzy frequent itemsets", Journal of
-# Intelligent & Fuzzy Systems, 29(6):2373-2379, 2015): a depth-first search over fuzzy lists that prunes on fuzzy support and on the sum of the resting
-# fuzzy values, but ignores periodicity. It keeps the timestamp list of every fuzzy frequent pattern.
-# Phase 2 computes the periodic-support of every fuzzy frequent pattern from its timestamp list and outputs the
-# patterns with PS >= minPS.
-#
-# The representative terms are selected exactly as in FPPFP-Miner, so both algorithms return the same patterns;
-# the baseline differs only in that it neither discards terms with PS < minPS nor prunes the search on
-# periodic-support, and therefore evaluates every fuzzy frequent pattern.
-#
-# **Importing this algorithm into a python program**
-#
-#           from PAMI.fuzzyPartialPeriodicFrequentPattern.basic.FPPFPTwoPhase import FPPFPTwoPhase
-#
-#           obj = FPPFPTwoPhase('fuzzyTemporal.txt', minSup=2, maxIAT=2, minPS=3)
-#
-#           obj.mine()
-#
-#           patterns = obj.getPatterns()          # pattern -> [fuzzy support, periodic-support]
-#
-#           print(obj.getNumberOfFuzzyFrequentPatterns())
-#
-# **Running it from a terminal**
-#
-#           python3 FPPFPTwoPhase.py <inputFile> <outputFile> <minSup> <maxIAT> <minPS> [<sep>]
-#
-# **Input format**: see abstract.py (ts<sep>term<sep>...:degree<sep>...).
-#
+"""FPPFPTwoPhase: two-phase fuzzy partial periodic-frequent pattern mining in fuzzy temporal databases.
+
+The algorithm is implemented by the class :class:`FPPFPTwoPhase`.
+"""
 
 __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
@@ -60,52 +30,128 @@ from PAMI.fuzzyPartialPeriodicFrequentPattern.basic.abstract import (
 
 
 class FPPFPTwoPhase(_fuzzyPartialPeriodicFrequentPatterns):
-    """
-    :Description:  Two-phase baseline for fuzzy partial periodic-frequent patterns: mine all fuzzy frequent
-                   patterns of the representative terms (phase 1), then keep those whose periodic-support reaches
-                   minPS (phase 2).
+    r"""Fuzzy partial periodic-frequent pattern mining with a two-phase baseline.
 
-    :param iFile: name or URL of the input file, or a pandas DataFrame, in the fuzzy temporal format of PAMI
-    :type iFile: str or pandas.DataFrame
-    :param minSup: minimum fuzzy support (an int is a sum of degrees, a float a fraction of the transactions)
-    :type minSup: int or float or str
-    :param maxIAT: maximum inter-arrival time, in the unit of the timestamps
-    :type maxIAT: int or float or str
-    :param minPS: minimum periodic-support (an int is a count, a float a fraction of the transactions minus one)
-    :type minPS: int or float or str
-    :param sep: separator of the values in a line. The default is tab.
-    :type sep: str
-    :param termOrder: linguistic terms from the lowest to the highest (see FPPFPMiner)
-    :type termOrder: list of str or None
+    FPPFPTwoPhase finds the same fuzzy partial periodic-frequent patterns as :class:`FPPFPMiner` [1]_ in two phases: it
+    first mines every fuzzy frequent pattern of the representative terms, ignoring the periodic-support, and then keeps
+    the patterns whose periodic-support reaches minPS. It is the baseline against which the pruning of FPPFP-Miner by
+    the periodic-support is measured.
 
-    :Methods:
+    Parameters
+    ----------
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input fuzzy temporal database, whose membership degrees are given: the name or URL of a file, or a data
+        frame. Each line of a file is ``ts<sep>term<sep>term...:degree<sep>degree...``, for example
+        ``1<tab>a.UH<tab>b.UH:0.5<tab>0.25``; a term is ``item.term``, and the part after the last ``.`` is the
+        linguistic term. The lines need not be sorted, but two lines with the same timestamp raise ValueError. Terms
+        with degree 0 are ignored, and a term written twice in a line keeps its larger degree. A data frame with the
+        columns ``TS``, ``Transactions`` (lists of terms) and ``fuzzyValues`` (lists of degrees) is converted to
+        these lines.
+    minSup : int, float or str
+        Minimum fuzzy support (minSup). An int, or a str without ``.``, is a sum of membership degrees; a float, or
+        a str with ``.``, is a proportion of the number of transactions.
+    maxIAT : int, float or str
+        Maximum inter-arrival time (maxIAT), always a duration in the unit of the timestamps.
+    minPS : int, float or str
+        Minimum periodic-support (minPS). An int, or a str without ``.``, is a number of inter-arrival times; a
+        float, or a str with ``.``, is a proportion of the number of transactions minus one.
+    sep : str, default='\t'
+        Separator of the values in a line.
+    termOrder : list of str or None, default=None
+        The linguistic terms from the lowest to the highest, for example ``['G', 'M', 'UH4SG', 'UH', 'VUH', 'H']``;
+        it breaks the remaining ties when the representative term of an item is selected (the higher term wins).
+        Terms that are not listed rank below the listed ones, in alphabetical order; None orders all terms
+        alphabetically.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-        mine()
-            Run both phases.
-        getPatterns()
-            pattern (terms joined by tab) -> [fuzzy support, periodic-support]
-        getNumberOfFuzzyFrequentPatterns()
-            number of fuzzy frequent patterns found in phase 1
-        getPatternsAsDataFrame(), save(oFile), getMemoryUSS(), getMemoryRSS(), getRuntime()
-            as in FPPFPMiner
+    See Also
+    --------
+    FPPFPMiner : Periodic-support applied during the search.
 
-    **Sample run of the importing code:**
-    ---------------------------------------
-    .. code-block:: python
+    Notes
+    -----
+    A fuzzy temporal database is a sequence of transactions :math:`(ts, T)`, at most one per timestamp, in which every
+    fuzzy term :math:`R` (written ``item.term``) has a degree :math:`\mu_R(ts) \in (0, 1]`. A pattern :math:`P` is a set
+    of fuzzy terms; it occurs at :math:`ts` if all its terms have a positive degree there, its degree is the minimum of
+    these degrees, and its fuzzy support :math:`sup(P)` is the sum of its degrees over the set :math:`TS^P` of
+    timestamps at which it occurs. The inter-arrival times of :math:`P` are the differences of consecutive timestamps of
+    :math:`TS^P` (the intervals from the start and to the end of the database are not inter-arrival times); an
+    inter-arrival time is periodic if it does not exceed maxIAT, and the periodic-support :math:`PS(P)` is the number of
+    periodic inter-arrival times. :math:`P` is a fuzzy partial periodic-frequent pattern (FPPFP) if
 
-            from PAMI.fuzzyPartialPeriodicFrequentPattern.basic.FPPFPTwoPhase import FPPFPTwoPhase
+    .. math:: sup(P) \geq minSup \quad \text{and} \quad PS(P) \geq minPS.
 
-            obj = FPPFPTwoPhase('sampleFuzzyTemporal.txt', minSup=2, maxIAT=2, minPS=3)
+    Every item is represented by one fuzzy term, its representative term: the term with the largest fuzzy support, ties
+    being broken by the larger periodic-support and then by the higher linguistic term (``termOrder``); only patterns of
+    representative terms are mined. Both measures are anti-monotone, and fuzzy supports are compared with minSup with a
+    tolerance of :math:`10^{-9}`.
 
-            obj.mine()
+    Phase 1 retains the representative terms with sup >= minSup (whatever their periodic-support), builds their fuzzy
+    lists as FPPFP-Miner does, and searches depth-first with the fuzzy support and the resting fuzzy values as the only
+    pruning; it records every fuzzy frequent pattern with its timestamps. Phase 2 computes the periodic-support of each
+    recorded pattern and keeps those with PS >= minPS. :meth:`getNumberOfFuzzyFrequentPatterns` returns the number of
+    patterns of phase 1.
 
-            print("Total number of FPPFPs:", len(obj.getPatterns()))
+    References
+    ----------
+    .. [1] P. Veena, V. Kattumuri, Y. Watanobe and D. Saxena, "Efficient discovery of fuzzy partial periodic frequent
+       patterns within quantitative temporal databases," *IEEE Transactions on Fuzzy Systems*, vol. 33, no. 8, pp.
+       2818-2828, 2025. https://doi.org/10.1109/TFUZZ.2025.3574149
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({
+    ...     "TS": [1, 2, 3, 5, 6],
+    ...     "Transactions": [["a.L", "a.M", "b.M", "b.H", "c.L"],
+    ...                      ["a.L", "a.M", "b.M", "b.H", "c.L", "c.M"],
+    ...                      ["a.L", "a.M", "c.L", "c.M"],
+    ...                      ["b.M", "b.H", "c.L"],
+    ...                      ["a.L", "a.M", "b.M", "c.L", "c.M"]],
+    ...     "fuzzyValues": [[0.8, 0.2, 0.6, 0.4, 1.0],
+    ...                     [0.6, 0.4, 0.2, 0.8, 0.4, 0.6],
+    ...                     [0.8, 0.2, 0.6, 0.4],
+    ...                     [0.4, 0.6, 1.0],
+    ...                     [0.4, 0.6, 1.0, 0.8, 0.2]]})
+    >>> from PAMI.fuzzyPartialPeriodicFrequentPattern.basic.FPPFPTwoPhase import FPPFPTwoPhase
+    >>> miner = FPPFPTwoPhase(db, minSup=1, maxIAT=1, minPS=2)
+    >>> miner.mine()
+    >>> for pattern, (support, periodicSupport) in sorted(miner.getPatterns().items()):
+    ...     print(pattern.split("\t"), round(support, 2), periodicSupport)
+    ['a.L'] 2.6 2
+    ['a.L', 'c.L'] 2.2 2
+    ['b.M'] 2.2 2
+    ['b.M', 'c.L'] 2.0 2
+    ['c.L'] 3.8 3
+    >>> miner.representativeTerms
+    {'a': 'a.L', 'b': 'b.M', 'c': 'c.L'}
+    >>> miner.getNumberOfFuzzyFrequentPatterns()
+    7
+
+    From a terminal, the program reads ``inputFile``, mines it and writes the patterns to ``outputFile``:
+
+    .. code-block:: console
+
+       $ python -m PAMI.fuzzyPartialPeriodicFrequentPattern.basic.FPPFPTwoPhase inputFile outputFile minSup maxIAT minPS [sep]
     """
 
     def mine(self):
-        """
-        Run phase 1 (fuzzy frequent patterns) and phase 2 (periodic-support); the result replaces that of an
-        earlier call.
+        """Mine the complete set of fuzzy partial periodic-frequent patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         self._startTime = time.time()
@@ -144,7 +190,13 @@ class FPPFPTwoPhase(_fuzzyPartialPeriodicFrequentPatterns):
                 self._frequent(pattern, fl, tail[k + 1:], out)
 
     def getNumberOfFuzzyFrequentPatterns(self):
-        """:return: the number of fuzzy frequent patterns evaluated in phase 2 of the last call of mine()"""
+        """Return the number of fuzzy frequent patterns found in phase 1 of the last call of :meth:`mine`.
+
+        Returns
+        -------
+        int
+            Number of patterns whose periodic-support was evaluated in phase 2; 0 before the first call of :meth:`mine`.
+        """
         return getattr(self, '_numberOfFuzzyFrequentPatterns', 0)
 
 
@@ -155,4 +207,6 @@ if __name__ == "__main__":
         _ap.save(sys.argv[2])
         _ap.printResults()
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.fuzzyPartialPeriodicFrequentPattern.basic.FPPFPTwoPhase "
+              "inputFile outputFile minSup maxIAT minPS [sep]")
+        sys.exit(1)

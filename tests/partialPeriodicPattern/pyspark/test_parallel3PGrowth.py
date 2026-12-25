@@ -104,9 +104,10 @@ def test_equals_sequential_PPPGrowth_and_thresholds_as_proportions(spark, tmp_pa
         sequential = mined(PPPGrowth(name, minPS, period))
         parallel = parallel3PGrowth(name, minPS, period, 2)
         assert mined(parallel) == sequential and sequential
-        if isinstance(minPS, float):                             # a proportion of the largest timestamp
-            assert parallel._minPS == pytest.approx(minPS * lastTimestamp)
-            assert mined(parallel) == bruteForce(database, minPS * lastTimestamp, period * lastTimestamp)
+        if isinstance(minPS, float):   # proportions of the number of transactions and of the largest timestamp
+            assert parallel._minPS == pytest.approx(minPS * len(database))
+            assert parallel._period == pytest.approx(period * lastTimestamp)
+            assert mined(parallel) == bruteForce(database, minPS * len(database), period * lastTimestamp)
 
 
 def test_context_of_the_user_is_kept_and_patterns_are_saved(spark, tmp_path):

@@ -1,32 +1,4 @@
-# gSpan is a subgraph mining algorithm that uses DFS and DFS codes to mine subgraphs
-#
-# **Importing this algorithm into a python program**
-#
-#             from PAMI.subgraphMining.basic import gspan as alg
-#
-#             obj = alg.GSpan(iFile, minSupport)
-#
-#             obj.mine()
-#
-#             obj.run()
-#
-#             frequentGraphs = obj.getFrequentSubgraphs()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             obj.save(oFile)
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
-
+"""edge: labelled undirected edge of a graph, used by gSpan."""
 
 __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
@@ -45,6 +17,7 @@ __copyright__ = """
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 class Edge:
+    """Undirected edge between two vertex ids, with an edge label."""
     def __init__(self, v1, v2, edgeLabel):
         self.v1 = v1
         self.v2 = v2

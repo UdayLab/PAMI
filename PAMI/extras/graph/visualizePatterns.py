@@ -1,18 +1,7 @@
-# visualizePatterns is used to visualize points produced by pattern miner .
-#
-#  **Importing this algorithm into a python program**
-#  --------------------------------------------------------
-#
-#     from PAMI.extras.graph import visualizePatterns as viz
-#
-#     obj = viz.visualizePatterns(iFile, topk)
-#
-#     obj.save()
-#
+"""visualizePatterns: map of the spatial points of the patterns in a pattern file.
 
-
-
-
+The map is drawn by the class :class:`visualizePatterns`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -36,28 +25,47 @@ import pandas as pd
 import sys
 
 
+def _topLinesBySupport(lines: list, k: int) -> list:
+    """Return the ``k`` lines ``<items>:<support>`` with the highest supports, highest first; lines of equal support
+    keep their order."""
+    return sorted(lines, key=lambda line: float(line.rsplit(":", 1)[-1]), reverse=True)[:k]
+
+
 class visualizePatterns:
-    """
+    """Map of the spatial points of the frequent patterns in a pattern file.
 
-       :Description:   visualizePatterns is used to visualize points produced by pattern miner .
+    The class reads the output file of a miner of geo-referenced (spatial) frequent patterns, whose items are points,
+    and shows the points of the selected patterns on an OpenStreetMap map with plotly; the points of one pattern have
+    one colour and the hover text gives the support of the pattern.
 
-       :Attributes:
+    Parameters
+    ----------
+    file : str
+        Name of a pattern file: every line is ``<items>:<support>``, where the items are separated by tabs and every
+        item is a point in the well-known-text form ``Point(<longitude> <latitude>)``.
+    topk : int
+        Number of patterns shown: the ``topk`` patterns of the file with the highest supports.
 
-            :param file : file
-                store input data as file
-            :param topk : int
-                Takes the value int as input
+    See Also
+    --------
+    PAMI.extras.graph.visualizeFuzzyPatterns.visualizeFuzzyPatterns : The same map for fuzzy spatial patterns.
+    PAMI.extras.plotPointOnMap.plotPointOnMap : Map of the points with folium.
 
-       **Importing this algorithm into a python program**
-       --------------------------------------------------------
-       .. code-block:: python
+    Notes
+    -----
+    The figure is shown with ``plotly.graph_objects.Figure.show``, i.e. in a notebook or a browser, and the
+    numbers and items of the shown patterns are printed.
 
-                from PAMI.extras.graph import visualizePatterns as viz
+    Examples
+    --------
+    >>> from PAMI.extras.graph.visualizePatterns import visualizePatterns
+    >>> visualizePatterns("spatialPatterns.txt", 10).visualize(width=1000, height=900)  # doctest: +SKIP
 
-                obj = viz.visualizePatterns(iFile, topk)
+    From a terminal:
 
-                obj.save()
+    .. code-block:: console
 
+       $ python -m PAMI.extras.graph.visualizePatterns patternFile topk
     """
 
     def __init__(self, file: str, topk: int) -> None:
@@ -65,18 +73,22 @@ class visualizePatterns:
         self.topk = topk
 
     def visualize(self, markerSize: int = 20, zoom: int = 3, width: int = 1500, height: int = 1000) -> None:
-        """
-        Visualize points produced by pattern miner.
+        """Show the points of the selected patterns on a map.
 
-        :param markerSize: Size of the marker
-        :type markerSize: int
-        :param zoom: Zoom level
-        :type zoom: int
-        :param width: Width of the graph
-        :type width: int
-        :param height: Height of the graph on the screen
-        :type width: int
-        :return: None
+        Parameters
+        ----------
+        markerSize : int, default=20
+            Size of the markers.
+        zoom : int, default=3
+            Initial zoom level of the map.
+        width : int, default=1500
+            Width of the figure, in pixels.
+        height : int, default=1000
+            Height of the figure, in pixels.
+
+        Returns
+        -------
+        None
         """
 
         long = []
@@ -85,12 +97,9 @@ class visualizePatterns:
         color = []
         R = G = B = 0
 
-        lines = {}
         with open(self.file, "r") as f:
-            for line in f:
-                lines[line] = len(line)
-
-        lines = list(dict(sorted(lines.items(), key=lambda x: x[1])[-self.topk:]).keys())
+            lines = [line for line in f if line.strip()]
+        lines = _topLinesBySupport(lines, int(self.topk))
 
         start = 0
 
@@ -124,20 +133,26 @@ class visualizePatterns:
             points = [x.strip("Point()") for x in points]
             for i in range(len(points)):
                 temp = points[i].split()
-                lat.append(float(temp[0]))
-                long.append(float(temp[1]))
+                long.append(float(temp[0]))
+                lat.append(float(temp[1]))
                 name.append(freq)
                 color.append("#" + RHex + GHex + BHex)
         df = pd.DataFrame({"lon": long, "lat": lat, "freq": name, "col": color})
 
-        fig = px.scatter_mapbox(df, lat="lon", lon="lat", hover_name="freq", color="col", zoom=zoom, width=width,
-                                height=height)
-        fig.update_layout(mapbox_style="open-street-map")
+        if hasattr(px, "scatter_map"):  # plotly >= 5.24; scatter_mapbox was removed in plotly 6
+            fig = px.scatter_map(df, lat="lat", lon="lon", hover_name="freq", color="col", zoom=zoom, width=width,
+                                 height=height, map_style="open-street-map")
+        else:
+            fig = px.scatter_mapbox(df, lat="lat", lon="lon", hover_name="freq", color="col", zoom=zoom, width=width,
+                                    height=height)
+            fig.update_layout(mapbox_style="open-street-map")
         fig.update_traces({'marker': {'size': markerSize}})
         fig.show()
 
 
 if __name__ == "__main__":
-    #_ap = str()
-    _ap = visualizePatterns(sys.argv[1], sys.argv[2])
+    if len(sys.argv) != 3:
+        print("Usage: python -m PAMI.extras.graph.visualizePatterns patternFile topk")
+        sys.exit(1)
+    _ap = visualizePatterns(sys.argv[1], int(sys.argv[2]))
     _ap.visualize()

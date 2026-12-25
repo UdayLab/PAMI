@@ -1,37 +1,7 @@
-#  High Utility itemSet Mining (HMinER) is an important algorithm to miner High utility items from the database.
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#
-#             from PAMI.highUtilityPattern.basic import HMiner as alg
-#
-#             obj = alg.HMiner("input.txt", 35)
-#
-#             obj.mine()
-#
-#             Patterns = obj.getPatterns()
-#
-#             print("Total number of high utility Patterns:", len(Patterns))
-#
-#             obj.save("output")
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""HMiner: high utility pattern mining in transactional utility databases.
 
-
-
-
+The algorithm is implemented by the class :class:`HMiner`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -143,124 +113,118 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
 class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
-    """
-    :Description:   High Utility itemSet Mining (HMIER) is an importent algorithm to miner High utility items from the database.
+    r"""High utility pattern mining with the HMiner algorithm.
 
-    :Reference:
+    HMiner [1]_ discovers the complete set of high utility itemsets (HUIs) in a transactional utility database by a
+    depth-first search over compact utility lists (CULs). Unlike the utility lists of earlier list-based miners, a
+    CUL stores the transactions that share the same items once, with their merged utilities, which reduces the
+    number of list elements when many transactions share their items; the estimated utility co-occurrence structure
+    (EUCS) prunes pairs of items before their lists are joined.
 
+    Parameters
+    ----------
+    iFile1 : str, os.PathLike or pandas.DataFrame
+        Input utility database: the name or URL of a file, or a data frame. Each line of a text file is one
+        transaction of the form ``items:transactionUtility:utilities``, in which ``items`` and ``utilities`` are
+        lists separated by ``sep`` and ``transactionUtility`` is the sum of the utilities of the transaction, e.g.
+        ``bread milk:5:3 2`` for ``sep=' '``. Files in the parquet, feather, json, jsonl and xlsx formats are
+        converted to lines of this form, and the format is detected from the extension. A data frame has the columns
+        ``Transactions`` (lists of items), ``Utilities`` (lists of utilities) and ``UtilitySum`` (transaction
+        utilities).
+    minUtil : int or float
+        Minimum utility (minUtil), compared with the sum of the utilities of a pattern; it is used as given, so that
+        it must be a number.
+    sep : str, default='\t'
+        Separator of the items and of the utilities in a line of the input files.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of High Utility patterns
-    :param  oFile: str :
-                   Name of the output file to store complete set of High Utility patterns
-    :param minUtil: int :
-                   The user given minUtil value.
-    :param  minSup: int or float or str :
-                   The user can specify minSup either in count or proportion of database size. If the program detects the data type of minSup is integer, then it treats minSup is expressed in count. Otherwise, it will be treated as float.
-    :param maxPer: float :
-                   The user can specify maxPer in count or proportion of database size. If the program detects the data type of maxPer is integer, then it treats maxPer is expressed in count.
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    See Also
+    --------
+    EFIM : Projected databases with local and subtree utility.
+    UPGrowth : Two-phase mining over the UP-tree.
 
+    Notes
+    -----
+    Let :math:`I` be a set of items and let a utility database :math:`UDB` be a list of transactions. Every
+    transaction :math:`T \subseteq I` stores, for each item :math:`i \in T`, a positive utility :math:`u(i, T)`, such as
+    the quantity of the item multiplied by its unit price. The utility of an itemset :math:`X \subseteq T` in :math:`T`
+    is :math:`u(X, T) = \sum_{i \in X} u(i, T)`, and the utility of :math:`X` in the database is
+    :math:`u(X) = \sum_{T \in UDB,\, X \subseteq T} u(X, T)`. The transaction utility of :math:`T` is
+    :math:`tu(T) = \sum_{i \in T} u(i, T)`, and the transaction-weighted utility (TWU) of :math:`X` is
+    :math:`TWU(X) = \sum_{T \in UDB,\, X \subseteq T} tu(T)`. An itemset :math:`X` is a high utility itemset (HUI) if
+    :math:`u(X) \geq minUtil`, where minUtil is the user-specified minimum utility. Utility is neither monotone nor
+    anti-monotone, so that a superset of a low-utility itemset may be a HUI. However,
+    :math:`u(Y) \leq TWU(Y) \leq TWU(X)` for every :math:`Y \supseteq X`, which implies that no superset of an itemset
+    whose TWU is below minUtil is a HUI (the transaction-weighted downward-closure property).
 
-    :Attributes:
+    The first scan computes the TWU of every item. Items whose TWU is below minUtil are removed, and the remaining items
+    are ordered by ascending TWU. The second scan builds the CUL of every item; each element of a CUL stores the
+    non-closed utility (nu) and the non-closed remaining utility (nru) of a group of identical transactions, and the
+    closed utilities (cu, cru) hold the utilities of the transactions that are merged into the prefix. An itemset is a HUI
+    if :math:`nu + cu \geq minUtil`, and it is extended only if :math:`nu + cu + nru + cru \geq minUtil`, which bounds
+    the utility of all its extensions. The EUCS stores the TWU of every pair of items and avoids joining two lists whose
+    pair TWU is below minUtil.
 
-        iFile : file
-            Name of the input file to mine complete set of frequent patterns
-        oFile : file
-            Name of the output file to store complete set of frequent patterns
-        memoryRSS : float
-            To store the total amount of RSS memory consumed by the program
-        startTime:float
-            To record the start time of the mining process
-        endTime:float
-            To record the completion time of the mining process
-        minUtil : int
-            The user given minUtil
-        mapFMAP: list
-            EUCS map of the FHM algorithm
-        candidates: int
-            candidates genetated
-        huiCnt: int
-            huis created
-        neighbors: map
-            keep track of nighboues of elements
+    The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
+    whose unit prices are 1, 2, 4 and 5:
 
-    :Methods:
+    ===  ===================================  =====
+    TID  items with their utilities           tu(T)
+    ===  ===================================  =====
+    1    bread (3), milk (2)                  5
+    2    bread (1), butter (8), milk (4)      13
+    3    bread (2), butter (4)                6
+    4    bread (1), milk (2), jam (10)        13
+    5    bread (2), butter (4), milk (6)      12
+    ===  ===================================  =====
 
-        mine()
-            Mining process will start from here
-        getPatterns()
-            Complete set of patterns will be retrieved with this function
-        save(oFile)
-            Complete set of frequent patterns will be loaded in to a output file
-        getPatternsAsDataFrame()
-            Complete set of frequent patterns will be loaded in to a dataframe
-        getMemoryUSS()
-            Total amount of USS memory consumed by the mining process will be retrieved from this function
-        getMemoryRSS()
-            Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        getRuntime()
-            Total amount of runtime taken by the mining process will be retrieved from this function
-        Explore_SearchTree(prefix, uList, minUtil)
-            A method to find all high utility itemSets
-        UpdateCLosed(x, culs, st, excul, newT, ex, ey_ts, length)
-            A method to update closed values
-        saveitemSet(prefix, prefixLen, item, utility)
-            A method to save itemSets
-        updateElement(z, culs, st, excul, newT, ex, duppos, ey_ts)
-            A method to updates vales for duplicates
-        construcCUL(x, culs, st, minUtil, length, exnighbors)
-            A method to construct CUL's database
+    For example, :math:`u(\{bread, milk\}) = 5 + 5 + 3 + 8 = 21` and
+    :math:`TWU(\{bread, milk\}) = 5 + 13 + 13 + 12 = 43`. At minUtil = 20 the HUIs are {bread, milk} (21),
+    {bread, butter} (21), {butter, milk} (22) and {bread, butter, milk} (25). No single item is a HUI, since the largest
+    utility of an item is :math:`u(\{butter\}) = 16`, which shows that utility is not anti-monotone.
 
-    **Executing the code on terminal:**
-    --------------------------------------------
+    The complete program was written by B. Sai Chitra under the supervision of Professor Rage Uday Kiran.
+
+    References
+    ----------
+    .. [1] S. Krishnamoorthy, "HMiner: Efficiently mining high utility itemsets," *Expert Systems with
+       Applications*, vol. 90, pp. 168-183, 2017. https://doi.org/10.1016/j.eswa.2017.08.028
+
+    Examples
+    --------
+    >>> rows = ["bread milk:5:3 2", "bread butter milk:13:1 8 4", "bread butter:6:2 4",
+    ...         "bread milk jam:13:1 2 10", "bread butter milk:12:2 4 6"]
+    >>> with open("utilityDatabase.txt", "w") as f:
+    ...     _ = f.write("\n".join(rows) + "\n")
+    >>> from PAMI.highUtilityPattern.basic.HMiner import HMiner
+    >>> miner = HMiner("utilityDatabase.txt", minUtil=20, sep=" ")
+    >>> miner.mine()
+    High Utility patterns were generated successfully using HMiner algorithm
+    >>> for pattern, utility in sorted(miner.getPatterns().items()):
+    ...     print(repr(pattern), repr(utility))
+    'butter\tbread' '21'
+    'butter\tmilk' '22'
+    'butter\tmilk\tbread' '25'
+    'milk\tbread' '21'
+
+    The same database can be given as a data frame with the columns ``Transactions``, ``Utilities`` and
+    ``UtilitySum``. The patterns can be written to a file, or returned as a data frame with the columns ``Patterns`` and
+    ``Utility``:
+
+    >>> miner.save("highUtilityPatterns.txt", fileFormat="txt")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (4, 2)
+
+    From a terminal, the program reads ``inputFile``, mines it with the integer ``minUtil`` and writes the
+    patterns to ``outputFile``; the optional ``sep`` is the separator of the items:
 
     .. code-block:: console
 
-      Format:
-
-      (.venv) $ python3 HMiner.py <inputFile> <outputFile> <minUtil>
-
-      Example Usage:
-
-      (.venv) $ python3 HMiner.py sampleTDB.txt output.txt 35
-
-    .. note:: minSup will be considered in percentage of database transactions
-
-
-    Sample run of importing the code:
-    --------------------------------------
-    .. code-block:: python
-
-            from PAMI.highUtilityPattern.basic import HMiner as alg
-        
-            obj = alg.HMiner("input.txt",35)
-        
-            obj.mine()
-        
-            Patterns = obj.getPatterns()
-        
-            print("Total number of high utility Patterns:", len(Patterns))
-        
-            obj.save("output")
-        
-            memUSS = obj.getMemoryUSS()
-        
-            print("Total Memory in USS:", memUSS)
-        
-            memRSS = obj.getMemoryRSS()
-        
-            print("Total Memory in RSS", memRSS)
-        
-            run = obj.getRuntime()
-        
-            print("Total ExecutionTime in seconds:", run)
-    
-    **Credits:**
-    -----------------------------
-            The complete program was written by B.Sai Chitra under the supervision of Professor Rage Uday Kiran.
-
+       $ python -m PAMI.highUtilityPattern.basic.HMiner inputFile outputFile minUtil [sep]
     """
 
     _startTime = float()
@@ -369,22 +333,38 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
                     print("File Not Found")
                     quit()
 
-    @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self):
-        """
-        Main program to start the operation
+        """Mine the complete set of high utility patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self):
-        """
-        Main program to start the operation
+        """Mine the complete set of high utility patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
         self._creteItemsets()
         self._finalPatterns = {}
+        self._huiCount = 0
+        self._candidates = 0
+        self._mapOfTWU = {}
+        self._mapFMAP = {}
         for line in range(len(self._transactions)):
             items_str = self._transactions[line]
             #utility_str = self._utilities[line]
@@ -674,10 +654,14 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
         self._finalPatterns[str(res)] = str(utility)
 
     def getPatternsAsDataFrame(self):
-        """
-        Storing final frequent patterns in a dataframe
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+        """Return the high utility patterns as a data frame, one row per pattern.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Utility``:
+
+            * ``Utility`` (str) -- utility of the pattern
         """
 
         dataFrame = {}
@@ -688,20 +672,24 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
         return dataFrame
 
     def getPatterns(self):
-        """
-        Function to send the set of frequent patterns after completion of the mining process
-        :return: returning frequent patterns
-        :rtype: dict
+        """Return the high utility patterns found by the last call of :meth:`mine`.
+
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern joined by a tab character) to the utility of the pattern (str).
         """
         return self._finalPatterns
 
     def save(self, outFile, fileFormat="csv"):
-        """
-        Complete set of frequent patterns will be loaded in to an output file
-        :param outFile: name of the output file
-        :type outFile: csv file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        """Write the high utility patterns to a file.
+
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -713,34 +701,38 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
             writer.write("%s\n" % patternsAndSupport)
 
     def getMemoryUSS(self):
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        """Return the unique set size (USS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self):
+        """Return the resident set size (RSS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
-       """
         return self._memoryRSS
 
     def getRuntime(self):
-        """
-        Calculating the total amount of runtime taken by the mining process
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        """Return the wall-clock time of the last mining run.
+
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
         return self._endTime - self._startTime
     
     def printResults(self):
-        """
-        This function is used to print the results
-        """
+        """Print the number of high utility patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of High Utility Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
@@ -755,12 +747,11 @@ if __name__ == "__main__":
         if len(_ab._sys.argv) == 4:  # to consider "\t" as a separator
             _ap = HMiner(_ab._sys.argv[1], int(_ab._sys.argv[3]))
         _ap.mine()
-        _ap.mine()
         print("Total number of huis:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS",  _ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
-
+        print("Usage: python -m PAMI.highUtilityPattern.basic.HMiner inputFile outputFile minUtil [sep]")
+        _ab._sys.exit(1)

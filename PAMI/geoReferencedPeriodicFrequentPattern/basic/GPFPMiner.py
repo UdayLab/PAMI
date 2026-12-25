@@ -1,37 +1,7 @@
-# GPFPMiner is a Extension of ECLAT algorithm,which  stands for Equivalence Class Clustering and bottom-up
-# Lattice Traversal to mine the geo referenced peridoic frequent patterns.
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#
-#             import PAMI.geoReferencedPeridicFrequentPattern.GPFPMiner as alg
-#
-#             obj = alg.GPFPMiner("sampleTDB.txt", "sampleN.txt", 5, 3)
-#
-#             obj.mine()
-#
-#             Patterns = obj.getPatterns()
-#
-#             print("Total number of Geo Referenced Periodic-Frequent Patterns:", len(Patterns))
-#
-#             obj.save("outFile")
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""GPFPMiner: geo-referenced periodic-frequent pattern mining in geo-referenced temporal databases.
 
-
-
+The algorithm is implemented by the class :class:`GPFPMiner`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -61,135 +31,123 @@ from PAMI import _databaseIO as _dbIO
 
 
 class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatterns):
-    """
-    :Description:   GPFPMiner is an Extension of ÉCLAT algorithm,which  stands for Equivalence Class Clustering and
-    bottom-up Lattice Traversal to mine the geo referenced periodic frequent patterns.
-        
-    :Reference:
+    r"""Geo-referenced periodic-frequent pattern mining with the GPFPMiner algorithm.
 
-    :param  iFile: str
-                   Name of the Input file to mine complete set of Geo-referenced periodic frequent patterns
-    :param  oFile: str
-                   Name of the output file to store complete set of Geo-referenced periodic frequent patterns
-    :param  minSup: int or float or str
-                   The user can specify minSup either in count or proportion of database size. If the program detects the data type of minSup is integer, then it treats minSup is expressed in count. Otherwise, it will be treated as float.
-    :param maxPer: float
-                   The user can specify maxPer in count or proportion of database size. If the program detects the data type of maxPer is integer, then it treats maxPer is expressed in count.
-    :param nFile: str
-                   Name of the input file to mine complete set of Geo-referenced periodic frequent patterns
-    :param  sep: str
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    GPFPMiner discovers the complete set of geo-referenced periodic-frequent patterns in a geo-referenced temporal
+    database [1]_: the sets of pairwise neighbouring items that occur in at least minSup transactions and whose
+    periodicity, the largest time between two consecutive occurrences, is at most maxPer. It extends ECLAT: the
+    items are stored with their lists of timestamps, and two members of an equivalence class are joined only if
+    they are neighbours. Unlike the geo-referenced frequent-pattern miners, it also requires that a pattern
+    occurs regularly in time.
 
+    Parameters
+    ----------
+    iFile : str or os.PathLike or pandas.DataFrame
+        Input geo-referenced temporal database: the name or URL of a file, or a data frame. In a file every line is
+        a transaction whose first value is an integer timestamp, followed by the items, all separated by ``sep``;
+        the format (csv, tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from the extension. A data
+        frame has the columns ``TS`` (integer timestamps; a list such as ``[1]`` is read as its first element) and
+        ``Transactions`` (lists of items).
+    nFile : str, os.PathLike or pandas.DataFrame
+        Neighbourhood file: the name or URL of a file in which every line holds an item followed by its neighbours,
+        separated by ``sep``, or a data frame with a column ``Neighbours`` whose rows are lists that start with the
+        item and continue with its neighbours.
+    minSup : int, float or str
+        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1) is a proportion of the
+        number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
+    maxPer : int, float or str
+        Maximum periodicity (maxPer), in units of the timestamps. A float in (0, 1) is a proportion of the number of
+        transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
+    sep : str, default='\t'
+        Separator of the items in a line of a text file, and of the items of a pattern in the output.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :Attributes:
+    See Also
+    --------
+    STEclat : Geo-referenced partial periodic patterns.
+    FSPGrowth : Geo-referenced frequent patterns.
 
-        iFile : str
-            Input file name or path of the input file
-        nFile : str
-           Name of Neighbourhood file name
-        minSup : float or int or str
-            The user can specify minSup either in count or proportion of database size.
-            If the program detects the data type of minSup is integer, then it treats minSup is expressed in count.
-            Otherwise, it will be treated as float.
-            Example: minSup=10 will be treated as integer, while minSup=10.0 will be treated as float
-        maxPer : float or int or str
-            The user can specify maxPer either in count or proportion of database size.
-            If the program detects the data type of maxPer is integer, then it treats minSup is expressed in count.
-            Otherwise, it will be treated as float.
-            Example: maxPer=10 will be treated as integer, while maxPer=10.0 will be treated as float
-        sep : str
-            This variable is used to distinguish items from one another in a transaction. The default separator is tab space or \t.
-            However, the users can override their default separator.
-        startTime : float
-            To record the start time of the mining process
-        endTime : float
-            To record the completion time of the mining process
-        finalPatterns : dict
-            Storing the complete set of patterns in a dictionary variable
-        oFile : str
-            Name of the output file to store complete set of frequent patterns
-        memoryUSS : float
-            To store the total amount of USS memory consumed by the program
-        memoryRSS : float
-            To store the total amount of RSS memory consumed by the program
-        Database : list
-            To store the complete set of transactions available in the input database/file
+    Notes
+    -----
+    Let :math:`I` be a set of items (spatial objects), let a geo-referenced temporal database :math:`TDB` be a list of
+    transactions :math:`(ts, Y)` with a timestamp :math:`ts` and an itemset :math:`Y \subseteq I`, and let
+    :math:`N(i)` be the neighbours of item :math:`i`. Let :math:`TS^X = \{ts_1 < ts_2 < \dots < ts_k\}` be the
+    timestamps of the transactions that contain a pattern :math:`X`. The support of :math:`X` is
+    :math:`sup(X) = k`, and its periodicity is
 
-    :Methods:
+    .. math::
 
-            mine()
-                Mining process will start from here
-            getPatterns()
-                Complete set of patterns will be retrieved with this function
-            save(oFile)
-                Complete set of frequent patterns will be loaded in to a output file
-            getPatternsAsDataFrames()
-                Complete set of frequent patterns will be loaded in to a dataframe
-            getMemoryUSS()
-                Total amount of USS memory consumed by the mining process will be retrieved from this function
-            getMemoryRSS()
-                Total amount of RSS memory consumed by the mining process will be retrieved from this function
-            getRuntime()
-                Total amount of runtime taken by the mining process will be retrieved from this function
-            creatingItemSets(iFileName)
-                Storing the complete transactions of the database/input file in a database variable
-            frequentOneItem()
-                Generating one frequent patterns
-            convert(value)
-                To convert the given user specified value    
-            getNeighbourItems(keySet)
-                A function to get common neighbours of a itemSet
-            mapNeighbours(file)
-                A function to map items to their neighbours
+       per(X) = \max(ts_1 - 0, ts_2 - ts_1, \dots, ts_k - ts_{k-1}, ts_{max} - ts_k),
 
-    **Executing the code on terminal :**
-    ----------------------------------------
+    where :math:`ts_{max}` is the last (largest) timestamp of the database. :math:`X` is a geo-referenced
+    periodic-frequent pattern if :math:`sup(X) \geq minSup`, :math:`per(X) \leq maxPer` and its items are pairwise
+    neighbours.
+
+    The first scan computes the support and the timestamps of every item and keeps the items that satisfy minSup and
+    maxPer, in descending order of support. Every item :math:`x` forms an equivalence class with the later items that
+    are listed as its neighbours and whose joint support reaches minSup; within a class, two members are joined only if
+    the second is a neighbour of the first, so that the patterns are pairwise neighbouring. The timestamps of a join
+    are the intersection of the two lists, and minSup prunes the search; maxPer is checked when a pattern is stored.
+    Two items are neighbours only if each lists the other (mutual rule), as the definition requires.
+
+    The complete program was written by P.RaviKumar under the supervision of Professor Rage Uday Kiran.
+
+    References
+    ----------
+    .. [1] P. Ravikumar, R. U. Kiran, P. Likhitha, T. Chandrasekhar, Y. Watanobe and K. Zettsu, "Discovering
+       geo-referenced periodic-frequent patterns in geo-referenced time series databases," in *Proc. IEEE 9th
+       International Conference on Data Science and Advanced Analytics (DSAA)*, 2022, pp. 1-10.
+       https://doi.org/10.1109/DSAA54385.2022.10032391
+
+    Examples
+    --------
+    The running example has seven transactions with the timestamps 1 to 7 over five locations. Two locations are
+    neighbours when their Euclidean distance is at most 1.5, so that ``Point(0 0)``, ``Point(0 1)`` and
+    ``Point(1 0)`` are pairwise neighbours, ``Point(2 0)`` is a neighbour of ``Point(1 0)`` only, and ``Point(5 5)``
+    has no neighbour. Each line of the database starts with its timestamp, and each line of the neighbourhood file
+    with an item followed by its neighbours:
+
+    >>> A, B, C, F, D = "Point(0 0)", "Point(0 1)", "Point(1 0)", "Point(2 0)", "Point(5 5)"
+    >>> transactions = [[A, B, C, F], [A, B, C], [A, B, F], [A, C, F, D], [B, C, D], [A, F, D], [A, B, C]]
+    >>> with open("geoTemporalDB.txt", "w") as f:
+    ...     for ts, items in enumerate(transactions, start=1):
+    ...         _ = f.write("\t".join([str(ts)] + items) + "\n")
+    >>> neighbours = {A: [B, C], B: [A, C], C: [A, B, F], F: [C], D: []}
+    >>> with open("geoNeighbours.txt", "w") as f:
+    ...     for item, near in neighbours.items():
+    ...         _ = f.write("\t".join([item] + near) + "\n")
+    >>> from PAMI.geoReferencedPeriodicFrequentPattern.basic.GPFPMiner import GPFPMiner
+    >>> miner = GPFPMiner("geoTemporalDB.txt", "geoNeighbours.txt", minSup=3, maxPer=3)
+    >>> miner.mine()
+    Spatial Periodic Frequent patterns were generated successfully using GPFPMiner algorithm
+    >>> patterns = {tuple(sorted(p)): v for p, v in miner.getPatterns().items()}
+    >>> for pattern, (support, periodicity) in sorted(patterns.items()):
+    ...     print(pattern, support, periodicity)
+    ('Point(0 0)',) 6 2
+    ('Point(0 0)', 'Point(1 0)') 4 3
+    ('Point(0 1)',) 5 2
+    ('Point(0 1)', 'Point(1 0)') 4 3
+    ('Point(1 0)',) 5 2
+    ('Point(2 0)',) 4 2
+
+    ``{Point(0 0), Point(0 1)}`` occurs at the timestamps 1, 2, 3 and 7, so that its periodicity 4 exceeds maxPer,
+    and ``Point(5 5)`` first occurs at timestamp 4. The patterns can also be written to a file, or returned as a data
+    frame with the columns ``Patterns``, ``Support`` and ``Period``:
+
+    >>> miner.save("geoPeriodicFrequentPatterns.csv")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (6, 3)
+
+    From a terminal, the program reads ``inputFile`` and ``neighbourFile``, mines them with ``minSup`` and ``maxPer``
+    and writes the patterns to ``outputFile``; the optional ``sep`` is the separator of the items:
 
     .. code-block:: console
 
-      Format:
-
-      (.venv) $ python3 GPFPMiner.py <inputFile> <outputFile> <neighbourFile> <minSup> <maxPer>
-
-      Example Usage:
-
-      (.venv) $ python3 GPFPMiner.py sampleTDB.txt output.txt sampleN.txt 0.5 0.3
-
-    .. note:: minSup & maxPer will be considered in percentage of database transactions
-
-
-
-    **Sample run of importing the code :**
-    -----------------------------------------
-    .. code-block:: python
-    
-            import PAMI.geoReferencedPeridicFrequentPattern.GPFPMiner as alg
-
-            obj = alg.GPFPMiner("sampleTDB.txt", "sampleN.txt", 5, 3)
-
-            obj.mine()
-
-            Patterns = obj.getPatterns()
-
-            print("Total number of Geo Referenced Periodic-Frequent Patterns:", len(Patterns))
-
-            obj.save("outFile")
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-
-    **Credits:**
-    --------------
-        The complete program was written by P.RaviKumar under the supervision of Professor Rage Uday Kiran.
+       $ python -m PAMI.geoReferencedPeriodicFrequentPattern.basic.GPFPMiner inputFile outputFile neighbourFile minSup maxPer [sep]
     """
 
     _minSup = " "
@@ -209,6 +167,10 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
     def __init__(self, iFile, nFile, minSup, maxPer, sep="\t"):
         super().__init__(iFile, nFile, minSup, maxPer, sep)
         self._NeighboursMap = {}
+        # the user's thresholds, converted again at every call of mine()
+        self._minSupInput = minSup
+        self._maxPerInput = maxPer
+        self._maxTS = 0
 
     def _creatingItemSets(self):
         """
@@ -225,8 +187,11 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
             if 'Transactions' in i:
                 data = self._iFile['Transactions'].tolist()
             for i in range(len(data)):
-                tr = [ts[i][0]]
-                tr = tr + data[i]
+                stamp = ts[i]
+                if isinstance(stamp, (list, tuple)) or (hasattr(stamp, '__len__') and hasattr(stamp, 'dtype')):
+                    stamp = stamp[0]
+                tr = [stamp]
+                tr = tr + list(data[i])
                 self._Database.append(tr)
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
@@ -236,7 +201,8 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._sep)]
                     temp = [x for x in temp if x]
-                    self._Database.append(temp)
+                    if temp:
+                        self._Database.append(temp)
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
@@ -244,10 +210,10 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
                             line = line.rstrip()
                             temp = [i.strip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
-                            self._Database.append(temp)
+                            if temp:
+                                self._Database.append(temp)
                 except IOError:
-                    print("File Not Found")
-                    quit()
+                    raise
 
     # function to get frequent one pattern
     def _frequentOneItem(self):
@@ -256,11 +222,13 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
         """
 
         candidate = {}
+        self._maxTS = 0
         for i in self._Database:
             if not i:
                 continue
             self._lno += 1
             n = int(i[0])
+            self._maxTS = max(self._maxTS, n)
             for j in i[1:]:
                 if j not in candidate:
                     candidate[j] = [1, abs(0-n), n, [n]]
@@ -269,9 +237,8 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
                     candidate[j][1] = max(candidate[j][1], abs(n - candidate[j][2]))
                     candidate[j][2] = n
                     candidate[j][3].append(n)
-        self._minSup = self._convert(self._minSup)
-        self._maxPer = self._convert(self._maxPer)
-        #print(self._minSup, self._maxPer)
+        self._minSup = self._convert(self._minSupInput)
+        self._maxPer = self._convert(self._maxPerInput)
         self._recordCandidates((item,) for item in candidate)
         self._tidList = {k: v[3] for k, v in candidate.items() if v[0] >= self._minSup and v[1] <= self._maxPer}
         candidate = {k: [v[0], v[1]] for k, v in candidate.items() if v[0] >= self._minSup and v[1] <= self._maxPer}
@@ -320,7 +287,7 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
                 return [0, 0]
             cur = timeStamps[j]
             sup += 1
-        per = max(per, self._lno - cur)
+        per = max(per, self._maxTS - cur)
         return [sup, per]
 
     def _save(self, prefix, suffix, tidSetX):
@@ -370,7 +337,6 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
             itemSetX = [itemX]
             neighboursItemsI = self._getNeighbourItems(itemSets[i])
             for j in range(i + 1, len(itemSets)):
-                neighboursItemsJ = self._getNeighbourItems(itemSets[j])
                 if not itemSets[j] in neighboursItemsI:
                     continue
                 itemJ = itemSets[j]
@@ -378,11 +344,6 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
                 self._recordCandidate(tuple(prefix) + (itemX, itemJ))
                 y = list(set(tidSetX).intersection(tidSetJ))
                 if len(y) >= self._minSup:
-                    ne = list(set(neighboursItemsI).intersection(neighboursItemsJ))
-                    x = []
-                    x = x + [itemX]
-                    x = x + [itemJ]
-                    self._NeighboursMap[tuple(x)] = ne
                     classItemSets.append(itemJ)
                     classTidSets.append(y)
             newPrefix = list(set(itemSetX)) + prefix
@@ -412,7 +373,17 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
 
     def mapNeighbours(self):
         """
-        A function to map items to their Neighbours
+        A function to map items to their Neighbours. Two items are neighbours only if each lists the other, as the
+        model requires that the items of a pattern are neighbours of each other.
+        """
+        self._readNeighbours()
+        listed = {item: set(neighbours) for item, neighbours in self._NeighboursMap.items()}
+        self._NeighboursMap = {item: [y for y in neighbours if item in listed.get(y, ())]
+                               for item, neighbours in self._NeighboursMap.items()}
+
+    def _readNeighbours(self):
+        """
+        Read the neighbourhood file into self._NeighboursMap (item -> list of the neighbours that it lists).
         """
         self._NeighboursMap = {}
         if isinstance(self._nFile, _ab._pd.DataFrame):
@@ -423,7 +394,9 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
             if 'Neighbours' in i:
                 data = self._nFile['Neighbours'].tolist()
             for i in data:
-                self._NeighboursMap[i[0]] = i[1:]
+                i = list(i)
+                if i:
+                    self._NeighboursMap[i[0]] = i[1:]
         if isinstance(self._nFile, str):
             if _ab._validators.url(self._nFile):
                 data = _dbIO.openUrl(self._nFile, self._sep)
@@ -444,21 +417,32 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
                                 continue
                             self._NeighboursMap[temp[0]] = temp[1:]
                 except IOError:
-                    print("File Not Found")
-                    quit()
+                    raise
 
-    @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self):
-        """
-        Frequent pattern mining process will start from here
+        """Mine the complete set of geo-referenced periodic-frequent patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
 
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self):
-        """
-        Frequent pattern mining process will start from here
+        """Mine the complete set of geo-referenced periodic-frequent patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
 
         # global items_sets, endTime, startTime
@@ -498,89 +482,95 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
         self._memoryRSS = float()
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
-        print("Spatial Periodic Frequent patterns were generated successfully using SpatialEclat algorithm")
+        print("Spatial Periodic Frequent patterns were generated successfully using GPFPMiner algorithm")
 
     def getMemoryUSS(self):
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self):
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        """Return the resident set size (RSS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self._memoryRSS
 
     def getRuntime(self):
-        """
-        Calculating the total amount of runtime taken by the mining process
+        """Return the wall-clock time of the last mining run.
 
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self):
-        """
-        Storing final frequent patterns in a dataframe
+        """Return the geo-referenced periodic-frequent patterns as a data frame, one row per pattern.
 
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern joined by a tab) and ``Support``, ``Period``:
+
+            * ``Support`` (int) -- number of transactions that contain the pattern
+            * ``Period`` (int) -- periodicity of the pattern
         """
 
         dataFrame = {}
         data = []
         for a, b in self._finalPatterns.items():
-            pat = ""
-            for i in a:
-                pat += str(i) + "\t"
+            pat = "\t".join(str(i) for i in a)
             data.append([pat, b[0], b[1]])
         dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Period'])
         return dataFrame
 
     def save(self, outFile, fileFormat="csv"):
-        """
-        Complete set of frequent patterns will be loaded in to a output file
+        """Write the geo-referenced periodic-frequent patterns to a file.
 
-        :param outFile: name of the output file
-        :type outFile: csv file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            pat = ""
-            for i in x:
-                pat += str(i) + "\t"
-            patternsAndSupport = pat + ": " + str(y[0]) + ": " + str(y[1])
-            writer.write("%s \n" % patternsAndSupport)
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self._finalPatterns.items():
+                pat = ""
+                for i in x:
+                    pat += str(i) + "\t"
+                patternsAndSupport = pat + ": " + str(y[0]) + ": " + str(y[1])
+                writer.write("%s \n" % patternsAndSupport)
 
     def getPatterns(self):
-        """
-        Function to send the set of frequent patterns after completion of the mining process
+        """Return the geo-referenced periodic-frequent patterns found by the last call of :meth:`mine`.
 
-        :return: returning frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (tuple of str, the items of the pattern) to a list ``[support, periodicity]`` of the pattern (list of int).
         """
         return self._finalPatterns
     
     def printResults(self):
-        """
-        This function is used to print the results
-        """
+        """Print the number of geo-referenced periodic-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Spatial Periodic-Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
@@ -601,5 +591,6 @@ if __name__ == "__main__":
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: GPFPMiner.py <inputFile> <outputFile> <neighbourFile> <minSup> <maxPer> [<separator>]")
+        _ab._sys.exit(1)
 

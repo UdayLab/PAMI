@@ -26,6 +26,78 @@ import psutil as _psutil
 import sys as _sys
 import validators as _validators
 from urllib.request import urlopen as _urlopen
+from PAMI import _databaseIO as _dbIO
+
+
+def _convert(value, size):
+    """
+    Convert a user-specified threshold: an int is used as it is, a float is a proportion of size, and a str is read
+    as an int if it has no decimal point and as a float otherwise.
+
+    :param value: user-specified threshold
+    :param size: the number of transactions (for minSup) or the largest timestamp (for maxPer)
+    :return: the threshold
+    """
+    if isinstance(value, str):
+        value = float(value) if '.' in value else int(value)
+    if isinstance(value, float):
+        return size * value
+    return value
+
+
+def _splitValues(values, sep):
+    """Return the values of a data-frame cell: a list as it is, a str split on sep."""
+    if isinstance(values, str):
+        return [value.strip() for value in values.split(sep) if value.strip()]
+    return list(values)
+
+
+def _parseLine(line, sep):
+    """
+    Parse a line ``timestamp<sep>item<sep>...:probability<sep>...`` into the timestamp and the (item, probability)
+    pairs; return None for a blank line.
+    """
+    line = line.strip()
+    if not line:
+        return None
+    sections = line.split(':')
+    first = [value.strip() for value in sections[0].split(sep) if value.strip()]
+    probabilities = [float(value) for value in sections[1].split(sep) if value.strip()]
+    return int(first[0]), list(zip(first[1:], probabilities))
+
+
+def _readUncertainTemporalDatabase(iFile, sep):
+    """
+    Read an uncertain temporal database from a data frame (columns ``TS``, ``Transactions`` and ``uncertain``), a URL
+    or a file.
+
+    :return: list of transactions, each a pair (timestamp, list of (item, probability) pairs)
+    """
+    database = []
+    if isinstance(iFile, _pd.DataFrame):
+        columns = iFile.columns.values.tolist()
+        if 'Transactions' not in columns or 'uncertain' not in columns:
+            return database
+        ts = iFile['TS'].tolist() if 'TS' in columns else list(range(1, len(iFile) + 1))
+        for stamp, items, probabilities in zip(ts, iFile['Transactions'].tolist(), iFile['uncertain'].tolist()):
+            items = [str(item) for item in _splitValues(items, sep)]
+            probabilities = [float(value) for value in _splitValues(probabilities, sep)]
+            database.append((int(stamp), list(zip(items, probabilities))))
+        return database
+    if isinstance(iFile, str) and _validators.url(iFile):
+        lines = [line.decode("utf-8") for line in _dbIO.openUrl(iFile, sep)]
+    else:
+        try:
+            with _dbIO.openDatabase(iFile, sep) as f:
+                lines = list(f)
+        except IOError:
+            print("File Not Found")
+            lines = []
+    for line in lines:
+        transaction = _parseLine(line, sep)
+        if transaction is not None:
+            database.append(transaction)
+    return database
 
 
 class _periodicFrequentPatterns(_ABC):
@@ -99,6 +171,9 @@ class _periodicFrequentPatterns(_ABC):
         self._iFile = iFile
         self._minSup = minSup
         self._maxPer = maxPer
+        # the thresholds as given by the user, so that every call of mine() converts the same values
+        self._userMinSup = minSup
+        self._userMaxPer = maxPer
         self._sep = sep
         self._oFile = str()
         self._finalPatterns = {}

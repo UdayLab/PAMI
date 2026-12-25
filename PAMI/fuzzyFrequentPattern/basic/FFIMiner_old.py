@@ -176,7 +176,7 @@ class _Pair:
 from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
-class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPattenrs):
+class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
     """
     :Description:   Fuzzy Frequent  Pattern-Miner is desired to find all  frequent fuzzy patterns which is on-trivial and challenging problem
                     to its huge search space.we are using efficient pruning techniques to reduce the search space.
@@ -491,7 +491,7 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPattenrs):
                                 (quantity - self._RegionsCal[i][0]) / base)
             return
 
-    @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self) -> None:
         """
         fuzzy-Frequent pattern mining process will start from here

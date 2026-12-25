@@ -3,7 +3,7 @@
 # **Importing this algorithm into a python program**
 # --------------------------------------------------------
 #
-#             from PAMI.extras.DF2DB import SparseFormatDF as db
+#             from PAMI.extras.convert._DF2DB import _SparseFormatDF as db
 #
 #             obj = db.SparseFormatDF(idf, ">=", 16)
 #
@@ -57,7 +57,7 @@ class SparseFormatDF:
     --------------------------------------------------------
     .. code-block:: python
 
-            from PAMI.extras.DF2DB import SparseFormatDF as db
+            from PAMI.extras.convert._DF2DB import _SparseFormatDF as db
 
             obj = db.SparseFormatDF(iDdf, ">=", 16)
 

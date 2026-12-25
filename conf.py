@@ -22,7 +22,7 @@ copyright = '2024, RAGE UDAY KIRAN'
 author = 'RAGE UDAY KIRAN'
 
 # The full version, including alpha/beta/rc tags
-release = '2026.11.30'
+release = '2026.12.25.1'
 
 
 # -- General configuration ---------------------------------------------------

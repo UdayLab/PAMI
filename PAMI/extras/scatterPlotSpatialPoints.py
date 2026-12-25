@@ -1,17 +1,7 @@
-# scatterPlotSpatialPoints is used to convert the given data and plot the points.
-#
-#   **Importing this algorithm into a python program**
-#   --------------------------------------------------------
-#
-#   from PAMI.extras.syntheticDataGenerator import scatterPlotSpatialPoints as plt
-#
-#   obj = plt.scatterPlotSpatialPoints(iFile, "\t")
-#
-#   obj.save()
-#
+"""scatterPlotSpatialPoints: scatter plot of two-dimensional points.
 
-
-
+The plot is drawn by the class :class:`scatterPlotSpatialPoints`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -37,23 +27,44 @@ from typing import Dict, List
 
 
 class scatterPlotSpatialPoints:
-    """
+    r"""Scatter plot of two-dimensional points read from a file or a data frame.
 
-    :Description:   scatterPlotSpatialPoints is used to convert the given data and plot the points.
+    The class reads points, e.g. the locations of the items of a spatial database, and shows them as a scatter plot
+    with matplotlib.
 
-    :param  iFile: str :  Name of the Input file
-    :param  sep: str :   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    Parameters
+    ----------
+    iFile : str or pandas.DataFrame
+        Points: the name or URL of a text file in which every line is ``<x><sep><y>``, or a data frame with the
+        columns ``x`` and ``y``.
+    sep : str, default='\t'
+        Separator of the coordinates in a line of a text file.
 
-    **Importing this algorithm into a python program**
-    --------------------------------------------------------
-    .. code-block:: python
+    See Also
+    --------
+    PAMI.extras.plotPointOnMap.plotPointOnMap : Points of spatial patterns on a map.
 
-                from PAMI.extras.syntheticDataGenerator import scatterPlotSpatialPoints as plt
+    Notes
+    -----
+    Every point is plotted, also points with the same x, and the coordinates are read as numbers (float). A file that
+    cannot be opened prints ``File Not Found`` and ends the program.
 
-                obj = plt.scatterPlotSpatialPoints(iFile, "\t" )
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from PAMI.extras.scatterPlotSpatialPoints import scatterPlotSpatialPoints
+    >>> points = pd.DataFrame({"x": [1.0, 2.0, 3.0], "y": [2.5, 1.5, 3.0]})
+    >>> scatterPlotSpatialPoints(points).scatterPlotSpatialPoints()  # doctest: +SKIP
+    Scatter Plot is generated
+    >>> _ = open("points.txt", "w").write("1\t2\n1\t4\n-3\t0.5\n")
+    >>> scatterPlotSpatialPoints("points.txt")._scanningPoints()
+    [(1.0, 2.0), (1.0, 4.0), (-3.0, 0.5)]
 
-                obj.save(oFile)
+    From a terminal:
 
+    .. code-block:: console
+
+       $ python -m PAMI.extras.scatterPlotSpatialPoints iFile [sep]
     """
 
     def __init__(self, iFile: str, sep: str = '\t') ->None:
@@ -61,47 +72,42 @@ class scatterPlotSpatialPoints:
         self._iFile = iFile
         self._sep = sep
 
-    def _scanningPoints(self) -> Dict[str, str]:
+    def _scanningPoints(self) -> List[tuple]:
 
-        points = {}
+        points = []
         if isinstance(self._iFile, _pd.DataFrame):
-            x, y = [], []
-            if self._iFile.empty:
-                print("its empty..")
             i = self._iFile.columns.values.tolist()
-            if 'x' in i:
-                x = self._iFile['x'].tolist()
-            if 'y' in i:
-                y = self._iFile['y'].tolist()
-            for i in range(len(y)):
-                points[x[i]] = y[i]
+            if 'x' not in i or 'y' not in i:
+                raise ValueError("the data frame needs the columns 'x' and 'y'; found " + str(i))
+            points = [(float(x), float(y)) for x, y in zip(self._iFile['x'], self._iFile['y'])]
 
         if isinstance(self._iFile, str):
             if self._iFile.startswith(('http:', 'https:')):
-                data = _urlopen(self._iFile)
-                for line in data:
-                    line = line.strip()
-                    line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self._sep)]
-                    temp = [x for x in temp if x]
-                    points[temp[0]] = points[temp[1]]
+                lines = [line.decode("utf-8") for line in _urlopen(self._iFile)]
             else:
                 try:
                     with open(self._iFile, 'r', encoding='utf-8') as f:
-                        for line in f:
-                            line = line.strip()
-                            temp = [i.rstrip() for i in line.split(self._sep)]
-                            temp = [x for x in temp if x]
-                            points[temp[0]] = temp[1]
+                        lines = f.readlines()
                 except IOError:
                     print("File Not Found")
                     quit()
+            for line in lines:
+                temp = [i.strip() for i in line.strip().split(self._sep)]
+                temp = [x for x in temp if x]
+                if len(temp) >= 2:
+                    points.append((float(temp[0]), float(temp[1])))
         return points
 
     def scatterPlotSpatialPoints(self) -> None:
+        """Read the points and show their scatter plot with matplotlib.
+
+        Returns
+        -------
+        None
+        """
         points = self._scanningPoints()
-        keys = [i for i in points.keys()]
-        values = [i for i in points.values()]
+        keys = [x for x, y in points]
+        values = [y for x, y in points]
         _plt.scatter(keys, values, c="Red")
         _plt.xlabel("X-axis")
         _plt.ylabel("Y-axis")
@@ -110,5 +116,10 @@ class scatterPlotSpatialPoints:
 
 
 if __name__ == '__main__':
-    ab = scatterPlotSpatialPoints(iFile = '/Users/Likhitha/Downloads/spatial_T10I4D100K.csv', sep = ',')
+    import sys
+
+    if len(sys.argv) not in (2, 3):
+        print("Usage: python -m PAMI.extras.scatterPlotSpatialPoints iFile [sep]")
+        sys.exit(1)
+    ab = scatterPlotSpatialPoints(iFile=sys.argv[1], sep=sys.argv[2] if len(sys.argv) == 3 else '\t')
     ab.scatterPlotSpatialPoints()

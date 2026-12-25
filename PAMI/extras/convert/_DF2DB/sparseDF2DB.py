@@ -57,7 +57,7 @@ class sparseDF2DB:
     --------------------------------------------------------
     .. code-block:: python
 
-            from PAMI.extras.DF2DB import SparseFormatDF as db
+            from PAMI.extras.convert._DF2DB import _SparseFormatDF as db
 
             obj = db.SparseFormatDF(iDdf, ">=", 16)
 

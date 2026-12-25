@@ -306,8 +306,7 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
                             if transaction:
                                 self._Database.append(self._dedupe_transaction(transaction))
                 except IOError:
-                    print("File Not Found1")
-                    quit()
+                    raise
 
         self._lno = len(self._Database)
 
@@ -368,8 +367,7 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
                             neigh_set.add(item)
                             self._NeighboursMap[item] = neigh_set
                 except IOError:
-                    print("File Not Found2")
-                    quit()
+                    raise
 
     def _readDatabase(self):
         """
@@ -583,7 +581,7 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
             raise Exception("Please enter the file path or file name:")
 
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
+        self._minSup = self._convert(self._minSupInput)
         self._mapNeighbours()
 
         item_counts = _ab._defaultdict(int)
@@ -700,4 +698,5 @@ if __name__ == "__main__":
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: FSPGrowth.py <inputFile> <outputFile> <neighbourFile> <minSup> [<separator>]")
+        _ab._sys.exit(1)

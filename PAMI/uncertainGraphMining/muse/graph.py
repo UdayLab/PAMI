@@ -1,8 +1,11 @@
+"""graph: uncertain graph of an uncertain graph database, used by MUSE."""
+
 from PAMI.uncertainGraphMining.muse.vertex import Vertex
 from PAMI.uncertainGraphMining.muse.edge import Edge
 from PAMI.uncertainGraphMining.muse.dfsCode import DFSCode
 
 class UncertainGraph:
+    """Uncertain graph: its id and its vertices, whose edges carry existence probabilities."""
     def __init__(self, iD, vertexMap=None, dfsCode=None):
         self.id = iD
         self.vertexMap = {}

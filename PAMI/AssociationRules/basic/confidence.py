@@ -1,39 +1,7 @@
-# This code uses "confidence" metric to extract the association rules from given frequent patterns.
-#
-# **Importing this algorithm into a python program**
-#
-#             import PAMI.AssociationRules.basic import confidence as alg
-#
-#             iFile = 'sampleDB.txt'
-#
-#             minConf = 0.5
-#
-#             obj = alg.confidence(iFile, minConf)
-#
-#             obj.mine()
-#
-#             associationRules = obj.getAssociationRules()
-#
-#             print("Total number of Association Rules:", len(associationRules))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getAssociationRulesAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""confidence: association rules filtered by confidence.
 
-
+The algorithm is implemented by the class :class:`confidence`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -69,85 +37,116 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
 
+def _subsetSupport(patterns, subset):
+    """Return the support of ``subset``, which must be one of the input patterns."""
+    try:
+        return patterns[subset]
+    except KeyError:
+        raise KeyError("The pattern %r, a subset of an input pattern, is not in the input; the input must hold every "
+                       "subset of its patterns, e.g. the complete set of frequent patterns, not only the closed, "
+                       "maximal or top-k ones" % (subset,)) from None
+
+
+def _readSupport(value):
+    """Return a support read from a file or a data frame: an int if it is written as an integer, else a float."""
+    if isinstance(value, str):
+        value = value.strip()
+        return float(value) if any(c in value for c in '.eE') else int(value)
+    if float(value).is_integer() and not isinstance(value, float):
+        return int(value)
+    return float(value)
+
+
 class confidence(CandidatePatternsMixin):
-    """
-    About this algorithm
-    ====================
+    r"""Association rule mining with the confidence measure.
 
-    :**Description**: Association Rules are derived from frequent patterns using "confidence" metric.
+    The class derives the association rules whose confidence reaches a user-specified minimum confidence (minConf) from a
+    set of frequent patterns, as in the second step of the association-rule framework of Agrawal et al. [1]_. The
+    confidence of a rule :math:`A \Rightarrow C` is the proportion of the transactions containing :math:`A` that also
+    contain :math:`C`; unlike lift and leverage, it does not depend on the support of the consequent, so it needs neither
+    the number of transactions nor proportions.
 
-    :**Reference**:
+    Parameters
+    ----------
+    iFile : str, os.PathLike or pandas.DataFrame
+        Frequent patterns with their supports: the name or URL of a file, or a data frame. Each line of a file is
+        ``item1<sep>item2...:support``, as written by the ``save`` method of the frequent-pattern miners in text
+        format; a data frame has a column whose name contains ``pattern`` (items joined by ``sep``) and one whose
+        name contains ``support``, as returned by ``getPatternsAsDataFrame``. Every subset of a pattern must be in
+        the input, which holds when the input is the complete set of frequent patterns.
+    minConf : float
+        Minimum confidence (minConf), a proportion in [0, 1].
+    sep : str, default='\t'
+        Separator of the items of a pattern in the input, and of the items of a rule in the output.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :**Parameters**:    - **iFile** (*str*) -- *Name of the Input file to mine complete set of association rules*
-                        - **oFile** (*str*) -- *Name of the Output file to write association rules*
-                        - **minConf** (*float*) -- *Minimum confidence to mine all the satisfying association rules. The user can specify the minConf in float between the range of 0 to 1.*
-                        - **sep** (*str*) -- *This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.*
+    See Also
+    --------
+    lift : Rules filtered by lift.
+    leverage : Rules filtered by leverage.
+    PAMI.frequentPattern.basic.FPGrowth.FPGrowth : Produces the frequent patterns that the class reads.
 
-    :**Attributes**:    - **startTime** (*float*) -- *To record the start time of the mining process.*
-                        - **endTime** (*float*) -- *To record the completion time of the mining process.*
-                        - **finalPatterns** (*dict*) -- *Storing the complete set of patterns in a dictionary variable.*
-                        - **memoryUSS** (*float*) -- *To store the total amount of USS memory consumed by the program.*
-                        - **memoryRSS** (*float*) -- *To store the total amount of RSS memory consumed by the program.*
+    Notes
+    -----
+    Let :math:`TDB` be a transactional database of :math:`n` transactions and let :math:`sup(X)` be the support of a
+    pattern :math:`X`. An association rule :math:`A \Rightarrow C` relates two disjoint non-empty patterns, the
+    antecedent :math:`A` and the consequent :math:`C`, whose union :math:`A \cup C` is frequent. The confidence of the rule is
 
+    .. math::
 
-    Execution methods
-    =================
+       conf(A \Rightarrow C) = \frac{sup(A \cup C)}{sup(A)},
 
-    **Terminal command**
+    and the rule is reported if :math:`conf(A \Rightarrow C) \geq minConf`.
+
+    For every input pattern :math:`X` of two or more items, every non-empty proper subset :math:`A \subset X` is taken as
+    the antecedent and :math:`C = X \setminus A` as the consequent; the supports of :math:`A` and :math:`C` are looked up
+    in the input, so that the database itself is not read. The supports are used as read, so that counts and proportions give the same rules. The results of a
+    call of :meth:`mine` replace those of earlier calls.
+
+    The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    References
+    ----------
+    .. [1] R. Agrawal, T. Imieliński and A. Swami, "Mining association rules between sets of items in large databases,"
+       in *Proc. ACM SIGMOD*, 1993, pp. 207-216. https://doi.org/10.1145/170035.170072
+
+    Examples
+    --------
+    The rules are derived from the frequent patterns of the running example of the frequent-pattern miners, mined
+    with minSup = 2 and written to a file:
+
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({"Transactions": [
+    ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
+    ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
+    >>> from PAMI.frequentPattern.basic.FPGrowth import FPGrowth
+    >>> fp = FPGrowth(db, minSup=2)
+    >>> fp.mine()
+    Frequent patterns were generated successfully using frequentPatternGrowth algorithm
+    >>> fp.save("frequentPatterns.txt")
+    >>> from PAMI.AssociationRules.basic.confidence import confidence
+    >>> miner = confidence("frequentPatterns.txt", minConf=0.7)
+    >>> miner.mine()
+    Association rules successfully generated
+    >>> for antecedent, consequent, support, conf in sorted(miner.getAssociationRules()):
+    ...     print(antecedent, "->", consequent, support, conf)
+    ('bread',) -> ('milk',) 4 0.8
+    ('butter',) -> ('bread',) 3 1.0
+    ('butter', 'milk') -> ('bread',) 2 1.0
+    ('milk',) -> ('bread',) 4 1.0
+    >>> miner.getAssociationRulesAsDataFrame().columns.tolist()
+    ['Antecedent', 'Consequent', 'Support', 'Confidence']
+
+    From a terminal, the program reads the patterns from ``inputFile`` and writes the rules to ``outputFile``; the
+    optional ``sep`` is the separator of the items:
 
     .. code-block:: console
 
-      Format:
-
-      (.venv) $ python3 confidence.py <inputFile> <outputFile> <minConf> <sep>
-
-      Example Usage:
-
-      (.venv) $ python3 confidence.py sampleDB.txt patterns.txt 0.5 ' '
-
-    .. note:: minConf can be specified in a value between 0 and 1.
-    
-    
-    **Calling from a python program**
-
-    .. code-block:: python
-
-            import PAMI.AssociationRules.basic import confidence as alg
-
-            iFile = 'sampleDB.txt'
-
-            minConf = 0.5
-
-            obj = alg.confidence(iFile, minConf)
-
-            obj.mine()
-
-            associationRules = obj.getAssociationRules()
-
-            print("Total number of Association Rules:", len(associationRules))
-
-            obj.save(oFile)
-
-            Df = obj.getAssociationRulesAsDataFrame()
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-
-
-    Credits
-    =======
-
-            The complete program was written by P. Likhitha  under the supervision of Professor Rage Uday Kiran.
-
+       $ python -m PAMI.AssociationRules.basic.confidence inputFile outputFile minConf [sep]
     """
 
     _minConf = float()
@@ -188,7 +187,7 @@ class confidence(CandidatePatternsMixin):
             sup_col = next(c for c in self._iFile.columns if 'support' in c.lower())
             for pat, sup in zip(self._iFile[pat_col], self._iFile[sup_col]):
                 pat = tuple(sorted(str(pat).split(self._sep)))
-                fp[pat] = int(sup)
+                fp[pat] = _readSupport(sup)
 
         # ▸ URL / local file input ---------------------------------------------
         else:
@@ -199,19 +198,30 @@ class confidence(CandidatePatternsMixin):
                     line = line.decode() if not isinstance(line, str) else line
                     items, sup = line.strip().split(':')
                     pat = tuple(sorted(x.strip() for x in items.split(self._sep) if x))
-                    fp[pat] = int(sup)
+                    fp[pat] = _readSupport(sup)
 
         self._frequentPatterns = fp
 
     def mine(self):
-        """
-        Create association rules that satisfy minConf.
-        Stores results in self._associationRules as a list of
-        (antecedent, consequent, support, confidence).
+        """Derive the association rules whose confidence reaches the threshold from the input patterns.
+
+        The rules replace those of any earlier call and are read with :meth:`getAssociationRules`,
+        :meth:`getAssociationRulesAsDataFrame` or :meth:`save`.
+
+        Raises
+        ------
+        KeyError
+            If a subset of an input pattern is not in the input (e.g. if the input holds only the closed, maximal or
+            top-k patterns).
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         self._startTime = time.time()
         self._readPatterns()
+        self._associationRules = []
 
         for itemset, sup in self._frequentPatterns.items():
             k = len(itemset)
@@ -225,7 +235,7 @@ class confidence(CandidatePatternsMixin):
                     consequent = tuple(sorted(set(itemset) - set(antecedent)))
                     self._recordCandidate((antecedent, consequent))
 
-                    conf = sup / self._frequentPatterns[antecedent]
+                    conf = sup / _subsetSupport(self._frequentPatterns, antecedent)
                     if conf >= self._minConf:
                         self._associationRules.append(
                             (antecedent, consequent, sup, conf)
@@ -240,42 +250,46 @@ class confidence(CandidatePatternsMixin):
 
 
     def getMemoryUSS(self):
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self):
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self._memoryRSS
 
     def getRuntime(self):
-        """
-        Calculating the total amount of runtime taken by the mining process
+        """Return the wall-clock time of the last mining run.
 
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._endTime - self._startTime
 
     def getAssociationRulesAsDataFrame(self):
-        """
-        Return a DataFrame with **four** columns:
-            Antecedent | Consequent | Support | Confidence
+        """Return the association rules as a data frame, one row per rule.
 
-        :return: DataFrame containing association rules
-        :rtype: pandas.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Antecedent`` and ``Consequent`` (the items joined by ``sep``), ``Support`` (the support of their
+            union) and ``Confidence`` (float).
         """
         rows = [
             {
@@ -289,10 +303,19 @@ class confidence(CandidatePatternsMixin):
         return pd.DataFrame(rows)
 
     def save(self, outFile:str, fileFormat: str = "csv"):
-        """
-        Write rules in the new text format:
+        """Write the association rules to a file.
 
-            itemA<sep>itemB -> itemC<sep>itemD : support : confidence
+        A text file starts with a header line and holds one rule per line, ``antecedent -> consequent : support :
+        confidence``, with the items joined by ``sep``; the other formats hold the data frame of
+        :meth:`getAssociationRulesAsDataFrame`.
+
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``,
+            ``'jsonl'`` or ``'xlsx'``; csv, tsv and txt are written as text.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveTable(self.getAssociationRulesAsDataFrame(), outFile, fileFormat)
@@ -305,22 +328,23 @@ class confidence(CandidatePatternsMixin):
                 f.write(f"{lhs} -> {rhs} : {sup} : {conf:.6f}\n")
 
     def getAssociationRules(self):
-        """
-        Function to send the set of frequent patterns after completion of the mining process
+        """Return the association rules found by :meth:`mine`.
 
-        :return: returning frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        list of tuple
+            One tuple ``(antecedent, consequent, support, confidence)`` per rule: the antecedent and the consequent
+            are sorted tuples of str, ``support`` is the support of their union and ``confidence`` (float) the
+            confidence of the rule.
         """
         return self._associationRules
 
     def printResults(self):
-        """
-        Function to send the result after completion of the mining process
-        """
+        """Print the number of association rules, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Association Rules:", len(self.getAssociationRules()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:", self.getRuntime())
+        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":
@@ -331,11 +355,12 @@ if __name__ == "__main__":
         if len(_ab._sys.argv) == 4:
             _ap = confidence(_ab._sys.argv[1], float(_ab._sys.argv[3]))
         _ap.mine()
-        _ap.mine()
         print("Total number of Association Rules:", len(_ap.getAssociationRules()))
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.AssociationRules.basic.confidence inputFile outputFile minConf [sep]")
+        _ab._sys.exit(1)

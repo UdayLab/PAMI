@@ -1,0 +1,17 @@
+/* PAMI documentation: small adjustments to the PyData Sphinx theme. */
+:root {
+  --pst-color-primary: #1f5fbf;
+  --pst-color-secondary: #1f5fbf;
+}
+html[data-theme="dark"] {
+  --pst-color-primary: #7fa8e8;
+  --pst-color-secondary: #7fa8e8;
+}
+.navbar-brand img { height: 2.1rem; }
+/* Landing page */
+.pami-hero { padding: 1.5rem 0 0.5rem 0; }
+.pami-hero h1 { font-size: 2.6rem; margin-bottom: 0.3rem; }
+.pami-hero p.lead { font-size: 1.25rem; color: var(--pst-color-text-muted); }
+/* Algorithm tables of the API reference */
+table.autosummary td:first-child { white-space: nowrap; }
+dl.py.class > dt { font-size: 1.05rem; }

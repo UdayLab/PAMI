@@ -1,36 +1,7 @@
+"""PPPClose: closed partial periodic pattern mining in temporal databases.
 
-
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#             from PAMI.partialPeriodicPattern.closed import PPPClose as alg
-#
-#             obj = alg.PPPClose("../basic/sampleTDB.txt", "2", "6")
-#
-#             obj.mine()
-#
-#             periodicFrequentPatterns = obj.getPatterns()
-#
-#             print("Total number of Frequent Patterns:", len(periodicFrequentPatterns))
-#
-#             obj.save("patterns")
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
-#
-#
+The algorithm is implemented by the class :class:`PPPClose`.
+"""
 
 __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
@@ -65,130 +36,97 @@ from PAMI import _databaseIO as _dbIO
 
 
 class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
-    """
-    :Description:
+    r"""Closed partial periodic pattern mining with the PPPClose algorithm.
 
-    PPPClose algorithm is used to discover the closed partial periodic patterns in temporal databases.
-    It uses depth-first search.
+    PPPClose discovers the closed partial periodic patterns of a temporal database [1]_: the partial periodic
+    patterns that have no proper superset with the same periodic support. The search is a depth-first search over
+    transaction sets; closedness is checked when the search is complete.
 
-    :Reference: R. Uday Kiran1 , J. N. Venkatesh2 , Philippe Fournier-Viger3 , Masashi Toyoda1 , P. Krishna Reddy2 and Masaru Kitsuregawa
-                 https://www.tkl.iis.u-tokyo.ac.jp/new/uploads/publication_file/file/799/PAKDD.pdf
+    Parameters
+    ----------
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input temporal database: the name or URL of a file, or a data frame. In a text file every line is one
+        transaction: its timestamp (an int) followed by its items, all separated by ``sep``. A data frame has a
+        column ``TS`` with the timestamps and a column ``Transactions`` with the items of each transaction, as a
+        list or as a string joined by ``sep``. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl or
+        xlsx) is detected from its extension; any other extension is read as text.
+    periodicSupport : int, float or str
+        Minimum periodic support (minPS): the least number of inter-arrival times of the pattern that are at most
+        ``period``. An int is a count; a float, or a str with a decimal point, is multiplied by the number of
+        transactions, and a str without a decimal point is read as an int.
+    period : int, float or str
+        Maximum inter-arrival time (period) of a periodic occurrence, in the unit of the timestamps. An int is used
+        as it is; a float, or a str with a decimal point, is multiplied by the largest timestamp.
+    sep : str, default='\t'
+        Separator of the timestamp and the items in a line of a text file, and of the items of a string in the
+        ``Transactions`` column of a data frame. It does not change the output: the keys of :meth:`getPatterns` are
+        the items in ascending order, each followed by a tab.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of periodic frequent pattern's
-    :param  oFile: str :
-                   Name of the output file to store complete set of periodic frequent pattern's
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    See Also
+    --------
+    Max3PGrowth : Maximal partial periodic patterns.
+    PPP_ECLAT : All partial periodic patterns.
 
+    Notes
+    -----
+    Let :math:`I` be a set of items and let a temporal database :math:`TDB` be a list of transactions
+    :math:`(ts, Y)` with a timestamp :math:`ts` and :math:`Y \subseteq I`. Let :math:`TS^X = (ts_1, \ldots, ts_m)` be the
+    ordered timestamps of the transactions that contain a pattern :math:`X`. The inter-arrival times of :math:`X` are
+    :math:`iat_k = ts_{k+1} - ts_k` for :math:`1 \leq k < m`, and the periodic support of :math:`X` is
+    :math:`PS(X) = |\{k : iat_k \leq period\}|`, the number of periodic occurrences. :math:`X` is a partial periodic
+    pattern if :math:`PS(X) \geq minPS`. Unlike the periodicity of a periodic-frequent pattern, a long gap only costs one
+    periodic occurrence instead of disqualifying the pattern, and the gaps before the first and after the last
+    occurrence are not counted. The periodic support is anti-monotone, so that a pattern whose periodic support is below
+    minPS is never extended.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of frequent pattern's
-    :param  oFile: str :
-                   Name of the output file to store complete set of frequent patterns
-    :param  period: float:
-                   Minimum partial periodic...
-    :param  periodicSupport: float:
-                   Minimum partial periodic...
+    In the running example (timestamps 1, 2, 3, 4 and 6) with period = 2, bread has the inter-arrival times 1, 1, 1 and 2
+    (:math:`PS = 4`), milk has 1, 2 and 2 (:math:`PS = 3`), butter has 1 and 3 (:math:`PS = 1`), and {bread, milk} has
+    :math:`PS = 3`.
 
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    Here the threshold minPS is the parameter ``periodicSupport``. A partial periodic pattern :math:`X` is closed if
+    no :math:`Y \supset X` has :math:`PS(Y) = PS(X)`. The items are processed in ascending order of periodic
+    support; an extension with at most minPS transactions is skipped, since :math:`m` timestamps have at most
+    :math:`m - 1` gaps. After the search, a pattern is discarded if one of its supersets with one more item has the
+    same periodic support. :meth:`mine` prints a message that speaks of closed periodic-frequent patterns.
 
-    :Attributes:
+    The program was written by P.Likhitha under the supervision of Professor Rage Uday Kiran.
 
-        iFile : str
-            Input file name or path of the input file
-        oFile : str
-            Name of the output file or path of the input file
-        periodicSupport: int or float or str
-            The user can specify periodicSupport either in count or proportion of database size.
-            If the program detects the data type of periodicSupport is integer, then it treats periodicSupport is expressed in count.
-            Otherwise, it will be treated as float.
-            Example: periodicSupport=10 will be treated as integer, while periodicSupport=10.0 will be treated as float
-        period: int or float or str
-            The user can specify period either in count or proportion of database size.
-            If the program detects the data type of period is integer, then it treats period is expressed in count.
-            Otherwise, it will be treated as float.
-            Example: period=10 will be treated as integer, while period=10.0 will be treated as float
-        sep : str
-            This variable is used to distinguish items from one another in a transaction. The default separator is tab space or \t.
-            However, the users can override their default separator.
-        startTime:float
-            To record the start time of the mining process
-        endTime:float
-            To record the completion time of the mining process
-        finalPatterns: dict
-            Storing the complete set of patterns in a dictionary variable
-        memoryUSS : float
-            To store the total amount of USS memory consumed by the program
-        memoryRSS : float
-            To store the total amount of RSS memory consumed by the program
+    References
+    ----------
+    .. [1] R. U. Kiran, J. N. Venkatesh, P. Fournier-Viger, M. Toyoda, P. K. Reddy and M. Kitsuregawa,
+       "Discovering periodic patterns in non-uniform temporal databases," in *Proc. PAKDD*, LNCS, 2017,
+       pp. 604-617. https://doi.org/10.1007/978-3-319-57529-2_47
 
-    :Methods:
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({"TS": [1, 2, 3, 4, 6], "Transactions": [
+    ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
+    ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
+    >>> from PAMI.partialPeriodicPattern.closed.PPPClose import PPPClose
+    >>> miner = PPPClose(db, periodicSupport=2, period=2)
+    >>> miner.mine()
+    Closed partial periodic patterns were generated successfully using PPPClose algorithm
+    >>> for pattern, value in sorted(miner.getPatterns().items()):
+    ...     print(repr(pattern), value)
+    'bread\t' 4
+    'bread\tmilk\t' 3
 
-        mine()
-            Mining process will start from here
-        getPatterns()
-            Complete set of patterns will be retrieved with this function
-        save(oFile)
-            Complete set of frequent patterns will be loaded in to a output file
-        getPatternsAsDataFrame()
-            Complete set of frequent patterns will be loaded in to a dataframe
-        getMemoryUSS()
-            Total amount of USS memory consumed by the mining process will be retrieved from this function
-        getMemoryRSS()
-            Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        getRuntime()
-            Total amount of runtime taken by the mining process will be retrieved from this function
+    Milk is not closed, because {bread, milk} has the same periodic support.
 
-    **Executing the code on terminal:**
-    -------------------------------------
+    >>> miner.getPatternsAsDataFrame().shape
+    (2, 2)
+
+    From a terminal (arguments in the order that the ``__main__`` block of the module reads them):
+
     .. code-block:: console
 
-
-       Format:
-
-       (.venv) $ python3 PPPClose.py <inputFile> <outputFile> <periodicSupport> <period>
-
-       Examples:
-
-       (.venv) $ python3 PPPClose.py sampleTDB.txt patterns.txt 0.3 0.4
-
-
-    **Sample run of the imported code:**
-    --------------------------------------
-    .. code-block:: python
-
-            from PAMI.partialPeriodicPattern.closed import PPPClose as alg
-
-            obj = alg.PPPClose("../basic/sampleTDB.txt", "2", "6")
-
-            obj.mine()
-
-            periodicFrequentPatterns = obj.getPatterns()
-
-            print("Total number of Frequent Patterns:", len(periodicFrequentPatterns))
-
-            obj.save("patterns")
-
-            Df = obj.getPatternsAsDataFrame()
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-
-    **Credits:**
-    --------------
-        The complete program was written by P.Likhitha  under the supervision of Professor Rage Uday Kiran.\n
-
+       $ python -m PAMI.partialPeriodicPattern.closed.PPPClose inputFile outputFile periodicSupport period [sep]
     """
 
     _periodicSupport = float()
@@ -211,21 +149,25 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
     _tidList = {}
     _lno = 0
 
-    def _convert(self, value):
+    def _convert(self, value, size=None):
         """
         To convert the given user specified value
 
         :param value: user specified value
         :return: converted value
         """
+        # a count (minSup, minPS) is a proportion of the number of transactions, a time (maxPer, period)
+        # of the largest timestamp: the caller passes that size
+        if size is None:
+            size = len(self._Database)
         if type(value) is int:
             value = int(value)
         if type(value) is float:
-            value = (len(self._Database) * value)
+            value = (size * value)
         if type(value) is str:
             if '.' in value:
                 value = float(value)
-                value = (len(self._Database) * value)
+                value = (size * value)
             else:
                 value = int(value)
         return value
@@ -235,6 +177,7 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         Storing the complete transactions of the database/input file in a database variable
         """
         self._Database = []
+        self._lno = 0
         if isinstance(self._iFile, (str, _abstract._pd.DataFrame)):
             if isinstance(self._iFile, str) and _validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
@@ -243,7 +186,8 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._sep)]
                     temp = [x for x in temp if x]
-                    self._Database.append(temp)
+                    if temp:
+                        self._Database.append(temp)
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
@@ -251,7 +195,8 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
                             self._lno += 1
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
-                            self._Database.append(temp)
+                            if temp:
+                                self._Database.append(temp)
                 except IOError:
                     print("File Not Found")
                     quit()
@@ -275,7 +220,8 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         """
         if not hasattr(self, '_periodicSupportInput'):
             self._periodicSupportInput, self._periodInput = self._periodicSupport, self._period
-        self._period = self._convert(self._periodInput)
+        # a float period is a fraction of the largest timestamp, since periods are measured in its unit
+        self._period = self._convert(self._periodInput, max((int(line[0]) for line in self._Database if line), default=0))
         self._periodicSupport = self._convert(self._periodicSupportInput)
         self._tidList = {}
         self._rowTS = []
@@ -320,22 +266,29 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
             if classItemSets:
                 self._processEquivalenceClass(pattern, classItemSets, classTidSets, classValues)
 
-    @deprecated("It is recommended to use mine() instead of mine() for mining process")
+    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
     def startMine(self):
-        """
-        Mining process will start from here
+        """Mine the complete set of closed partial periodic patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self):
-        """
-        Mining process will start from here.
+        """Mine the complete set of closed partial periodic patterns from the input database.
 
-        A partial periodic pattern X is closed if no proper superset of X has the same periodic support. Since the
-        periodic support is anti-monotone, a superset Y of X with ps(Y) = ps(X) implies ps(X + {i}) = ps(X) for
-        every item i of Y - X, and X + {i} is then itself partial periodic. Hence X is closed if and only if no
-        partial periodic pattern X + {i} has the periodic support of X, which is checked after the search.
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         self._startTime = _abstract._time.time()
@@ -362,56 +315,68 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         self._memoryRSS = float()
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
-        print("Closed periodic frequent patterns were generated successfully using PPPClose algorithm ")
+        print("Closed partial periodic patterns were generated successfully using PPPClose algorithm ")
 
     def getMemoryUSS(self):
-        """Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self):
-        """Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self._memoryRSS
 
     def getRuntime(self):
-        """Calculating the total amount of runtime taken by the mining process
+        """Return the wall-clock time of the last mining run.
 
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self):
-        """Storing final frequent patterns in a dataframe
+        """Return the closed partial periodic patterns as a data frame, one row per pattern.
 
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (str, the items of the pattern joined by a space) and ``periodicSupport``:
+
+            * ``periodicSupport`` (int) -- periodic support of the pattern
         """
 
         dataFrame = {}
         data = []
         for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' '), b])
+            data.append([a.replace('\t', ' ').rstrip(' '), b])
         dataFrame = _abstract._pd.DataFrame(data, columns=['Patterns', 'periodicSupport'])
         return dataFrame
 
     def save(self, outFile, fileFormat="csv"):
-        """Complete set of frequent patterns will be loaded in to a output file
+        """Write the closed partial periodic patterns to a file.
 
-        :param outFile: name of the output file
-        :type outFile: file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -423,18 +388,21 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
             writer.write("%s \n" % s1)
 
     def getPatterns(self):
-        """ Function to send the set of frequent patterns after completion of the mining process
+        """Return the closed partial periodic patterns found by the last call of :meth:`mine`.
 
-        :return: returning frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern in ascending order, each followed by a tab) to the periodic support of the pattern (int).
         """
         return self._finalPatterns
 
     def printResults(self):
+        """Print the number of closed partial periodic patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of  Closed Partial Periodic Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:",  self.getRuntime())
+        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 if __name__ == "__main__":
@@ -449,7 +417,8 @@ if __name__ == "__main__":
         _ap.save(_sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
-
+        print("Usage: python -m PAMI.partialPeriodicPattern.closed.PPPClose inputFile outputFile periodicSupport period [sep]")
+        _sys.exit(1)

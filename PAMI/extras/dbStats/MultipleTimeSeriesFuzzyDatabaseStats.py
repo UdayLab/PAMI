@@ -1,22 +1,7 @@
-# MultipleTimeSeriesFuzzyDatabaseStats is class to get stats of multiple time series fuzzy database.
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#             from PAMI.extras.dbStats import MultipleTimeSeriesFuzzyDatabaseStats as db
-#
-#             obj = db.MultipleTimeSeriesDatabaseStats(iFile, "\t")
-#
-#             obj.run()
-#
-#             obj.printStats()
-#
-#             obj.save(oFile)
-#
+"""MultipleTimeSeriesFuzzyDatabaseStats: statistics of a multiple time-series fuzzy database.
 
-
-
-
+The statistics are computed by the class :class:`MultipleTimeSeriesFuzzyDatabaseStats`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -45,75 +30,80 @@ from PAMI.extras.dbStats._frequencyRanges import frequencyRanges as _frequencyRa
 
 
 class MultipleTimeSeriesFuzzyDatabaseStats:
-    """
-    :Description:  MultipleTimeSeriesDatabaseStats is class to get stats of multiple time series fuzzy database.
+    r"""Statistics of a multiple time-series fuzzy database.
 
-    :Attributes:
+    A multiple time-series fuzzy database is obtained by transforming several time series into fuzzy terms (e.g. with
+    :mod:`PAMI.extras.convertMultiTSIntoFuzzy`): every line holds, for a set of time stamps, the fuzzy terms observed at
+    them and their membership values. The class combines every time stamp with its term into the item ``(ts,term)`` and
+    reports the number of lines, the number of distinct items, the minimum, average and maximum line length, their
+    spread, the sparsity and the total membership value (fuzzy frequency) of every item.
 
-        :param inputFile: file :
-            input file path
-        :param sep: str
-            separator in file. Default is tab space.
+    Parameters
+    ----------
+    inputFile : str or pandas.DataFrame
+        Name or URL of the input text file, or a data frame. Every line of a file has three parts separated by colons,
+        ``ts1<sep>ts2<sep>...:term1<sep>term2<sep>...:v1<sep>v2<sep>...``, the time stamps, the fuzzy terms and their
+        membership values (floats), in the same order; empty lines are skipped. A data frame must have the columns
+        ``Transactions``, whose cells are lists of items, and ``fuzzyValues``, whose cells are the lists of their
+        membership values; for other data frames :meth:`run` raises ``ValueError``.
+    sep : str, default='\t'
+        Separator of the values inside each part of a line.
 
-    :Methods:
+    Attributes
+    ----------
+    database : dict of int to list of str
+        The items ``(ts,term)`` of every line, keyed by line number (starting at 1); filled by :meth:`run`.
+    lengthList : list of int
+        The number of items of every line.
 
-        run()
-            execute readDatabase function
-        readDatabase()
-            read database from input file
-        getDatabaseSize()
-            get the size of database
-        getTotalNumberOfItems()
-            get the total number of items in a database
-        getMinimumTransactionLength()
-            get the minimum transaction length
-        getAverageTransactionLength()
-            get the average transaction length. It is sum of all transaction length divided by database length.
-        getMaximumTransactionLength()
-            get the maximum transaction length
-        getStandardDeviationTransactionLength()
-            get the standard deviation of transaction length
-        convertDataIntoMatrix()
-            Convert the database into matrix form to calculate the sparsity and density of a database
-        getSparsity()
-            get sparsity value of database
-        getDensity()
-            get density value of database
-        getSortedListOfItemFrequencies()
-            get sorted list of item frequencies
-        getSortedListOfTransactionLength()
-            get sorted list of transaction length
-        save(data, outputFile)
-            store data into outputFile
-        printStats()
-            To print all the stats of the database
-        plotGraphs()
-            To plot all the graphs of frequency disctribution of items and transaction length distribution in database
-   
+    See Also
+    --------
+    PAMI.extras.dbStats.FuzzyDatabase.FuzzyDatabase : Statistics of a fuzzy transactional database.
 
-    **Importing this algorithm into a python program**
-    --------------------------------------------------------
-    .. code-block:: python
+    Notes
+    -----
+    The fuzzy frequency of an item :math:`i` is the sum of its membership values :math:`\sum_k \mu_k(i)` over the lines
+    that contain it; :meth:`getSortedListOfItemFrequencies` returns these sums. The other statistics are defined as for
+    a transactional database, a line playing the role of a transaction:
 
-            from PAMI.extras.dbStats import MultipleTimeSeriesFuzzyDatabaseStats as db
+    Let :math:`D = \{t_1, \ldots, t_n\}` be a database of :math:`n` transactions over a set of items :math:`I`. The
+    length of a transaction is :math:`|t_k|`, and the frequency of an item is the number of transactions that contain
+    it. The sparsity of the database is the proportion of empty cells of its binary transaction-by-item matrix,
 
-            obj = db.MultipleTimeSeriesFuzzyDatabaseStats(iFile, "\t")
+    .. math:: sparsity(D) = 1 - \frac{\sum_{k=1}^{n} |t_k|}{n \cdot |I|}.
 
-            obj.run()
+    :meth:`getStandardDeviationTransactionLength` and :meth:`getVarianceTransactionLength` return the population
+    standard deviation and the population variance (divisor :math:`n`) of the transaction lengths.
 
-            obj.save(oFile)
+    Examples
+    --------
+    >>> from PAMI.extras.dbStats.MultipleTimeSeriesFuzzyDatabaseStats import MultipleTimeSeriesFuzzyDatabaseStats
+    >>> _ = open("multiTSFuzzy.txt", "w").write(
+    ...     "1\t1:a.L\tb.H:0.5\t0.8\n2\t2\t2:a.H\tb.L\tc.M:1.0\t0.4\t0.6\n")
+    >>> stats = MultipleTimeSeriesFuzzyDatabaseStats("multiTSFuzzy.txt", sep="\t")
+    >>> stats.run()
+    >>> stats.database
+    {1: ['(1,a.L)', '(1,b.H)'], 2: ['(2,a.H)', '(2,b.L)', '(2,c.M)']}
+    >>> stats.printStats()
+    Database size (total no of transactions) : 2
+    Number of items : 5
+    Minimum Transaction Size : 2
+    Average Transaction Size : 2.5
+    Maximum Transaction Size : 3
+    Standard Deviation Transaction Size : 0.5
+    Variance in Transaction Sizes : 0.25
+    Sparsity : 0.5
+    >>> stats.getSortedListOfItemFrequencies()
+    {'(2,a.H)': 1.0, '(1,b.H)': 0.8, '(2,c.M)': 0.6, '(1,a.L)': 0.5, '(2,b.L)': 0.4}
 
-            obj.printStats()
+    From a terminal, the program prints the statistics of ``inputFile`` (separated by tabs) and plots them:
 
+    .. code-block:: console
+
+       $ python -m PAMI.extras.dbStats.MultipleTimeSeriesFuzzyDatabaseStats inputFile
     """
 
     def __init__(self, inputFile: str, sep: str='\t'):
-        """
-        :param inputFile: input file name or path
-        :type inputFile: str
-        :param sep: separator
-        :type sep: str
-        """
         self.inputFile = inputFile
         self.lengthList = []
         self.sep = sep
@@ -122,128 +112,150 @@ class MultipleTimeSeriesFuzzyDatabaseStats:
         self._transactions, self._fuzzyValues, self._Database, self._ts = [], [], [], []
 
     def run(self) -> None:
+        """Read the database; call it before any other method.
+
+        Returns
+        -------
+        None
+        """
         self.readDatabase()
 
     def readDatabase(self) -> None:
-        """
-        read database from input file and store into database and size of each transaction.
+        """Read the input database into :attr:`database`, the membership values and :attr:`lengthList`.
+
+        A file that cannot be opened prints ``File Not Found`` and ends the program.
+
+        Returns
+        -------
+        None
         """
         self._transactions, self._fuzzyValues, self._Database, self._ts = [], [], [], []
         numberOfTransaction = 0
         if isinstance(self.inputFile, pd.DataFrame):
-            if self.inputFile.empty:
-                print("its empty..")
             i = self.inputFile.columns.values.tolist()
-            if 'tid' in i and 'Transactions' in i:
-                self.database = self.inputFile.set_index('tid').T.to_dict(orient='records')[0]
-            if 'tid' in i and 'Patterns' in i:
-                self.database = self.inputFile.set_index('tid').T.to_dict(orient='records')[0]
+            if 'Transactions' not in i or 'fuzzyValues' not in i:
+                raise ValueError("the data frame needs the columns 'Transactions' and 'fuzzyValues'; found " + str(i))
+            for items, quantities in zip(self.inputFile['Transactions'], self.inputFile['fuzzyValues']):
+                numberOfTransaction += 1
+                self._transactions.append(list(items))
+                self._fuzzyValues.append([float(x) for x in quantities])
+                self.database[numberOfTransaction] = list(items)
         if isinstance(self.inputFile, str):
             if validators.url(self.inputFile):
-                data = urlopen(self.inputFile)
-                for line in data:
-                    numberOfTransaction += 1
-                    line.strip()
-                    line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self.sep)]
-                    temp = [x for x in temp if x]
-                    self.database[numberOfTransaction] = temp
+                lines = [line.decode("utf-8") for line in urlopen(self.inputFile)]
             else:
                 try:
                     with open(self.inputFile, 'r', encoding='utf-8') as f:
-                        for line in f:
-                            line = line.strip()
-                            parts = line.split(":")
-                            numberOfTransaction += 1
-                            parts[0] = parts[0].strip()
-                            parts[1] = parts[1].strip()
-                            parts[2] = parts[2].strip()
-                            times = parts[0].split(self.sep)
-                            items = parts[1].split(self.sep)
-                            quantities = parts[2].split(self.sep)
-                            #print(times, items, quantities)
-                            _time = [x for x in times if x]
-                            items = [x for x in items if x]
-                            quantities = [float(x) for x in quantities if x]
-                            tempList = []
-                            for k in range(len(_time)):
-                                ite = "(" + _time[k] + "," + items[k] + ")"
-                                tempList.append(ite)
-                            self._ts.append([x for x in times])
-                            self._transactions.append([x for x in tempList])
-                            self._fuzzyValues.append([x for x in quantities])
-                            self.database[numberOfTransaction] = tempList
+                        lines = f.readlines()
                 except IOError:
                     print("File Not Found")
                     quit()
+            for line in lines:
+                line = line.strip()
+                if not line:
+                    continue
+                parts = [part.strip() for part in line.split(":")]
+                numberOfTransaction += 1
+                _time = [x for x in parts[0].split(self.sep) if x]
+                items = [x for x in parts[1].split(self.sep) if x]
+                quantities = [float(x) for x in parts[2].split(self.sep) if x]
+                tempList = ["(" + _time[k] + "," + items[k] + ")" for k in range(len(_time))]
+                self._ts.append(_time)
+                self._transactions.append(tempList)
+                self._fuzzyValues.append(quantities)
+                self.database[numberOfTransaction] = tempList
         self.lengthList = [len(s) for s in self._transactions]
 
     def getDatabaseSize(self) -> int:
-        """
-        get the size of database
-        :return: dataset size
-        :rtype: int
+        """Return the number of transactions.
+
+        Returns
+        -------
+        int
+            Number of transactions of the database.
         """
         return len(self.database)
 
     def getTotalNumberOfItems(self) -> int:
-        """
-        get the number of items in database.
-        :return: number of items
-        :rtype: int
+        """Return the number of distinct items.
+
+        Returns
+        -------
+        int
+            Number of distinct items of the database.
         """
         return len(self.getSortedListOfItemFrequencies())
 
     def getMinimumTransactionLength(self) -> int:
-        """
-        get the minimum transaction length
-        :return: minimum transaction length
-        :rtype: int
+        """Return the length of the shortest transaction.
+
+        Returns
+        -------
+        int
+            Minimum number of items in a transaction.
         """
         return min(self.lengthList)
 
     def getAverageTransactionLength(self) -> float:
-        """
-        get the average transaction length. It is sum of all transaction length divided by database length.
-        :return: average transaction length
-        :rtype: float
+        """Return the average transaction length.
+
+        Returns
+        -------
+        float
+            Sum of the transaction lengths divided by the number of transactions.
         """
         totalLength = sum(self.lengthList)
         return totalLength / len(self.database)
 
     def getMaximumTransactionLength(self) -> int:
-        """
-        get the maximum transaction length
-        :return: maximum transaction length
-        :rtype: int
+        """Return the length of the longest transaction.
+
+        Returns
+        -------
+        int
+            Maximum number of items in a transaction.
         """
         return max(self.lengthList)
 
     def getStandardDeviationTransactionLength(self) -> float:
-        """
-        get the standard deviation transaction length
-        :return: standard deviation transaction length
-        :rtype: float
+        """Return the standard deviation of the transaction lengths.
+
+        Returns
+        -------
+        float
+            Population standard deviation (divisor :math:`n`) of the transaction lengths.
         """
         return statistics.pstdev(self.lengthList)
 
     def getVarianceTransactionLength(self) -> float:
+        """Return the variance of the transaction lengths.
+
+        Returns
+        -------
+        float
+            Population variance (divisor :math:`n`) of the transaction lengths.
         """
-        get the variance transaction length
-        :return: variance transaction length
-        :rtype: float
-        """
-        return statistics.variance(self.lengthList)
+        return statistics.pvariance(self.lengthList)
 
     def getNumberOfItems(self) -> int:
-        """
-        get the number of items in database.
-        :return: number of items
-        :rtype: int
+        """Return the number of distinct items.
+
+        Returns
+        -------
+        int
+            Number of distinct items; the same as :meth:`getTotalNumberOfItems`.
         """
         return len(self.getSortedListOfItemFrequencies())
 
     def convertDataIntoMatrix(self) -> np.ndarray:
+        """Return the binary item-by-transaction matrix of the database.
+
+        Returns
+        -------
+        numpy.ndarray
+            Array of shape (number of items, number of transactions); entry :math:`(i, k)` is 1 if transaction :math:`k`
+            contains the :math:`i`-th item in the order of :meth:`getSortedListOfItemFrequencies`, else 0.
+        """
         singleItems = self.getSortedListOfItemFrequencies()
         # big_array = np.zeros((self.getDatabaseSize(), len(self.getSortedListOfItemFrequencies())))
         itemsets = {}
@@ -265,10 +277,12 @@ class MultipleTimeSeriesFuzzyDatabaseStats:
         return an_array
 
     def getSparsity(self) -> float:
-        """
-        get the sparsity of database. sparsity is percentage of 0 of database.
-        :return: database sparsity
-        :rtype: float
+        """Return the sparsity of the database.
+
+        Returns
+        -------
+        float
+            Proportion of empty cells of the transaction-by-item matrix, in [0, 1].
         """
         # big_array = self.convertDataIntoMatrix()
         # n_zeros = np.count_nonzero(big_array == 0)
@@ -280,20 +294,24 @@ class MultipleTimeSeriesFuzzyDatabaseStats:
         return (totalCells - totalNonZeroCells) / totalCells
 
     def getDensity(self) -> float:
-        """
-        get the sparsity of database. sparsity is percentage of 0 of database.
-        :return: database sparsity
-        :rtype: float
+        """Return the density of the database.
+
+        Returns
+        -------
+        float
+            Proportion of non-empty cells of the transaction-by-item matrix, in [0, 1]; equal to ``1 - getSparsity()``.
         """
         big_array = self.convertDataIntoMatrix()
         n_zeros = np.count_nonzero(big_array != 0)
         return n_zeros / big_array.size
 
     def getSortedListOfItemFrequencies(self) -> dict:
-        """
-        get sorted list of item frequencies
-        :return: item frequencies
-        :rtype: dict
+        """Return the fuzzy frequency of every item, largest first.
+
+        Returns
+        -------
+        dict of str to float
+            Maps every item ``(ts,term)`` to the sum of its membership values, in decreasing order.
         """
         itemFrequencies = {}
         for line in range(len(self._transactions)):
@@ -310,19 +328,27 @@ class MultipleTimeSeriesFuzzyDatabaseStats:
         return self.itemFrequencies
     
     def getFrequenciesInRange(self, numberOfRanges: int = 6) -> dict:
-        """Return {inclusive upper frequency bound: number of items}.
+        """Return the number of items in equal-width ranges of fuzzy frequency.
 
-        Positive frequencies are counted once in (previous bound, upper bound].
-        Empty databases return an empty dictionary. Repeated integer bounds
-        are omitted when the maximum frequency is smaller than numberOfRanges.
+        Parameters
+        ----------
+        numberOfRanges : int, default=6
+            Number of ranges into which (0, maximum fuzzy frequency] is divided.
+
+        Returns
+        -------
+        dict of float to int
+            Maps the inclusive upper bound of every range to the number of items whose fuzzy frequency lies in it.
         """
         return _frequencyRanges(self.getSortedListOfItemFrequencies().values(), numberOfRanges)
 
     def getTransanctionalLengthDistribution(self) -> dict:
-        """
-        get transaction length
-        :return: transactional length
-        :rtype: dict
+        """Return the distribution of the transaction lengths.
+
+        Returns
+        -------
+        dict of int to int
+            Maps every transaction length to the number of transactions of that length, in increasing order of length.
         """
         transactionLength = {}
         for length in self.lengthList:
@@ -331,19 +357,30 @@ class MultipleTimeSeriesFuzzyDatabaseStats:
         return {k: v for k, v in sorted(transactionLength.items(), key=lambda x: x[0])}
 
     def save(self, data: dict, outputFile: str) -> None:
-        """
-        store data into outputFile
-        :param data: input data
-        :type data: dict
-        :param outputFile: output file name or path to store
-        :type outputFile: str
-        :return: None
+        """Write a dictionary to a text file, one ``key<TAB>value`` pair per line.
+
+        Parameters
+        ----------
+        data : dict
+            The data to write, e.g. the result of :meth:`getSortedListOfItemFrequencies`.
+        outputFile : str
+            Name of the output file.
+
+        Returns
+        -------
+        None
         """
         with open(outputFile, 'w') as f:
             for key, value in data.items():
                 f.write(f'{key}\t{value}\n')
                    
     def printStats(self) -> None:
+        """Print the main statistics of the database.
+
+        Returns
+        -------
+        None
+        """
         print(f'Database size (total no of transactions) : {self.getDatabaseSize()}')
         print(f'Number of items : {self.getNumberOfItems()}')
         print(f'Minimum Transaction Size : {self.getMinimumTransactionLength()}')
@@ -355,6 +392,21 @@ class MultipleTimeSeriesFuzzyDatabaseStats:
   
     def plotGraphs(self, *, interactive=False) -> None:
         # itemFrequencies = self.getFrequenciesInRange()
+        """Plot the fuzzy item frequencies and the line-length distribution.
+
+        The item frequencies are those of the last call of :meth:`getSortedListOfItemFrequencies` (made, e.g., by
+        :meth:`printStats`).
+
+        Parameters
+        ----------
+        interactive : bool, default=False
+            If True, draw notebook graphs with hover and zoom through
+            :class:`PAMI.extras.graph.plotLineGraphFromDictionary.plotLineGraphFromDictionary`.
+
+        Returns
+        -------
+        None
+        """
         transactionLength = self.getTransanctionalLengthDistribution()
         plt.plotLineGraphFromDictionary(self.itemFrequencies, 100, 0, 'Frequency', 'No of items', 'frequency', interactive=interactive)
         plt.plotLineGraphFromDictionary(transactionLength, 100, 0, 'transaction length', 'transaction length', 'frequency', interactive=interactive)

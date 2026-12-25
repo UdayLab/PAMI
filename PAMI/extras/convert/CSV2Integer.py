@@ -1,19 +1,8 @@
-# csvToInteger is a code used to convert the csv into  Integer.
-#
-#  **Importing this algorithm into a python program**
-#  --------------------------------------------------------
-#
-#             from PAMI.extras.csvParquet import csvToInteger as cp
-#
-#             obj = cp.csvToInteger(iFile, "\t ")
-#
-#             obj.save()
-#
-#             obj.csvToBitInteger("FileName") # To generate file in form  BitInteger.
-#
+"""CSV2Integer: conversion of a temporal database into packed 32-bit occurrence integers stored as Parquet.
 
-
-
+The conversion is implemented by the function :func:`csvToBitInteger`; the class :class:`csvToInteger` only stores
+its arguments.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -36,26 +25,21 @@ import numpy as np
 import pandas as pd
 
 class csvToInteger:
-    """
-    :Description:   csvToInteger is a code used to convert the csv into  Integer
+    r"""Holder of the arguments of a temporal-database conversion.
 
-    :param  iFile: str :
-            Name of the Input file
-    :param  sep: str :
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    The class stores an input file name and a separator but defines no conversion method; the conversion is done by the
+    module function :func:`csvToBitInteger`.
 
-    **Importing this algorithm into a python program**
-    --------------------------------------------------------
-    .. code-block:: python
+    Parameters
+    ----------
+    iFile : str
+        Name of the input file.
+    sep : str, default='\t'
+        Separator of the items of the input file.
 
-            from PAMI.extras.csvParquet import csvToInteger as cp
-
-            obj = cp.csvToInteger(File, "\t")
-
-            obj.save()
-
-            obj.csvToBitInteger("FileName") # To generate file in form of BitInteger.
-
+    See Also
+    --------
+    csvToBitInteger : Packs the occurrences of every item into 32-bit integers.
     """
 
     def __init__(self, iFile: str, sep: str = '\t'):
@@ -65,6 +49,51 @@ class csvToInteger:
 
 def csvToBitInteger(file, output, sep = "\t"):
 
+    r"""Write the packed occurrence integers of every item of a temporal database as a Parquet file.
+
+    Every item is represented by its occurrence bit vector over the timestamps 0 to the largest timestamp; the vector is
+    packed into ``uint32`` words of 32 timestamps each, which is the representation used by bit-vector (GPU) miners.
+
+    Parameters
+    ----------
+    file : str
+        A temporal database in which every line is ``ts<sep>item<sep>item...`` and the timestamp ``ts`` is a
+        non-negative int.
+    output : str
+        Name of the output Parquet file.
+    sep : str, default='\t'
+        Separator of the input file.
+
+    Returns
+    -------
+    None
+
+    See Also
+    --------
+    PAMI.extras.convert.CSV2BitInteger.csvToBitInteger : One 0/1 value per timestamp.
+
+    Notes
+    -----
+    Timestamp :math:`ts` sets bit :math:`31 - (ts \bmod 32)` of word :math:`\lfloor ts / 32 \rfloor`, so the most
+    significant bit of the first word is timestamp 0. The items are renamed to the integers 0, 1, 2, ... in the order of
+    their first occurrence; the rows (index ``index``) are these integers, in increasing order of the number of
+    occurrences, and the columns are the word numbers ``'0'``, ``'1'``, ... The mapping from items to integers is
+    returned.
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from PAMI.extras.convert.CSV2Integer import csvToBitInteger
+    >>> _ = open("temporal.txt", "w").write("1\ta\tb\n2\tb\n4\ta\tc\n")
+    >>> csvToBitInteger("temporal.txt", "words.parquet")
+    {'a': 0, 'b': 1, 'c': 2}
+    >>> pd.read_parquet("words.parquet")
+                    0
+    index
+    2       134217728
+    0      1207959552
+    1      1610612736
+    """
     fileData = {}
     rename = {}
     counter = 0
@@ -113,6 +142,7 @@ def csvToBitInteger(file, output, sep = "\t"):
     df.columns = cols
 
     df.to_parquet(output)
+    return rename
 
 
 

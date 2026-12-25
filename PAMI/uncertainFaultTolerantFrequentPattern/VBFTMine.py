@@ -1,43 +1,7 @@
-# VBFTMine is one of the fundamental algorithm to discover fault-tolerant frequent patterns in an uncertain transactional database based on bitset representation.
-#
-# **Importing this algorithm into a python program**
-#
-#             import PAMI.uncertainFaultTolerantFrequentPattern.basic.VBFTMine as alg
-#
-#             iFile = 'sampleDB.txt'
-#
-#             minSup = 10  # can also be specified between 0 and 1
-#
-#             itemSup = 2  # can also be specified between 0 and 1
-#
-#             minLength = 3 # can also be specified between 0 and 1
-#
-#             faultTolerance = 2 # can also be specified between 0 and 1
-#
-#             obj = alg.VBFTMine(iFile, minSup, itemSup, minLength, faultTolerance)
-#
-#             obj.mine()
-#
-#             faultTolerantFrequentPattern = obj.getPatterns()
-#
-#             print("Total number of Fault Tolerant Frequent Patterns:", len(faultTolerantFrequentPattern))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""VBFTMine: fault-tolerant frequent pattern mining in transactional databases.
+
+The algorithm is implemented by the class :class:`VBFTMine`.
+"""
 
 __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
@@ -59,7 +23,6 @@ __copyright__ = """
 import pandas as pd
 from deprecated import deprecated
 
-import numpy as _np
 from PAMI.faultTolerantFrequentPattern.basic import abstract as _ab
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
@@ -67,121 +30,110 @@ from PAMI import _databaseIO as _dbIO
 
 
 class VBFTMine(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
-    """
-    About this algorithm
-    ====================
-    
-    :Description:  VBFTMine is one of the fundamental algorithm to discover fault tolerant frequent patterns in an uncertain transactional database based on
-                   bitset representation.
-                   This program employs apriori property (or downward closure property) to  reduce the search space effectively.
+    r"""Fault-tolerant frequent pattern mining with the VB-FT-Mine algorithm.
 
-    :Reference:   Koh, JL., Yo, PW. (2005). An Efficient Approach for Mining Fault-Tolerant Frequent Patterns Based on Bit Vector Representations.
-            In:   Zhou, L., Ooi, B.C., Meng, X. (eds) Database Systems for Advanced Applications. DASFAA 2005. Lecture Notes in Computer Science,
-                  vol 3453. Springer, Berlin, Heidelberg. https://doi.org/10.1007/11408079_51
+    VB-FT-Mine [1]_ discovers fault-tolerant frequent patterns, the patterns that are supported by transactions
+    that contain most, but not necessarily all, of their items. It represents the occurrences of every item as a
+    bit vector over the transactions and derives the fault-tolerant support of a pattern from bitwise
+    operations on these vectors, in a depth-first search over equivalence classes. Although it belongs to the
+    uncertain family of PAMI, the implementation reads ordinary transactions without probabilities.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of uncertain Fault Tolerant FrequentFrequent Patterns
-    :param  oFile: str :
-                   Name of the output file to store complete set of uncertain Fault Tolerant FrequentFrequent Patterns
-    :param  minSup: float or int or str :
-                   The user can specify minSup either in count or proportion of database size.
-                   If the program detects the data type of minSup is integer, then it treats minSup is expressed in count.
-                   Otherwise, it will be treated as float.
-                   Example: minSup=10 will be treated as integer, while minSup=10.0 will be treated as float
-    :param  itemSup: int or float :
-                    Frequency of an item
-    :param minLength: int
-                    minimum length of a pattern
-    :param faultTolerance: int :
-                    The ability of a pattern mining algorithm to handle errors or inconsistencies in the data without completely failing or producing incorrect results.
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    Parameters
+    ----------
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input transactional database: the name or URL of a file, or a data frame with a column ``Transactions``
+        (lists of items, or a str of items separated by ``sep``). In a text file every line is one transaction,
+        ``item<sep>item...``.
+    minSup : int, float or str
+        Minimum fault-tolerant support of a pattern (minSup). An int is a number of transactions, and a float is
+        multiplied by the number of transactions, so that a float in (0, 1) is a proportion. A str is read as a
+        float if it contains a decimal point and as an int otherwise.
+    itemSup : int, float or str
+        Minimum support of an item (itemSup); only items that occur in at least itemSup transactions are extended.
+        An int is a number of transactions, and a float is multiplied by the number of transactions, so that a float
+        in (0, 1) is a proportion. A str is read as a float if it contains a decimal point and as an int otherwise.
+    minLength : int
+        Minimum number of items of a reported pattern.
+    faultTolerance : int
+        Number of items of a pattern that a supporting transaction may miss (delta).
+    sep : str, default='\t'
+        Separator of the items in a line of a text file.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :Attributes:
+    See Also
+    --------
+    PAMI.faultTolerantFrequentPattern.basic.FTApriori.FTApriori : Level-wise fault-tolerant frequent pattern mining.
 
-        startTime : float
-          To record the start time of the mining process
+    Notes
+    -----
+    Let :math:`TDB` be a list of transactions over the items :math:`I`, and let :math:`\delta` be the fault
+    tolerance. A transaction :math:`t` FT-contains a pattern :math:`X` if :math:`|X \cap t| \geq |X| - \delta`. The
+    fault-tolerant support of :math:`X` is the number of transactions that FT-contain it, and :math:`X` is a
+    fault-tolerant frequent pattern if this number is at least minSup, every item of :math:`X` occurs in at least
+    itemSup of these transactions, and :math:`|X| \geq minLength`. Removing an item from :math:`X` cannot remove a
+    transaction that fault-tolerantly contains it, so that both conditions are anti-monotone. A pattern with at most
+    :math:`\delta` items is fault-tolerantly contained by every transaction.
 
-        endTime : float
-          To record the completion time of the mining process
+    The occurrences of every item are a bit vector over the transactions, and only the items that occur in at least
+    itemSup transactions are used. A pattern :math:`X` is represented by the vectors :math:`V_0(X), \ldots,
+    V_{\delta}(X)`, where :math:`V_k(X)` marks the transactions that miss exactly :math:`k` items of :math:`X`. The
+    extension of :math:`X` by an item :math:`i` with vector :math:`B_i` has :math:`V_0 = V_0(X) \wedge B_i` and
+    :math:`V_k = (V_k(X) \wedge B_i) \vee (V_{k-1}(X) \wedge \neg B_i)`; the transactions that fault-tolerantly
+    contain the extension are the union of these vectors, its fault-tolerant support is their number, and the item
+    support of an item :math:`j` is the number of them that are also set in :math:`B_j`. The items are taken in sorted
+    order, and an extension that fails minSup or itemSup is neither reported nor extended. The extensions whose
+    supports were computed, including those that failed, are returned by :meth:`getCandidatePatterns`.
 
-        finalPatterns : dict
-          Storing the complete set of patterns in a dictionary variable
+    The keys of :meth:`getPatterns` are tuples of the items of a pattern in sorted order; the values are int.
 
-        memoryUSS : float
-          To store the total amount of USS memory consumed by the program
+    The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
-        memoryRSS : float
-          To store the total amount of RSS memory consumed by the program
+    References
+    ----------
+    .. [1] J.-L. Koh and P.-W. Yo, "An efficient approach for mining fault-tolerant frequent patterns based on bit vector representations,"
+       in *Proc. DASFAA*, LNCS 3453, 2005, pp. 568-575. https://doi.org/10.1007/11408079_51
 
-        Database : list
-          To store the transactions of a database in list
+    Examples
+    --------
+    >>> _ = open("transactions.txt", "w").write("a\tb\tc\na\tb\na\tb\tc\na\tc\nb\tc\na\tb\n")
+    >>> from PAMI.uncertainFaultTolerantFrequentPattern.VBFTMine import VBFTMine
+    >>> miner = VBFTMine("transactions.txt", minSup=4, itemSup=3, minLength=2, faultTolerance=1)
+    >>> miner.mine()
+    Fault-Tolerant Frequent patterns were generated successfully using VBFTMine algorithm 
+    >>> for pattern, support in sorted(miner.getPatterns().items()):
+    ...     print(pattern, support)
+    ('a', 'b') 6
+    ('a', 'b', 'c') 6
+    ('a', 'c') 6
+    ('b', 'c') 6
 
+    Every transaction holds at least two of the three items, so that it fault-tolerantly contains each of these
+    patterns with :math:`\delta = 1`. Without fault tolerance the supports are the ordinary ones, and ``abc``, which
+    occurs in two transactions only, is not reported:
 
-    Execution methods
-    =================
+    >>> miner = VBFTMine("transactions.txt", minSup=3, itemSup=3, minLength=1, faultTolerance=0)
+    >>> miner.mine()
+    Fault-Tolerant Frequent patterns were generated successfully using VBFTMine algorithm 
+    >>> for pattern, support in sorted(miner.getPatterns().items()):
+    ...     print(pattern, support)
+    ('a',) 5
+    ('a', 'b') 4
+    ('a', 'c') 3
+    ('b',) 5
+    ('b', 'c') 3
+    ('c',) 4
+    >>> miner.getPatternsAsDataFrame().shape
+    (6, 2)
 
-    **Terminal command**
-
+    From a terminal, the program reads ``inputFile``, mines it and writes the patterns to ``outputFile``; the optional ``sep`` is the separator of the items:
 
     .. code-block:: console
 
-       Format:
-
-       (.venv) $ python3 VBFTMine.py <inputFile> <outputFile> <minSup> <itemSup> <minLength> <faultTolerance>
-
-       Examples usage:
-
-       (.venv) $ python3 VBFTMine.py sampleDB.txt patterns.txt 10.0 3.0 3 1
-
-    .. note:: minSup will be considered in times of minSup and count of database transactions
-
-
-    **Calling from a python program**
-
-    .. code-block:: python
-    
-            import PAMI.faultTolerantFrequentPattern.basic.VBFTMine as alg
-
-            iFile = 'sampleDB.txt'
-
-            minSup = 10  # can also be specified between 0 and 1
-
-            itemSup = 2  # can also be specified between 0 and 1
-
-            minLength = 3 # can also be specified between 0 and 1
-
-            faultTolerance = 2 # can also be specified between 0 and 1
-
-            obj = alg.VBFTMine(iFile, minSup, itemSup, minLength, faultTolerance)
-
-            obj.mine()
-
-            faultTolerantFrequentPattern = obj.getPatterns()
-
-            print("Total number of Fault Tolerant Frequent Patterns:", len(faultTolerantFrequentPattern))
-
-            obj.save(oFile)
-
-            Df = obj.getPatternsAsDataFrame()
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-
-    Credits
-    =======
-
-           The complete program was written by P.Likhitha  under the supervision of Professor Rage Uday Kiran.
-
+       $ python -m PAMI.uncertainFaultTolerantFrequentPattern.VBFTMine inputFile outputFile minSup itemSup minLength faultTolerance [sep]
     """
 
     _minSup = float()
@@ -194,7 +146,6 @@ class VBFTMine(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
     _iFile = " "
     _oFile = " "
     _sep = " "
-    _plist = []
     _memoryUSS = float()
     _memoryRSS = float()
     _Database = []
@@ -206,38 +157,26 @@ class VBFTMine(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
         """
         self._Database = []
         if isinstance(self._iFile, _ab._pd.DataFrame):
-            temp = []
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                temp = self._iFile['Transactions'].tolist()
-
-            for k in temp:
-                self._Database.append(set(k))
-        if isinstance(self._iFile, str):
-            if _ab._validators.url(self._iFile):
-                data = _dbIO.openUrl(self._iFile, self._sep)
-                for line in data:
-                    line.strip()
-                    line = line.decode("utf-8")
-                    temp = [i.rstrip() for i in line.split(self._sep)]
-                    temp = [x for x in temp if x]
-                    self._Database.append(set(temp))
-            else:
-                try:
-                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
-                        for line in f:
-                            line.strip()
-                            temp = [i.rstrip() for i in line.split(self._sep)]
-                            temp = [x for x in temp if x]
-                            for i in temp:
-                                if i not in self._plist:
-                                    self._plist.append(i)
-                            self._Database.append(set(temp))
-                except IOError:
-                    print("File Not Found")
-                    quit()
+            if 'Transactions' in self._iFile.columns.values.tolist():
+                for k in self._iFile['Transactions'].tolist():
+                    if isinstance(k, str):
+                        k = [x.strip() for x in k.split(self._sep)]
+                    self._Database.append({str(x) for x in k if str(x)})
+            return
+        if isinstance(self._iFile, str) and _ab._validators.url(self._iFile):
+            lines = [line.decode("utf-8") for line in _dbIO.openUrl(self._iFile, self._sep)]
+        else:
+            try:
+                with _dbIO.openDatabase(self._iFile, self._sep) as f:
+                    lines = list(f)
+            except IOError:
+                print("File Not Found")
+                lines = []
+        for line in lines:
+            temp = [i.strip() for i in line.split(self._sep)]
+            temp = [x for x in temp if x]
+            if temp:
+                self._Database.append(set(temp))
 
     def _convert(self, value):
         """
@@ -258,144 +197,107 @@ class VBFTMine(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
                 value = int(value)
         return value
 
-    def _Count(self, tids):
+    @staticmethod
+    def _Count(tids):
         """
-        Count the occurrences of 1s in the given list of transaction IDs.
+        Count the transactions of a bit vector.
 
-        :param tids: List of transaction IDs.
-        :type tids: List[int]
-        :return: Count of occurrences of 1s in the list.
+        :param tids: bit vector of the transactions (bit k is transaction k)
+        :type tids: int
+        :return: number of set bits
         :rtype: int
         """
-        count = 0
-        for i in tids:
-            if i == 1:
-                count += 1
-        return count
+        return bin(tids).count("1")
 
-    def _save(self, prefix, suffix, tidsetx):
+    def _save(self, pattern, support):
         """
-        Save the pattern with its support count if it meets the fault tolerance criteria.
+        Save a fault-tolerant frequent pattern with its fault-tolerant support if it has at least minLength items.
 
-        :param prefix: Prefix part of the pattern.
+        :param pattern: the items of the pattern, in sorted order
+        :type pattern: list
+        :param support: fault-tolerant support of the pattern
+        :type support: int
+        """
+        if len(pattern) >= self._minLength:
+            self._finalPatterns[tuple(pattern)] = support
+
+    def _extend(self, prefix, vectors, items):
+        """
+        Extend a fault-tolerant frequent pattern depth-first by the items that follow its last item.
+
+        vectors[k] is the bit vector of the transactions that miss exactly k items of the prefix, for k = 0 ... delta,
+        so that the transactions that fault-tolerantly contain the prefix are the union of the vectors.
+
+        :param prefix: the items of the pattern
         :type prefix: list
-        :param suffix: Suffix part of the pattern.
-        :type suffix: list
-        :param tidsetx: Transaction IDs associated with the pattern.
-        :type tidsetx: list
-        :return: None
+        :param vectors: the vectors of the pattern
+        :type vectors: list
+        :param items: the items that may extend the pattern
+        :type items: list
         """
-        if prefix == None:
-            prefix = suffix
-        else:
-            prefix = prefix + suffix
-        prefix = list(set(prefix))
-        prefix.sort()
-        val = self._Count(tidsetx)
-        if len(prefix) > self._faultTolerance:
-            self._finalPatterns[tuple(prefix)] = val
-
-    def _processEquivalenceClass(self, prefix, itemsets, tidsets):
-        """
-        Process the equivalence class to generate frequent patterns.
-
-        :param prefix: Prefix part of the pattern.
-        :type prefix: list.
-        :param itemsets: List of itemsets in the equivalence class.
-        :type itemsets: list.
-        :param tidsets: List of transaction IDs associated with each itemset.
-        :type tidsets: list
-        :return: None
-        """
-        if len(itemsets) == 1:
-            i = itemsets[0]
-            tidi = tidsets[0]
-            self._save(prefix, [i], tidi)
-            return
-        for i in range(len(itemsets)):
-            itemx = itemsets[i]
-            if itemx == None:
+        delta = self._faultTolerance
+        for index, item in enumerate(items):
+            bits = self._vector[item]
+            missing = self._all & ~bits
+            new = [vectors[0] & bits]
+            for k in range(1, delta + 1):
+                new.append((vectors[k] & bits) | (vectors[k - 1] & missing))
+            contained = 0
+            for vector in new:
+                contained |= vector
+            pattern = prefix + [item]
+            self._recordCandidate(tuple(pattern))
+            support = self._Count(contained)
+            # both conditions are anti-monotone, so that a pattern that fails one of them is not extended
+            if support < self._minSup:
                 continue
-            tidsetx = tidsets[i]
-            classItemsets = []
-            classtidsets = []
-            itemsetx = [itemx]
-            for j in range(i + 1, len(itemsets)):
-                itemj = itemsets[j]
-                tidsetj = tidsets[j]
-                self._recordCandidate(tuple(prefix) + (itemx, itemj))
-                y = list(_np.array(tidsetx) & _np.array(tidsetj))
-                total = self._Count(y)
-                if total >= self._minSup:
-                    classItemsets.append(itemj)
-                    classtidsets.append(y)
-            if len(classItemsets) > 0:
-                newprefix = list(set(itemsetx)) + prefix
-                self._processEquivalenceClass(newprefix, classItemsets, classtidsets)
-            self._save(prefix, list(set(itemsetx)), tidsetx)
-
-    def _oneLengthFrequentItems(self):
-        """
-        To calculate the one Length items
-        """
-        Vector = {}
-        items = []
-        for i in self._Database:
-            for j in self._plist:
-                count = 0
-                if j in i:
-                    count = 1
-                if j in Vector:
-                    Vector[j].append(count)
-                else:
-                    Vector[j] = [count]
-        self._recordCandidates((item,) for item in Vector)
-        for x, y in Vector.items():
-            v = self._Count(y)
-            if v >= self._itemSup:
-                items.append(x)
-        return Vector, items
+            if any(self._Count(self._vector[i] & contained) < self._itemSup for i in pattern):
+                continue
+            self._save(pattern, support)
+            self._extend(pattern, new, items[index + 1:])
 
     @deprecated(
-        "It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
+        "It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self):
-        """
-        Frequent pattern mining process will start from here
+        """Mine the complete set of fault-tolerant frequent patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self):
-        """
-        Frequent pattern mining process will start from here
+        """Mine the complete set of fault-tolerant frequent patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         self._Database = []
+        self._finalPatterns = {}
         self._startTime = _ab._time.time()
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
-        self._itemSup = self._convert(self._itemSup)
+        self._minSup = self._convert(self._minSupInput)
+        self._itemSup = self._convert(self._itemSupInput)
         self._minLength = int(self._minLength)
         self._faultTolerance = int(self._faultTolerance)
-        Vector, plist = self._oneLengthFrequentItems()
-        for i in range(len(plist)):
-            itemx = plist[i]
-            tidsetx = Vector[itemx]
-            itemsetx = [itemx]
-            itemsets = []
-            tidsets = []
-            for j in range(i + 1, len(plist)):
-                itemj = plist[j]
-                tidsetj = Vector[itemj]
-                self._recordCandidate((itemx, itemj))
-                y1 = list(_np.array(tidsetx) | _np.array(tidsetj))
-                total = self._Count(y1)
-                if total >= self._minSup:
-                    itemsets.append(itemj)
-                    tidsets.append(y1)
-            if len(itemsets) > 0:
-                self._processEquivalenceClass(itemsetx, itemsets, tidsets)
-            self._save(None, itemsetx, tidsetx)
+        self._vector = {}
+        for tid, transaction in enumerate(self._Database):
+            for item in transaction:
+                self._vector[item] = self._vector.get(item, 0) | (1 << tid)
+        self._all = (1 << len(self._Database)) - 1
+        # an item that occurs in fewer than itemSup transactions belongs to no pattern
+        plist = sorted(item for item, bits in self._vector.items() if self._Count(bits) >= self._itemSup)
+        self._extend([], [self._all] + [0] * self._faultTolerance, plist)
         self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
         self._memoryUSS = float()
@@ -405,67 +307,66 @@ class VBFTMine(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
         print("Fault-Tolerant Frequent patterns were generated successfully using VBFTMine algorithm ")
 
     def getMemoryUSS(self):
-        """
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
-
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self):
-        """
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
-
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self._memoryRSS
 
     def getRuntime(self):
-        """
+        """Return the wall-clock time of the last mining run.
 
-        Calculating the total amount of runtime taken by the mining process
-
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self):
-        """
+        """Return the fault-tolerant frequent patterns as a data frame, one row per pattern.
 
-        Storing final frequent patterns in a dataframe
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern separated by a space) and ``Support``:
 
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+            * ``Support`` (int) -- fault-tolerant support of the pattern
         """
 
         dataFrame = {}
         data = []
         for a, b in self._finalPatterns.items():
-            s = str()
-            for i in a:
-                s = s + i + ' '
-            data.append([s, b])
+            data.append([' '.join(a), b])
         dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
         # dataFrame = dataFrame.replace(r'\r+|\n+|\t+',' ', regex=True)
         return dataFrame
 
     def save(self, outFile, fileFormat="csv"):
-        """
+        """Write the fault-tolerant frequent patterns to a file.
 
-        Complete set of frequent patterns will be loaded in to an output file
-
-        :param outFile: name of the output file
-        :type outFile: file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -480,23 +381,21 @@ class VBFTMine(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
             writer.write("%s \n" % s1)
 
     def getPatterns(self):
-        """
+        """Return the fault-tolerant frequent patterns found by the last call of :meth:`mine`.
 
-        Function to send the set of frequent patterns after completion of the mining process
-
-        :return: returning frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (tuple of str, the items of the pattern) to the support of the pattern (int).
         """
         return self._finalPatterns
 
     def printResults(self):
-        """
-        This function is used to print the results
-        """
+        """Print the number of fault-tolerant frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:", self.getRuntime())
+        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":
@@ -508,15 +407,11 @@ if __name__ == "__main__":
         if len(_ab._sys.argv) == 7:
             _ap = VBFTMine(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4], _ab._sys.argv[5], _ab._sys.argv[6])
         _ap.mine()
-        _ap.mine()
         print("Total number of Frequent Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        _ap = VBFTMine('/Users/Likhitha/Downloads/fault/sample4.txt', 5, 3, 2, 1, ' ')
-        _ap.mine()
-        _ap.printResults()
-        print(_ap.getPatternsAsDataFrame())
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python VBFTMine.py inputFile outputFile minSup itemSup minLength faultTolerance [sep]")
+        _ab._sys.exit(1)

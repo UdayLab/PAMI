@@ -1,38 +1,7 @@
-# cuREFIM is one of the fastest algorithm to mine High Utility ItemSets from transactional databases.
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#
-#             from PAMI.periodicFrequentPattern.parallel import cuREFIM as alg
-#
-#             obj = alg.cuREFIM(iFile, minUtil, ratio, '\t')
-#
-#             obj.mine()
-#
-#             periodicFrequentPatterns = obj.getPatterns()
-#
-#             print("Total number of Periodic Frequent Patterns:", len(periodicFrequentPatterns))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""cuREFIM: relative high utility pattern mining in transactional utility databases on a GPU.
 
-
-
+The algorithm is implemented by the class :class:`GPUEFIM`.
+"""
 
 __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
@@ -94,7 +63,7 @@ void searchGPU(uint32_t *items, uint32_t *utils, uint32_t *indexesStart, uint32_
 
         for (uint32_t j = start; j < end; j++)
         {
-            if (items[j] == cands[found])
+            if (found < candidateSize && items[j] == cands[found])
             {
                 found++;
                 foundCost += utils[j];
@@ -138,51 +107,119 @@ from PAMI import _databaseIO as _dbIO
 
 class GPUEFIM(CandidatePatternsMixin):
 
-    """
-    :Description:   EFIM is one of the fastest algorithm to mine High Utility ItemSets from transactional databases.
-    
-    :Reference:   Zida, S., Fournier-Viger, P., Lin, J.CW. et al. EFIM: a fast and memory efficient algorithm for
-                  high-utility itemset mining. Knowl Inf Syst 51, 595–625 (2017). https://doi.org/10.1007/s10115-016-0986-0
+    r"""Relative high utility pattern mining with EFIM on a CUDA GPU.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of Relative High Utility patterns
-    :param  oFile: str :
-                   Name of the output file to store complete set of Relative High Utility patterns
-    :param  minSup: float or int or str :
-                    minSup measure constraints the minimum number of transactions in a database where a pattern must appear
-                    Example: minSup=10 will be treated as integer, while minSup=10.0 will be treated as float
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
-    :param  minUtil: int :
-                   The minimum utility threshold.
+    The class GPUEFIM of the module cuREFIM discovers the relative high utility itemsets (RHUIs) of RHUIM [1]_ in a
+    transactional utility database with the level-wise, GPU-based search of
+    :class:`~PAMI.highUtilityPattern.parallel.GPUEFIM.GPUEFIM`, which uses the bounds of EFIM [2]_. The utility
+    ratio of every high utility itemset is computed from the utilities of its single items, which are summed while
+    the database is read, and is compared with a threshold given as a fraction.
 
+    Parameters
+    ----------
+    inputFile : str or os.PathLike
+        Input utility database: the name of a file. Each line of a text file is one transaction of the form
+        ``items:transactionUtility:utilities``, in which ``items`` and ``utilities`` are lists separated by ``sep``
+        and ``transactionUtility`` is the sum of the utilities of the transaction, e.g. ``bread milk:5:3 2`` for
+        ``sep=' '``. Files in the parquet, feather, json, jsonl and xlsx formats are converted to lines of this
+        form, and the format is detected from the extension.
+    minUtil : int or float
+        Minimum utility (minUtil), compared with the sum of the utilities of a pattern; it is used as given, so that
+        it must be a number.
+    ratio : float or str
+        Minimum utility ratio, as a fraction in [0, 1] (unlike the percentage minUR of RHUIM). A str is converted
+        with ``float``.
+    sep : str, default='\t'
+        Separator of the items and of the utilities in a line of the input files.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
+    See Also
+    --------
+    RHUIM : Relative high utility itemsets on the CPU.
+    GPUEFIM : High utility itemsets on a GPU (:mod:`PAMI.highUtilityPattern.parallel.GPUEFIM`).
 
-    
-    :Attributes:
+    Notes
+    -----
+    Let :math:`I` be a set of items and let a utility database :math:`UDB` be a list of transactions. Every
+    transaction :math:`T \subseteq I` stores, for each item :math:`i \in T`, a positive utility :math:`u(i, T)`, such as
+    the quantity of the item multiplied by its unit price. The utility of an itemset :math:`X \subseteq T` in :math:`T`
+    is :math:`u(X, T) = \sum_{i \in X} u(i, T)`, and the utility of :math:`X` in the database is
+    :math:`u(X) = \sum_{T \in UDB,\, X \subseteq T} u(X, T)`. The transaction utility of :math:`T` is
+    :math:`tu(T) = \sum_{i \in T} u(i, T)`, and the transaction-weighted utility (TWU) of :math:`X` is
+    :math:`TWU(X) = \sum_{T \in UDB,\, X \subseteq T} tu(T)`. An itemset :math:`X` is a high utility itemset (HUI) if
+    :math:`u(X) \geq minUtil`, where minUtil is the user-specified minimum utility. Utility is neither monotone nor
+    anti-monotone, so that a superset of a low-utility itemset may be a HUI. However,
+    :math:`u(Y) \leq TWU(Y) \leq TWU(X)` for every :math:`Y \supseteq X`, which implies that no superset of an itemset
+    whose TWU is below minUtil is a HUI (the transaction-weighted downward-closure property).
 
-        inputFile (str): The input file path.
-        minUtil (int): The minimum utility threshold.
-        sep (str): The separator used in the input file.
-        threads (int): The number of threads to use.
-        Patterns (dict): A dictionary containing the discovered patterns.
-        rename (dict): A dictionary containing the mapping between the item IDs and their names.
-        runtime (float): The runtime of the algorithm in seconds.
-        memoryRSS (int): The Resident Set Size (RSS) memory usage of the algorithm in bytes.
-        memoryUSS (int): The Unique Set Size (USS) memory usage of the algorithm in bytes.
+    The utility ratio of an itemset :math:`X` with at least two items is
+    :math:`ur(X) = u(X) / \sum_{i \in X} u(\{i\})`, the share of the utility of its items that the items earn together;
+    it lies in (0, 1] and, like the all-confidence of frequent patterns, does not depend on the transactions that contain
+    none of the items (it is null-invariant). An itemset is reported if :math:`u(X) \geq minUtil` and, for two or more items,
+    :math:`ur(X) \geq ratio`; single items are reported with the ratio 1. The ratio bounds are not used for pruning.
 
-    :Methods:
+    The module requires an NVIDIA GPU with CUDA and the package ``cupy``; a CUDA kernel computes, for all
+    candidates of one level at once, their utility and the local and subtree utilities of their extensions, one thread
+    per (merged) transaction. Items whose TWU is below minUtil are removed and renamed in descending order of TWU, and
+    transactions with the same items are merged. The utilities are accumulated in 32-bit unsigned integers, so that the
+    utility of a pattern must stay below :math:`2^{32}`.
 
-        read_file(): Read the input file and return the filtered transactions, primary items, and secondary items.
-        search(collections): Search for high utility itemsets in the given collections.
-        mine(): Start the EFIM algorithm.
-        savePatterns(outputFile): Save the patterns discovered by the algorithm to an output file.
-        getPatterns(): Get the patterns discovered by the algorithm.
-        getRuntime(): Get the runtime of the algorithm.
-        getMemoryRSS(): Get the Resident Set Size (RSS) memory usage of the algorithm.
-        getMemoryUSS(): Get the Unique Set Size (USS) memory usage of the algorithm.
-        printResults(): Print the results of the algorithm.
+    The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
+    whose unit prices are 1, 2, 4 and 5:
 
+    ===  ===================================  =====
+    TID  items with their utilities           tu(T)
+    ===  ===================================  =====
+    1    bread (3), milk (2)                  5
+    2    bread (1), butter (8), milk (4)      13
+    3    bread (2), butter (4)                6
+    4    bread (1), milk (2), jam (10)        13
+    5    bread (2), butter (4), milk (6)      12
+    ===  ===================================  =====
+
+    For example, :math:`u(\{bread, milk\}) = 5 + 5 + 3 + 8 = 21` and
+    :math:`TWU(\{bread, milk\}) = 5 + 13 + 13 + 12 = 43`. At minUtil = 20 the HUIs are {bread, milk} (21),
+    {bread, butter} (21), {butter, milk} (22) and {bread, butter, milk} (25). No single item is a HUI, since the largest
+    utility of an item is :math:`u(\{butter\}) = 16`, which shows that utility is not anti-monotone.
+
+    References
+    ----------
+    .. [1] R. U. Kiran, P. Pallikila, J. M. Luna, P. Fournier-Viger, M. Toyoda and P. K. Reddy, "Discovering
+       relative high utility itemsets in very large transactional databases using null-invariant measure,"
+       in *Proc. IEEE International Conference on Big Data (Big Data)*, 2021, pp. 252-262.
+       https://doi.org/10.1109/BigData52589.2021.9672064
+    .. [2] S. Zida, P. Fournier-Viger, J. C.-W. Lin, C.-W. Wu and V. S. Tseng, "EFIM: a fast and memory efficient
+       algorithm for high-utility itemset mining," *Knowledge and Information Systems*, vol. 51, no. 2,
+       pp. 595-625, 2017. https://doi.org/10.1007/s10115-016-0986-0
+
+    Examples
+    --------
+    >>> rows = ["bread milk:5:3 2", "bread butter milk:13:1 8 4", "bread butter:6:2 4",
+    ...         "bread milk jam:13:1 2 10", "bread butter milk:12:2 4 6"]
+    >>> with open("utilityDatabase.txt", "w") as f:
+    ...     _ = f.write("\n".join(rows) + "\n")
+    >>> from PAMI.relativeHighUtilityPattern.parallel.cuREFIM import GPUEFIM  # doctest: +SKIP
+    >>> miner = GPUEFIM("utilityDatabase.txt", minUtil=20, ratio=0.7, sep=" ")  # doctest: +SKIP
+    >>> miner.mine()  # doctest: +SKIP
+    Relative High Utility patterns were generated successfully using cuREFIM algorithm
+    >>> for pattern, (utility, ratio) in sorted(miner.getPatterns().items()):  # doctest: +SKIP
+    ...     print(pattern, int(utility), ratio)
+    >>> miner.save("relativeHighUtilityPatterns.txt", fileFormat="txt")  # doctest: +SKIP
+
+    The keys of :meth:`getPatterns` are tuples of items, and each value holds the utility (``numpy.uint32``) and the
+    ratio of the pattern. The patterns can also be returned as a data frame with the columns ``Patterns``,
+    ``Utility`` and ``UtilityRatio``.
+
+    From a terminal, the program reads ``inputFile``, mines it with the integer ``minUtil`` and the float ``ratio``
+    and writes the patterns to ``outputFile``; the optional ``sep`` is the separator of the items:
+
+    .. code-block:: console
+
+       $ python -m PAMI.relativeHighUtilityPattern.parallel.cuREFIM inputFile outputFile minUtil ratio [sep]
     """
 
 
@@ -203,6 +240,7 @@ class GPUEFIM(CandidatePatternsMixin):
         self.Patterns = {}
         self.rename = {}
         self.ratio = ratio
+        self.storeAll = {}
 
 
     # Read input file
@@ -250,6 +288,12 @@ class GPUEFIM(CandidatePatternsMixin):
             t -= 1
 
         secondary = set(self.rename.keys())
+
+        # utility of every single item, needed for the utility ratio of the itemsets that contain it
+        for col in file_data:
+            for x, y in zip(col[0], col[1]):
+                if x in strToInt:
+                    self.storeAll[strToInt[x]] = self.storeAll.get(strToInt[x], 0) + y
 
         # Filter and sort transactions
         subtree = {}
@@ -322,14 +366,11 @@ class GPUEFIM(CandidatePatternsMixin):
             collections (list): The collections to search in.
         """
 
-        storeAll = {}
-
         while len(collection) > 0:
             candidates = []
             secondaryReference = []
             secondaries = []
 
-            print("Collections: ", len(collection))
 
             temp = 0
             for item in collection:
@@ -387,9 +428,6 @@ class GPUEFIM(CandidatePatternsMixin):
             #  collection = [[[], primary, secondary]]  
 
             for i in range(numCandidates):
-                if len(candidates[i]) == 1:
-                  storeAll[tuple(candidates[i])] = costs[i]
-
                 # print(candidates[i], costs[i], subtreeUtil[i], localUtil[i])
                 if costs[i] >= self.minUtil:
                     if len(candidates[i]) == 1:
@@ -397,7 +435,7 @@ class GPUEFIM(CandidatePatternsMixin):
                     else:
                       tcos = 0
                       for x in candidates[i]:
-                        tcos += storeAll[tuple([x])]
+                        tcos += self.storeAll[x]
                       ratio = costs[i] / tcos
                       if ratio >= self.ratio:
                         self.Patterns[tuple(candidates[i])] = [costs[i],ratio]
@@ -424,53 +462,49 @@ class GPUEFIM(CandidatePatternsMixin):
 
 
     def savePatterns(self, outputFile):
+        """Write the relative high utility patterns to a text file.
+
+        Parameters
+        ----------
+        outputFile : str or os.PathLike
+            Name of the output file. Each line holds the items joined by a space, followed by ``#UTIL:`` and the value of the pattern.
+        """
         with open(outputFile, 'w') as file:
             for key, value in self.Patterns.items():
                 joined = " ".join(key) + " #UTIL: " + str(value) + "\n"
                 file.write(joined)
 
-    @deprecated("It is recommended to use mine() instead of mine() for mining process")
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self):
+        """Mine the complete set of relative high utility patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
-        Start the EFIM algorithm.
-
-        :return: None
-        """
-
-        self._resetCandidatePatterns()
-        ps = psutil.Process(os.getpid())
-
-        self.start = time.time()
-
-        primary, secondary = self.read_file()
-
-        collection = [[[], primary, secondary]]
-
-        self.search(collection)
-
-        self.memoryRSS = ps.memory_info().rss
-        self.memoryUSS = ps.memory_full_info().uss
-
-        end = time.time()
-        self.runtime = end - self.start
-
-        newPatterns = {}
-        for key, value in self.Patterns.items():
-            newKey = tuple([self.rename[x] for x in key])
-            newPatterns[newKey] = value
-        
-        self.Patterns = newPatterns
+        self.mine()
 
     def Mine(self):
+        """Mine the complete set of relative high utility patterns.
+
+        Kept for compatibility; it calls :meth:`mine`.
         """
-        Start the EFIM algorithm.
-        :return: None
+        self.mine()
+
+    def mine(self):
+        """Mine the complete set of relative high utility patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame`, :meth:`save` or :meth:`savePatterns`.
         """
 
         self._resetCandidatePatterns()
         ps = psutil.Process(os.getpid())
 
         self.start = time.time()
+        self.Patterns = {}
+        self.rename = {}
+        self.storeAll = {}
+        self.ratio = float(self.ratio)
 
         primary, secondary = self.read_file()
 
@@ -490,44 +524,80 @@ class GPUEFIM(CandidatePatternsMixin):
             newPatterns[newKey] = value
 
         self.Patterns = newPatterns
+        print("Relative High Utility patterns were generated successfully using cuREFIM algorithm")
+
+    def getPatternsAsDataFrame(self):
+        """Return the relative high utility patterns as a data frame, one row per pattern.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern joined by a space), ``Utility`` and ``UtilityRatio``:
+
+            * ``Utility`` (numpy.uint32) -- utility of the pattern
+            * ``UtilityRatio`` (float) -- utility ratio of the pattern
+        """
+        data = [[" ".join(key), value[0], value[1]] for key, value in self.Patterns.items()]
+        return pd.DataFrame(data, columns=['Patterns', 'Utility', 'UtilityRatio'])
+
+    def save(self, outFile, fileFormat="csv"):
+        """Write the relative high utility patterns to a file.
+
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
+        """
+        if not _dbIO.isTextFormat(fileFormat):
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
+            return
+        self.savePatterns(outFile)
 
     def getPatterns(self):
-        """
-        Get the patterns discovered by the algorithm.
+        """Return the relative high utility patterns found by the last call of :meth:`mine`.
 
-        :return: dict: A dictionary containing the discovered patterns.
+        Returns
+        -------
+        dict
+            Maps each pattern (tuple of str, the items of the pattern) to the utility and the utility ratio of the pattern (list of a numpy.uint32 and a float).
         """
         return self.Patterns
 
     def getRuntime(self):
-        """
-        Get the runtime of the algorithm.
+        """Return the wall-clock time of the last mining run.
 
-        :return: float: The runtime in seconds.
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
         return self.runtime
 
     def getMemoryRSS(self):
-        """
-        Get the Resident Set Size (RSS) memory usage of the algorithm.
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: int: The RSS memory usage in bytes.
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
         return self.memoryRSS
 
     def getMemoryUSS(self):
-        """
-        Get the Unique Set Size (USS) memory usage of the algorithm.
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: int: The USS memory usage in bytes.
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
         return self.memoryUSS
 
     
     def printResults(self):
-        """
-        This function is used to print the results
-        """
+        """Print the number of relative high utility patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of High Utility Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
@@ -535,27 +605,18 @@ class GPUEFIM(CandidatePatternsMixin):
 
 
 if __name__ == "__main__":
-
-    inputFile_ = 'Utility_T10I4D100K.csv'
-    minUtil_ = 150000
-    ratio_ = 0.1
-
-    # inputFile = 'EFIM/chainstore.txt'
-    # minUtil = 2500000
-
-    # inputFile = 'EFIM/test.txt'
-    # minUtil = 5
-
-    # inputFile = "EFIM/BMS_utility_spmf.txt"
-    # minUtil = 2030000
-
-    # inputFile = "EFIM/Utility_pumsb.csv"
-    # minUtil = 4500000
-
-    sep_ = "\t"
-    f = GPUEFIM(inputFile_, minUtil_, ratio_, sep_)
-    f.mine()
-    f.savePatterns("output.txt")
-    print("# of patterns: " + str(len(f.getPatterns())))
-    print("Time taken: " + str(f.getRuntime()))
-
+    import sys
+    if len(sys.argv) == 5 or len(sys.argv) == 6:
+        if len(sys.argv) == 6:
+            _ap = GPUEFIM(sys.argv[1], int(sys.argv[3]), sys.argv[4], sys.argv[5])
+        else:
+            _ap = GPUEFIM(sys.argv[1], int(sys.argv[3]), sys.argv[4])
+        _ap.mine()
+        print("Total number of Relative High Utility Patterns:", len(_ap.getPatterns()))
+        _ap.save(sys.argv[2])
+        print("Total Memory in USS:", _ap.getMemoryUSS())
+        print("Total Memory in RSS", _ap.getMemoryRSS())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
+    else:
+        print("Usage: python -m PAMI.relativeHighUtilityPattern.parallel.cuREFIM inputFile outputFile minUtil ratio [sep]")
+        sys.exit(1)

@@ -1,14 +1,7 @@
-#
-#    from PAMI.extras.graph import graphTransactionsExtras as gte
-#
-#    gte = gte.GraphTransactionExtras("path/to/file")
-#
-#    graph = gte.getGraphById(graphId)
-#
-#    gte.plotGraphById(graphId)
-#
-#    allGraphs = gte.getAllGraphs()
+"""graphTransactionExtras: access to and plots of the graphs of a graph database.
 
+The graphs are read by the class :class:`GraphTransactionExtras`.
+"""
 
 import matplotlib.pyplot as plt
 import networkx as nx
@@ -16,18 +9,59 @@ from PAMI.subgraphMining.basic import abstract as _ab
 
 
 class GraphTransactionExtras:
+    r"""Read the graphs of a graph database, retrieve them by identifier and plot them.
+
+    The graphs are read when the object is created, into the graph objects that the subgraph miners of PAMI use
+    (:class:`PAMI.subgraphMining.basic.graph.Graph`).
+
+    Parameters
+    ----------
+    filePath : str
+        Name of a graph database in the traditional format (see Notes); the vertex and edge labels must be integers.
+
+    Attributes
+    ----------
+    graphs : list of PAMI.subgraphMining.basic.graph.Graph
+        The graphs of the database, in the order of the file.
+
+    See Also
+    --------
+    PAMI.extras.graph.GraphConvertor.GraphConvertor : Converts a graph database to and from the compressed format.
+    PAMI.extras.visualize.graphs.graphDatabase : Plots all graphs of a database in one figure.
+
+    Notes
+    -----
+    A graph database in the traditional (gSpan) text format: a graph starts with the line ``t # <graph id>``,
+    followed by one line ``v <vertex id> <vertex label>`` per vertex and one line
+    ``e <vertex id> <vertex id> <edge label>`` per edge; the fields are separated by single spaces.
+
+    Examples
+    --------
+    >>> _ = open("graphs.txt", "w").write(
+    ...     "t # 0\nv 0 1\nv 1 2\nv 2 1\ne 0 1 5\ne 1 2 6\n"
+    ...     "t # 1\nv 0 1\nv 1 3\ne 0 1 5\n")
+    >>> from PAMI.extras.graph.graphTransactionExtras import GraphTransactionExtras
+    >>> database = GraphTransactionExtras("graphs.txt")
+    >>> len(database.getAllGraphs())
+    2
+    >>> graph = database.getGraphById(0)
+    >>> [(v.getId(), v.getLabel()) for v in graph.getAllVertices()]
+    [(0, 1), (1, 2), (2, 1)]
+    >>> database.getGraphById(7) is None
+    True
+    >>> database.plotGraphById(0)  # doctest: +SKIP
+    """
     def __init__(self, filePath):
-        """
-        Initialize the GraphDatabase with the given file path.
-        :param filePath: Path to the file containing graph transactions.
-        """
         self.filePath = filePath
         self.graphs = self.readGraphs()
 
     def readGraphs(self):
-        """
-        Reads graph data from the specified file and constructs a list of graphs.
-        :return: A list of graph objects.
+        """Read the graphs of the input file.
+
+        Returns
+        -------
+        list of PAMI.subgraphMining.basic.graph.Graph
+            The graphs, in the order of the file.
         """
         graphs = []
         with open(self.filePath, 'r') as br:
@@ -65,10 +99,17 @@ class GraphTransactionExtras:
         return graphs
 
     def getGraphById(self, graphId):
-        """
-        Retrieves a specific graph by its ID.
-        :param graphId: The ID of the graph to retrieve.
-        :return: The graph object with the specified ID or None if not found.
+        """Return the graph with a given identifier.
+
+        Parameters
+        ----------
+        graphId : int
+            Identifier of the graph, as in its line ``t # <graph id>``.
+
+        Returns
+        -------
+        PAMI.subgraphMining.basic.graph.Graph or None
+            The graph, or None if no graph has the identifier.
         """
         for graph in self.graphs:
             if graph.getId() == graphId:
@@ -76,16 +117,28 @@ class GraphTransactionExtras:
         return None
 
     def getAllGraphs(self):
-        """
-        Retrieves all graphs in the database.
-        :return: A list of all graph objects.
+        """Return all graphs of the database.
+
+        Returns
+        -------
+        list of PAMI.subgraphMining.basic.graph.Graph
+            The graphs, in the order of the file.
         """
         return self.graphs
 
     def plotGraphById(self, graphId):
-        """
-        Plots a graph by its ID using matplotlib and networkx.
-        :param graphId: The ID of the graph to plot.
+        """Plot a graph with networkx and matplotlib, with its vertex and edge labels, and show it.
+
+        If no graph has the identifier, a message is printed.
+
+        Parameters
+        ----------
+        graphId : int
+            Identifier of the graph.
+
+        Returns
+        -------
+        None
         """
         graph = self.getGraphById(graphId)
         if not graph:

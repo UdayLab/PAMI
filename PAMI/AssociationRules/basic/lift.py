@@ -1,35 +1,7 @@
-# This code uses "lift" metric to extract the association rules from given frequent patterns.
-#
-# **Importing this algorithm into a python program**
-#
-#             import PAMI.AssociationRules.basic import lift as alg
-#
-#             obj = alg.lift(iFile, minLift)
-#
-#             obj.mine()
-#
-#             associationRules = obj.getAssociationRules()
-#
-#             print("Total number of Association Rules:", len(associationRules))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getAssociationRulesAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""lift: association rules filtered by lift.
 
-
+The algorithm is implemented by the class :class:`lift`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -65,81 +37,146 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
 
+def _subsetSupport(patterns, subset):
+    """Return the support of ``subset``, which must be one of the input patterns."""
+    try:
+        return patterns[subset]
+    except KeyError:
+        raise KeyError("The pattern %r, a subset of an input pattern, is not in the input; the input must hold every "
+                       "subset of its patterns, e.g. the complete set of frequent patterns, not only the closed, "
+                       "maximal or top-k ones" % (subset,)) from None
+
+
+def _readSupport(value):
+    """Return a support read from a file or a data frame: an int if it is written as an integer, else a float."""
+    if isinstance(value, str):
+        value = value.strip()
+        return float(value) if any(c in value for c in '.eE') else int(value)
+    if float(value).is_integer() and not isinstance(value, float):
+        return int(value)
+    return float(value)
+
+
+def _toProportions(fp, dbLen, countLines):
+    """Divide the supports by the number of transactions if they are counts, i.e., if any exceeds 1 or all are ints."""
+    if not fp or not (any(v > 1 for v in fp.values()) or all(isinstance(v, int) for v in fp.values())):
+        return {k: float(v) for k, v in fp.items()}
+    denom = dbLen or countLines()
+    if not denom:
+        raise ValueError("The supports of the input are counts: give dbLen (or dbFile), the number of transactions "
+                         "of the database, to convert them into proportions")
+    return {k: v / denom for k, v in fp.items()}
+
+
 class lift(CandidatePatternsMixin):
-    """
-    About this algorithm
-    ====================
+    r"""Association rule mining with the lift measure.
 
-    :**Description**: Association Rules are derived from frequent patterns using "lift" metric.
+    The class derives the association rules whose lift reaches a user-specified minimum lift (minLift) from a set of
+    frequent patterns. The lift, introduced as *interest* by Brin et al. [1]_, is the ratio of the observed support of a
+    rule to the support expected if the antecedent and the consequent were independent; a lift above 1 indicates a
+    positive correlation. Unlike confidence, it is symmetric in the antecedent and the consequent and needs supports
+    expressed as proportions.
 
-    :**Reference**:
+    Parameters
+    ----------
+    iFile : str, os.PathLike or pandas.DataFrame
+        Frequent patterns with their supports: the name or URL of a file, or a data frame. Each line of a file is
+        ``item1<sep>item2...:support``, as written by the ``save`` method of the frequent-pattern miners in text
+        format; a data frame has a column whose name contains ``pattern`` (items joined by ``sep``) and one whose
+        name contains ``support``, as returned by ``getPatternsAsDataFrame``. Every subset of a pattern must be in
+        the input, which holds when the input is the complete set of frequent patterns.
+    minLift : float
+        Minimum lift (minLift), a non-negative number; 1 means independence.
+    sep : str, default='\t'
+        Separator of the items of a pattern in the input, and of the items of a rule in the output.
+    dbLen : int or None, default=None
+        Number of transactions of the database from which the patterns were mined. It converts supports that are
+        counts into proportions.
+    dbFile : str or None, default=None
+        Name or URL of that database, used only if ``dbLen`` is None: its number of non-empty lines is the number of
+        transactions.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :**Parameters**:    - **iFile** (*str*) -- *Name of the Input file to mine complete set of association rules*
-                        - **oFile** (*str*) -- *Name of the Output file to write association rules*
-                        - **minLift** (*float*) -- *Minimum lift to mine all the satisfying association rules. The user can specify the minLift in float between the range of 0 to 1.*
-                        - **sep** (*str*) -- *This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.*
+    See Also
+    --------
+    confidence : Rules filtered by confidence.
+    leverage : Rules filtered by leverage.
 
-    :**Attributes**:    - **startTime** (*float*) -- *To record the start time of the mining process.*
-                        - **endTime** (*float*) -- *To record the completion time of the mining process.*
-                        - **finalPatterns** (*dict*) -- *Storing the complete set of patterns in a dictionary variable.*
-                        - **memoryUSS** (*float*) -- *To store the total amount of USS memory consumed by the program.*
-                        - **memoryRSS** (*float*) -- *To store the total amount of RSS memory consumed by the program.*
+    Notes
+    -----
+    Let :math:`TDB` be a transactional database of :math:`n` transactions and let :math:`sup(X)` be the support of a
+    pattern :math:`X`. An association rule :math:`A \Rightarrow C` relates two disjoint non-empty patterns, the
+    antecedent :math:`A` and the consequent :math:`C`, whose union :math:`A \cup C` is frequent. With supports expressed as proportions, the lift of the rule is
 
+    .. math::
 
-    Execution methods
-    =================
+       lift(A \Rightarrow C) = \frac{sup(A \cup C)}{sup(A) \cdot sup(C)},
 
-    **Terminal command**
+    and the rule is reported if :math:`lift(A \Rightarrow C) \geq minLift`.
+
+    For every input pattern :math:`X` of two or more items, every non-empty proper subset :math:`A \subset X` is taken as
+    the antecedent and :math:`C = X \setminus A` as the consequent; the supports of :math:`A` and :math:`C` are looked up
+    in the input, so that the database itself is not read.
+
+    If a support of the input exceeds 1, or every support is written as an integer, the supports are taken as counts and
+    divided by ``dbLen``; if ``dbLen`` is None, by the number of non-empty lines of ``dbFile``; and if both are None,
+    :meth:`mine` raises :class:`ValueError`, since the number of transactions is unknown. The supports stored with the
+    rules are therefore proportions. The results of a call of :meth:`mine` replace those of earlier calls.
+
+    The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    References
+    ----------
+    .. [1] S. Brin, R. Motwani, J. D. Ullman and S. Tsur, "Dynamic itemset counting and implication rules for market basket
+       data," in *Proc. ACM SIGMOD*, 1997, pp. 255-264. https://doi.org/10.1145/253260.253325
+
+    Examples
+    --------
+    The rules are derived from the frequent patterns of the running example of the frequent-pattern miners, mined
+    with minSup = 2 and written to a file; ``dbLen`` gives the number of transactions:
+
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({"Transactions": [
+    ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
+    ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
+    >>> from PAMI.frequentPattern.basic.FPGrowth import FPGrowth
+    >>> fp = FPGrowth(db, minSup=2)
+    >>> fp.mine()
+    Frequent patterns were generated successfully using frequentPatternGrowth algorithm
+    >>> fp.save("frequentPatterns.txt")
+    >>> from PAMI.AssociationRules.basic.lift import lift
+    >>> miner = lift("frequentPatterns.txt", minLift=0.8, dbLen=5)
+    >>> miner.mine()
+    Association rules successfully generated
+    >>> for antecedent, consequent, support, value in sorted(miner.getAssociationRules()):
+    ...     print(antecedent, "->", consequent, support, round(value, 3))
+    ('bread',) -> ('butter',) 0.6 1.0
+    ('bread',) -> ('butter', 'milk') 0.4 1.0
+    ('bread',) -> ('milk',) 0.8 1.0
+    ('bread', 'butter') -> ('milk',) 0.4 0.833
+    ('bread', 'milk') -> ('butter',) 0.4 0.833
+    ('butter',) -> ('bread',) 0.6 1.0
+    ('butter',) -> ('bread', 'milk') 0.4 0.833
+    ('butter',) -> ('milk',) 0.4 0.833
+    ('butter', 'milk') -> ('bread',) 0.4 1.0
+    ('milk',) -> ('bread',) 0.8 1.0
+    ('milk',) -> ('bread', 'butter') 0.4 0.833
+    ('milk',) -> ('butter',) 0.4 0.833
+
+    Since bread occurs in every transaction, every rule with bread alone on one side has lift 1, whereas butter and
+    milk are slightly negatively correlated (0.4 / (0.6 * 0.8) = 0.833).
+
+    From a terminal, the program reads the patterns from ``inputFile`` and writes the rules to ``outputFile``; the
+    optional ``sep`` is the separator of the items, and the optional ``dbLen`` the number of transactions (required if
+    the supports are counts):
 
     .. code-block:: console
 
-      Format:
-
-      (.venv) $ python3 lift.py <inputFile> <outputFile> <minLift> <sep>
-
-      Example Usage:
-
-      (.venv) $ python3 lift.py sampleDB.txt patterns.txt 0.5 ' '
-
-    .. note:: minLift can be specified in a value between 0 and 1.
-    
-    
-    **Calling from a python program**
-
-    .. code-block:: python
-
-            import PAMI.AssociationRules.basic import lift as alg
-
-            obj = alg.lift(iFile, minLift)
-
-            obj.mine()
-
-            associationRules = obj.getAssociationRules()
-
-            print("Total number of Association Rules:", len(associationRules))
-
-            obj.save(oFile)
-
-            Df = obj.getAssociationRulesAsDataFrame()
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-
-
-    Credits
-    =======
-
-            The complete program was written by P. Likhitha  under the supervision of Professor Rage Uday Kiran.
-
+       $ python -m PAMI.AssociationRules.basic.lift inputFile outputFile minLift [sep [dbLen]]
     """
 
     # _minLift = float()
@@ -198,7 +235,7 @@ class lift(CandidatePatternsMixin):
             pat_col = next(c for c in self._iFile.columns if 'pattern' in c.lower())
             sup_col = next(c for c in self._iFile.columns if 'support' in c.lower())
             for pat, sup in zip(self._iFile[pat_col], self._iFile[sup_col]):
-                fp[tuple(sorted(str(pat).split(self._sep)))] = float(sup)
+                fp[tuple(sorted(str(pat).split(self._sep)))] = _readSupport(sup)
 
         # ▲ File / URL ---------------------------------------------------
         else:
@@ -210,23 +247,35 @@ class lift(CandidatePatternsMixin):
                     line = line.decode() if not isinstance(line, str) else line
                     items, sup = [s.strip() for s in line.strip().split(':', 1)]
                     pat = tuple(sorted(it for it in items.split(self._sep) if it))
-                    fp[pat] = float(sup)
+                    fp[pat] = _readSupport(sup)
 
-        # ▲ Scale counts → probabilities (if needed) ---------------------
-        if any(v > 1 for v in fp.values()):                # looks like counts
-            denom = (self._dbLen or
-                     self._count_db_lines() or
-                     max(fp.values()))                     # fallback guess
-            fp = {k: v / denom for k, v in fp.items()}
-
-        self._frequentPatterns = fp
+        # the supports become proportions; counts are divided by the number of transactions
+        self._frequentPatterns = _toProportions(fp, self._dbLen, self._count_db_lines)
 
 
 
     def mine(self):
+        """Derive the association rules whose lift reaches the threshold from the input patterns.
+
+        The rules replace those of any earlier call and are read with :meth:`getAssociationRules`,
+        :meth:`getAssociationRulesAsDataFrame` or :meth:`save`.
+
+        Raises
+        ------
+        KeyError
+            If a subset of an input pattern is not in the input (e.g. if the input holds only the closed, maximal or
+            top-k patterns).
+        ValueError
+            If the supports are counts and neither ``dbLen`` nor ``dbFile`` is given.
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
+        """
         self._resetCandidatePatterns()
         self._startTime = time.time()
         self._readPatterns()
+        self._associationRules = []
 
         for itemset, sup_xy in self._frequentPatterns.items():
             if len(itemset) < 2:
@@ -236,8 +285,8 @@ class lift(CandidatePatternsMixin):
                     ante = tuple(sorted(ante))
                     cons = tuple(sorted(set(itemset) - set(ante)))
                     self._recordCandidate((ante, cons))
-                    pa   = self._frequentPatterns[ante]
-                    pb   = self._frequentPatterns[cons]
+                    pa   = _subsetSupport(self._frequentPatterns, ante)
+                    pb   = _subsetSupport(self._frequentPatterns, cons)
                     lift_val = sup_xy / (pa * pb)          # ← correct formula
                     if lift_val >= self._minLift:
                         self._associationRules.append((ante, cons, sup_xy, lift_val))
@@ -249,36 +298,47 @@ class lift(CandidatePatternsMixin):
         print("Association rules successfully generated")
 
     def getMemoryUSS(self):
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self):
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self._memoryRSS
 
     def getRuntime(self):
-        """
-        Calculating the total amount of runtime taken by the mining process
+        """Return the wall-clock time of the last mining run.
 
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._endTime - self._startTime
 
     def getAssociationRulesAsDataFrame(self):
+        """Return the association rules as a data frame, one row per rule.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Antecedent`` and ``Consequent`` (the items joined by ``sep``), ``Support`` (the support of their
+            union) and ``Lift`` (float).
+        """
         rows = [{"Antecedent": self._sep.join(a),
                  "Consequent": self._sep.join(c),
                  "Support":    s,
@@ -287,6 +347,20 @@ class lift(CandidatePatternsMixin):
         return pd.DataFrame(rows)
 
     def save(self, outFile: str, fileFormat: str = "csv"):
+        """Write the association rules to a file.
+
+        A text file starts with a header line and holds one rule per line, ``antecedent -> consequent : support :
+        lift``, with the items joined by ``sep``; the other formats hold the data frame of
+        :meth:`getAssociationRulesAsDataFrame`.
+
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``,
+            ``'jsonl'`` or ``'xlsx'``; csv, tsv and txt are written as text.
+        """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveTable(self.getAssociationRulesAsDataFrame(), outFile, fileFormat)
             return
@@ -297,37 +371,41 @@ class lift(CandidatePatternsMixin):
 
 
     def getAssociationRules(self):
-        """
-        Function to send the set of frequent patterns after completion of the mining process
+        """Return the association rules found by :meth:`mine`.
 
-        :return: returning frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        list of tuple
+            One tuple ``(antecedent, consequent, support, lift)`` per rule: the antecedent and the consequent
+            are sorted tuples of str, ``support`` is the support of their union and ``lift`` (float) the
+            lift of the rule.
         """
         return self._associationRules
 
     def printResults(self):
-        """
-        Function to send the result after completion of the mining process
-        """
+        """Print the number of association rules, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Association Rules:", len(self.getAssociationRules()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:", self.getRuntime())
+        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":
     _ap = str()
-    if len(_ab._sys.argv) == 4 or len(_ab._sys.argv) == 5:
+    if 4 <= len(_ab._sys.argv) <= 6:
+        if len(_ab._sys.argv) == 6:
+            _ap = lift(_ab._sys.argv[1], float(_ab._sys.argv[3]), _ab._sys.argv[4], int(_ab._sys.argv[5]))
         if len(_ab._sys.argv) == 5:
             _ap = lift(_ab._sys.argv[1], float(_ab._sys.argv[3]), _ab._sys.argv[4])
         if len(_ab._sys.argv) == 4:
             _ap = lift(_ab._sys.argv[1], float(_ab._sys.argv[3]),sep='\t')
         _ap.mine()
-        _ap.mine()
         print("Total number of Association Rules:", len(_ap.getAssociationRules()))
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.AssociationRules.basic.lift inputFile outputFile minLift [sep [dbLen]]")
+        _ab._sys.exit(1)

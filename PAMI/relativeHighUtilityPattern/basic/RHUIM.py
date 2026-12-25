@@ -1,36 +1,7 @@
-# RHUIM algorithm helps us to mine Relative High Utility itemSets from transactional databases.
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#
-#             from PAMI.relativeHighUtilityPattern.basic import RHUIM as alg
-#
-#             obj = alg.RHUIM("input.txt", 35, 20)
-#
-#             obj.mine()
-#
-#             frequentPatterns = obj.getPatterns()
-#
-#             print("Total number of Frequent Patterns:", len(frequentPatterns))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""RHUIM: relative high utility pattern mining in transactional utility databases.
 
+The algorithm is implemented by the class :class:`RHUIM`.
+"""
 
 __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
@@ -218,9 +189,9 @@ class _Dataset:
             if 'Transactions' in i:
                 itemsets = datasetPath['Transactions'].tolist()
             if 'Utilities' in i:
-                utilities = datasetPath['Patterns'].tolist()
+                utilities = datasetPath['Utilities'].tolist()
             if 'UtilitySum' in i:
-                utilityValues = datasetPath['utilitySum'].tolist()
+                utilityValues = datasetPath['UtilitySum'].tolist()
             for k in range(len(itemsets)):
                 self.transactions.append(self.createTransaction(itemsets[k], utilities[k], utilityValues[k]))
         if isinstance(datasetPath, str):
@@ -302,147 +273,127 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
 class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
-    """
-    :Description:   RHUIM algorithm helps us to mine Relative High Utility itemSets from transactional databases.
-    
-    :Reference:   R. U. Kiran, P. Pallikila, J. M. Luna, P. Fournier-Viger, M. Toyoda and P. K. Reddy,
-                 "Discovering Relative High Utility Itemsets in Very Large Transactional Databases Using Null-Invariant Measure,"
-                  2021 IEEE International Conference on Big Data (Big Data), Orlando, FL, USA, 2021, pp. 252-262,
-                  doi: 10.1109/BigData52589.2021.9672064.
+    r"""Relative high utility pattern mining with the RHUIM algorithm.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of Relative High Utility patterns
-    :param  oFile: str :
-                   Name of the output file to store complete set of Relative High Utility patterns
-    :param  minSup: float or int or str :
-                    minSup measure constraints the minimum number of transactions in a database where a pattern must appear
-                    Example: minSup=10 will be treated as integer, while minSup=10.0 will be treated as float
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
-    :param  minUtil: int :
-                   The minimum utility threshold.
+    RHUIM (Relative High Utility Itemset Miner) [1]_ discovers the complete set of relative high utility itemsets
+    (RHUIs) in a transactional utility database. A high utility itemset may owe its utility to one item of high
+    utility, whereas the items of an RHUI also earn a large share of their own utilities together, which the utility
+    ratio measures. RHUIM extends the projection-based search of EFIM with bounds on this ratio, so that both
+    constraints prune the search space.
 
-    :Attributes:
+    Parameters
+    ----------
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input utility database: the name or URL of a file, or a data frame. Each line of a text file is one
+        transaction of the form ``items:transactionUtility:utilities``, in which ``items`` and ``utilities`` are
+        lists separated by ``sep`` and ``transactionUtility`` is the sum of the utilities of the transaction, e.g.
+        ``bread milk:5:3 2`` for ``sep=' '``. Files in the parquet, feather, json, jsonl and xlsx formats are
+        converted to lines of this form, and the format is detected from the extension. A data frame has the columns
+        ``Transactions`` (lists of items), ``Utilities`` (lists of utilities) and ``UtilitySum`` (transaction
+        utilities).
+    minUtil : int
+        Minimum utility (minUtil), compared with the sum of the utilities of a pattern. The value is converted with
+        ``int``.
+    minUR : float or str
+        Minimum utility ratio (minUR), in percent: an itemset is kept if 100 times its utility ratio is at least
+        minUR. A str is converted with ``float``.
+    sep : str, default='\t'
+        Separator of the items and of the utilities in a line of the input files.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-        iFile : file
-            Name of the input file to mine complete set of patterns
-        oFile : file
-            Name of the output file to store complete set of patterns
-        memoryRSS : float
-            To store the total amount of RSS memory consumed by the program
-        startTime : float
-            To record the start time of the mining process
-        endTime : float
-            To record the completion time of the mining process
-        minUtil : int
-            The user given minUtil value
-        minUR : float
-            The user given minUR value
-        relativeHighUtilityItemSets : map
-            set of relative high utility itemSets
-        candidateCount : int
-             Number of candidates 
-        utilityBinArrayLU : list
-             A map to hold the local utility values of the items in database
-        utilityBinArraySU : list
-            A map to hold the subtree utility values of the items is database
-        oldNamesToNewNames : list
-            A map which contains old names, new names of items as key value pairs
-        newNamesToOldNames : list
-            A map which contains new names, old names of items as key value pairs
-        maxMemory : float
-            Maximum memory used by this program for running
-        patternCount : int
-            Number of RHUI's
-        itemsToKeep : list
-            keep only the promising items i.e items that can extend other items to form RHUIs
-        itemsToExplore : list
-            list of items that needs to be explored
+    See Also
+    --------
+    EFIM : High utility itemsets without the ratio constraint.
+    GPUEFIM : Relative high utility itemsets on a GPU (:mod:`PAMI.relativeHighUtilityPattern.parallel.cuREFIM`).
 
-    :Methods:
+    Notes
+    -----
+    Let :math:`I` be a set of items and let a utility database :math:`UDB` be a list of transactions. Every
+    transaction :math:`T \subseteq I` stores, for each item :math:`i \in T`, a positive utility :math:`u(i, T)`, such as
+    the quantity of the item multiplied by its unit price. The utility of an itemset :math:`X \subseteq T` in :math:`T`
+    is :math:`u(X, T) = \sum_{i \in X} u(i, T)`, and the utility of :math:`X` in the database is
+    :math:`u(X) = \sum_{T \in UDB,\, X \subseteq T} u(X, T)`. The transaction utility of :math:`T` is
+    :math:`tu(T) = \sum_{i \in T} u(i, T)`, and the transaction-weighted utility (TWU) of :math:`X` is
+    :math:`TWU(X) = \sum_{T \in UDB,\, X \subseteq T} tu(T)`. An itemset :math:`X` is a high utility itemset (HUI) if
+    :math:`u(X) \geq minUtil`, where minUtil is the user-specified minimum utility. Utility is neither monotone nor
+    anti-monotone, so that a superset of a low-utility itemset may be a HUI. However,
+    :math:`u(Y) \leq TWU(Y) \leq TWU(X)` for every :math:`Y \supseteq X`, which implies that no superset of an itemset
+    whose TWU is below minUtil is a HUI (the transaction-weighted downward-closure property).
 
-        mine()
-                Mining process will start from here
-        getPatterns()
-                Complete set of patterns will be retrieved with this function
-        save(oFile)
-                Complete set of patterns will be loaded in to a output file
-        getPatternsAsDataFrame()
-                Complete set of patterns will be loaded in to a dataframe
-        getMemoryUSS()
-                Total amount of USS memory consumed by the mining process will be retrieved from this function
-        getMemoryRSS()
-                Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        getRuntime()
-               Total amount of runtime taken by the mining process will be retrieved from this function
-        backTrackingRHUIM(transactionsOfP, itemsToKeep, itemsToExplore, prefixLength)
-               A method to mine the RHUIs Recursively
-        useUtilityBinArraysToCalculateUpperBounds(transactionsPe, j, itemsToKeep)
-               A method to calculate the sub-tree utility and local utility of all items that can extend itemSet P and e
-        output(tempPosition, utility)
-               A method to output a relative-high-utility itemSet to file or memory depending on what the user chose
-        is_equal(transaction1, transaction2)
-               A method to Check if two transaction are identical
-        useUtilityBinArrayToCalculateSubtreeUtilityFirstTime(dataset)
-              A method to calculate the sub tree utility values for single items
-        sortDatabase(self, transactions)
-              A Method to sort transaction
-        sort_transaction(self, trans1, trans2)
-              A Method to sort transaction
-        useUtilityBinArrayToCalculateLocalUtilityFirstTime(self, dataset)
-             A method to calculate local utility values for single itemSets
+    The utility ratio of an itemset :math:`X` with at least two items is
+    :math:`ur(X) = u(X) / \sum_{i \in X} u(\{i\})`, the share of the utility of its items that the items earn together;
+    it lies in (0, 1] and, like the all-confidence of frequent patterns, does not depend on the transactions that contain
+    none of the items (it is null-invariant). In this implementation the ratio of a single item is 1. An itemset is an RHUI if
+    :math:`u(X) \geq minUtil` and :math:`100 \cdot ur(X) \geq minUR`.
 
-    **Methods to execute code on terminal**
-    -------------------------------------------
+    The search is that of EFIM, with transaction merging and the local and subtree utilities as bounds. In addition, an
+    item is kept as a primary (secondary) item of a projection only if its subtree (local) utility divided by the summed
+    utilities of the prefix and of the item reaches minUR / 100.
+
+    The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
+    whose unit prices are 1, 2, 4 and 5:
+
+    ===  ===================================  =====
+    TID  items with their utilities           tu(T)
+    ===  ===================================  =====
+    1    bread (3), milk (2)                  5
+    2    bread (1), butter (8), milk (4)      13
+    3    bread (2), butter (4)                6
+    4    bread (1), milk (2), jam (10)        13
+    5    bread (2), butter (4), milk (6)      12
+    ===  ===================================  =====
+
+    For example, :math:`u(\{bread, milk\}) = 5 + 5 + 3 + 8 = 21` and
+    :math:`TWU(\{bread, milk\}) = 5 + 13 + 13 + 12 = 43`. At minUtil = 20 the HUIs are {bread, milk} (21),
+    {bread, butter} (21), {butter, milk} (22) and {bread, butter, milk} (25). No single item is a HUI, since the largest
+    utility of an item is :math:`u(\{butter\}) = 16`, which shows that utility is not anti-monotone.
+
+    At minUtil = 20 and minUR = 70, the RHUIs are {bread, milk} (ratio 21/23 = 0.913), {bread, butter} (21/25 = 0.84)
+    and {butter, milk} (22/30 = 0.733), whereas {bread, butter, milk} (25/39 = 0.641) fails minUR.
+
+    The complete program was written by Pradeep Pallikila under the supervision of Professor Rage Uday Kiran.
+
+    References
+    ----------
+    .. [1] R. U. Kiran, P. Pallikila, J. M. Luna, P. Fournier-Viger, M. Toyoda and P. K. Reddy, "Discovering
+       relative high utility itemsets in very large transactional databases using null-invariant measure,"
+       in *Proc. IEEE International Conference on Big Data (Big Data)*, 2021, pp. 252-262.
+       https://doi.org/10.1109/BigData52589.2021.9672064
+
+    Examples
+    --------
+    >>> rows = ["bread milk:5:3 2", "bread butter milk:13:1 8 4", "bread butter:6:2 4",
+    ...         "bread milk jam:13:1 2 10", "bread butter milk:12:2 4 6"]
+    >>> with open("utilityDatabase.txt", "w") as f:
+    ...     _ = f.write("\n".join(rows) + "\n")
+    >>> from PAMI.relativeHighUtilityPattern.basic.RHUIM import RHUIM
+    >>> miner = RHUIM("utilityDatabase.txt", minUtil=20, minUR=70, sep=" ")
+    >>> miner.mine()
+    Relative High Utility patterns were generated successfully using RHUIM algorithm
+    >>> for pattern, (utility, ratio) in sorted(miner.getPatterns().items()):
+    ...     print(repr(pattern), utility, round(ratio, 3))
+    'butter\tbread' 21 0.84
+    'butter\tmilk' 22 0.733
+    'milk\tbread' 21 0.913
+
+    The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns``, ``Utility``
+    and ``UtilityRatio``:
+
+    >>> miner.save("relativeHighUtilityPatterns.txt", fileFormat="txt")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (3, 3)
+
+    From a terminal, the program reads ``inputFile``, mines it with the integer ``minUtil`` and the
+    float ``minUR`` and writes the patterns to ``outputFile``; the optional ``sep`` is the separator of
+    the items:
+
     .. code-block:: console
 
-      Format:
-
-      (.venv) $ python3 RHUIM.py <inputFile> <outputFile> <minUtil> <sep>
-
-      Example usage:
-
-      (.venv) $ python3 RHUIM.py sampleTDB.txt output.txt 35 20
-
-
-              .. note:: minSup will be considered in times of minSup and count of database transactions
-
-
-
-    **Importing this algorithm into a python program**
-    -----------------------------------------------------
-    .. code-block:: python
-
-            from PAMI.relativeHighUtilityPattern.basic import RHUIM as alg
-
-            obj=alg.RHUIM("input.txt", 35, 20)
-
-            obj.mine()
-
-            frequentPatterns = obj.getPatterns()
-
-            print("Total number of Frequent Patterns:", len(frequentPatterns))
-
-            obj.save(oFile)
-
-            Df = obj.getPatternsAsDataFrame()
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-
-    **Credits:**
-    -----------------
-             The complete program was written by  Pradeep Pallikila  under the supervision of Professor Rage Uday Kiran.
-
+       $ python -m PAMI.relativeHighUtilityPattern.basic.RHUIM inputFile outputFile minUtil minUR [sep]
     """
 
     _relativeHighUtilityItemSets = []
@@ -475,22 +426,43 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
         super().__init__(iFile, minUtil, minUR, sep)
 
     def startMine(self) -> None:
+        """Mine the complete set of relative high utility patterns.
+
+        Kept for compatibility; it calls :meth:`mine`.
+        """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self) -> None:
-        """
-        Mining process will start from this function
-        :return: None
+        """Mine the complete set of relative high utility patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
+        self._candidateCount = 0
+        self._utilityBinArrayLU = {}
+        self._utilityBinArraySU = {}
+        self._oldNamesToNewNames = {}
+        self._newNamesToOldNames = {}
+        self._temp = [0] * 5000
+        self._patternCount = 0
         self._dataset = _Dataset(self._iFile, self._sep)
         self._finalPatterns = {}
         self._useUtilityBinArrayToCalculateLocalUtilityFirstTime(self._dataset)
-        _minUtil = int(self._minUtil)
-        _minUR = float(self._minUR)
-        # print(minUR)
+        self._minUtil = int(self._minUtil)
+        self._minUR = float(self._minUR)
+        _minUtil = self._minUtil
+        _minUR = self._minUR
         self._singleItemSetsUtilities = _ab._defaultdict(int)
         itemsToKeep = []
         for key in self._utilityBinArrayLU.keys():
@@ -734,17 +706,17 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
         transactions.sort(key=cmp_items)
 
     def sort_transaction(self, trans1: _Transaction, trans2: _Transaction) -> int:
-        """
-        A Method to sort transaction
+        """Compare two transactions for sorting, by their items from the last to the first.
 
-        :Attributes:
+        Parameters
+        ----------
+        trans1, trans2 : Transaction
+            The transactions to compare.
 
-        :param trans1: the first transaction .
-        :type trans1: Transaction
-        :param trans2:the second transaction.
-        :type trans2: Transaction
-        :return: sorted transaction.
-        :rtype:   Transaction
+        Returns
+        -------
+        int
+            A negative number, zero or a positive number, as ``functools.cmp_to_key`` expects.
         """
         trans1_items = trans1.getItems()
         trans2_items = trans2.getItems()
@@ -794,11 +766,16 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
                     self._utilityBinArrayLU[item] = transaction.transactionUtility
 
     def getPatternsAsDataFrame(self) -> _ab._pd.DataFrame:
-        """Storing final patterns in a dataframe
+        """Return the relative high utility patterns as a data frame, one row per pattern.
 
-        :return: returning patterns in a dataframe
-        :rtype: pd.DataFrame
-            """
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Utility``, ``UtilityRatio``:
+
+            * ``Utility`` (int) -- utility of the pattern
+            * ``UtilityRatio`` (float) -- utility ratio of the pattern
+        """
         dataFrame = {}
         data = []
         for a, b in self._finalPatterns.items():
@@ -808,22 +785,24 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
         return dataFrame
 
     def getPatterns(self) -> dict:
-        """ Function to send the set of patterns after completion of the mining process
+        """Return the relative high utility patterns found by the last call of :meth:`mine`.
 
-        :return: returning patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern joined by a tab character) to the utility and the utility ratio of the pattern (list of an int and a float).
         """
         return self._finalPatterns
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """
-        Complete set of frequent patterns will be loaded in to an output file
+        """Write the relative high utility patterns to a file.
 
-        :param outFile: name of the output file
-        :type outFile: file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
-        :return: None
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -835,41 +814,42 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
             writer.write("%s \n" % patternsAndSupport)
 
     def getMemoryUSS(self) -> float:
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self) -> float:
-        """Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
-       """
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
+        """
         return self._memoryRSS
 
     def getRuntime(self) -> float:
-        """Calculating the total amount of runtime taken by the mining process
+        """Return the wall-clock time of the last mining run.
 
-
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
-       """
+        Returns
+        -------
+        float
+            Runtime in seconds.
+        """
         return self._endTime - self._startTime
 
     def printResults(self) -> None:
-        """
-        This function is used to print the results
-        :return: None
-        """
+        """Print the number of relative high utility patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Relative Utility Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:", self.getRuntime())
+        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == '__main__':
@@ -886,11 +866,5 @@ if __name__ == '__main__':
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        _ap = RHUIM('/Users/likhitha/Downloads/utility_datasets/Utility_T10I4D100K.csv', 150000, 0.6, '\t')
-        _ap.mine()
-        print("Total number of Relative High Utility Patterns:", len(_ap.getPatterns()))
-        _ap.save(_ab._sys.argv[2])
-        print("Total Memory in USS:", _ap.getMemoryUSS())
-        print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", _ap.getRuntime())
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.relativeHighUtilityPattern.basic.RHUIM inputFile outputFile minUtil minUR [sep]")
+        _ab._sys.exit(1)

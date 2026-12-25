@@ -1,20 +1,7 @@
-# This code is used to calculate multiple minimum support of items in the the given database. Output can be stored in file or as as dataframe.
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#             from PAMI.extras.calculateMISValues import usingBeta as db
-#
-#             obj = db.usingBeta(iFile, 16, "\t")
-#
-#             obj.getPatternsAsDataFrame("outputFileName") # To create patterns as dataframes
-#
-#             obj.save(oFile)
-#
+"""usingBeta: minimum item supports (MIS) computed with the beta method.
 
-
-
-
+The MIS values are computed by the class :class:`usingBeta`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -34,6 +21,7 @@ Copyright (C)  2021 Rage Uday Kiran
 """
 
 import sys
+import math
 #import sys as _sys
 from typing import Union
 import pandas as _pd
@@ -41,36 +29,76 @@ import validators as _validators
 from urllib.request import urlopen as _urlopen
 
 class usingBeta:
-    """
+    r"""Minimum item supports (MIS) computed with the beta method.
 
-    :Description: This code is used to calculate multiple minimum support of items in the the given database. Output can be stored in file or as as dataframe.
-        
-    :param  iFile: str :
-                   Name of the Input file to get the patterns as DataFrame
-    :param  beta: str :
-                   Name of the output file to store complete set of frequent patterns
-    :param  LS: int :
-                   The user can specify threshold either in count or proportion of database size. If the program detects the data type of threshold is integer, then it treats threshold is expressed in count.
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    A single minimum support (minSup) either misses the patterns of rare items or produces too many patterns of frequent
+    items. Mining with multiple minimum supports gives every item its own minimum item support (MIS), and a pattern is
+    frequent if its support reaches the lowest MIS of its items. This class computes the MIS values with the method of
+    Liu, Hsu and Ma [1]_, which makes the MIS of an item proportional to its frequency and bounds it from below by a
+    least support (LS). The output is the input of the miners in ``PAMI.multipleMinimumSupportBasedFrequentPattern``.
 
-    **Importing this algorithm into a python program**
-    --------------------------------------------------------
-    .. code-block:: python
+    Parameters
+    ----------
+    iFile : str
+        Input transactional database: the name or URL of a text file in which every line is a transaction whose items
+        are separated by ``sep``; empty fields are ignored. A data frame must have a column ``Transactions`` whose cells
+        are lists of items.
+    beta : int or float
+        Proportionality factor :math:`\beta`, usually in [0, 1].
+    LS : int or float
+        Least support (LS), in number of transactions.
+    sep : str, default='\t'
+        Separator of the items in a line of the file.
 
-    from PAMI.extras.calculateMISValues import usingBeta as db
+    See Also
+    --------
+    PAMI.extras.calculateMISValues.usingSD.usingSD : MIS values from the standard deviation of the item supports.
 
-    obj = db.usingBeta(iFile, 3, 16, "\t")
+    Notes
+    -----
+    Let :math:`sup(i)` be the number of transactions that contain item :math:`i`. The MIS of :math:`i` is
 
-    obj.save(oFile)
+    .. math:: MIS(i) = \max(\beta \cdot sup(i), LS).
 
+    Every instance keeps its own results, which :meth:`calculateMIS` recomputes on every call.
+
+    References
+    ----------
+    .. [1] B. Liu, W. Hsu and Y. Ma, "Mining association rules with multiple minimum supports," in *Proceedings of the
+       Fifth ACM SIGKDD International Conference on Knowledge Discovery and Data Mining (KDD)*, pp. 337-341, 1999.
+       https://doi.org/10.1145/312129.312274
+
+    Examples
+    --------
+    >>> from PAMI.extras.calculateMISValues.usingBeta import usingBeta
+    >>> _ = open("transactions.txt", "w").write(
+    ...     "bread\tmilk\nbread\tbutter\tmilk\nbread\tbutter\nbread\tmilk\tjam\nbread\tbutter\tmilk\n")
+    >>> mis = usingBeta("transactions.txt", beta=0.5, LS=2)
+    >>> mis.calculateMIS()
+    >>> mis.getMISDataFrame()
+        Items  MIS
+    0   bread  2.5
+    1    milk  2.0
+    2  butter  2.0
+    3     jam  2.0
+    >>> mis.save("MIS.txt")
+    >>> print(open("MIS.txt").read(), end="")
+    bread	3
+    milk	2
+    butter	2
+    jam	2
+
+    From a terminal:
+
+    .. code-block:: console
+
+       $ python -m PAMI.extras.calculateMISValues.usingBeta inputFile outputFile beta LS [sep]
     """
 
     _iFile: str = ' '
     _beta: int = int()
     _sep: str = str()
     _LS: int = int()
-    _finalPatterns: dict = {}
 
     def __init__(self, iFile: Union[str, _pd.DataFrame], beta: int, LS: int, sep: str="\t"):
         self._iFile = iFile
@@ -79,6 +107,7 @@ class usingBeta:
         self._sep = sep
         self._lno = 0
         self._oFile = str
+        self._finalPatterns = {}
 
     def _creatingItemSets(self) -> None:
         """
@@ -87,8 +116,6 @@ class usingBeta:
         self._Database = []
         self._mapSupport = {}
         if isinstance(self._iFile, _pd.DataFrame):
-            if not self._iFile:
-                print("its empty..")
             i = self._iFile.columns.tolist()
             if 'Transactions' in i:
                 self._Database = self._iFile['Transactions'].tolist()
@@ -132,20 +159,28 @@ class usingBeta:
         return frequentTidData
 
     def calculateMIS(self) -> None:
-            self._creatingItemSets()
-            frequentItems = self._creatingFrequentItems()
-            for x, y in frequentItems.items():
-              #self._finalPatterns[x] = min([y, self._LS])
-                if y < self._LS:
-                    self._finalPatterns[x] = self._LS
-                else:
-                    self._finalPatterns[x] = y
+        """Read the database and compute the MIS value of every item.
+
+        Returns
+        -------
+        None
+        """
+        self._finalPatterns = {}
+        self._creatingItemSets()
+        frequentItems = self._creatingFrequentItems()
+        for x, y in frequentItems.items():
+            if y < self._LS:
+                self._finalPatterns[x] = self._LS
+            else:
+                self._finalPatterns[x] = y
 
     def getMISDataFrame(self) -> _pd.DataFrame:
-        """
-        Storing items and its respective minimum support in a dataframe
-        :return: returning items and its respective minimum support in a dataframe
-        :rtype: pd.DataFrame
+        """Return the MIS values as a data frame.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Items`` (str) and ``MIS`` (int or float), one row per item in the order of first occurrence.
         """
 
         dataFrame = {}
@@ -156,21 +191,33 @@ class usingBeta:
         return dataFrame
 
     def save(self, outFile: str) -> None:
-        """
-        Complete set of items and its respective minimum support values will be loaded in to an output file
-        :param outFile: name of the output file
-        :type outFile: csv file
-        :return: None
+        r"""Write the MIS values, one ``item<TAB>MIS`` line per item.
+
+        The MIS values are rounded up to whole numbers of transactions, since a support (a count) reaches
+        :math:`MIS(i)` exactly when it reaches :math:`\lceil MIS(i) \rceil`, and the miners of
+        ``PAMI.multipleMinimumSupportBasedFrequentPattern`` read a value with a decimal point as a proportion of
+        the database size.
+
+        Parameters
+        ----------
+        outFile : str
+            Name of the output file.
+
+        Returns
+        -------
+        None
         """
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            patternsAndSupport = x + "\t" + str(int(y))
-            writer.write("%s \n" % patternsAndSupport)
+        with open(self._oFile, 'w') as writer:
+            for x, y in self._finalPatterns.items():
+                writer.write("%s\t%d\n" % (x, math.ceil(y)))
 
 
 
 if __name__ == '__main__':
-  cd = usingBeta(sys.argv[1], int(sys.argv[3]), int(sys.argv[4]), sys.argv[5])
-  cd.calculateMIS()
-  cd.save(sys.argv[2])
+    if len(sys.argv) not in (5, 6):
+        print("Usage: python -m PAMI.extras.calculateMISValues.usingBeta inputFile outputFile beta LS [sep]")
+        sys.exit(1)
+    cd = usingBeta(sys.argv[1], float(sys.argv[3]), float(sys.argv[4]), sys.argv[5] if len(sys.argv) == 6 else '\t')
+    cd.calculateMIS()
+    cd.save(sys.argv[2])

@@ -1,18 +1,7 @@
-# imagery2Databases is a code used to creating transactional database by applying threshold
-#
-#  **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#     from PAMI.extras.imageProcessing import imagery2Databases as db
-#
-#     obj = db.imagery2Databases(detected_objects, 16 )
-#
-#     obj.save()
-#
+"""imagery2Databases: conversion of object-detection results into PAMI databases.
 
-
-
-
+The conversion is implemented by the class :class:`createDatabase`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -37,26 +26,53 @@ import sys
 
 # creating transactional database by applying threshold
 class createDatabase:
-    """
+    r"""Conversion of object-detection results into transactional, temporal, utility and uncertain databases.
 
-    :Description:   imagery2Databases is a code used to creating transactional database by applying threshold
+    An object detector reports, for every image, the objects that it finds with a probability (score). Treating every
+    image as a transaction and every detected object class as an item turns a collection of images into a database, in
+    which pattern mining finds the objects that occur together. The class removes the detections whose score is below a
+    user-specified threshold and writes the remaining object classes in the formats of the PAMI families.
 
-    :param  detected_objects: list :
-            List data to be processed
-    :param  threshold: int :
-            It is threshold value of all item
+    Parameters
+    ----------
+    detected_objects : list of list of tuple
+        One list per image of detections ``(objectClass, score, ...)``; only the first two fields are used.
+    threshold : float
+        Minimum score; a detection is kept if its score is at least ``threshold``.
 
+    Notes
+    -----
+    For image :math:`k`, the transaction :math:`t_k` is the set of object classes with at least one kept detection, in
+    the order of their first detection. In the utility databases the utility of an object class is the number of its
+    kept detections and the transaction utility is the number of all kept detections of the image, i.e. the sum of the
+    utilities. In the uncertain databases the probability of an object class
+    is its maximum score and the field between the colons is always ``1``. The temporal databases use the position of
+    the image, starting at 0, as the timestamp. Images without kept detections are not written.
 
-    **Importing this algorithm into a python program**
-    --------------------------------------------------------
-    .. code-block:: python
+    Examples
+    --------
+    >>> from PAMI.extras.imageProcessing.imagery2Databases import createDatabase
+    >>> images = [[("car", 0.9), ("car", 0.7), ("person", 0.95), ("dog", 0.3)], [("dog", 0.8)], [("cat", 0.2)]]
+    >>> db = createDatabase(images, threshold=0.5)
+    >>> db.saveAsTransactionalDB("transactional.txt", "\t")
+    >>> print(open("transactional.txt").read(), end="")
+    car	person
+    dog
+    >>> db.saveAsUtilityTemporalDB("utility.txt", "\t")
+    >>> print(open("utility.txt").read(), end="")
+    0	car	person:3:2	1
+    1	dog:1:1
+    >>> db.saveAsUncertainTransactionalDB("uncertain.txt", "\t")
+    >>> print(open("uncertain.txt").read(), end="")
+    car	person:1:0.9	0.95
+    dog:1:0.8
 
-            from PAMI.extras.imageProcessing import imagery2Databases as db
+    From a terminal, the program reads one image per line of ``iFile``, every detection written as
+    ``objectClass:score`` and the detections separated by ``sep``, and writes an uncertain temporal database:
 
-            obj = db.imagery2Databases(detected_obj, 16 )
+    .. code-block:: console
 
-            obj.save(oFile)
-
+       $ python -m PAMI.extras.imageProcessing.imagery2Databases iFile threshold sep oFile
     """
 
     # pass the list of detected objects and specify the minimum probability score an object must maintain.
@@ -76,8 +92,8 @@ class createDatabase:
             self.values = []
             self.supports = []
             for item in objectList:
-                supportSum = supportSum + 1
                 if item[1] >= self.threshold:
+                    supportSum = supportSum + 1
                     if item[0] not in dataDic.keys():
                         dataDic[item[0]] = [item[1]]
                     else:
@@ -94,12 +110,32 @@ class createDatabase:
             self.dataframe.loc[self.dataframe.shape[0], 'objects'] = dataDic.keys()
 
     def getDataFrame(self) -> pd.DataFrame:
+        """Return the kept object classes of every image.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Column ``objects``, one row per image (including images without kept detections), holding the ``dict_keys`` of the kept object classes.
+        """
         return self.dataframe
 
     # This function will save the list of objects found in each image as a transactional database.
 
     # creating transactional database
     def saveAsTransactionalDB(self, outputFile: str, sep: str) -> None:
+        """Write a transactional database ``item<sep>item...``.
+
+        Parameters
+        ----------
+        outputFile : str
+            Name of the output file.
+        sep : str
+            Separator of the items, and of the values, of a line.
+
+        Returns
+        -------
+        None
+        """
         writeFile = open(outputFile, 'w')
         for i in range(len(self.itemList)):
             if self.itemList[i]:
@@ -109,6 +145,19 @@ class createDatabase:
 
     # creating temporal database
     def saveAsTemporalDB(self, outputFile: str, sep: str):
+        """Write a temporal database ``ts<sep>item<sep>item...``.
+
+        Parameters
+        ----------
+        outputFile : str
+            Name of the output file.
+        sep : str
+            Separator of the items, and of the values, of a line.
+
+        Returns
+        -------
+        None
+        """
         writeFile = open(outputFile, 'w')
 
         for i in range(len(self.itemList)):
@@ -121,6 +170,19 @@ class createDatabase:
     # creating utility transactional database
 
     def saveAsUtilityTransactionalDB(self, outputFile: str, sep: str) -> None:
+        """Write a utility database ``items:transaction utility:utilities``.
+
+        Parameters
+        ----------
+        outputFile : str
+            Name of the output file.
+        sep : str
+            Separator of the items, and of the values, of a line.
+
+        Returns
+        -------
+        None
+        """
         writeFile = open(outputFile, 'w')
         for i in range(len(self.itemList)):
             if self.itemList[i]:
@@ -132,6 +194,19 @@ class createDatabase:
     # creating utility temporal database
 
     def saveAsUtilityTemporalDB(self, outputFile: str, sep: str) -> None:
+        """Write a temporal utility database ``ts<sep>items:transaction utility:utilities``.
+
+        Parameters
+        ----------
+        outputFile : str
+            Name of the output file.
+        sep : str
+            Separator of the items, and of the values, of a line.
+
+        Returns
+        -------
+        None
+        """
         writeFile = open(outputFile, 'w')
         for i in range(len(self.itemList)):
             if self.itemList[i]:
@@ -144,6 +219,19 @@ class createDatabase:
     # creating uncertain transactional database
 
     def saveAsUncertainTransactionalDB(self, outputFile: str, sep: str) -> None:
+        """Write an uncertain transactional database ``items:1:probabilities``.
+
+        Parameters
+        ----------
+        outputFile : str
+            Name of the output file.
+        sep : str
+            Separator of the items, and of the values, of a line.
+
+        Returns
+        -------
+        None
+        """
         writeFile = open(outputFile, 'w')
         for i in range(len(self.itemList)):
             if self.itemList[i]:
@@ -155,6 +243,19 @@ class createDatabase:
     # creating uncertain Temporal database
 
     def saveAsUncertainTemporalDB(self, outputFile: str, sep: str) -> None:
+        """Write an uncertain temporal database ``ts<sep>items:1:probabilities``.
+
+        Parameters
+        ----------
+        outputFile : str
+            Name of the output file.
+        sep : str
+            Separator of the items, and of the values, of a line.
+
+        Returns
+        -------
+        None
+        """
         writeFile = open(outputFile, 'w')
         for i in range(len(self.itemList)):
             if self.itemList[i]:
@@ -163,6 +264,24 @@ class createDatabase:
                 writeFile.write(str(i) + str(sep) + writeLine + ":1:" + writeLine2 + '\n')
         writeFile.close()
 
+def _readDetections(iFile: str, sep: str) -> list:
+    """Read one image per line, every detection written as ``objectClass:score`` and the detections separated by
+    ``sep``."""
+    images = []
+    with open(iFile, 'r') as f:
+        for line in f:
+            detections = []
+            for field in line.strip().split(sep):
+                if field.strip():
+                    name, score = field.strip().rsplit(':', 1)
+                    detections.append((name, float(score)))
+            images.append(detections)
+    return images
+
+
 if __name__ == '__main__':
-    obj = createDatabase(sys.argv[1], sys.argv[2])
-    obj.saveAsUncertainTemporalDB(sys.argv[4],sys.argv[3])
+    if len(sys.argv) != 5:
+        print("Usage: python -m PAMI.extras.imageProcessing.imagery2Databases iFile threshold sep oFile")
+        sys.exit(1)
+    obj = createDatabase(_readDetections(sys.argv[1], sys.argv[3]), float(sys.argv[2]))
+    obj.saveAsUncertainTemporalDB(sys.argv[4], sys.argv[3])

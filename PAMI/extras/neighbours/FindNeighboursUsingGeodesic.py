@@ -1,15 +1,7 @@
-# findNeighboursUsingGeodesic is a code used to create a neighbourhood file using Geodesic distance.
-#
-#  **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#     from PAMI.extras.neighbours import findNeighboursUsingGeodesic as db
-#
-#     obj = db.findNeighboursUsingGeodesic(iFile, oFile, 10, "\t")
-#
-#     obj.save()
-#
+"""FindNeighboursUsingGeodesic: neighbourhood file of geographic points within a geodesic distance.
 
+The neighbourhoods are computed by the class :class:`FindNeighboursUsingGeodesic`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -34,40 +26,60 @@ import time
 import sys
 import psutil,os,tqdm
 import pandas as pd
+from PAMI.extras.neighbours._points import readPoints as _readPoints
 
 
 class FindNeighboursUsingGeodesic:
-    """
-    This class create a neighbourhood file using Geodesic distance.
+    r"""Neighbourhood file of a set of geographic points, computed with the geodesic distance.
 
-    :Attribute:
+    For points given by longitude and latitude, the Euclidean distance of the coordinates is not a distance on the Earth.
+    The class collects the points of a spatio-temporal database and keeps, for every point, the other points whose
+    geodesic distance on the WGS-84 ellipsoid is at most a user-specified maximum distance (maxDist) in kilometres.
 
-        :param iFile : file
-            Input file name or path of the input file
-        :param maxDist : float
-            The user can specify maxDist in Km(Kilometers).
-            This program find pairs of values whose Geodesic distance is less than or equal to maxDistace
-            and store the pairs.
-        :param  sep: str :
-                    This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    Parameters
+    ----------
+    iFile : str
+        Name of the input file. With ``DBtype='temp'`` (default), every line is a spatio-temporal (or geo-referenced
+        transactional) transaction ``ts<sep>Point(x y)<sep>Point(x y)...``: the first field is skipped and every other
+        field is a point whose first two numbers, signs included, are its coordinates. With any other ``DBtype``,
+        every field of a line, including the first, is a point. A point ``Point(x y)`` is read as longitude ``x`` and
+        latitude ``y``; duplicate points are read once.
+    maxDist : float
+        Maximum distance (maxDist) in kilometres.
+    sep : str, default='\t'
+        Separator of the fields of the input file and of the points of the output file.
+    DBtype : str, default='temp'
+        ``'temp'`` skips the first field (timestamp) of every line.
 
+    See Also
+    --------
+    PAMI.extras.neighbours.FindNeighboursUsingEuclidean.FindNeighboursUsingEuclidean : Euclidean distance.
 
-    :Methods:
+    Notes
+    -----
+    The distance is :func:`geopy.distance.geodesic` between (latitude, longitude) pairs, i.e. the shortest path on the
+    WGS-84 ellipsoid (Karney's algorithm), and the neighbourhood of :math:`p` is
+    :math:`N(p) = \{ q \neq p \mid d_{geo}(p, q) \leq maxDist \}`. In the output file every line is
+    ``Point(x y)<sep>Point(x y)<sep>...``, the point followed by its neighbours, every point written as in the input
+    database. The class requires the package ``geopy``.
 
-        mine()
-            find and store the pairs of values whose Geodesic distance is less than or equal to maxDistace.
-        getFileName()
-            This function returns output file name.
+    Examples
+    --------
+    >>> from PAMI.extras.neighbours.FindNeighboursUsingGeodesic import FindNeighboursUsingGeodesic
+    >>> _ = open("geoPoints.txt", "w").write(
+    ...     "1\tPoint(139.70 35.60)\tPoint(139.75 35.62)\n2\tPoint(-0.12 51.50)\tPoint(139.70 35.60)\n")
+    >>> neighbours = FindNeighboursUsingGeodesic("geoPoints.txt", maxDist=10.0)
+    >>> neighbours.create()
+    >>> neighbours.save("geoNeighbourhood.txt")
+    >>> print(open("geoNeighbourhood.txt").read(), end="")
+    Point(139.70 35.60)	Point(139.75 35.62)
+    Point(139.75 35.62)	Point(139.70 35.60)
 
-    **Importing this algorithm into a python program**
-    --------------------------------------------------------
-    .. code-block:: python
+    From a terminal, the program writes the neighbourhood file ``oFile`` of ``iFile``:
 
-            from PAMI.extras.neighbours import findNeighboursUsingGeodesic as db
+    .. code-block:: console
 
-             obj = db.findNeighboursUsingGeodesic(iFile, oFile, 10, "\t")
-
-            obj.save()
+       $ python -m PAMI.extras.neighbours.FindNeighboursUsingGeodesic iFile oFile maxDist [sep] [DBtype]
     """
 
     def __init__(self, iFile: str, maxDist: float, sep='\t',DBtype="temp"):
@@ -84,78 +96,98 @@ class FindNeighboursUsingGeodesic:
 
 
     def create(self) -> None:
+        """Read the points and compute their neighbourhoods.
+
+        Returns
+        -------
+        None
+        """
         self._startTime = time.time()
-        coordinates = []
-        with open(self.iFile, "r") as f:
-            if self.DBtype == "temp":
-                for line in f:
-                    l = line.rstrip().split(self.seperator)
-                    for i in l[1:]:
-                        i = re.sub(r'[^0-9. ]', '', i)
-                        if i not in coordinates:
-                            coordinates.append(i.rstrip().split(' '))
-            else:
-                for line in f:
-                    l = line.rstrip().split(self.seperator)
-                    for i in l:
-                        i = re.sub(r'[^0-9. ]', '', i)
-                        if i not in coordinates:
-                            coordinates.append(i.rstrip().split(' '))
-        for i in tqdm.tqdm(range(len(coordinates))):
-            for j in range(len(coordinates - i - 1)):
-                    j = j + i + 1
-                    firstCoordinate = coordinates[i]
-                    secondCoordinate = coordinates[j]
-                    long1 = float(firstCoordinate[0])
-                    lat1 = float(firstCoordinate[1])
-                    long2 = float(secondCoordinate[0])
-                    lat2 = float(secondCoordinate[1])
-
-                    dist = geodesic((lat1, long1), (lat2, long2)).kilometers
-
-                    if dist <= float(self.maxGeodesicDistance):
-                        self.result[tuple(firstCoordinate)] = self.result.get(tuple(firstCoordinate), [])
-                        self.result[tuple(firstCoordinate)].append(secondCoordinate)
-                        self.result[tuple(secondCoordinate)] = self.result.get(tuple(secondCoordinate), [])
-                        self.result[tuple(secondCoordinate)].append(firstCoordinate)
+        self.result = {}
+        points = _readPoints(self.iFile, self.seperator, skipFirst=self.DBtype == "temp")
+        names = list(points)
+        maxDist = float(self.maxGeodesicDistance)
+        for i in tqdm.tqdm(range(len(names))):
+            long1, lat1 = points[names[i]]
+            for j in range(i + 1, len(names)):
+                long2, lat2 = points[names[j]]
+                dist = geodesic((lat1, long1), (lat2, long2)).kilometers
+                if dist <= maxDist:
+                    self.result.setdefault(names[i], []).append(names[j])
+                    self.result.setdefault(names[j], []).append(names[i])
         self._endTime = time.time()
 
     def save(self, oFile: str) -> None:
-        with open(oFile, "w+") as f:
-            for i in self.result:
-                string = "Point(" + i[0] + " " + i[1] + ")" + self.seperator
-                f.write(string)
-                for j in self.result[i]:
-                    string = "Point(" + j[0] + " " + j[1] + ")" + self.seperator
-                    f.write(string)
-                f.write("\n")
+        """Write the neighbourhood file.
+
+        Parameters
+        ----------
+        oFile : str
+            Name of the output file.
+
+        Returns
+        -------
+        None
+        """
+        with open(oFile, "w") as f:
+            for point, neighbours in self.result.items():
+                f.write(self.seperator.join([point] + neighbours) + "\n")
 
     def getNeighboringInformation(self):
-        df = pd.DataFrame(['\t'.join(map(str, line)) for line in self.result], columns=['Neighbors'])
-        return df
-    def getRuntime(self) -> float:
+        """Return the neighbourhoods of the points that have neighbours as a data frame.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Column ``Neighbors``; one row per point with neighbours, holding the point and its neighbours, written as in
+            the input, joined by ``sep``.
         """
-        Get the runtime of the transactional database
+        df = pd.DataFrame([self.seperator.join([point] + neighbours) for point, neighbours in self.result.items()],
+                          columns=['Neighbors'])
+        return df
 
-        :return: the runtime of the transactional database
+    def getRuntime(self) -> float:
+        """Return the runtime of :meth:`create`.
 
-
-        :rtype: float
+        Returns
+        -------
+        float
+            Wall-clock time in seconds.
         """
         return self._endTime - self._startTime
 
     def getMemoryUSS(self) -> float:
 
+        """Return the current unique set size (USS) of the process.
+
+        Returns
+        -------
+        float
+            Memory in bytes used only by the process.
+        """
         process = psutil.Process(os.getpid())
         self._memoryUSS = process.memory_full_info().uss
         return self._memoryUSS
 
     def getMemoryRSS(self) -> float:
 
+        """Return the current resident set size (RSS) of the process.
+
+        Returns
+        -------
+        float
+            Memory in bytes of the process that is held in RAM.
+        """
         process = psutil.Process(os.getpid())
         self._memoryRSS = process.memory_info().rss
         return self._memoryRSS
 
 
 if __name__ == "__main__":
-    obj = FindNeighboursUsingGeodesic(sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4])
+    if len(sys.argv) not in (4, 5, 6):
+        print("Usage: python -m PAMI.extras.neighbours.FindNeighboursUsingGeodesic iFile oFile maxDist [sep] [DBtype]")
+        sys.exit(1)
+    obj = FindNeighboursUsingGeodesic(sys.argv[1], float(sys.argv[3]), *sys.argv[4:])
+    obj.create()
+    obj.save(sys.argv[2])
+    print("Total ExecutionTime in seconds:", obj.getRuntime())

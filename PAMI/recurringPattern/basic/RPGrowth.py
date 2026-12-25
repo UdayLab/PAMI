@@ -1,35 +1,7 @@
+"""RPGrowth: recurring pattern mining in temporal databases.
 
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#
-#             from PAMI.periodicFrequentPattern.recurring import RPGrowth as alg
-#
-#             obj = alg.RPGrowth(iFile, maxPer, minPS, minRec)
-#
-#             obj.mine()
-#
-#             periodicFrequentPatterns = obj.getPatterns()
-#
-#             print("Total number of Periodic Frequent Patterns:", len(periodicFrequentPatterns))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
-
+The algorithm is implemented by the class :class:`RPGrowth`.
+"""
 
 __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
@@ -330,143 +302,109 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
 class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
-    """
-    :Description:   RPGrowth is one of the fundamental algorithm to discover recurring patterns in a transactional database.
+    r"""Recurring pattern mining with the RP-growth algorithm.
 
-    :Reference:  R. Uday Kiran†, Haichuan Shang†, Masashi Toyoda† and Masaru Kitsuregawa† Discovering Recurring Patterns in Time Series,https://www.tkl.iis.u-tokyo.ac.jp/new/uploads/publication_file/file/693/Paper%2023.pdf
+    RP-growth [1]_ discovers the complete set of recurring patterns in a temporal database: the patterns that occur
+    periodically in at least minRec time-intervals, each holding at least minPS periodic occurrences. Unlike the
+    periodic-frequent model, which requires periodicity over the whole database, the recurring model captures
+    patterns that are periodic only in some intervals, such as seasonal behaviour. RP-growth compresses the database
+    into a prefix tree whose tail nodes carry timestamps and grows the patterns from conditional trees.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of Recurring  patterns
-    :param  oFile: str :
-                   Name of the output file to store complete set of Recurring patterns
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
-    :param  minPs: str :
-                   It could potentially represent a minimum parallelism percentage or some other value related to parallel processing.
-    :param  maxPer: float : minRec
-                   It represent a maximum percentage or some other numeric value.
-    :param  minRec: str :
-                   It could represent a minimum recommended value or some other string-based setting.
+    Parameters
+    ----------
+    iFile : str or pandas.DataFrame
+        Input temporal database: the name or URL of a file, or a data frame with the columns ``TS`` (int timestamps)
+        and ``Transactions`` (lists of items). In a text file every line is one transaction,
+        ``timestamp<sep>item<sep>item...``, with an integer timestamp; several lines may share a timestamp. Lines
+        need not be sorted by timestamp. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx)
+        is detected from its extension; any other extension is read as text.
+    maxPer : int, float or str
+        Maximum period (maxPer), in units of the timestamps. An int is used as it is, and a float is multiplied by
+        the number of transactions (lines) of the database, not by the largest timestamp. A str is read as a float
+        if it contains a decimal point and as an int otherwise.
+    minPS : int, float or str
+        Minimum periodic support (minPS). An int is used as it is, and a float is multiplied by the number of
+        transactions (lines) of the database. A str is read as a float if it contains a decimal point and as an int
+        otherwise.
+    minRec : int, float or str
+        Minimum recurrence (minRec), a number of periodic-intervals. An int or a float is used as it is (it is not a
+        proportion). A str is read as a float if it contains a decimal point and as an int otherwise.
+    sep : str, default='\t'
+        Separator of the timestamp and the items in a line of a text file.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :Attributes:
+    See Also
+    --------
+    PFPGrowth : Periodic-frequent patterns over the whole database.
+    LPPGrowth : Local periodic patterns with spillover.
 
-        iFile : file
-            Name of the Input file or path of the input file
-        oFile : file
-            Name of the output file or path of the output file
-        maxPer : int or float or str
-            The user can specify maxPer either in count or proportion of database size.
-            If the program detects the data type of maxPer is integer, then it treats maxPer is expressed in count.
-            Otherwise, it will be treated as float.
-            Example: maxPer=10 will be treated as integer, while maxPer=10.0 will be treated as float
-        minPS : int or float or str
-            The user can specify minPS either in count or proportion of database size.
-            If the program detects the data type of minPS is integer, then it treats minPS is expressed in count.
-            Otherwise, it will be treated as float.
-            Example: minPS=10 will be treated as integer, while minPS=10.0 will be treated as float
-        minRec : int or float or str
-            The user has to specify minRec in count.
-        sep : str
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
-            However, the users can override their default separator.
-        memoryUSS : float
-            To store the total amount of USS memory consumed by the program
-        memoryRSS : float
-            To store the total amount of RSS memory consumed by the program
-        startTime : float
-            To record the start time of the mining process
-        endTime : float
-            To record the completion time of the mining process
-        Database : list
-            To store the transactions of a database in list
-        mapSupport : Dictionary
-            To maintain the information of item and their frequency
-        lno : int
-            To represent the total no of transaction
-        tree : class
-            To represents the Tree class
-        itemSetCount : int
-            To represents the total no of patterns
-        finalPatterns : dict
-            To store the complete patterns
+    Notes
+    -----
+    Let :math:`I` be a set of items. A temporal database :math:`TDB` is a list of transactions
+    :math:`t_k = (ts_k, Y_k)`, where :math:`ts_k` is an integer timestamp and :math:`Y_k \subseteq I`; several
+    transactions may share a timestamp. The ts-list :math:`TS^X = (ts^X_1, \ldots, ts^X_m)` of a pattern
+    :math:`X \subseteq I` is the list of the timestamps of the transactions that contain :math:`X`, in increasing
+    order and with repetition, and the support of :math:`X` is :math:`sup(X) = m`. Two consecutive occurrences are
+    periodic if :math:`ts^X_k - ts^X_{k-1} \leq maxPer`. A periodic-interval of :math:`X` is a maximal run of
+    consecutive occurrences in which every two neighbours are periodic; its periodic support is the number of
+    occurrences in the run, and the interval is interesting if its periodic support is at least minPS. The
+    recurrence :math:`rec(X)` is the number of interesting periodic-intervals, and :math:`X` is a recurring pattern
+    if :math:`rec(X) \geq minRec`.
 
-    :Methods:
+    The recurrence is not anti-monotone. The program therefore keeps an item (or an extension in a conditional tree)
+    only if the sum of the periodic supports of its interesting intervals is at least :math:`minPS \cdot minRec`, an
+    upper bound that holds for all supersets, and reports a pattern if its recurrence reaches minRec. Every line is
+    one transaction; repeated items of a line are dropped, and the lines are ordered by timestamp.
 
-        mine()
-            Mining process will start from here
-        getPatterns()
-            Complete set of patterns will be retrieved with this function
-        save(oFile)
-            Complete set of periodic-frequent patterns will be loaded in to a output file
-        getPatternsAsDataFrame()
-            Complete set of periodic-frequent patterns will be loaded in to a dataframe
-        getMemoryUSS()
-            Total amount of USS memory consumed by the mining process will be retrieved from this function
-        getMemoryRSS()
-            Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        getRuntime()
-            Total amount of runtime taken by the mining process will be retrieved from this function
-        creatingItemSets(fileName)
-            Scans the dataset and stores in a list format
-        OneItems()
-            Extracts the possible recurring items of size one from database
-        updateDatabases()
-            Update the database by removing non recurring items and sort the Database by item decreased support
-        buildTree()
-            After updating the Database, remaining items will be added into the tree by setting root node as null
-        convert()
-            to convert the user specified value
+    The running example of the temporal families is the five transactions of the frequent-pattern miners with the
+    timestamps 1, 2, 3, 5 and 6, so that timestamp 4 is empty. With maxPer = 1 and minPS = 2, bread has the
+    periodic-intervals [1, 3] (periodic support 3) and [5, 6] (periodic support 2), so that its recurrence is 2,
+    whereas butter has only [2, 3].
 
-    **Methods to execute code on terminal**
-    -------------------------------------------
+    The keys of :meth:`getPatterns` are str in which every item is followed by a tab; :meth:`getPatternsAsDataFrame`
+    and :meth:`save` write the items of a pattern joined by a tab, without the trailing tab.
+
+    The complete program was written by C. Saideep under the supervision of Professor Rage Uday Kiran.
+
+    References
+    ----------
+    .. [1] R. U. Kiran, H. Shang, M. Toyoda and M. Kitsuregawa, "Discovering recurring patterns in time series," in
+       *Proc. 18th International Conference on Extending Database Technology (EDBT)*, 2015.
+       https://doi.org/10.5441/002/edbt.2015.10
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({"TS": [1, 2, 3, 5, 6], "Transactions": [
+    ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
+    ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
+    >>> from PAMI.recurringPattern.basic.RPGrowth import RPGrowth
+    >>> miner = RPGrowth(db, maxPer=1, minPS=2, minRec=2)
+    >>> miner.mine()
+    Recurring patterns were generated successfully using RPGrowth algorithm
+    >>> for pattern, (intervals, support) in sorted(miner.getPatterns().items()):
+    ...     print(pattern.split(), support, intervals)
+    ['bread'] 5 [[1, 3, 3], [5, 6, 2]]
+    ['milk'] 4 [[1, 2, 2], [5, 6, 2]]
+    ['milk', 'bread'] 4 [[1, 2, 2], [5, 6, 2]]
+
+    The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns``,
+    ``Support``, ``Recurrence`` and ``intervals``:
+
+    >>> miner.save("recurringPatterns.txt")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (3, 4)
+
+    From a terminal, the program reads ``inputFile``, mines it with ``maxPer``, ``minPS`` and ``minRec`` and writes
+    the patterns to ``outputFile``; the optional ``sep`` is the separator of a line:
+
     .. code-block:: console
 
-
-       Format:
-
-       (.venv) $ python3 RPGrowth.py <inputFile> <outputFile> <maxPer> <minPS> <minRec>
-
-       Example usage:
-
-       (.venv) $ python3 RPGrowth.py sampleTDB.txt patterns.txt 0.3 0.4 2
-
-
-               .. note:: maxPer and minPS will be considered in percentage of database transactions
-
-    **Importing this algorithm into a python program**
-    --------------------------------------------------------
-    .. code-block:: python
-
-                from PAMI.periodicFrequentPattern.recurring import RPGrowth as alg
-
-                obj = alg.RPGrowth(iFile, maxPer, minPS, minRec)
-
-                obj.mine()
-
-                periodicFrequentPatterns = obj.getPatterns()
-
-                print("Total number of Periodic Frequent Patterns:", len(periodicFrequentPatterns))
-
-                obj.save(oFile)
-
-                Df = obj.getPatternsAsDataFrame()
-
-                memUSS = obj.getMemoryUSS()
-
-                print("Total Memory in USS:", memUSS)
-
-                memRSS = obj.getMemoryRSS()
-
-                print("Total Memory in RSS", memRSS)
-
-                run = obj.getRuntime()
-
-                print("Total ExecutionTime in seconds:", run)
-
-    **Credits:**
-    -------------
-             The complete program was written by   C. Saideep  under the supervision of Professor Rage Uday Kiran.
-
+       $ python -m PAMI.recurringPattern.basic.RPGrowth inputFile outputFile maxPer minPS minRec [sep]
     """
     _startTime = float()
     _endTime = float()
@@ -623,46 +561,28 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
                 value = int(value)
         return value
 
-    @deprecated("It is recommended to use mine() instead of mine() for mining process")
+    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
     def startMine(self):
+        """Mine the complete set of recurring patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
-        Mining process will start from this function
-        """
-        self._resetCandidatePatterns()
-        global _minPS, _minRec, _maxPer, _lno
-        self._startTime = _ab._time.time()
-        if self._iFile is None:
-            raise Exception("Please enter the file path or file name:")
-        self._creatingItemSets()
-        if not hasattr(self, '_inputs'):
-            self._inputs = (self._minPS, self._maxPer, self._minRec)
-        self._minPS = self._convert(self._inputs[0])
-        self._maxPer = self._convert(self._inputs[1])
-        self._minRec = int(self._inputs[2])
-        self._finalPatterns = {}
-        _maxPer, _minPS, _minRec, _lno = self._maxPer, self._minPS, self._minRec, len(self._Database)
-        generatedItems, pfList = self._OneItems()
-        updatedDatabases = self._updateDatabases(generatedItems)
-        self._rankedUp = {}
-        for x, y in self._rank.items():
-            self._rankedUp[y] = x
-        info = {self._rank[k]: v for k, v in generatedItems.items()}
-        Tree = self._buildTree(updatedDatabases, info)
-        patterns = Tree.generatePatterns([])
-        for i in patterns:
-            sample = self._savePeriodic(i[0])
-            self._finalPatterns[sample] = i[1]
-        self._endTime = _ab._time.time()
-        process = _ab._psutil.Process(_ab._os.getpid())
-        self._memoryUSS = float()
-        self._memoryRSS = float()
-        self._memoryUSS = process.memory_full_info().uss
-        self._memoryRSS = process.memory_info().rss
-        print("Recurring patterns were generated successfully using RPGrowth algorithm ")
+        self.mine()
 
     def mine(self):
-        """
-        Mining process will start from this function
+        """Mine the complete set of recurring patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         global _minPS, _minRec, _maxPer, _lno
@@ -674,7 +594,11 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
             self._inputs = (self._minPS, self._maxPer, self._minRec)
         self._minPS = self._convert(self._inputs[0])
         self._maxPer = self._convert(self._inputs[1])
-        self._minRec = int(self._inputs[2])
+        # minRec is a number of periodic-intervals: a str is read as a float if it contains a decimal point
+        minRec = self._inputs[2]
+        if isinstance(minRec, str):
+            minRec = float(minRec) if '.' in minRec else int(minRec)
+        self._minRec = minRec
         self._finalPatterns = {}
         _maxPer, _minPS, _minRec, _lno = self._maxPer, self._minPS, self._minRec, len(self._Database)
         generatedItems, pfList = self._OneItems()
@@ -697,66 +621,73 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
         print("Recurring patterns were generated successfully using RPGrowth algorithm ")
 
     def getMemoryUSS(self):
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self):
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self._memoryRSS
 
     def getRuntime(self):
-        """
-        Calculating the total amount of runtime taken by the mining process
+        """Return the wall-clock time of the last mining run.
 
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self):
-        """
-        Storing final periodic-frequent patterns in a dataframe
+        """Return the recurring patterns as a data frame, one row per pattern.
 
-        :return: returning periodic-frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern joined by a tab) and ``Support``, ``Recurrence``, ``intervals``:
+
+            * ``Support`` (int) -- number of transactions that contain the pattern
+            * ``Recurrence`` (int) -- recurrence of the pattern (number of periodic-intervals)
+            * ``intervals`` (str) -- the periodic-intervals ``[start, end]`` and their periodic supports
         """
 
         dataFrame = {}
         data = []
         for a, b in self._finalPatterns.items():
-            s = str()
-            for i in a:
-                s = s + i + ' '
-            #z = []
+            # the key is a str whose items are each followed by a tab: drop the trailing tab
+            s = a.rstrip('\t')
             str1 = '{'
             for z in b[0]:
                 str1 += '{' + str([z[0], z[1]]) + ' : ' + str(z[2]) + '}'
             str1 += '}'
-            data.append([s.replace('\t', ' '), b[1], len(b[0]), str1])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Recurrance', 'intervals'])
+            data.append([s, b[1], len(b[0]), str1])
+        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Recurrence', 'intervals'])
         return dataFrame
 
     def save(self, outFile, fileFormat="csv"):
-        """
-        Complete set of periodic-frequent patterns will be loaded in to a output file
+        """Write the recurring patterns to a file.
 
-        :param outFile: name of the output file.
-        :type outFile: file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -764,9 +695,7 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
         self._oFile = outFile
         writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():
-            s = str()
-            for i in x:
-                s = s + i + '\t'
+            s = x.rstrip('\t')
             str1 = '{'
             for z in y[0]:
                 str1 += '{'+str([z[0], z[1]])+' : ' + str(z[2]) + '}'
@@ -776,33 +705,32 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
         writer.close()
 
     def getPatterns(self):
-        """
-        Function to send the set of periodic-frequent patterns after completion of the mining process
+        """Return the recurring patterns found by the last call of :meth:`mine`.
 
-        :return: returning periodic-frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern, each followed by a tab) to the list ``[intervals, support]``, where ``intervals`` holds a list ``[start, end, periodic support]`` for each periodic-interval (list).
         """
         return self._finalPatterns
 
     def printResults(self):
+        """Print the number of recurring patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of recurrent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:",  self.getRuntime())
+        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 if __name__ == "__main__":
-    _ap = str()
-    if len(_ab._sys.argv) == 6 or len(_ab._sys.argv) == 7:
-        if len(_ab._sys.argv) == 7:
-            _ap = RPGrowth(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4], _ab._sys.argv[5], _ab._sys.argv[6])
-        if len(_ab._sys.argv) == 6:
-            _ap = RPGrowth(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4], _ab._sys.argv[5])
+    if len(_ab._sys.argv) in (6, 7):
+        _ap = RPGrowth(_ab._sys.argv[1], *_ab._sys.argv[3:])
         _ap.mine()
-        print("Total number of Patterns:", len(_ap.getPatterns()))
+        print("Total number of Recurring Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.recurringPattern.basic.RPGrowth inputFile outputFile maxPer minPS minRec [sep]")
+        _ab._sys.exit(1)

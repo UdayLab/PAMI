@@ -1,17 +1,7 @@
-# plotPointOnMap is used to take the input patterns and plot the points on map.
-#
-#     **Importing this algorithm into a python program**
-#     --------------------------------------------------------
-#
-#     from PAMI.extras.syntheticDataGenerator import plotPointOnMap as plt
-#
-#     obj = plt.plotPointOnMap(" ", 10, "\t")
-#
-#     obj.save()
-#
+"""plotPointOnMap: map of the spatial points of the longest patterns, drawn with folium.
 
-
-
+The map is drawn by the class :class:`plotPointOnMap`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -33,28 +23,56 @@ Copyright (C)  2021 Rage Uday Kiran
 import folium
 import pandas as pd
 import re
+import sys
 from typing import List, Tuple
+from PAMI.extras.neighbours._points import parsePoint as _parsePoint
 
 class plotPointOnMap:
-    """
-    :Description: plotPointOnMap is used to take the input patterns and plot the points on map
+    r"""Map of the spatial points of the longest patterns, drawn with folium.
 
-    :param  inputPatterns: str :
-                Name of the Input file
-    :param  k: str :
-                Name of the FuzFile to process set of data.
-    :param  sep: str :
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    The class selects the ``k`` patterns with the most items from the output of a miner of geo-referenced (spatial)
+    patterns, whose items are points, and draws every point as a circle on a folium map centred on Japan; the points
+    of one pattern have one colour.
 
-    **Importing this algorithm into a python program**
-    --------------------------------------------------------
-    .. code-block:: python
+    Parameters
+    ----------
+    inputPatterns : str, dict or pandas.DataFrame
+        Patterns: the name of a pattern file in which every line is ``<items>:<support>`` with the items separated by
+        ``sep``; a dictionary whose keys are the patterns (strings of items separated by ``sep``, or lists of items);
+        or a data frame with a ``Patterns`` column (see Notes). Every item is a point ``Point(<latitude> <longitude>)``.
+    k : int, default=10
+        Number of patterns shown; the 15 colours are reused from the sixteenth pattern on.
+    sep : str, default='\t'
+        Separator of the items of a pattern.
 
-                from PAMI.extras.syntheticDataGenerator import plotPointOnMap as plt
+    See Also
+    --------
+    PAMI.extras.graph.visualizePatterns.visualizePatterns : The same map with plotly.
+    PAMI.extras.scatterPlotSpatialPoints.scatterPlotSpatialPoints : Scatter plot of points.
 
-                obj = plt.plotPointOnMap(" ", 10, "\t")
+    Notes
+    -----
+    The program requires the package folium. The coordinates of a point are its first two numbers, signs included.
 
-                obj.save()
+    Examples
+    --------
+    >>> from PAMI.extras.plotPointOnMap import plotPointOnMap
+    >>> _ = open("spatialPatterns.txt", "w").write("Point(35.6 139.7)\tPoint(-33.9 151.2):3\nPoint(51.5 -0.1):5\n")
+    >>> mapper = plotPointOnMap("spatialPatterns.txt", k=5)
+    >>> mapper.findTopKPatterns()
+    [['Point(35.6 139.7)', 'Point(-33.9 151.2)'], ['Point(51.5 -0.1)']]
+    >>> mapper.convertPOINT(mapper.findTopKPatterns())
+       patternId  latitude  longitude
+    0          1      35.6      139.7
+    1          1     -33.9      151.2
+    2          2      51.5       -0.1
+    >>> mapper.plotPointInMap()  # doctest: +SKIP
+
+    From a terminal, the program writes the map as an HTML file:
+
+    .. code-block:: console
+
+       $ python -m PAMI.extras.plotPointOnMap patternFile outputHTML [k] [sep]
     """
 
     def __init__(self, inputPatterns: str, k: int=10, sep: str='\t') ->None:
@@ -63,49 +81,73 @@ class plotPointOnMap:
         self.sep = sep
 
     def findTopKPatterns(self) -> List[List[str]]:
+        """Return the ``k`` patterns with the most items.
+
+        Returns
+        -------
+        list of list of str
+            The patterns, each a list of items, in decreasing order of length.
+        """
         Database = []
         if isinstance(self.inputPatterns, pd.DataFrame):
             patterns = []
             i = self.inputPatterns.columns.values.tolist()
-            if 'Transactions' in i:
+            if 'Patterns' in i:
                 patterns = self.inputPatterns['Patterns'].tolist()
             for pattern in patterns:
                 if isinstance(pattern, str):
-                    pattern = [item for item in pattern.strip().split(self.sep)]
+                    pattern = [item for item in pattern.strip().split(self.sep) if item.strip()]
                 Database.append(pattern)
         elif isinstance(self.inputPatterns, dict):
             for pattern in self.inputPatterns:
                 if isinstance(pattern, str):
-                    pattern = [item for item in pattern.strip().split(self.sep)]
+                    pattern = [item for item in pattern.strip().split(self.sep) if item.strip()]
                 Database.append(pattern)
 
         elif isinstance(self.inputPatterns, str):
             with open(self.inputPatterns, 'r') as f:
                 for line in f:
                     pattern = [s for s in line.strip().split(':')][0]
-                    pattern = [item for item in pattern.strip().split(self.sep)]
-                    Database.append(pattern)
+                    pattern = [item for item in pattern.strip().split(self.sep) if item.strip()]
+                    if pattern:
+                        Database.append(pattern)
 
         patterns = sorted(Database, key=lambda x: len(x), reverse=True)
         # return {patternId: patterns[patternId - 1] for patternId in range(1, int(self.k) + 1)}
         return patterns[:self.k]
 
     def convertPOINT(self, patterns: List[List[str]]) -> pd.DataFrame:
-        locations = pd.DataFrame(columns=['patternId', 'latitude', 'longitude'])
-        patternId = 1
-        for pattern in patterns:
+        """Convert the points of patterns into a table of coordinates.
+
+        Parameters
+        ----------
+        patterns : list of list of str
+            Patterns whose items are points ``Point(<latitude> <longitude>)``.
+
+        Returns
+        -------
+        pandas.DataFrame
+            One row per point with the columns ``patternId`` (1 for the first pattern), ``latitude`` and ``longitude``;
+            the coordinates are floats and keep their signs.
+        """
+        rows = []
+        for patternId, pattern in enumerate(patterns, start=1):
             for item in pattern:
-                location = item.split(' ')
-                latitude = re.sub('[^0-9. ]', '', location[0])
-                longitude = re.sub('[^0-9. ]', '', location[1])
-                df = pd.DataFrame([patternId, latitude, longitude], index=locations.columns).T
-                locations = locations.append(df, ignore_index=True)
-            patternId += 1
-        return locations
+                point = _parsePoint(item)
+                if point is not None:
+                    rows.append([patternId, point[0], point[1]])
+        return pd.DataFrame(rows, columns=['patternId', 'latitude', 'longitude'])
 
 
 
     def plotPointInMap(self) -> folium.Map:
+        """Draw the points of the ``k`` longest patterns on a folium map.
+
+        Returns
+        -------
+        folium.Map
+            The map, which a notebook displays and ``folium.Map.save`` writes to HTML.
+        """
         topKPatterns = self.findTopKPatterns()
         df = self.convertPOINT(topKPatterns)
         mmap = folium.Map(location=[35.39, 139.44], zoom_start=4)
@@ -117,12 +159,16 @@ class plotPointOnMap:
                 location=[row['latitude'], row['longitude']],
                 popup=row['patternId'],
                 radius=3,
-                color=colors[int(row['patternId']) - 1],
+                color=colors[(int(row['patternId']) - 1) % len(colors)],
                 fill=True,
-                fill_color=colors[int(row['patternId']) - 1],
+                fill_color=colors[(int(row['patternId']) - 1) % len(colors)],
             ))
         return mmap
 
 if __name__ == '__main__':
-    obj = plotPointOnMap('visualizePatterns.csv')
-    mmap_ = obj.plotPointInMap()
+    if len(sys.argv) not in (3, 4, 5):
+        print("Usage: python -m PAMI.extras.plotPointOnMap patternFile outputHTML [k] [sep]")
+        sys.exit(1)
+    obj = plotPointOnMap(sys.argv[1], int(sys.argv[3]) if len(sys.argv) > 3 else 10,
+                         sys.argv[4] if len(sys.argv) > 4 else '\t')
+    obj.plotPointInMap().save(sys.argv[2])

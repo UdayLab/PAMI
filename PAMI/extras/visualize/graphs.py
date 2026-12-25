@@ -1,13 +1,57 @@
+"""graphs: plots of all graphs of a graph database.
+
+The plots are drawn by the class :class:`graphDatabase`.
+"""
 
 import networkx as nx
 import matplotlib.pyplot as plt
 
 class graphDatabase:
 
+    r"""Plots of all graphs of a graph database, e.g. the frequent subgraphs found by a miner.
+
+    Every graph of the file is drawn with networkx, with its vertex and edge labels, in a grid of subplots titled
+    "Frequent Subgraph 1", "Frequent Subgraph 2", ...; with ``interactive=True`` every graph is a separate plotly
+    figure.
+
+    Parameters
+    ----------
+    iFile : str
+        Name of a graph database in the traditional format (see Notes), e.g. the output file of a subgraph miner of
+        :mod:`PAMI.subgraphMining`.
+
+    See Also
+    --------
+    PAMI.extras.graph.graphTransactionExtras.GraphTransactionExtras : Retrieves and plots one graph by identifier.
+    PAMI.extras.graph.GraphConvertor.GraphConvertor : Converts a graph database to and from the compressed format.
+
+    Notes
+    -----
+    A graph database in the traditional (gSpan) text format: a graph starts with the line ``t # <graph id>``,
+    followed by one line ``v <vertex id> <vertex label>`` per vertex and one line
+    ``e <vertex id> <vertex id> <edge label>`` per edge; the fields are separated by single spaces. Any other line, e.g. a support line written by a miner, is ignored. A file
+    without any graph makes :meth:`plot` and :meth:`savefig` raise ``ValueError``.
+
+    Examples
+    --------
+    >>> _ = open("graphs.txt", "w").write(
+    ...     "t # 0\nv 0 1\nv 1 2\nv 2 1\ne 0 1 5\ne 1 2 6\n"
+    ...     "t # 1\nv 0 1\nv 1 3\ne 0 1 5\n")
+    >>> from PAMI.extras.visualize.graphs import graphDatabase
+    >>> graphDatabase("graphs.txt").savefig("subgraphs.png")
+    >>> graphDatabase("graphs.txt").plot()  # doctest: +SKIP
+    """
     def __init__(self, iFile) ->  None:
         self.iFile = iFile
 
-    def plot(self, *, interactive=False):
+    def _readGraphs(self) -> list:
+        """Return the graphs of the file as (graph, vertex labels, edge labels) tuples.
+
+        Raises
+        ------
+        ValueError
+            If the file contains no graph.
+        """
         with open(self.iFile, 'r') as file:
             lines = file.readlines()
 
@@ -34,6 +78,23 @@ class graphDatabase:
 
         if current_graph is not None:
             graphs.append((current_graph, vertex_labels, edge_labels))
+        if not graphs:
+            raise ValueError("the file " + str(self.iFile) + " contains no graph")
+        return graphs
+
+    def plot(self, *, interactive=False):
+        """Draw all graphs of the file and show them.
+
+        Parameters
+        ----------
+        interactive : bool, default=False
+            If True, show every graph as an interactive plotly figure (vertex positions from a spring layout with seed 42); otherwise draw a grid of matplotlib subplots.
+
+        Returns
+        -------
+        None
+        """
+        graphs = self._readGraphs()
 
         if interactive:
             import plotly.graph_objects as go
@@ -82,32 +143,18 @@ class graphDatabase:
         plt.show()
     
     def savefig(self,path):
-        with open(self.iFile, 'r') as file:
-            lines = file.readlines()
+        """Draw all graphs of the file in a grid of matplotlib subplots and save the figure.
 
-        current_graph = None
-        graphs = []
-        vertex_labels = {}
-        edge_labels = {}
+        Parameters
+        ----------
+        path : str
+            Name of the output file; its extension selects the image format.
 
-        for line in lines:
-            if line.startswith('t #'):
-                if current_graph is not None:
-                    graphs.append((current_graph, vertex_labels, edge_labels))
-                current_graph = nx.Graph()
-                vertex_labels = {}
-                edge_labels = {}
-            elif line.startswith('v'):
-                _, vertex_id, label = line.split()
-                current_graph.add_node(int(vertex_id))
-                vertex_labels[int(vertex_id)] = label
-            elif line.startswith('e'):
-                _, source, target, label = line.split()
-                current_graph.add_edge(int(source), int(target))
-                edge_labels[(int(source), int(target))] = label
-
-        if current_graph is not None:
-            graphs.append((current_graph, vertex_labels, edge_labels))
+        Returns
+        -------
+        None
+        """
+        graphs = self._readGraphs()
 
         n_rows = int(len(graphs) ** 0.5)
         n_cols = (len(graphs) // n_rows) + (len(graphs) % n_rows > 0)

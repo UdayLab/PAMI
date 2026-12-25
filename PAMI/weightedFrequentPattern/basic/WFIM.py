@@ -1,39 +1,7 @@
-# WFMiner is one of the fundamental algorithm to discover weighted frequent patterns in a transactional database.
-# It stores the database in compressed fp-tree decreasing the memory usage and extracts the
-# patterns from tree.It employs downward closure property to  reduce the search space effectively.
-#
-# **Importing this algorithm into a python program**
-#
-#             from PAMI.weightFrequentPattern.basic import basic as alg
-#
-#             iFile = 'sampleDB.txt'
-#
-#             minSup = 10  # can also be specified between 0 and 1
-#
-#             obj = alg.basic(iFile, wFile, minSup, minWeight)
-#
-#             obj.mine()
-#
-#             frequentPatterns = obj.getPatterns()
-#
-#             print("Total number of Frequent Patterns:", len(frequentPatterns))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""WFIM: weighted frequent pattern mining in transactional databases.
+
+The algorithm is implemented by the class :class:`WFIM`.
+"""
 
 __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
@@ -59,12 +27,6 @@ from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 
 
-_minSup = str()
-_minWeight = int()
-_miniWeight = int()
-_maxWeight = int()
-_weights = {}
-_rankWeights = {}
 _fp._sys.setrecursionlimit(20000)
 
 
@@ -141,6 +103,11 @@ class _Tree:
         self.root = _Node(None, {})
         self.summaries = {}
         self.info = {}
+        # thresholds and weights of the run, set by the miner and shared with the conditional trees
+        self.minSup = 0
+        self.minWeight = 0
+        self.maxWeight = 0
+        self.rankWeights = {}
 
     def addTransaction(self, transaction: List[str], count: int) -> None:
         """
@@ -187,11 +154,13 @@ class _Tree:
                 set2.reverse()
                 finalPatterns.append(set2)
                 finalFreq.append(set1)
-        finalPatterns, finalFreq, info = self.getConditionalTransactions(finalPatterns, finalFreq)
+        finalPatterns, finalFreq, info = self.getConditionalTransactions(finalPatterns, finalFreq, self.minSup,
+                                                                         self.maxWeight)
         return finalPatterns, finalFreq, info
 
     @staticmethod
-    def getConditionalTransactions(ConditionalPatterns: List[List[str]], conditionalFreq: List[int]) -> Tuple[List[List[str]], List[int], Dict[str, int]]:
+    def getConditionalTransactions(ConditionalPatterns: List[List[str]], conditionalFreq: List[int], minSup: float,
+                                   maxWeight: float) -> Tuple[List[List[str]], List[int], Dict[str, int]]:
         """
         To calculate the frequency of items in conditional patterns and sorting the patterns
 
@@ -199,7 +168,6 @@ class _Tree:
         :param conditionalFreq: frequency of each item in the path
         :return: conditional patterns and frequency of each item in transactions
         """
-        global _minSup, _maxWeight
         pat = []
         freq = []
         data1 = {}
@@ -211,7 +179,7 @@ class _Tree:
                     data1[j] = conditionalFreq[i]
         # the weighted support is not anti-monotone: an item is kept while support * MaxW, an anti-monotone upper
         # bound of the weighted support of every pattern that contains it, reaches minSup
-        up_dict = {k: v for k, v in data1.items() if v * _maxWeight >= _minSup}
+        up_dict = {k: v for k, v in data1.items() if v * maxWeight >= minSup}
         count = 0
         for p in ConditionalPatterns:
             p1 = [v for v in p if v in up_dict]
@@ -229,19 +197,20 @@ class _Tree:
         :param prefix: an empty list
         :return: Frequent patterns that are extracted from fp-tree
         """
-        global _maxWeight, _minWeight, _minSup, _rankWeights
         for i in sorted(self.summaries, key=lambda x: (self.info.get(x), -x)):
             pattern = prefix[:]
             pattern.append(i)
             support = self.info[i]
-            weight = sum(_rankWeights[x] for x in pattern) / len(pattern)
+            weight = sum(self.rankWeights[x] for x in pattern) / len(pattern)
             # weighted frequent: weighted support (average weight * support) >= minSup, and not pruned by the
             # minimum-weight condition of WFIM (support < minSup and weight < minWeight)
-            if weight * support >= _minSup and not (support < _minSup and weight < _minWeight):
+            if weight * support >= self.minSup and not (support < self.minSup and weight < self.minWeight):
                 yield pattern, support
             patterns, freq, info = self.getFinalConditionalPatterns(i)
             conditionalTree = _Tree()
             conditionalTree.info = info.copy()
+            conditionalTree.minSup, conditionalTree.minWeight = self.minSup, self.minWeight
+            conditionalTree.maxWeight, conditionalTree.rankWeights = self.maxWeight, self.rankWeights
             for pat in range(len(patterns)):
                 conditionalTree.addTransaction(patterns[pat], freq[pat])
             if len(patterns) > 0:
@@ -253,158 +222,97 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
 class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
-    """
-    About this algorithm
-    ====================
+    r"""Weighted frequent pattern mining with the WFIM algorithm.
 
-    :Description: * WFMiner is one of the fundamental algorithm to discover weighted frequent patterns in a transactional database.
-                  * It stores the database in compressed fp-tree decreasing the memory usage and extracts the patterns from tree.It employs employs downward closure property to  reduce the search space effectively.
+    WFIM (Weighted Frequent Itemset Mining) [1]_ discovers the weighted frequent patterns of a transactional database in
+    which every item carries a weight that expresses its importance, e.g., its price. The weighted support of a pattern
+    is its support multiplied by the average weight of its items. Since the weighted support is not anti-monotone, WFIM
+    prunes with the support multiplied by the largest weight of the database, which bounds the weighted support of every
+    superset, and grows the patterns from an FP-tree as FP-growth does.
 
-    :Reference:  U. Yun and J. J. Leggett, “Wfim: weighted frequent itemset mining with a weight range and a minimum weight,”
-           In:   Proceedings of the 2005 SIAM International Conference on Data Mining. SIAM, 2005, pp. 636–640.
-                 https://epubs.siam.org/doi/pdf/10.1137/1.9781611972757.76
+    Parameters
+    ----------
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input transactional database: the name or URL of a file, or a data frame with a ``Transactions`` column.
+        Each line of a file is one transaction, with its items separated by ``sep``.
+    wFile : str, os.PathLike or pandas.DataFrame
+        Weights of the items: the name or URL of a file whose lines are ``item<sep>weight``, or a data frame with
+        the columns ``items`` and ``weights``. An item without a weight has weight 0.
+    minSup : int, float or str
+        Minimum weighted support (minSup). An int is a number of transactions, and a float is a proportion of the
+        number of transactions; a str is read as a float if it contains a decimal point and as an int otherwise. The
+        threshold is compared with the weighted support of a pattern.
+    minWeight : int, float or str
+        Minimum weight (minWeight), compared with the average weight of the items of a pattern.
+    sep : str, default='\t'
+        Separator of the items in a line of a text file, and of the items of a pattern in the output.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of weighted Frequent Patterns.
-    :param  oFile: str :
-                   Name of the output file to store complete set of weighted Frequent Patterns.
-    :param  minSup: str or int or float:
-                   minimum support thresholds were tuned to find the appropriate ranges in the limited memory
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    See Also
+    --------
+    PAMI.frequentPattern.basic.FPGrowth.FPGrowth : Frequent patterns without weights.
 
+    Notes
+    -----
+    Let :math:`I` be a set of items with a weight :math:`w(i) \geq 0` for each item, and let :math:`sup(X)` be the
+    number of transactions that contain a pattern :math:`X \subseteq I`. The weight of :math:`X` is the average weight
+    of its items, :math:`w(X) = \frac{1}{|X|} \sum_{i \in X} w(i)`, and its weighted support is
+    :math:`wsup(X) = w(X) \cdot sup(X)`. :math:`X` is reported if
 
-    :Attributes :
+    .. math::
 
-        iFile : file
-            Input file name or path of the input file
+       wsup(X) \geq minSup \quad\text{and not}\quad (sup(X) < minSup \text{ and } w(X) < minWeight).
 
-        minSup: float or int or str
-            The user can specify minSup either in count or proportion of database size.
-            If the program detects the data type of minSup is integer, then it treats minSup is expressed in count.
-            Otherwise, it will be treated as float.
-            Example: minSup=10 will be treated as integer, while minSup=10.0 will be treated as float
+    Let :math:`MaxW` be the largest weight of an item of the database. Since :math:`wsup(Y) \leq sup(X) \cdot MaxW`
+    for every :math:`Y \supseteq X`, an item, in the database or in a conditional pattern base, is kept only if its
+    support times :math:`MaxW` reaches minSup. The remaining items are ranked by decreasing support, inserted into an
+    FP-tree, and the patterns are grown from the conditional trees. The value stored with a pattern is its support, not
+    its weighted support, and every item of a key is followed by a tab character, including the last one.
 
-        minWeight: float or int or str
-            The user can specify minWeight either in count or proportion of database size.
-            If the program detects the data type of minWeight is integer, then it treats minWeight is expressed in count.
-            Otherwise, it will be treated as float.
-            Example: minWeight=10 will be treated as integer, while minWeight=10.0 will be treated as float
+    The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
-        sep : str
-            This variable is used to distinguish items from one another in a transaction. The default separator is tab space or \t.
-            However, the users can override their default separator.
+    References
+    ----------
+    .. [1] U. Yun and J. J. Leggett, "WFIM: Weighted frequent itemset mining with a weight range and a minimum weight,"
+       in *Proc. 2005 SIAM International Conference on Data Mining*, 2005, pp. 636-640.
+       https://doi.org/10.1137/1.9781611972757.76
 
-        oFile : file
-            Name of the output file or the path of the output file
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({"Transactions": [
+    ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
+    ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
+    >>> with open("weights.txt", "w") as f:
+    ...     _ = f.write("bread\t0.6\nmilk\t0.8\nbutter\t1.0\njam\t0.9\n")
+    >>> from PAMI.weightedFrequentPattern.basic.WFIM import WFIM
+    >>> miner = WFIM(db, "weights.txt", minSup=2, minWeight=0.5)
+    >>> miner.mine()
+    Weighted Frequent patterns were generated successfully using WFIM algorithm
+    >>> for pattern, support in sorted(miner.getPatterns().items()):
+    ...     print(pattern.split(), support)
+    ['bread'] 5
+    ['butter'] 3
+    ['butter', 'bread'] 3
+    ['milk'] 4
+    ['milk', 'bread'] 4
 
-        startTime:float
-            To record the start time of the mining process
+    The pattern {butter, milk} occurs in two transactions with average weight 0.9, so that its weighted support 1.8
+    is below minSup = 2, whereas {milk, bread} has weighted support 0.7 * 4 = 2.8.
 
-        endTime:float
-            To record the completion time of the mining process
+    >>> miner.getPatternsAsDataFrame().shape
+    (5, 2)
 
-        memoryUSS : float
-            To store the total amount of USS memory consumed by the program
-
-        memoryRSS : float
-            To store the total amount of RSS memory consumed by the program
-
-        Database : list
-            To store the transactions of a database in list
-
-        mapSupport : Dictionary
-            To maintain the information of item and their frequency
-
-        lno : int
-            it represents the total no of transactions
-
-        tree : class
-            it represents the Tree class
-
-        finalPatterns : dict
-            it represents to store the patterns
-
-    :Methods :
-
-        mine()
-            Mining process will start from here
-        getPatterns()
-            Complete set of patterns will be retrieved with this function
-        save(oFile)
-            Complete set of frequent patterns will be loaded in to a output file
-        getPatternsAsDataFrame()
-            Complete set of frequent patterns will be loaded in to a dataframe
-        getMemoryUSS()
-            Total amount of USS memory consumed by the mining process will be retrieved from this function
-        getMemoryRSS()
-            Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        getRuntime()
-            Total amount of runtime taken by the mining process will be retrieved from this function
-        creatingItemSets()
-            Scans the dataset or dataframes and stores in list format
-        frequentOneItem()
-            Extracts the one-frequent patterns from transactions
-
-    Execution methods
-    =================
-
-
-    **Terminal command**
-
+    From a terminal, the program reads ``inputFile`` and ``weightFile``, mines them with ``minSup`` and ``minWeight``
+    and writes the patterns to ``outputFile``; the optional ``sep`` is the separator of the items:
 
     .. code-block:: console
 
-       Format:
-
-       (.venv) $ python3 basic.py <inputFile> <weightFile> <outputFile> <minSup> <minWeight>
-
-       Example Usage:
-
-       (.venv) $ python3 basic.py sampleDB.txt weightSample.txt patterns.txt 10.0 3.4
-
-    .. note:: minSup and maxPer will be considered in support count or frequency
-
-
-    **Calling from a python program**
-
-    .. code-block:: python
-
-            from PAMI.weightFrequentPattern.basic import basic as alg
-
-            iFile = 'sampleDB.txt'
-
-            minSup = 10  # can also be specified between 0 and 1
-
-            obj = alg.basic(iFile, wFile, minSup, minWeight)
-
-            obj.mine()
-
-            frequentPatterns = obj.getPatterns()
-
-            print("Total number of Frequent Patterns:", len(frequentPatterns))
-
-            obj.save(oFile)
-
-            Df = obj.getPatternsAsDataFrame()
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-
-    Credits
-    =======
-
-
-             The complete program was written by P.Likhitha  under the supervision of Professor Rage Uday Kiran.
+       $ python -m PAMI.weightedFrequentPattern.basic.WFIM inputFile outputFile weightFile minSup minWeight [sep]
     """
 
     __startTime = float()
@@ -423,7 +331,8 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
     __rank = {}
     __rankDup = {}
 
-    def __init__(self, iFile: str, wFile: str, minSup: str, minWeight: int, sep: str='\t') -> None:
+    def __init__(self, iFile: Union[str, pd.DataFrame], wFile: Union[str, pd.DataFrame], minSup: Union[int, float, str],
+                 minWeight: Union[int, float, str], sep: str='\t') -> None:
         super().__init__(iFile, wFile, minSup, minWeight, sep)
         self._minSupInput, self._minWeightInput = minSup, minWeight
 
@@ -465,12 +374,10 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
 
         :return: None
         """
-        global _weights
         _weights = {}
+        self._weights = _weights
         if isinstance(self._wFile, _fp._pd.DataFrame):
             items, weights = [], []
-            if self._wFile.empty:
-                print("its empty..")
             i = self._wFile.columns.values.tolist()
             if 'items' in i:
                 items = self._wFile['items'].tolist()
@@ -528,7 +435,7 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
 
         :return: list
         """
-        global _maxWeight, _weights
+        _weights = self._weights
         self.__mapSupport = {}
         for tr in self.__Database:
             for item in set(tr):
@@ -537,8 +444,8 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
                 else:
                     self.__mapSupport[item] += 1
         # MaxW: the largest weight of the items of the database (an item without a weight has weight 0)
-        _maxWeight = max((_weights.get(item, 0) for item in self.__mapSupport), default=0)
-        self.__mapSupport = {k: v for k, v in self.__mapSupport.items() if v * _maxWeight >= self._minSup}
+        self._maxWeight = max((_weights.get(item, 0) for item in self.__mapSupport), default=0)
+        self.__mapSupport = {k: v for k, v in self.__mapSupport.items() if v * self._maxWeight >= self._minSup}
         genList = [k for k, v in sorted(self.__mapSupport.items(), key=lambda x: x[1], reverse=True)]
         self.__rank = dict([(index, item) for (item, index) in enumerate(genList)])
         return genList
@@ -592,24 +499,31 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
         return temp
 
     @deprecated(
-        "It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
+        "It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self) -> None:
-        """
-        main program to start the operation
+        """Mine the complete set of weighted frequent patterns.
 
-        :return: None
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self) -> None:
-        """
-        main program to start the operation
+        """Mine the complete set of weighted frequent patterns from the input database.
 
-        :return: None
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
-        global _minSup, _minWeight, _maxWeight, _weights, _rankWeights
         self.__startTime = _fp._time.time()
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
@@ -620,21 +534,21 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
         # minSup: a count or a fraction of the transactions; minWeight: a weight, compared with the average item weight
         self._minSup = self.__convert(self._minSupInput)
         self._minWeight = float(self._minWeightInput)
-        _minSup, _minWeight = self._minSup, self._minWeight
         itemSet = self.__frequentOneItem()
         updatedTransactions = self.__updateTransactions(itemSet)
         self.__rankDup = {}
         for x, y in self.__rank.items():
             self.__rankDup[y] = x
-        _rankWeights = {y: _weights.get(x, 0) for x, y in self.__rank.items()}
         info = {self.__rank[k]: v for k, v in self.__mapSupport.items()}
         __Tree = self.__buildTree(updatedTransactions, info)
+        __Tree.minSup, __Tree.minWeight, __Tree.maxWeight = self._minSup, self._minWeight, self._maxWeight
+        __Tree.rankWeights = {y: self._weights.get(x, 0) for x, y in self.__rank.items()}
         patterns = __Tree.generatePatterns([])
         self.__finalPatterns = {}
         for k in patterns:
             s = self.__savePeriodic(k[0])
             self.__finalPatterns[str(s)] = k[1]
-        print("Weighted Frequent patterns were generated successfully using basic algorithm")
+        print("Weighted Frequent patterns were generated successfully using WFIM algorithm")
         self.__endTime = _fp._time.time()
         self.__memoryUSS = float()
         self.__memoryRSS = float()
@@ -644,64 +558,65 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
 
 
     def getMemoryUSS(self) -> float:
-        """
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
-
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self.__memoryUSS
 
     def getMemoryRSS(self) -> float:
-        """
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function.
-
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self.__memoryRSS
 
     def getRuntime(self) -> float:
-        """
+        """Return the wall-clock time of the last mining run.
 
-        Calculating the total amount of runtime taken by the mining process.
-
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self.__endTime - self.__startTime
 
     def getPatternsAsDataFrame(self) -> pd.DataFrame:
-        """
+        """Return the weighted frequent patterns as a data frame, one row per pattern.
 
-        Storing final frequent patterns in a dataframe.
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern, separated by a space) and ``Support``:
 
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+            * ``Support`` (int) -- number of transactions that contain the pattern
         """
 
         dataframe = {}
         data = []
         for a, b in self.__finalPatterns.items():
-            data.append([a.replace('\t', ' '), b])
+            data.append([a.replace('\t', ' ').strip(), b])
         dataframe = _fp._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataframe
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """
+        """Write the weighted frequent patterns to a file.
 
-        Complete set of frequent patterns will be loaded in to an output file.
-
-        :param outFile: name of the output file
-        :type outFile: csv file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
-        :return: None
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -713,23 +628,21 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
                 writer.write("%s \n" % s1)
 
     def getPatterns(self) -> Dict[str, int]:
-        """
+        """Return the weighted frequent patterns found by the last call of :meth:`mine`.
 
-        Function to send the set of frequent patterns after completion of the mining process.
-
-        :return: returning frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern, each followed by a tab character) to the support of the pattern (int).
         """
         return self.__finalPatterns
 
     def printResults(self) -> None:
-        """
-        This function is used to print the results
-        """
+        """Print the number of weighted frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of  Weighted Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:",  self.getRuntime())
+        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
         
 
@@ -742,11 +655,12 @@ if __name__ == "__main__":
         if len(_fp._sys.argv) == 6:
             _ap = WFIM(_fp._sys.argv[1], _fp._sys.argv[3], _fp._sys.argv[4], _fp._sys.argv[5])
         _ap.mine()
-        _ap.mine()
         print("Total number of Weighted Frequent Patterns:", len(_ap.getPatterns()))
         _ap.save(_fp._sys.argv[2])
         print("Total Memory in USS:",  _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.weightedFrequentPattern.basic.WFIM inputFile outputFile weightFile minSup minWeight [sep]")
+        _fp._sys.exit(1)

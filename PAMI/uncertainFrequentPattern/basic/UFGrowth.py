@@ -1,37 +1,7 @@
-# UFGrowth is one of the fundamental algorithm to discover frequent patterns in a uncertain transactional database using PUF-Tree.
-#
-# **Importing this algorithm into a python program**
-#
-#             from PAMI.uncertainFrequentPattern.basic import UFGrowth as alg
-#
-#             iFile = 'sampleDB.txt'
-#
-#             minSup = 10  # can also be specified between 0 and 1
-#
-#             obj = alg.UFGrowth(iFile, minSup)
-#
-#             obj.mine()
-#
-#             frequentPatterns = obj.getPatterns()
-#
-#             print("Total number of Frequent Patterns:", len(frequentPatterns))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""UFGrowth: frequent pattern mining in uncertain transactional databases.
+
+The algorithm is implemented by the class :class:`UFGrowth`.
+"""
 
 __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
@@ -53,9 +23,9 @@ from PAMI.uncertainFrequentPattern.basic import abstract as _ab
 from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 
-_minSup = str()
+
 _ab._sys.setrecursionlimit(20000)
-_finalPatterns = {}
+
 
 
 class _Item:
@@ -77,27 +47,24 @@ class _Item:
 
 
 class _Node(object):
-
     """
-    A class used to represent the node of frequentPatternTree
+    A class used to represent a node of the uncertain frequent-pattern tree (UF-tree)
 
     :Attributes:
 
-        item : int
-            storing item of a node
-
-        probability : int
-            To maintain the expected support of node
-
-        parent : node
-            To maintain the parent of every node
-
-        children : list
-            To maintain the children of node
-
-    :Methods:
-        addChild(itemName)
-            storing the children to their respective parent nodes
+        itemid : str
+            item of the node; -1 at the root
+        probability : float
+            existential probability of the item; two occurrences share a node only if their probabilities are equal
+        counter : float
+            sum of the weights of the occurrences that share the node: 1 per transaction in the tree of the
+            database, and the probability of the suffix pattern in a conditional tree
+        parent : _Node
+            parent of the node
+        child : list
+            children of the node
+        nodeLink : _Node
+            next node of the same item
     """
 
     def __init__(self):
@@ -107,44 +74,42 @@ class _Node(object):
         self.child = []
         self.parent = None
         self.nodeLink = None
-        self.expSup = 0
 
-    def getChild(self, id1):
+    def getChild(self, id1, probability):
+        """
+        Return the child of the node with the item id1 and the given probability, or None
+
+        :param id1: item of the child
+        :param probability: existential probability of the item
+        :return: the child node or None
+        """
         for i in self.child:
-            if i.itemid == id1:
+            if i.itemid == id1 and i.probability == probability:
                 return i
         return None
 
 
 class _Tree(object):
     """
-    A class used to represent the frequentPatternGrowth tree structure
+    A class used to represent the uncertain frequent-pattern tree (UF-tree)
 
     :Attributes:
 
-        root : Node
-            Represents the root node of the tree
-
-        summaries : dictionary
-            storing the nodes with same item name
-
-        info : dictionary
-            stores the support of items
+        root : _Node
+            the root node of the tree
+        headerList : list
+            the frequent items of the tree in descending order of expected support
+        mapItemNodes : dict
+            first node of every item
+        mapItemLastNodes : dict
+            last node of every item
 
     :Methods:
-        addTransaction(transaction)
-            creating transaction as a branch in frequentPatternTree
-        addConditionalPattern(prefixPaths, supportOfItems)
-            construct the conditional tree for prefix paths
-        conditionalPatterns(Node)
-            generates the conditional patterns from tree for specific node
-        conditionalTransactions(prefixPaths,Support)
-            takes the prefixPath of a node and support at child of the path and extract the frequent items from
-            prefixPaths and generates prefixPaths with items which are frequent
-        remove(Node)
-            removes the node from tree once after generating all the patterns respective to the node
-        generatePatterns(Node)
-            starts from the root node of the tree and mines the frequent patterns
+
+        addTransaction(transaction, weight)
+            inserts a path of (item, probability) pairs with a weight
+        createHeaderList(mapSupport, min_sup)
+            keeps the frequent items in descending order of expected support
     """
 
     def __init__(self):
@@ -154,258 +119,170 @@ class _Tree(object):
         self.root = _Node()
 
     def fixNodeLinks(self, item, newNode):
-        if item in self.mapItemLastNodes.keys():
-            lastNode = self.mapItemLastNodes[item]
-            lastNode.nodeLink = newNode
+        """
+        Append a new node to the node links of its item
+
+        :param item: item of the node
+        :param newNode: the new node
+        """
+        if item in self.mapItemLastNodes:
+            self.mapItemLastNodes[item].nodeLink = newNode
         self.mapItemLastNodes[item] = newNode
-        if item not in self.mapItemNodes.keys():
+        if item not in self.mapItemNodes:
             self.mapItemNodes[item] = newNode
 
-    def addTransaction(self, transaction):
-        y = 0
+    def addTransaction(self, transaction, weight=1):
+        """
+        Insert a transaction, a list of (item, probability) pairs, with the given weight
+
+        :param transaction: the (item, probability) pairs in the order of the tree
+        :type transaction: list
+        :param weight: number of occurrences, or probability of the suffix pattern in a conditional tree
+        :type weight: float
+        """
         current = self.root
-        for i in transaction:
-            child = current.getChild(i.item)
+        for item, probability in transaction:
+            child = current.getChild(item, probability)
             if child is None:
-                newNode = _Node()
-                newNode.counter = 1
-                newNode.probability = i.probability
-                newNode.itemId = i.item
-                newNode.expSup = i.probability
-                newNode.parent = current
-                current.child.append(newNode)
-                self.fixNodeLinks(i.item, newNode)
-                current = newNode
-            else:
-                if child.probability == i.probability:
-                    child.counter += 1
-                    current = child
-                else:
-                    newNode = _Node()
-                    newNode.counter = 1
-                    newNode.itemId = i.item
-                    newNode.probability = i.probability
-                    newNode.expSup = i.probability
-                    newNode.parent = current
-                    current.child.append(newNode)
-                    self.fixNodeLinks(i.item, newNode)
-                    current = newNode
-        return y
-
-    def printTree(self, root):
-        if root.child is []:
-            return
-        else:
-            for i in root.child:
-                print(i.itemid, i.counter)
-                self.printTree(i)
-
-    def update(self, mapSup, u1):
-        t1 = []
-        for i in mapSup:
-            if i in u1:
-                t1.append(i)
-        return t1
+                child = _Node()
+                child.itemid = item
+                child.probability = probability
+                child.parent = current
+                current.child.append(child)
+                self.fixNodeLinks(item, child)
+            child.counter += weight
+            current = child
 
     def createHeaderList(self, mapSupport, min_sup):
-        t1 = []
-        for x, y in mapSupport.items():
-            if y >= min_sup:
-                t1.append(x)
-        mapSup = [k for k, v in sorted(mapSupport.items(), key=lambda x: x[1], reverse=True)]
-        self.headerList = self.update(mapSup, t1)
+        """
+        Keep the items whose expected support reaches min_sup, in descending order of expected support
 
-    def addPrefixPath(self, prefix, mapSupportBeta, min_sup):
-        q = 0
-        pathCount = prefix[0].counter
-        current = self.root
-        prefix.reverse()
-        for i in range(0, len(prefix) - 1):
-            pathItem = prefix[i]
-            # pathCount=mapSupportBeta.get(pathItem.itemId)
-            if mapSupportBeta.get(pathItem.itemId) >= min_sup:
-                child = current.getChild(pathItem.itemId)
-                if child is None:
-                    newNode = _Node()
-                    q += 1
-                    newNode.itemid = pathItem.itemId
-                    if newNode.expSup == 0:
-                        newNode.expSup = pathItem.expSup
-                    newNode.probability = pathItem.probability
-                    newNode.parent = current
-                    newNode.counter = pathCount
-                    current.child.append(newNode)
-                    current = newNode
-                    self.fixNodeLinks(pathItem.itemid, newNode)
-                else:
-                    if child.probability == prefix[i].probability:
-                        child.counter += pathCount
-                        child.expSup = child.expSup * pathItem.expSup
-                        current = child
-                    else:
-                        newNode = _Node()
-                        q += 1
-                        newNode.itemId = pathItem.itemId
-                        newNode.probability = pathItem.probability
-                        if newNode.expSup == 0:
-                            newNode.expSup = pathItem.expSup
-                        newNode.parent = current
-                        newNode.counter = pathCount
-                        current.child.append(newNode)
-                        current = newNode
-                        self.fixNodeLinks(pathItem.itemid, newNode)
-        return q
+        :param mapSupport: expected support of every item of the tree
+        :type mapSupport: dict
+        :param min_sup: minimum expected support
+        """
+        self.headerList = [k for k, v in sorted(mapSupport.items(), key=lambda x: x[1], reverse=True)
+                           if v >= min_sup]
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
 class UFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
-    """
-    About this algorithm
-    ====================
+    r"""Frequent pattern mining in uncertain transactional databases with the UF-growth algorithm.
 
-    :Description: It is one of the fundamental algorithm to discover frequent patterns in a uncertain transactional database using PUF-Tree.
+    UF-growth [1]_ discovers the frequent patterns of an uncertain transactional database from the uncertain
+    frequent-pattern tree (UF-tree), in which two transactions share a node only if their item has the same
+    existential probability, so that the expected support can be computed from the tree without a
+    verification scan. The patterns are grown from conditional UF-trees as in FP-growth. The old
+    documentation of this class cited the PUF-tree paper [2]_.
 
-    :Reference:  Carson Kai-Sang Leung, Syed Khairuzzaman Tanbeer, "PUF-Tree: A Compact Tree Structure for Frequent Pattern Mining of Uncertain Data",
-                 Pacific-Asia Conference on Knowledge Discovery and Data Mining(PAKDD 2013), https://link.springer.com/chapter/10.1007/978-3-642-37453-1_2
+    Parameters
+    ----------
+    iFile : str or os.PathLike
+        Input uncertain transactional database: the name or URL of a file, or a data frame. In a text file every line is one
+        transaction, ``item<sep>item...:probability<sep>probability...``: the items, a colon, and the existential
+        probabilities of the items in the same order, e.g. ``a\tb:0.9\t0.8``. The format of a file (csv, tsv, txt,
+        parquet, feather, json, jsonl or xlsx) is detected from its extension; any other extension is read as text.
+        A data frame needs a column ``Transactions`` with the items of each transaction and a column
+        ``uncertain`` with their probabilities (a list per row, or a str of values separated by ``sep``).
+    minSup : int, float or str
+        Minimum expected support (minSup). An int is an expected support, and a float is a proportion of the number
+        of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
+    sep : str, default='\t'
+        Separator of the items, and of the probabilities, in a line of a text file.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :Attributes:
+    See Also
+    --------
+    PUFGrowth : Prefix-capped tree with exact verification.
+    UVEclat : Depth-first search over probabilistic tid-lists.
 
-        iFile : file
-            Name of the Input file or path of the input file
+    Notes
+    -----
+    Let :math:`I` be a set of items. An uncertain transactional database :math:`UDB` is a list of transactions,
+    in which every transaction :math:`t_k` gives each of its items :math:`i` an existential probability
+    :math:`p(i, t_k) \in (0, 1]`. Assuming that items occur independently, the probability that a pattern
+    :math:`X \subseteq I` occurs in :math:`t_k` is :math:`P(X, t_k) = \prod_{i \in X} p(i, t_k)`, and the expected
+    support of :math:`X` is
 
-        oFile : file
-            Name of the output file or path of the output file
+    .. math::
 
-        minSup : float or int or str
-            The user can specify minSup either in count or proportion of database size.
-            If the program detects the data type of minSup is integer, then it treats minSup is expressed in count.
-            Otherwise, it will be treated as float.
-            Example: minSup=10 will be treated as integer, while minSup=10.0 will be treated as float
+       expSup(X) = \sum_{t_k \in UDB,\ X \subseteq t_k} P(X, t_k).
 
-        sep : str
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
-            However, the users can override their default separator.
+    :math:`X` is a frequent pattern if :math:`expSup(X) \geq minSup`. Since :math:`P(X \cup \{i\}, t_k) \leq P(X, t_k)`,
+    the expected support is anti-monotone, so that no superset of an infrequent pattern is frequent.
 
-        memoryUSS : float
-            To store the total amount of USS memory consumed by the program
+    The running example of the uncertain miners has six transactions over the items a, b and c:
 
-        memoryRSS : float
-            To store the total amount of RSS memory consumed by the program
+    ====  ==========================
+     tid   items (probability)
+    ====  ==========================
+     1     a (0.9), b (0.8), c (0.6)
+     2     a (0.8), b (0.9)
+     3     a (0.7), b (0.9), c (0.8)
+     4     a (0.9), c (0.7)
+     5     b (0.8), c (0.9)
+     6     a (1.0), b (0.7)
+    ====  ==========================
 
-        startTime : float
-            To record the start time of the mining process
+    The exact expected supports are :math:`expSup(a) = 4.3`, :math:`expSup(b) = 4.1`, :math:`expSup(c) = 3.0`,
+    :math:`expSup(ab) = 2.77`, :math:`expSup(bc) = 1.92`, :math:`expSup(ac) = 1.73` and :math:`expSup(abc) = 0.936`, so
+    that a, b, c and ab are frequent at minSup = 2.
 
-        endTime : float
-            To record the completion time of the mining process
+    The items whose expected support reaches minSup are kept, every transaction is sorted in descending order
+    of expected support, and its items are inserted into the UF-tree; a node is shared only by occurrences
+    with equal probability, and it accumulates their weights (one per transaction). The conditional tree of a
+    pattern :math:`X \cup \{i\}` is built from the paths above the nodes of :math:`i`, each weighted by the
+    weight of the node times the probability of :math:`i`, so that the weight of a node is the probability of the
+    pattern in the occurrences it represents and the expected support of an extension by an item :math:`j` is
+    the sum, over the nodes of :math:`j`, of the weight times :math:`p(j, t_k)`. The expected supports are
+    therefore exact, and patterns are reported without a verification scan; :meth:`getCandidatePatterns`
+    returns the patterns whose expected support was computed, including those below minSup.
 
-        Database : list
-            To store the transactions of a database in list
+    The keys of :meth:`getPatterns` are the items of a pattern, sorted and joined by a tab.
 
-        mapSupport : Dictionary
-            To maintain the information of item and their frequency
+    The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
-        lno : int
-            To represent the total no of transaction
+    References
+    ----------
+    .. [1] C. K.-S. Leung, M. A. F. Mateo and D. A. Brajczuk, "A tree-based approach for frequent pattern mining from uncertain data," in *Proc. PAKDD*,
+       LNCS 5012, 2008, pp. 653-661. https://doi.org/10.1007/978-3-540-68125-0_61
+    .. [2] C. K.-S. Leung and S. K. Tanbeer, "PUF-tree: a compact tree structure for frequent pattern mining of uncertain data," in *Proc. PAKDD*,
+       LNCS 7818, 2013, pp. 13-25. https://doi.org/10.1007/978-3-642-37453-1_2
 
-        tree : class
-            To represents the Tree class
+    Examples
+    --------
+    >>> _ = open("uncertainDB.txt", "w").write(
+    ...     "a\tb\tc:0.9\t0.8\t0.6\na\tb:0.8\t0.9\na\tb\tc:0.7\t0.9\t0.8\n"
+    ...     "a\tc:0.9\t0.7\nb\tc:0.8\t0.9\na\tb:1.0\t0.7\n")
+    >>> from PAMI.uncertainFrequentPattern.basic.UFGrowth import UFGrowth
+    >>> miner = UFGrowth("uncertainDB.txt", minSup=2)
+    >>> miner.mine()
+    Frequent patterns were generated from uncertain databases successfully using UFGrowth algorithm
+    >>> for pattern, support in sorted(miner.getPatterns().items()):
+    ...     print(repr(pattern), round(support, 2))
+    'a' 4.3
+    'a\tb' 2.77
+    'b' 4.1
+    'c' 3.0
 
-        itemSetCount : int
-            To represents the total no of patterns
+    The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns`` and
+    ``Support``:
 
-        finalPatterns : dict
-            To store the complete patterns
+    >>> miner.save("uncertainPatterns.txt")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (4, 2)
 
-    :Methods:
-
-        mine()
-            Mining process will start from here
-        getPatterns()
-            Complete set of patterns will be retrieved with this function
-        save(oFile)
-            Complete set of frequent patterns will be loaded in to a output file
-        getPatternsAsDataFrame()
-            Complete set of frequent patterns will be loaded in to a dataframe
-        getMemoryUSS()
-            Total amount of USS memory consumed by the mining process will be retrieved from this function
-        getMemoryRSS()
-            Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        getRuntime()
-            Total amount of runtime taken by the mining process will be retrieved from this function
-        creatingItemSets(fileName)
-            Scans the dataset and stores in a list format
-        frequentOneItem()
-            Extracts the one-length frequent patterns from database
-        updateTransactions()
-            Update the transactions by removing non-frequent items and sort the Database by item decreased support
-        buildTree()
-            After updating the Database, remaining items will be added into the tree by setting root node as null
-        convert()
-            to convert the user specified value
-        mine()
-            Mining process will start from this function
-
-    Execution methods
-    =================
-
-
-    **Terminal command**
-
+    From a terminal, the program reads ``inputFile``, mines it with ``minSup`` and writes the patterns to ``outputFile``; the optional ``sep`` is the separator of the items:
 
     .. code-block:: console
 
-      Format:
-
-      (.venv) $ python3 PUFGrowth.py <inputFile> <outputFile> <minSup>
-
-      Example Usage:
-
-      (.venv) $ python3 PUFGrowth.py sampleDB.txt patterns.txt 10.0
-
-    .. note:: minSup can be specified  in support count or a value between 0 and 1.
-
-
-    **Calling from a python program**
-
-    .. code-block:: python
-
-            from PAMI.uncertainFrequentPattern.basic import UFGrowth as alg
-
-            iFile = 'sampleDB.txt'
-
-            minSup = 10  # can also be specified between 0 and 1
-
-            obj = alg.UFGrowth(iFile, minSup)
-
-            obj.mine()
-
-            frequentPatterns = obj.getPatterns()
-
-            print("Total number of Frequent Patterns:", len(frequentPatterns))
-
-            obj.save(oFile)
-
-            Df = obj.getPatternsAsDataFrame()
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-
-    Credits
-    =======
-
-
-             The complete program was written by P.Likhitha under the supervision of Professor Rage Uday Kiran.
+       $ python -m PAMI.uncertainFrequentPattern.basic.UFGrowth inputFile outputFile minSup [sep]
     """
 
     _startTime = float()
@@ -420,15 +297,7 @@ class UFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
     _Database = []
     _rank = {}
     _mapSupport = {}
-    _lno = 0
-    _tree = _Tree()
-    _itemsetBuffer = None
-    _fpNodeTempBuffer = []
     _maxPatternLength = 1000
-    _itemsetCount = 0
-    _frequentitems = {}
-    _fpnode = 0
-    _conditionalnodes = 0
 
     def __init__(self, iFile, minSup, sep='\t'):
         super().__init__(iFile, minSup, sep)
@@ -437,57 +306,8 @@ class UFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         """
         Scans the dataset and stores the transactions into Database variable
         """
-        self._Database = []
-        if isinstance(self._iFile, _ab._pd.DataFrame):
-            uncertain, data = [], []
-            if self._iFile.empty:
-                print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'Transactions' in i:
-                self._Database = self._iFile['Transactions'].tolist()
-            if 'uncertain' in i:
-                uncertain = self._iFile['uncertain'].tolist()
-            for k in range(len(data)):
-                tr = []
-                for j in range(len(data[k])):
-                    product = _Item(data[k][j], uncertain[k][j])
-                    tr.append(product)
-                self._Database.append(tr)
-
-            # print(self.Database)
-        if isinstance(self._iFile, str):
-            if _ab._validators.url(self._iFile):
-                data = _dbIO.openUrl(self._iFile, self._sep)
-                for line in data:
-                    line = line.strip()
-                    line = line.decode("utf-8")
-                    temp1 = line.split(':')
-                    temp = [i.rstrip() for i in temp[0].split(self._sep)]
-                    uncertain = [float(i.rstrip()) for i in temp[1].split(self._sep)]
-                    tr = []
-                    for i in range(len(temp)):
-                        item = temp[i]
-                        probability = uncertain[i]
-                        product = _Item(item, probability)
-                        tr.append(product)
-                    self._Database.append(temp)
-            else:
-                try:
-                    with _dbIO.openDatabase(self._iFile, self._sep) as f:
-                        for line in f:
-                            temp1 = line.strip()
-                            temp1 = temp1.split(':')
-                            temp = [i.rstrip() for i in temp1[0].split(self._sep)]
-                            uncertain = [float(i.rstrip()) for i in temp1[1].split(self._sep)]
-                            tr = []
-                            for i in range(len(temp)):
-                                item = temp[i]
-                                probability = uncertain[i]
-                                product = _Item(item, probability)
-                                tr.append(product)
-                            self._Database.append(tr)
-                except IOError:
-                    print("File Not Found")
+        self._Database = [[_Item(item, probability) for item, probability in transaction]
+                          for transaction in _ab._readUncertainDatabase(self._iFile, self._sep)]
 
     def _frequentOneItem(self):
         """
@@ -508,85 +328,59 @@ class UFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         self.rank = dict([(index, item) for (item, index) in enumerate(plist)])
         return mapSupport, plist
 
-    def _ufgrowth(self, tree, prefix, prefixLength, prefixSupport, mapSupport):
-        if prefixLength == self._maxPatternLength:
-            return
-        singlePath = True
-        position = 0
-        s = 0
-        if len(tree.root.child) > 1:
-            singlePath = False
-        else:
-            currentNode = tree.root.child[0]
-            while True:
-                if len(currentNode.child) > 1:
-                    singlePath = False
-                    break
-                self._fpNodeTempBuffer.insert(position, currentNode)
-                s = currentNode.counter
-                position += 1
-                if len(currentNode.child) == 0:
-                    break
-                currentNode = currentNode.child[0]
-        if singlePath is True:
-            self._saveAllcombinations(self._fpNodeTempBuffer, s, position, prefix, prefixLength)
-        else:
-            for i in reversed(tree.headerList):
-                item = i
-                betaSupport = mapSupport[item]
-                prefix.insert(prefixLength, item)
-                # print prefix,betaSupport
-                self._saveItemset(prefix, prefixLength + 1, betaSupport)
-                if prefixLength + 1 < self._maxPatternLength:
-                    prefixPaths = []
-                    path = tree.mapItemNodes.get(item)
-                    mapSupportBeta = {}
-                    while path is not None:
-                        if path.parent.itemid != -1:
-                            prefixPath = []
-                            prefixPath.append(path)
-                            pathCount = path.counter
-                            parent1 = path.parent
-                            while parent1.itemid != -1:
-                                prefixPath.append(parent1)
-                                s = (pathCount * path.expSup) * parent1.probability
-                                if mapSupportBeta.get(parent1.itemid) is None:
-                                    mapSupportBeta[parent1.itemid] = s
-                                else:
-                                    mapSupportBeta[parent1.itemid] = mapSupportBeta[parent1.itemid] + s
-                                parent1 = parent1.parent
-                            prefixPaths.append(prefixPath)
-                        path = path.nodeLink
-                    treeBeta = _Tree()
-                    for i in prefixPaths:
-                        q = treeBeta.addPrefixPath(i, mapSupportBeta, self._minSup)
-                        self._conditionalnodes += q
-                    if len(treeBeta.root.child) > 0:
-                        treeBeta.createHeaderList(mapSupportBeta, self._minSup)
-                        # print(treeBeta.headerList)
-                        self._ufgrowth(treeBeta, prefix, prefixLength + 1, betaSupport, mapSupportBeta)
+    def _ufgrowth(self, tree, prefix, mapSupport):
+        """
+        Grow the patterns that end with the prefix from the UF-tree of the prefix
 
-    def _saveItemset(self, prefix, prefixLength, support):
-        l = []
-        for i in range(prefixLength):
-            l.append(prefix[i])
-        self._itemsetCount += 1
-        l.sort()
-        s = '\t'.join(l)
-        self._finalPatterns[s] = support
+        :param tree: the UF-tree of the database, or the conditional UF-tree of the prefix
+        :type tree: _Tree
+        :param prefix: the items of the prefix
+        :type prefix: list
+        :param mapSupport: expected support of the prefix extended by every item of the tree
+        :type mapSupport: dict
+        """
+        for item in reversed(tree.headerList):
+            pattern = prefix + [item]
+            self._saveItemset(pattern, mapSupport[item])
+            if len(pattern) >= self._maxPatternLength:
+                continue
+            # the conditional pattern base: every path above a node of the item, weighted by the probability of
+            # the pattern in the occurrences of the node
+            prefixPaths = []
+            mapSupportBeta = {}
+            node = tree.mapItemNodes.get(item)
+            while node is not None:
+                weight = node.counter * node.probability
+                path = []
+                parent = node.parent
+                while parent.itemid != -1:
+                    path.append((parent.itemid, parent.probability))
+                    mapSupportBeta[parent.itemid] = mapSupportBeta.get(parent.itemid, 0) + weight * parent.probability
+                    parent = parent.parent
+                if path:
+                    path.reverse()
+                    prefixPaths.append((path, weight))
+                node = node.nodeLink
+            self._recordCandidates(tuple(pattern) + (other,) for other in mapSupportBeta)
+            treeBeta = _Tree()
+            for path, weight in prefixPaths:
+                path = [pair for pair in path if mapSupportBeta[pair[0]] >= self._minSup]
+                if path:
+                    treeBeta.addTransaction(path, weight)
+            if len(treeBeta.root.child) > 0:
+                treeBeta.createHeaderList(mapSupportBeta, self._minSup)
+                self._ufgrowth(treeBeta, pattern, mapSupportBeta)
 
-    def _saveAllcombinations(self, TempBuffer, s, position, prefix, prefixLength):
-        # support=0
-        max1 = 1 << position
-        for i in range(1, max1):
-            newprefixLength = prefixLength
-            for j in range(position):
-                isset = i & (1 << j)
-                if isset > 0:
-                    prefix.insert(newprefixLength, TempBuffer[j].itemid)
-                    newprefixLength += 1
-                    support = TempBuffer[j].counter
-            self._saveItemset(prefix, newprefixLength, s)
+    def _saveItemset(self, pattern, support):
+        """
+        Store a frequent pattern with its expected support
+
+        :param pattern: the items of the pattern
+        :type pattern: list
+        :param support: expected support of the pattern
+        :type support: float
+        """
+        self._finalPatterns['\t'.join(sorted(pattern))] = support
 
     def _convert(self, value):
         """
@@ -595,52 +389,50 @@ class UFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         :param value: user specified minSup value
         :return: converted type minSup value
         """
-        if type(value) is int:
-            value = int(value)
-        if type(value) is float:
-            value = (len(self._Database) * value)
-        if type(value) is str:
-            if '.' in value:
-                value = (len(self._Database) * value)
-            else:
-                value = int(value)
-        return value
+        return _ab._convertMinSup(value, len(self._Database))
 
     @deprecated(
-        "It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
+        "It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self):
-        """
-        Main method where the patterns are mined by constructing tree and remove the false patterns by counting the original support of a patterns
+        """Mine the complete set of frequent patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
 
 
     def mine(self):
-        """
-        Main method where the patterns are mined by constructing tree and remove the false patterns by counting the original support of a patterns
+        """Mine the complete set of frequent patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
-        global minSup
         self._startTime = _ab._time.time()
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
-        minSup = self._minSup
+        self._minSup = self._convert(self._userMinSup)
         self._finalPatterns = {}
         _mapSupport, plist = self._frequentOneItem()
+        self._recordCandidates((item,) for transaction in self._Database for item in
+                               {j.item for j in transaction})
+        tree = _Tree()
         for i in self._Database:
-            transaction = []
-            for j in i:
-                if _mapSupport.get(j.item,0) >= self._minSup:
-                    transaction.append(j)
-            transaction.sort(key=lambda val: _mapSupport[val.item], reverse=True)
-            o = self._tree.addTransaction(transaction)
-        self._tree.createHeaderList(_mapSupport, self._minSup)
-        if len(self._tree.headerList) > 0:
-            self._itemsetBuffer = []
-            # self.fpNodeTempBuffer=[]
-            self._ufgrowth(self._tree, self._itemsetBuffer, 0, self._lno, _mapSupport)
-        print("Frequent patterns were generated from uncertain databases successfully using UF algorithm")
+            transaction = [j for j in i if j.item in _mapSupport]
+            transaction.sort(key=lambda val: (-_mapSupport[val.item], val.item))
+            tree.addTransaction([(j.item, j.probability) for j in transaction])
+        tree.createHeaderList(_mapSupport, self._minSup)
+        self._ufgrowth(tree, [], _mapSupport)
+        print("Frequent patterns were generated from uncertain databases successfully using UFGrowth algorithm")
         self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
         self._memoryUSS = float()
@@ -649,63 +441,65 @@ class UFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         self.memoryRSS = process.memory_info().rss
 
     def getMemoryUSS(self):
-        """
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
-
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self):
-        """
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
-
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self.memoryRSS
 
     def getRuntime(self):
-        """
+        """Return the wall-clock time of the last mining run.
 
-        Calculating the total amount of runtime taken by the mining process
-
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self):
-        """
+        """Return the frequent patterns as a data frame, one row per pattern.
 
-        Storing final frequent patterns in a dataframe
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Support``:
 
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+            * ``Support`` (float) -- expected support of the pattern
         """
 
         dataframe = {}
         data = []
         for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' '), b])
+            data.append([a.replace('\t', ' ').strip(), b])
         dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataframe
 
     def save(self, outFile, fileFormat="csv"):
-        """
+        """Write the frequent patterns to a file.
 
-        Complete set of frequent patterns will be loaded in to an output file
-
-        :param outFile: name of the output file
-        :type outFile: csv file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -717,23 +511,21 @@ class UFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             writer.write("%s \n" % s1)
 
     def getPatterns(self):
-        """
+        """Return the frequent patterns found by the last call of :meth:`mine`.
 
-        Function to send the set of frequent patterns after completion of the mining process
-
-        :return: returning frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern, sorted and joined by a tab) to the support of the pattern (float).
         """
         return self._finalPatterns
 
     def printResults(self):
-        """
-        This function is used to print the results
-        """
+        """Print the number of frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of  Uncertain Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:",  self.getRuntime())
+        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 if __name__ == "__main__":
@@ -744,11 +536,11 @@ if __name__ == "__main__":
         if len(_ab._sys.argv) == 4:
             _ap = UFGrowth(_ab._sys.argv[1], _ab._sys.argv[3])
         _ap.mine()
-        _ap.mine()
         print("Total number of Uncertain Frequent Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:",  _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python UFGrowth.py inputFile outputFile minSup [sep]")
+        _ab._sys.exit(1)

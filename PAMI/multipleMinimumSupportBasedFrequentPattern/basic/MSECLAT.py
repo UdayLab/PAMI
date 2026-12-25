@@ -1,35 +1,7 @@
-# MSECLAT is a vertical (tidset) algorithm to discover frequent patterns based on multiple minimum supports in a transactional database.
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#             from PAMI.multipleMinimumSupportBasedFrequentPattern.basic import MSECLAT as alg
-#
-#             obj = alg.MSECLAT(iFile, MIS, sep)
-#
-#             obj.mine()
-#
-#             frequentPatterns = obj.getPatterns()
-#
-#             print("Total number of Frequent Patterns:", len(frequentPatterns))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""MSECLAT: frequent pattern mining under multiple minimum supports in transactional databases.
 
+The algorithm is implemented by the class :class:`MSECLAT`.
+"""
 
 __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
@@ -63,93 +35,109 @@ from PAMI import _databaseIO as _dbIO
 
 
 class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
-    """
-    :Description:   MSECLAT discovers the complete set of frequent patterns based on multiple minimum supports (MIS) in a
-                    transactional database using the vertical (tidset) ECLAT strategy. Every item has its own minimum
-                    support ``MIS(item)``; a pattern ``P`` is frequent when ``support(P) >= min_{i in P} MIS(i)``. Because
-                    that threshold is never below the least MIS in the database (the LMS / minMIS value), the depth-first
-                    search over prefix-equivalence classes safely prunes any itemset whose support falls below ``minMIS``
-                    (no superset of it can be frequent) while still emitting each itemset that meets its own MIS threshold.
-                    It returns the same patterns as CFPGrowth and CFPGrowthPlus.
+    r"""Frequent pattern mining under multiple minimum supports with the ECLAT strategy.
 
-    :Reference:   Ya-Han Hu and Yen-Liang Chen. 2006. Mining association rules with multiple minimum supports: a new mining
-                  algorithm and a support tuning mechanism. Decis. Support Syst. 42, 1 (2006), 1-24.
-                  https://doi.org/10.1016/j.dss.2004.09.007
+    MSECLAT discovers the complete set of frequent patterns in a transactional database in which every item has its
+    own minimum item support (MIS) and a pattern must reach the least MIS of its items [1]_. As ECLAT does, it
+    stores the tid-set (the set of identifiers of the transactions that contain a pattern) of every pattern and
+    searches the prefix equivalence classes depth-first. Since a superset of a pattern can only have a lower
+    threshold, a pattern is extended whenever its support reaches the least MIS of all items, and it is reported
+    only if its support reaches its own threshold. It returns the same patterns as CFPGrowth.
 
-    :param  iFile: str or DataFrame :
-                   Name of the Input file to mine complete set of multiple minimum support based frequent patterns
-    :param  MIS: str or DataFrame :
-                   The multiple minimum support values of the items (a file of ``item<sep>MIS`` lines, or a DataFrame
-                   with 'items' and 'MIS' columns).
-    :param  oFile: str :
-                   Name of the output file to store complete set of frequent patterns
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is
-                   tab space. However, the users can override their default separator.
+    Parameters
+    ----------
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input transactional database: the name or URL of a file, or a data frame. A text file holds one transaction
+        per line, the items separated by ``sep``; a data frame holds one transaction per row, as a list of items or
+        as a string of items joined by ``sep``. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl
+        or xlsx) is detected from its extension.
+    MIS : str, os.PathLike or pandas.DataFrame
+        Minimum item supports (MIS): the name or URL of a file with one line ``item<sep>MIS`` per item, or a data
+        frame with the columns ``items`` and ``MIS``. An int MIS is a number of transactions, and a float a proportion of
+        the number of transactions; a str (e.g. a value read from a file) is read as a float if it contains a decimal
+        point and as an int otherwise.
+    sep : str, default='\t'
+        Separator of the items in a line of the database file, and of the item and its MIS in a line of the MIS
+        file.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :Attributes:
+    See Also
+    --------
+    CFPGrowth : Pattern growth over a frequent-pattern tree.
+    CFPGrowthPlus : CFP-growth++.
 
-        startTime : float
-            To record the start time of the mining process
-        endTime : float
-            To record the completion time of the mining process
-        finalPatterns : dict
-            Storing the complete set of patterns in a dictionary variable
-        memoryUSS : float
-            To store the total amount of USS memory consumed by the program
-        memoryRSS : float
-            To store the total amount of RSS memory consumed by the program
-        Database : list
-            To store the transactions of a database in list
+    Notes
+    -----
+    Let :math:`I` be a set of items and let a transactional database :math:`TDB` be a list of transactions, each a
+    subset of :math:`I`. The support of a pattern :math:`X \subseteq I`, :math:`sup(X)`, is the number of transactions
+    that contain :math:`X`. Every item :math:`i` has a user-specified minimum item support :math:`MIS(i)`, and the minimum
+    support of a pattern is the least MIS of its items, :math:`minSup(X) = \min_{i \in X} MIS(i)`. :math:`X` is a
+    frequent pattern if :math:`sup(X) \geq minSup(X)`. A single threshold cannot find the patterns of rare items without
+    generating too many patterns of frequent items (the rare item problem); item-specific thresholds avoid it. Since
+    :math:`minSup(X)` decreases as items are added, the measure is not anti-monotone, and the search prunes only with the
+    least MIS of all items (LMS), below which no pattern can be frequent.
 
-    **Executing the code on terminal:**
-    -------------------------------------
+    The database is scanned once to build the tid-sets of the items. The items without an MIS value are ignored, and the
+    items whose support reaches the LMS are ordered by ascending support (ties by item). Two members of a prefix
+    equivalence class are joined into a candidate whose tid-set is the intersection of theirs; the candidate is extended
+    if its support reaches the LMS and reported if its support reaches :math:`minSup(X)`. The items of a pattern key are
+    in ascending order of support.
+
+    .. figure:: /images/transactionalDatabaseExample.png
+       :width: 560px
+       :alt: The five transactions of the running example
+
+       The running example of the transactional miners: five transactions over the items bread, butter, jam and milk.
+
+    The complete program was written under the supervision of Professor Rage Uday Kiran.
+
+    References
+    ----------
+    .. [1] Y.-H. Hu and Y.-L. Chen, "Mining association rules with multiple minimum supports: a new mining
+       algorithm and a support tuning mechanism," *Decision Support Systems*, vol. 42, no. 1, pp. 1-24, 2006.
+       https://doi.org/10.1016/j.dss.2004.09.007
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({"Transactions": [
+    ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
+    ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
+    >>> mis = pd.DataFrame({"items": ["bread", "milk", "butter", "jam"], "MIS": [4, 4, 2, 2]})
+    >>> from PAMI.multipleMinimumSupportBasedFrequentPattern.basic.MSECLAT import MSECLAT
+    >>> miner = MSECLAT(db, mis)
+    >>> miner.mine()
+    Frequent patterns were generated successfully using MSECLAT algorithm
+    >>> for pattern, support in sorted(miner.getPatterns().items()):
+    ...     print(repr(pattern), support)
+    'bread' 5
+    'butter' 3
+    'butter\tbread' 3
+    'butter\tmilk' 2
+    'butter\tmilk\tbread' 2
+    'milk' 4
+    'milk\tbread' 4
+
+    The pattern ``butter milk`` (support 2) is frequent because the MIS of butter is 2, whereas jam (support 1) is not;
+    the items of a key are joined by tabs. The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns`` and
+    ``Support``:
+
+    >>> miner.save("frequentPatterns.csv")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (7, 2)
+
+    The MIS values can also be read from a text file with one ``item<sep>MIS`` line per item, e.g.
+    ``MSECLAT(db, "MIS.txt")``.
+
+    From a terminal, the arguments are read in the following order:
+
     .. code-block:: console
 
-       Format:
-
-      (.venv) $ python3 MSECLAT.py <inputFile> <outputFile> <MISFile>
-
-      Examples:
-
-      (.venv) $ python3 MSECLAT.py sampleDB.txt patterns.txt MISFile.txt
-
-    .. note:: MIS values are considered in support count.
-
-    **Sample run of the importing code:**
-    ----------------------------------------
-    .. code-block:: python
-
-            from PAMI.multipleMinimumSupportBasedFrequentPattern.basic import MSECLAT as alg
-
-            obj = alg.MSECLAT(iFile, MIS, sep)
-
-            obj.mine()
-
-            frequentPatterns = obj.getPatterns()
-
-            print("Total number of Frequent Patterns:", len(frequentPatterns))
-
-            obj.save(oFile)
-
-            Df = obj.getPatternsAsDataFrame()
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-
-    **Credits:**
-    --------------
-        The complete program was written under the supervision of Professor Rage Uday Kiran.
-
+       $ python -m PAMI.multipleMinimumSupportBasedFrequentPattern.basic.MSECLAT inputFile outputFile MISFile [sep]
     """
 
     _startTime = float()
@@ -173,8 +161,6 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
         """
         self._Database = []
         if isinstance(self._iFile, _fp._pd.DataFrame):
-            if self._iFile.empty:
-                print("its empty..")
             i = self._iFile.columns.values.tolist()
             if 'Transactions' in i:
                 self._Database = self._iFile['Transactions'].tolist()
@@ -207,15 +193,13 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
         self._MISValues = {}
         if isinstance(self._MIS, _fp._pd.DataFrame):
             items, mis = [], []
-            if self._MIS.empty:
-                print("its empty..")
             i = self._MIS.columns.values.tolist()
             if 'items' in i:
                 items = self._MIS['items'].tolist()
             if 'MIS' in i:
                 mis = self._MIS['MIS'].tolist()
             for i in range(len(items)):
-                self._MISValues[items[i]] = int(mis[i])
+                self._MISValues[items[i]] = mis[i]
         if isinstance(self._MIS, str):
             if _fp._validators.url(self._MIS):
                 data = _dbIO.openUrl(self._MIS, self._sep)
@@ -224,7 +208,7 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._sep)]
                     temp = [x for x in temp if x]
-                    self._MISValues[temp[0]] = int(temp[1])
+                    self._MISValues[temp[0]] = temp[1]
             else:
                 try:
                     with _dbIO.openDatabase(self._MIS, self._sep) as f:
@@ -232,15 +216,17 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
                             line = line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
-                            self._MISValues[temp[0]] = int(temp[1])
+                            self._MISValues[temp[0]] = temp[1]
                 except IOError:
                     print("File Not Found")
                     quit()
 
     @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self) -> None:
-        """
-        main program to start the operation
+        """Mine the complete set of frequent patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
@@ -273,8 +259,18 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
                 self._recursive(children, minMIS)
 
     def mine(self) -> None:
-        """
-        main program to start the operation
+        """Mine the complete set of frequent patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         self._startTime = _fp._time.time()
@@ -283,6 +279,8 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
         self._finalPatterns = {}
         self._creatingItemSets()
         self._getMISValues()
+        # an MIS is a number of transactions (int) or a proportion of the database (float)
+        self._MISValues = {k: _fp._convertMIS(v, len(self._Database)) for k, v in self._MISValues.items()}
 
         # an empty database (or MIS file) has no patterns; min() fails on an empty sequence
         minMIS = min(self._MISValues.values(), default=0)
@@ -317,38 +315,44 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
         self._memoryRSS = process.memory_info().rss
 
     def getMemoryUSS(self) -> float:
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
         return self._memoryUSS
 
     def getMemoryRSS(self) -> float:
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
         return self._memoryRSS
 
     def getRuntime(self) -> float:
-        """
-        Calculating the total amount of runtime taken by the mining process
+        """Return the wall-clock time of the last mining run.
 
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self) -> pd.DataFrame:
-        """
-        Storing final frequent patterns in a dataframe
+        """Return the frequent patterns as a data frame, one row per pattern.
 
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern separated by spaces) and ``Support``:
+
+            * ``Support`` (int) -- number of transactions that contain the pattern
         """
         dataframe = {}
         data = []
@@ -358,41 +362,40 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
         return dataframe
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """
-        Complete set of frequent patterns will be loaded in to an output file
+        """Write the frequent patterns to a file.
 
-        :param outFile: name of the output file
-        :type outFile: file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
-        :return: None
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = x.strip() + ":" + str(y)
-            writer.write("%s \n" % s1)
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self._finalPatterns.items():
+                s1 = x.strip() + ":" + str(y)
+                writer.write("%s \n" % s1)
 
     def getPatterns(self) -> Dict[str, int]:
-        """
-        Function to send the set of frequent patterns after completion of the mining process
+        """Return the frequent patterns found by the last call of :meth:`mine`.
 
-        :return: returning frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern joined by tabs) to the support of the pattern (int).
         """
         return self._finalPatterns
 
     def printResults(self) -> None:
-        """
-        this function is used to print the results
-        """
+        """Print the number of frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of  Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:", self.getRuntime())
+        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":
@@ -407,6 +410,8 @@ if __name__ == "__main__":
         _ap.save(_fp._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.multipleMinimumSupportBasedFrequentPattern.basic.MSECLAT inputFile outputFile MISFile [sep]")
+        _fp._sys.exit(1)

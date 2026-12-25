@@ -1,25 +1,7 @@
-# SparseFormatDF in this code the dense dataframe is converting databases into different transactional, temporal, utility types.
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#             from PAMI.extras.convert import sparseDF2DB as db
-#
-#             obj = db.sparseDF2DB(idf)
-#
-#             obj.save(oFile)
-#
-#             obj.convert2TransactionalDatabase("outputFileName", ">=", 16) # To create transactional database
-#
-#             obj.convert2TemporalDatabase("outputFileName", ">=", 16) # To create temporal database
-#
-#             obj.convert2UtilityDatabase("outputFileName") # To create utility database
-#
-#             obj.getFileName() # To get file name of the database
-#
+"""sparseDF2DB: conversion of a sparse (tid, item, value) data frame into a PAMI database.
 
-
-
+The conversion is implemented by the class :class:`sparseDF2DB`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -37,37 +19,69 @@ Copyright (C)  2021 Rage Uday Kiran
      You should have received a copy of the GNU General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
+import operator
 import pandas as pd
 import sys
 from typing import Union
+
+condition_operator = {
+    '<': operator.lt,
+    '>': operator.gt,
+    '<=': operator.le,
+    '>=': operator.ge,
+    '==': operator.eq,
+    '!=': operator.ne
+}
+
 class sparseDF2DB:
-    """
-    :Description:  This class create Data Base from DataFrame.
+    """Conversion of a sparse data frame into a PAMI database.
 
-    :Attributes:
+    In a sparse data frame every row holds one (transaction, item, value) triple, so that only the non-empty cells of a
+    transaction-by-item table are stored. The class groups the triples whose value satisfies a user-specified condition
+    by transaction and writes them as a transactional or temporal database, and writes all triples as a utility
+    database.
 
-        :param inputDF: dataframe :
-            It is dense DataFrame
-        :param condition: str :
-            It is condition to judge the value in dataframe
-        :param thresholdValue: int or float :
-            User defined value.
+    Parameters
+    ----------
+    inputDF : pandas.DataFrame
+        Sparse data frame with the columns ``tid``, ``item`` and ``value``; the transaction identifier may also be the
+        index (``df.set_index('tid')``).
 
-    **Importing this algorithm into a python program**
-    --------------------------------------------------------
-    .. code-block:: python
+    See Also
+    --------
+    PAMI.extras.convert.denseDF2DB.denseDF2DB : Conversion of a dense data frame.
+    PAMI.extras.convert.DF2DB.DF2DB : Front end for dense and sparse data frames.
 
-            from PAMI.extras.DF2DB import SparseFormatDF as db
+    Notes
+    -----
+    The transactional and temporal databases separate the items, and the timestamp from the items, with a tab, as the
+    PAMI miners expect; the utility database uses tabs and colons (``items:transaction utility:utilities``). The transactions are written in
+    increasing order of ``tid``, and the timestamp of a temporal transaction is its ``tid``.
 
-            obj = db.SparseFormatDF(iDdf)
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from PAMI.extras.convert.sparseDF2DB import sparseDF2DB
+    >>> df = pd.DataFrame({"tid": [1, 1, 2, 2, 3], "item": ["a", "c", "b", "c", "a"],
+    ...                    "value": [3, 2, 4, 2, 5]})
+    >>> converter = sparseDF2DB(df)
+    >>> converter.convert2TemporalDatabase("temporal.txt", ">=", 2)
+    >>> print(open("temporal.txt").read(), end="")
+    1	a	c
+    2	b	c
+    3	a
+    >>> converter.convert2UtilityDatabase("utility.txt")
+    >>> print(open("utility.txt").read(), end="")
+    a	c:5:3	2
+    b	c:6:4	2
+    a:5:5
 
-            obj.convert2TransactionalDatabase("outputFileName", ">=", 16) # To create transactional database
+    From a terminal, the program reads a CSV file with the columns ``tid``, ``item`` and ``value`` and writes a
+    temporal database:
 
-            obj.convert2TemporalDatabase("outputFileName", ">=", 16) # To create temporal database
+    .. code-block:: console
 
-            obj.convert2UtilityDatabase("outputFileName", ">=", 16) # To create utility database
-
-            obj.getFileName("outputFileName", ">=", 16) # To get file name of the database
+       $ python -m PAMI.extras.convert.sparseDF2DB inputCSV outputFile condition thresholdValue
     """
 
 
@@ -79,73 +93,110 @@ class sparseDF2DB:
         self.df = None
         
     def setParametors(self,outputFile: str, condition: str, thresholdValue:  Union[int, float]):
+        """Store the parameters of a conversion and group the selected items by transaction.
+
+        The rows of ``inputDF`` whose ``value`` satisfies the condition are grouped by ``tid`` into lists of items.
+
+        Parameters
+        ----------
+        outputFile : str
+            Name of the output file.
+        condition : str
+            Comparison of the ``value`` column with ``thresholdValue`` that keeps a row: ``'<'``, ``'>'``, ``'<='``,
+            ``'>='``, ``'=='`` or ``'!='``.
+        thresholdValue : int or float
+            Value with which every cell is compared.
+
+        Returns
+        -------
+        None
+
+        Raises
+        ------
+        ValueError
+            If ``condition`` is not one of the comparisons above.
+        """
+        if condition not in condition_operator:
+            raise ValueError('condition must be one of ' + ', '.join(condition_operator))
         self.condition = condition
         self.thresholdValue = thresholdValue
         self.outputFile = outputFile
-        if self.condition == '>':
-            self.df = self.inputDF.query(f'value > {self.thresholdValue}')
-        elif self.condition == '>=':
-            self.df = self.inputDF.query(f'value >= {self.thresholdValue}')
-        elif self.condition == '<=':
-            self.df = self.inputDF.query(f'value <= {self.thresholdValue}')
-        elif self.condition == '<':
-            self.df = self.inputDF.query(f'value < {self.thresholdValue}')
-        else:
-            print('Condition error')
-        self.df = self.df.drop(columns='value')
+        frame = self._withTidColumn()
+        self.df = frame[condition_operator[condition](frame['value'], thresholdValue)]
         self.df = self.df.groupby('tid')['item'].apply(list)
 
+    def _withTidColumn(self) -> pd.DataFrame:
+        """Return ``inputDF`` with ``tid`` as a column, moving it from the index if needed."""
+        if 'tid' in self.inputDF.columns:
+            return self.inputDF
+        return self.inputDF.rename_axis('tid').reset_index()
+
     def convert2TransactionalDatabase(self, outputFile: str, condition: str, thresholdValue:  Union[int, float]) -> None:
-        """
-        Create transactional data base
-        :param outputFile: str:
-            Write transactional data base into outputFile
-        :param condition: str :
-            It is condition to judge the value in dataframe
-        :param thresholdValue: int or float :
-            User defined value.
-        :return: None
+        """Write a transactional database with tab-separated items.
+
+        Parameters
+        ----------
+        outputFile : str
+            Name of the output file.
+        condition : str
+            Comparison of the ``value`` column with ``thresholdValue`` that keeps a row: ``'<'``, ``'>'``, ``'<='``,
+            ``'>='``, ``'=='`` or ``'!='``; any other string raises ``ValueError``.
+        thresholdValue : int or float
+            Value with which every cell is compared.
+
+        Returns
+        -------
+        None
         """
         self.setParametors(outputFile, condition, thresholdValue)
         with open(self.outputFile, 'w') as f:
             for line in self.df:
-                f.write(f'{line[0]}')
-                for item in line[1:]:
-                    f.write(f',{item}')
-                f.write('\n')
+                f.write('\t'.join(str(item) for item in line) + '\n')
 
     def convert2TemporalDatabase(self, outputFile: str, condition: str, thresholdValue: float) -> None:
-        """
-        Create temporal data base
-        :param outputFile: str:
-            Write transactional data base into outputFile
-        :param condition: str :
-            It is condition to judge the value in dataframe
-        :param thresholdValue: int or float :
-            User defined value.
-        :return: None
+        """Write a temporal database ``tid<TAB>item<TAB>item...``.
+
+        Parameters
+        ----------
+        outputFile : str
+            Name of the output file.
+        condition : str
+            Comparison of the ``value`` column with ``thresholdValue`` that keeps a row: ``'<'``, ``'>'``, ``'<='``,
+            ``'>='``, ``'=='`` or ``'!='``; any other string raises ``ValueError``.
+        thresholdValue : int or float
+            Value with which the ``value`` column is compared.
+
+        Returns
+        -------
+        None
         """
         self.setParametors(outputFile, condition, thresholdValue)
 
         with open(self.outputFile, 'w') as f:
             for tid in self.df.index:
-                f.write(f'{tid}')
-                for item in self.df[tid]:
-                    f.write(f',{item}')
-                f.write('\n')
+                f.write(f'{tid}\t' + '\t'.join(str(item) for item in self.df[tid]) + '\n')
 
     def convert2UtilityDatabase(self, outputFile: str) -> None:
-        """
-        Create the utility database.
-        :param outputFile: str:
-            Write transactional database into outputFile
-        :return: None
+        """Write a utility database from all rows of the data frame.
+
+        The rows are grouped by the ``tid`` column (or by the index if there is no such column); every group becomes one
+        line ``items:transaction utility:utilities``, where the transaction utility is the sum of the values.
+
+        Parameters
+        ----------
+        outputFile : str
+            Name of the output file.
+
+        Returns
+        -------
+        None
         """
         
         self.outputFile = outputFile
-        items = self.inputDF.groupby(level=0)['item'].apply(list)
-        values = self.inputDF.groupby(level=0)['value'].apply(list)
-        sums = self.inputDF.groupby(level=0)['value'].sum()
+        frame = self._withTidColumn()
+        items = frame.groupby('tid')['item'].apply(list)
+        values = frame.groupby('tid')['value'].apply(list)
+        sums = frame.groupby('tid')['value'].sum()
         index = list(items.index)
         with open(self.outputFile, 'w') as f:
             for tid in index:
@@ -160,11 +211,20 @@ class sparseDF2DB:
 
     def getFileName(self) -> str:
 
+        """Return the name of the last output file.
+
+        Returns
+        -------
+        str
+            Name of the file written by the last conversion, or ``''`` before the first one.
+        """
         return self.outputFile
 
 if __name__ == '__main__':
-
-    obj = sparseDF2DB(sys.argv[1])
-    obj.createTemporal(sys.argv[2],sys.argv[3],sys.argv[4])
-    obj.getFileName()
+    if len(sys.argv) != 5:
+        print("Usage: python -m PAMI.extras.convert.sparseDF2DB inputCSV outputFile condition thresholdValue")
+        sys.exit(1)
+    obj = sparseDF2DB(pd.read_csv(sys.argv[1]))
+    obj.convert2TemporalDatabase(sys.argv[2], sys.argv[3], float(sys.argv[4]))
+    print("Temporal database written to", obj.getFileName())
 

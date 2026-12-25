@@ -1,38 +1,7 @@
-# cuFPFPMiner is a fundamental algorithm to discover fuzzy periodic frequent patterns in a quantitative temporal database using CUDA. This program employs the downward closure property to reduce the search space effectively. This algorithm employs breadth-first search technique to find the complete set of fuzzy periodic frequent patterns in a quantitative temporal database.
-#
-#
-# **Importing this algorithm into a python program**
-# ----------------------------------------------------
-#
-#             import PAMI.fuzzyPeriodicFrequentPattern.cuda.cuFPFPMiner as alg
-#
-#             obj = alg.cuFPFPMiner(iFile, minSup, maxPer)
-#
-#             obj.mine()
-#
-#             fuzzyPeriodicFrequentPatterns = obj.getPatterns()
-#
-#             print("Total number of Fuzzy Periodic Frequent Patterns:", len(fuzzyPeriodicFrequentPatterns))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""cuFPFPMiner: fuzzy periodic-frequent pattern mining in fuzzy temporal databases on a GPU.
 
-
-
+The algorithm is implemented by the class :class:`cuFPFPMiner`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -60,99 +29,115 @@ from PAMI import _databaseIO as _dbIO
 
 
 class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
-    """
-    :Description: cuFPFPMiner is a fundamental algorithm to discover fuzzy periodic frequent patterns using Cuda in a quantitative temporal database. This program employs the downward closure property to reduce the search space effectively. This algorithm employs breadth-first search technique to find the complete set of fuzzy periodic frequent patterns in a quantitative temporal database.
+    r"""Fuzzy periodic-frequent pattern mining on a GPU with the cuFPFPMiner algorithm.
 
-    :Reference:   R. U. Kiran et al., "Discovering Fuzzy Periodic-Frequent Patterns in Quantitative Temporal Databases,"
-                  2020 IEEE International Conference on Fuzzy Systems (FUZZ-IEEE), Glasgow, UK, 2020, pp.
-                  1-8, doi: 10.1109/FUZZ48607.2020.9177579.
+    cuFPFPMiner discovers fuzzy periodic-frequent patterns [1]_ in a fuzzy temporal database with a breadth-first
+    (level-wise) search on a GPU. Every fuzzy item is stored as a dense vector of its degrees at all timestamps; CUDA
+    kernels compute the fuzzy support of each candidate (the sum of the element-wise minimum of two vectors) and its
+    largest period. Unlike :class:`~PAMI.fuzzyPeriodicFrequentPattern.basic.FPFPMiner.FPFPMiner`, it keeps every region
+    of every item.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of fuzzy periodic frequent patterns
-    :param  oFile: str :
-                   Name of the output file to store complete set of fuzzy periodic frequent patterns
-    :param  minSup: int or float or str :
-                   The user can specify minSup either in count or proportion of database size. If the program detects the data type of minSup is integer, then it treats minSup is expressed in count. Otherwise, it will be treated as float.
-    :param  maxPer: int or float :
-                   The user can specify maxPer either in count or proportion of database size. If the program detects the data type of maxPer is integer, then it treats maxPer is expressed in count.
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    Parameters
+    ----------
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input fuzzy temporal database, whose membership degrees are given: the name or URL of a file, or a data
+        frame. Each line of a text file is one transaction, written as ``ts<sep>labels:degrees``: an integer
+        timestamp, the fuzzy items (labels ``item.region``, such as ``milk.L``) separated by ``sep``, a colon, and
+        their membership degrees in the same order. A data frame has the columns ``TS`` (integer timestamps),
+        ``Transactions`` (lists of labels) and ``fuzzyValues`` (lists of degrees). The transactions must be sorted
+        by timestamp.
+    minSup : int, float or str
+        Minimum fuzzy support (minSup), a sum of membership degrees. An int is used as it is, and a float is
+        multiplied by the number of transactions. A str is read as a float (and multiplied) if it contains a decimal
+        point and as an int otherwise.
+    maxPer : int, float or str
+        Maximum periodicity (maxPer), in the unit of the timestamps. An int is used as it is, and a float is
+        multiplied by the number of transactions. A str is read as a float (and multiplied) if it contains a decimal
+        point and as an int otherwise.
+    sep : str, default='\t'
+        Separator of the labels and of the degrees in a line of a text file.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :Attributes:
+    See Also
+    --------
+    FPFPMiner : Depth-first CPU version.
+    cuFFIMiner : GPU fuzzy frequent patterns.
 
-        startTime : float
-          To record the start time of the mining process
+    Notes
+    -----
+    Let :math:`I` be a set of items, each of which is described by a set of fuzzy regions (linguistic terms, such as L,
+    M and H for low, middle and high). A fuzzy item :math:`i.R` is an item together with one of its regions. In a fuzzy
+    database :math:`FDB` every transaction :math:`T` assigns a membership degree :math:`\mu_{i.R}(T) \in (0, 1]` to each
+    of its fuzzy items. A pattern :math:`X` is a set of fuzzy items; it occurs in :math:`T` if all its fuzzy items occur
+    in :math:`T`, and its degree in :math:`T` is the minimum of their degrees (the minimum t-norm), :math:`\mu_X(T) =
+    \min_{i.R \in X} \mu_{i.R}(T)`. The fuzzy support of :math:`X` is the sum of its degrees over the transactions in
+    which it occurs,
 
-        endTime : float
-          To record the completion time of the mining process
+    .. math:: fsup(X) = \sum_{T \in FDB,\; X \subseteq T} \mu_X(T).
 
-        finalPatterns : dict
-          Storing the complete set of patterns in a dictionary variable
+    Since :math:`\mu_{X \cup Y}(T) \leq \mu_X(T)`, the fuzzy support is anti-monotone: no superset of a pattern whose
+    fuzzy support is below minSup can reach minSup.
 
-        memoryUSS : float
-          To store the total amount of USS memory consumed by the program
+    Let :math:`ts_1 < ts_2 < \dots < ts_m` be the timestamps at which the degree of a pattern :math:`X` is positive,
+    and let :math:`ts_{max}` be the largest timestamp of the database. As in
+    :class:`~PAMI.fuzzyPeriodicFrequentPattern.basic.FPFPMiner.FPFPMiner`, the periods of :math:`X` are
+    :math:`ts_1 - 0`, the inter-arrival times :math:`ts_{j+1} - ts_j`, and :math:`ts_{max} - ts_m`, and the
+    periodicity :math:`per(X)` is the largest of them. A pattern is reported if :math:`fsup(X) \geq minSup` and
+    :math:`per(X) \leq maxPer`, and every pattern that reaches minSup is extended, whatever its periodicity.
 
-        memoryRSS : float
-          To store the total amount of RSS memory consumed by the program
+    Every label is a fuzzy item of its own, but a pattern never contains two regions of one item. At each level, two
+    patterns are joined if their union has one item more, the fuzzy supports of all candidates are computed in one
+    kernel launch, and the candidates that reach minSup form the next level. The keys of :meth:`getPatterns` are sorted
+    tuples.
 
-        Database : list
-          To store the transactions of a database in list
+    The class needs an NVIDIA GPU and the package ``cupy``; it uses device 0. Without ``cupy`` the module cannot be
+    imported, so that the example below is not run by the tests. Its output was produced with a CPU stand-in for the
+    CUDA kernels.
 
+    The program was written by Mithun Thangaraj under the supervision of Professor Rage Uday Kiran.
 
+    References
+    ----------
+    .. [1] R. U. Kiran, C. Saideep, P. Ravikumar, K. Zettsu, M. Toyoda, M. Kitsuregawa and P. K. Reddy, "Discovering
+       fuzzy periodic-frequent patterns in quantitative temporal databases," in *Proc. IEEE International Conference on
+       Fuzzy Systems (FUZZ-IEEE)*, 2020, pp. 1-8. https://doi.org/10.1109/FUZZ48607.2020.9177579
 
-    **Methods to execute code on terminal**
-    ----------------------------------------------------
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({
+    ...     "TS": [1, 2, 3, 5, 6],
+    ...     "Transactions": [["a.L", "a.M", "b.M", "b.H", "c.L"],
+    ...                      ["a.L", "a.M", "b.M", "b.H", "c.L", "c.M"],
+    ...                      ["a.L", "a.M", "c.L", "c.M"],
+    ...                      ["b.M", "b.H", "c.L"],
+    ...                      ["a.L", "a.M", "b.M", "c.L", "c.M"]],
+    ...     "fuzzyValues": [[0.8, 0.2, 0.6, 0.4, 1.0],
+    ...                     [0.6, 0.4, 0.2, 0.8, 0.4, 0.6],
+    ...                     [0.8, 0.2, 0.6, 0.4],
+    ...                     [0.4, 0.6, 1.0],
+    ...                     [0.4, 0.6, 1.0, 0.8, 0.2]]})
+    >>> from PAMI.fuzzyPeriodicFrequentPattern.cuda.cuFPFPMiner import cuFPFPMiner  # doctest: +SKIP
+    >>> miner = cuFPFPMiner(db, minSup=2, maxPer=3)  # doctest: +SKIP
+    >>> miner.mine()  # doctest: +SKIP
+    Fuzzy periodic frequent patterns were generated successfully using cuFPFPMiner algorithm
+    >>> for pattern, (support, periodicity) in sorted(miner.getPatterns().items()):  # doctest: +SKIP
+    ...     print(pattern, round(support, 2), periodicity)
+    ('a.L',) 2.6 3
+    ('a.L', 'c.L') 2.2 3
+    ('b.M',) 2.2 3
+    ('b.M', 'c.L') 2.0 3
+    ('c.L',) 3.8 2
+
+    From a terminal, the program reads ``inputFile``, mines it and writes the patterns to ``outputFile``:
 
     .. code-block:: console
 
-      Format:
-
-      (.venv) $ python3 cuFPFPMiner.py <inputFile> <outputFile> <minSup> <maxPer>
-
-      Example Usage:
-
-      (.venv) $ python3 cuFPFPMiner.py sampleDB.txt patterns.txt 10.0 3
-
-    .. note:: minSup will be considered in percentage of database transactions
-
-
-    **Importing this algorithm into a python program**
-    ----------------------------------------------------
-
-    .. code-block:: python
-
-             import PAMI.fuzzyPeriodicFrequentPattern.cuda.cuFPFPMiner as alg
-
-             obj = alg.cuFPFPMiner(iFile, minSup, maxPer)
-
-             obj.mine()
-
-             fuzzyPeriodicFrequentPatterns = obj.getPatterns()
-
-             print("Total number of Fuzzy Periodic Frequent Patterns:", len(fuzzyPeriodicFrequentPatterns))
-
-             obj.save(oFile)
-
-             Df = obj.getPatternsAsDataFrame()
-
-             memUSS = obj.getMemoryUSS()
-
-             print("Total Memory in USS:", memUSS)
-
-             memRSS = obj.getMemoryRSS()
-
-             print("Total Memory in RSS", memRSS)
-
-             run = obj.getRuntime()
-
-             print("Total ExecutionTime in seconds:", run)
-
-
-    **Credits:**
-    -------------
-
-             The complete program was written by Mithun Thangaraj under the supervision of Professor Rage Uday Kiran.
-
+       $ python -m PAMI.fuzzyPeriodicFrequentPattern.cuda.cuFPFPMiner inputFile outputFile minSup maxPer [sep]
     """
 
     _minSup = float()
@@ -208,7 +193,7 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
     extern "C" __global__
 
     void periodKernel(const float *matrix, const float *ts, float *maxPeriods,
-                      unsigned int numElements, unsigned int numRows)
+                      unsigned int numElements, unsigned int numRows, float lastTs)
     {
         unsigned int r = blockIdx.x * blockDim.x + threadIdx.x;
         if (r >= numRows) return;
@@ -224,6 +209,7 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
                 prev = ts[t];
             }
         }
+        if (lastTs - prev > maxGap) maxGap = lastTs - prev;
         maxPeriods[r] = maxGap;
     }
 
@@ -299,11 +285,17 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
                 value = int(value)
         return value
 
-    def arraysAndItems(self):
-        """
-        Builds the fuzzy value array of every item, computes the support and the maximum
-        periodicity of the single items, and returns the arrays of the items that satisfy minSup.
-        """
+    @staticmethod
+    def _baseItem(label):
+        """Return the item of a fuzzy item label, the part before its last ``.``."""
+        return label.rsplit('.', 1)[0] if '.' in label else label
+
+    def arraysAndItems(self, minSup=None, maxPer=None):
+        """Build the degree vector of every fuzzy item and return those of the items that reach minSup."""
+        if minSup is None:
+            minSup = self._convert(self._minSup)
+        if maxPer is None:
+            maxPer = self._convert(self._maxPer)
         ArraysAndItems = {}
 
         for i in range(self._dbLen):
@@ -313,21 +305,22 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
                     ArraysAndItems[j] = _ab._np.zeros(self._dbLen, dtype=_ab._np.float32)
                 ArraysAndItems[j][i] = fuzzyValue
 
-        lastTs = self._ts[-1]
+        lastTs = max(self._ts, default=0)
         newArraysAndItems = {}
 
         self._recordCandidates(ArraysAndItems)
         for k, v in ArraysAndItems.items():
             support = float(v.sum())
-            if support >= self._minSup:
+            if support >= minSup:
+                # periods: from 0 to the first occurrence, between occurrences, and to the end of the database
                 maxPeriod = 0
-                prev = None
+                prev = 0
                 for idx in _ab._np.nonzero(v)[0]:
                     t = self._ts[idx]
-                    if prev is not None and t != lastTs:
-                        maxPeriod = max(maxPeriod, t - prev)
+                    maxPeriod = max(maxPeriod, t - prev)
                     prev = t
-                if maxPeriod <= self._maxPer:
+                maxPeriod = max(maxPeriod, lastTs - prev)
+                if maxPeriod <= maxPer:
                     self._finalPatterns[k] = [support, maxPeriod]
                 newArraysAndItems[k] = _ab._cp.array(v)
 
@@ -337,7 +330,8 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
         """
         Computes the maximum periodicity of every row of a fuzzy value matrix on the GPU.
         A row's periods are the gaps between the timestamps of its consecutive non-zero
-        entries, including the gap from time 0 to the first occurrence.
+        entries, including the gap from time 0 to the first occurrence and the gap from the
+        last occurrence to the last timestamp of the database.
 
         :param matrix: cupy matrix of fuzzy values, one candidate pattern per row
         :return: numpy array with the maximum period of each row
@@ -349,30 +343,44 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
         blocks = (numRows + threads - 1) // threads
         self._periodKernel((blocks,), (threads,),
                            (matrix, tsArr, maxPeriods,
-                            _ab._np.uint32(self._dbLen), _ab._np.uint32(numRows)))
+                            _ab._np.uint32(self._dbLen), _ab._np.uint32(numRows),
+                            _ab._np.float32(max(self._ts, default=0))))
         return maxPeriods.get()
 
     @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self):
-        """
-        Fuzzy periodic frequent pattern mining process will start from here
+        """Mine the complete set of fuzzy periodic-frequent patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self):
-        """
-        Fuzzy periodic frequent pattern mining process will start from here
+        """Mine the complete set of fuzzy periodic-frequent patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         _ab._cp.cuda.Device(0).use()
         self._startTime = _ab._time.time()
         self._creatingItemSets()
         self._dbLen = len(self._transactions)
-        self._minSup = float(self._minSup)
-        self._maxPer = self._convert(self._maxPer)
+        self._finalPatterns = {}
+        minSup = self._convert(self._minSup)
+        maxPer = self._convert(self._maxPer)
 
-        ArraysAndItems = self.arraysAndItems()
+        ArraysAndItems = self.arraysAndItems(minSup, maxPer)
 
         while len(ArraysAndItems) > 0:
             newArraysAndItems = {}
@@ -386,6 +394,9 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
                     jList = list(keys[j])
                     union = tuple(sorted(set(iList + jList)))
                     if len(union) != len(iList) + 1 or union in seen:
+                        continue
+                    if len({self._baseItem(label) for label in union}) < len(union):
+                        # a pattern holds at most one region of an item
                         continue
                     seen.add(union)
                     pairsA.append(i)
@@ -404,7 +415,7 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
                                      _ab._np.uint32(self._dbLen), _ab._np.uint32(numPairs)))
                 supports = supports.get()
 
-                survivors = _ab._np.where(supports >= self._minSup)[0]
+                survivors = _ab._np.where(supports >= minSup)[0]
                 if len(survivors) > 0:
                     survA = _ab._cp.array(pairsA[survivors])
                     survB = _ab._cp.array(pairsB[survivors])
@@ -412,7 +423,7 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
                     maxPeriods = self._maxPeriods(newMatrix)
                     for row, idx in enumerate(survivors):
                         union = unions[idx]
-                        if maxPeriods[row] <= self._maxPer:
+                        if maxPeriods[row] <= maxPer:
                             self._finalPatterns[union] = [float(supports[idx]), int(maxPeriods[row])]
                         newArraysAndItems[union] = newMatrix[row]
 
@@ -427,37 +438,48 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
         print("Fuzzy periodic frequent patterns were generated successfully using cuFPFPMiner algorithm ")
 
     def getMemoryUSS(self):
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        """Return the unique set size (USS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self):
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        """Return the resident set size (RSS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self._memoryRSS
 
     def getRuntime(self):
-        """
-        Calculating the total amount of runtime taken by the mining process
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        """Return the wall-clock time of the last mining run.
+
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self):
-        """
-        Storing final fuzzy periodic frequent patterns in a dataframe
-        :return: returning fuzzy periodic frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+        """Return the fuzzy periodic-frequent patterns as a data frame, one row per pattern.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the fuzzy items of the pattern joined by a space) and ``Support``, ``Periodicity``:
+
+            * ``Support`` (float) -- fuzzy support of the pattern
+            * ``Periodicity`` (int) -- largest period of the pattern
         """
 
         dataFrame = {}
@@ -468,12 +490,14 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
         return dataFrame
 
     def save(self, outFile, fileFormat="csv"):
-        """
-        Complete set of fuzzy periodic frequent patterns will be loaded in to an output file
-        :param outFile: name of the output file
-        :type outFile: csvfile
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        """Write the fuzzy periodic-frequent patterns to a file.
+
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -485,17 +509,17 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
             writer.write("%s \n" % s1)
 
     def getPatterns(self):
-        """
-        Function to send the set of fuzzy periodic frequent patterns after completion of the mining process
-        :return: returning fuzzy periodic frequent patterns
-        :rtype: dict
+        """Return the fuzzy periodic-frequent patterns found by the last call of :meth:`mine`.
+
+        Returns
+        -------
+        dict
+            Maps each pattern (tuple of str, the labels of the fuzzy items of the pattern, sorted) to the list [fuzzy support, periodicity] of the pattern (list).
         """
         return self._finalPatterns
 
     def printResults(self):
-        """
-        This function is used to print results
-        """
+        """Print the number of fuzzy periodic-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Fuzzy Periodic Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
@@ -515,4 +539,6 @@ if __name__ == "__main__":
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in s:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.fuzzyPeriodicFrequentPattern.cuda.cuFPFPMiner "
+              "inputFile outputFile minSup maxPer [sep]")
+        _ab._sys.exit(1)

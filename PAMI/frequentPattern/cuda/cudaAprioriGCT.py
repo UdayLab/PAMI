@@ -1,38 +1,7 @@
-# cudaAprioriGCT is one of the fundamental algorithm to discover frequent patterns using CUDA in a transactional database. This program employs apriori property (or downward closure property) to  reduce the search space effectively. This algorithm employs breadth-first search technique to find the complete set of frequent patterns in a transactional database.
-#
-#
-# **Importing this algorithm into a python program**
-# ----------------------------------------------------
-#
-#             import PAMI.frequentPattern.cuda.cudaAprioriGCT as alg
-#
-#             obj = alg.cuAprioriGCT(iFile, minSup)
-#
-#             obj.mine()
-#
-#             frequentPatterns = obj.getPatterns()
-#
-#             print("Total number of Frequent Patterns:", len(frequentPatterns))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""cudaAprioriGCT: frequent pattern mining in transactional databases on a CUDA GPU.
 
-
-
+The algorithm is implemented by the class :class:`cudaAprioriGCT`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -66,97 +35,103 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
 
+def _itemOrder(item):
+    """Sort key of an item: integer items in numeric order, followed by the other items in string order."""
+    try:
+        return (0, int(item), str(item))
+    except ValueError:
+        return (1, 0, str(item))
+
+
 class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
-    """
-    :Description: cudaAprioriGCT is one of the fundamental algorithm to discover frequent patterns in a transactional database. This program employs apriori property (or downward closure property) to  reduce the search space effectively. This algorithm employs breadth-first search technique to find the complete set of frequent patterns in a transactional database.
+    r"""Frequent pattern mining with Apriori over a vertical bit matrix on a CUDA GPU (cudaAprioriGCT).
 
-    :Reference:  Agrawal, R., Imieli ́nski, T., Swami, A.: Mining association rules between sets of items in large databases.
-                In: SIGMOD. pp. 207–216 (1993), https://doi.org/10.1145/170035.170072
+    cudaAprioriGCT discovers the complete set of frequent patterns in a transactional database by the level-wise
+    search of Apriori [1]_. The database is stored on the GPU as a vertical matrix with one row per item and one
+    16-bit cell per transaction, set to 1 if the transaction contains the item. The support of a candidate is the
+    sum of the element-wise product of the rows of its items, computed with ``pycuda.gpuarray``. In contrast to
+    :class:`cudaAprioriTID`, no tid-lists are kept: every support is recomputed from the item rows.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of frequent patterns
-    :param  oFile: str :
-                   Name of the output file to store complete set of frequent patterns
-    :param  minSup: int :
-                    The user can specify minSup either in count or proportion of database size. If the program detects the data type of minSup is integer, then it treats minSup is expressed in count. Otherwise, it will be treated as float.
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    Parameters
+    ----------
+    filePath : str or pandas.DataFrame
+        Input transactional database: the name or URL of a text file with one transaction per line and the items
+        separated by ``sep``, or a data frame with a column ``Transactions`` whose rows are lists of items.
+    minSup : int, float or str
+        Minimum support (minSup). An int is a number of transactions, and a float is a proportion of the number of
+        transactions (multiplied by the number of transactions and not rounded). A str is read as a float if it
+        contains a decimal point and as an int otherwise.
+    iFile : object, default=None
+        Not used; it is kept so that calls that pass it as the third positional argument still work.
+    sep : str, default='\t'
+        Separator of the items in a line of a text file, and of the items of a pattern in the output.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :Attributes:
+    See Also
+    --------
+    cudaEclatGCT : The same matrix with prefix-based joins.
+    cudaAprioriTID : GPU Apriori over tid-lists.
+    cuAprioriBit : GPU Apriori over packed bit vectors.
 
-        startTime : float
-              To record the start time of the mining process
+    Notes
+    -----
+    Let :math:`I` be a set of items and let a transactional database :math:`TDB` be a list of transactions, each a
+    subset of :math:`I`. The support of a pattern :math:`X \subseteq I`, :math:`sup(X)`, is the number of transactions
+    that contain :math:`X`, and :math:`X` is a frequent pattern if :math:`sup(X) \geq minSup`. Since every subset of a
+    frequent pattern is frequent (the downward-closure property), a pattern with an infrequent subset is never
+    extended.
 
-        endTime : float
-              To record the completion time of the mining process
+    At every level, every pair of frequent patterns of the level is a candidate (the union of the two), and its
+    support is the sum of the product of the rows of all items of the union. A union can be computed several
+    times from different pairs. Since every frequent pattern of length *k* + 1 is the union of two of its
+    frequent subsets of length *k*, the result is complete. The supports are summed in 32-bit integers.
 
-        finalPatterns : dict
-              Storing the complete set of patterns in a dictionary variable
+    The keys of :meth:`getPatterns` are strings of the items separated by a space, the integer items first in
+    ascending numeric order and then the other items in ascending string order, and the values are the supports
+    (int). The class requires an NVIDIA GPU with CUDA and the package ``pycuda`` (``pycuda.autoinit`` is imported
+    with the module, so that the module cannot be imported without a GPU).
 
-        memoryUSS : float
-              To store the total amount of USS memory consumed by the program
+    The program was written by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
 
-        memoryRSS : float
-              To store the total amount of RSS memory consumed by the program
+    .. figure:: /images/transactionalDatabaseExample.png
+       :width: 560px
+       :alt: The five transactions of the running example and their frequent patterns at minSup = 3
 
-        Database : list
-              To store the transactions of a database in list
+       The running example of the frequent-pattern miners: five transactions and the frequent patterns at minSup = 3.
 
+    References
+    ----------
+    .. [1] R. Agrawal, T. Imieliński and A. Swami, "Mining association rules between sets of items in large
+       databases," in *Proc. ACM SIGMOD*, 1993, pp. 207-216. https://doi.org/10.1145/170035.170072
 
+    Examples
+    --------
+    The running example is coded with integers (bread = 1, milk = 2, butter = 3, jam = 4):
 
-    **Methods to execute code on terminal**
-    ----------------------------------------------------
+    >>> _ = open("frequentIntegerExample.txt", "w").write(
+    ...     "1\t2\n1\t3\t2\n1\t3\n1\t2\t4\n1\t3\t2\n")
+    >>> from PAMI.frequentPattern.cuda.cudaAprioriGCT import cudaAprioriGCT  # doctest: +SKIP
+    >>> miner = cudaAprioriGCT("frequentIntegerExample.txt", 3)  # doctest: +SKIP
+    >>> miner.mine()  # doctest: +SKIP
+    Frequent patterns were generated successfully using cudaAprioriGCT algorithm
+    >>> for pattern, support in sorted(miner.getPatterns().items()):  # doctest: +SKIP
+    ...     print(pattern, support)
+    1 5
+    1 2 4
+    1 3 3
+    2 4
+    3 3
+
+    From a terminal, the program reads ``inputFile``, mines it with ``minSup`` and writes the patterns to
+    ``outputFile``; the optional ``sep`` is the separator of the items.
 
     .. code-block:: console
 
-      Format:
-
-      (.venv) $ python3 cudaAprioriGCT.py <inputFile> <outputFile> <minSup>
-
-      Example Usage:
-
-      (.venv) $ python3 cudaAprioriGCT.py sampleDB.txt patterns.txt 10.0
-
-    .. note:: minSup will be considered in percentage of database transactions
-
-
-    **Importing this algorithm into a python program**
-    ----------------------------------------------------
-
-    .. code-block:: python
-
-            import PAMI.frequentPattern.cuda.cuAprioriGCT as alg
-
-            obj = alg.cuAprioriGCT(iFile, minSup)
-
-            obj.mine()
-
-            frequentPatterns = obj.getPatterns()
-
-            print("Total number of Frequent Patterns:", len(frequentPatterns))
-
-            obj.save(oFile)
-
-            Df = obj.getPatternsAsDataFrame()
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-
-
-    **Credits:**
-    -------------
-
-                The complete program was written by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
-
+       $ python -m PAMI.frequentPattern.cuda.cudaAprioriGCT inputFile outputFile minSup [sep]
     """
 
     __time = 0
@@ -166,11 +141,12 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
     _minSup = 0
     _finalPatterns = {}
 
-    def __init__(self, filePath, minSup, iFile, sep='\t'):
-        super().__init__(iFile, minSup, sep)
+    def __init__(self, filePath, minSup, iFile=None, sep='\t'):
+        super().__init__(filePath, minSup, sep)
         self._iFile = filePath
         self._sep = sep
         self._minSup = minSup
+        self._minSupInput = minSup
         self.__time = 0
         self.__memRSS = 0
         self.__memUSS = 0
@@ -234,9 +210,7 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
         return value
 
     def compute_vertical_bitvector_data(self):
-        """
-        Converting database into bit vector
-        """
+        """Build the vertical item-by-transaction matrix on the GPU and the map from row index to item."""
         # ---build item to idx mapping---#
         idx = 0
         item2idx = {}
@@ -245,7 +219,7 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
                 if not item in item2idx:
                     item2idx[item] = idx
                     idx += 1
-        idx2item = {idx: str(int(item)) for item, idx in item2idx.items()}
+        idx2item = {idx: str(item) for item, idx in item2idx.items()}
         # ---build vertical data---#
         vb_data = np.zeros((len(item2idx), len(self.__Database)), dtype=np.uint16)
         for trans_id, transaction in enumerate(self.__Database):
@@ -255,27 +229,33 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
         return vb_data, idx2item
 
     def getRuntime(self):
-        """
-        Calculating the total amount of time taken by the mining process
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        """Return the wall-clock time of the last mining run.
+
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
         return self.__time
 
     def getMemoryRSS(self):
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        """Return the resident set size (RSS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self.__memRSS
 
     def getMemoryUSS(self):
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        """Return the unique set size (USS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
         return self.__memUSS
 
@@ -289,21 +269,28 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
         return self.__GPU_MEM
 
     def getPatterns(self):
-        """
-        Function to send the set of frequent patterns after completion of the mining process
-        :return: returning frequent patterns
-        :rtype: dict
+        """Return the frequent patterns found by the last call of :meth:`mine`.
+
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items separated by a space, integer items first in ascending numeric order) to the support of the pattern (int).
         """
         return self._finalPatterns
 
     def get_numberOfPatterns(self):
+        """Return the number of frequent patterns found by the last call of :meth:`mine`."""
         return len(self._finalPatterns)
 
     def getPatternsAsDataFrame(self):
-        """
-        Storing final frequent patterns in a dataframe
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+        """Return the frequent patterns as a data frame, one row per pattern.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern separated by spaces) and ``Support``:
+
+            * ``Support`` (int) -- number of transactions that contain the pattern
         """
 
         dataFrame = {}
@@ -314,12 +301,14 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
         return dataFrame
 
     def save(self, outFile, fileFormat="csv"):
-        """
-        Complete set of frequent patterns will be loaded in to an output file
-        :param outFile: name of the output file
-        :type outFile: csvfile
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        """Write the frequent patterns to a file.
+
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -336,17 +325,29 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
                 s1 = str(x) + ":" + str(y)
             writer.write("%s \n" % s1)
 
-    @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self):
-        """
-        Frequent pattern mining process will start from here
+        """Mine the complete set of frequent patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self):
-        """
-        Frequent pattern mining process will start from here
+        """Mine the complete set of frequent patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         startTime = time.time()
@@ -354,27 +355,25 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
         final = {}
 
         self.__creatingItemSets()
-        self._minSup = self.__convert(self._minSup)
-        #minSup = self._minSup
+        self._minSup = self.__convert(self._minSupInput)
         vb_data, idx2item = self.compute_vertical_bitvector_data()
 
         self._recordCandidates((idx2item[j],) for j in range(len(vb_data)))
         for i in range(len(vb_data)):
-            if gpuarray.sum(vb_data[i]).get() >= self._minSup:
-                basePattern[idx2item[i]] = [i]
-                final[idx2item[i]] = gpuarray.sum(vb_data[i]).get()
+            support = int(gpuarray.sum(vb_data[i], dtype=np.uint32).get())
+            if support >= self._minSup:
+                basePattern[(idx2item[i],)] = [i]
+                final[idx2item[i]] = support
 
         while len(basePattern) > 0:
             temp = {}
             keysList = list(basePattern.keys())
             valuesList = list(basePattern.values())
             for i in range(len(basePattern) - 1):
-                keyI = keysList[i].split(" ")
-                keyI = [int(x) for x in keyI]
+                keyI = keysList[i]
 
                 for j in range(i + 1, len(basePattern)):
-                    keyJ = keysList[j].split(" ")
-                    keyJ = [int(x) for x in keyJ]
+                    keyJ = keysList[j]
                     values = set(valuesList[i])
                     for val in valuesList[j]:
                         values.add(val)
@@ -382,13 +381,12 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
                     totalArray = vb_data[values[0]]
                     for k in range(1, len(values)):
                         totalArray = totalArray.__mul__(vb_data[values[k]])
-                    self._recordCandidate(tuple(sorted(set(keyI) | set(keyJ))))
-                    support = gpuarray.sum(totalArray).get()
+                    union = tuple(sorted(set(keyI) | set(keyJ), key=_itemOrder))
+                    self._recordCandidate(union)
+                    support = int(gpuarray.sum(totalArray, dtype=np.uint32).get())
                     if support >= self._minSup:
-                        combinedKey = " ".join(
-                            str(x) for x in sorted(set(keyI) | set(keyJ)))
-                        temp[combinedKey] = values
-                        final[str(combinedKey)] = support
+                        temp[union] = values
+                        final[" ".join(union)] = support
             basePattern = temp
 
         self.__time = time.time() - startTime
@@ -396,33 +394,33 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
         self.__memUSS = psutil.Process(os.getpid()).memory_full_info().uss
         self._finalPatterns = final
         self.__GPU_MEM = vb_data.nbytes
+        print("Frequent patterns were generated successfully using cudaAprioriGCT algorithm ")
 
     def printResults(self):
-        """
-        This function is used to print the results
-        """
-        print("Total number of Coverage Patterns:", len(self.getPatterns()))
-        print("GPU MEM: ", _ap.getGPUMemory())
+        """Print the number of frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
+        print("Total number of Frequent Patterns:", len(self.getPatterns()))
+        print("GPU MEM: ", self.getGPUMemory())
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:", self.getRuntime())
+        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":
     _ap = str()
-    if len(_ab._sys.argv) == 5 or len(_ab._sys.argv) == 6:
-        if len(_ab._sys.argv) == 6:
-            _ap = cudaAprioriGCT(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4],_ab._sys.argv[5])
+    if len(_ab._sys.argv) == 4 or len(_ab._sys.argv) == 5:
         if len(_ab._sys.argv) == 5:
-            _ap = cudaAprioriGCT(_ab._sys.argv[1],_ab._sys.argv[3],_ab._sys.argv[4],"\t")
-        _ap.mine()
+            _ap = cudaAprioriGCT(_ab._sys.argv[1], _ab._sys.argv[3], sep=_ab._sys.argv[4])
+        if len(_ab._sys.argv) == 4:
+            _ap = cudaAprioriGCT(_ab._sys.argv[1], _ab._sys.argv[3])
         _ap.mine()
         print("Total number of Frequent Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("GPU MEM: ", _ap.getGPUMemory())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.frequentPattern.cuda.cudaAprioriGCT inputFile outputFile minSup [sep]")
+        _ab._sys.exit(1)
 

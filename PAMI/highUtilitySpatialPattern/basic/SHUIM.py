@@ -1,37 +1,7 @@
-# Spatial High Utility itemSet Mining (SHUIM) aims to discover all itemSets in a spatioTemporal database
-# that satisfy the user-specified minimum utility and maximum distance constraints
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#             from PAMI.highUtilitySpatialPattern.basic import SHUIM as alg
-#
-#             obj=alg.SHUIM("input.txt","Neighbours.txt",35)
-#
-#             obj.mine()
-#
-#             frequentPatterns = obj.getPatterns()
-#
-#             print("Total number of Spatial high utility Patterns:", len(frequentPatterns))
-#
-#             obj.save("output")
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""SHUIM: spatial high utility pattern mining in spatiotemporal utility databases.
 
-
-
-
+The algorithm is implemented by the class :class:`SHUIM`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -283,161 +253,136 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
 class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
-    """
-    :Description:
+    r"""Spatial high utility pattern mining with the SHUIM algorithm.
 
-       Spatial High Utility itemSet Mining (SHUIM) aims to discover all itemSets in a spatioTemporal database
-       that satisfy the user-specified minimum utility and maximum distance constraints
+    SHUIM (Spatial High Utility Itemset Miner) discovers the complete set of spatial high utility itemsets (SHUIs),
+    i.e., the high utility itemsets whose items are pairwise neighbours, in a spatiotemporal utility database [1]_.
+    It follows the projection-based depth-first search of EFIM, but bounds the search with the probable maximum
+    utility (PMU) and with subtree utilities that count only neighbouring items, and it extends an itemset only by
+    items that are neighbours of all its items [2]_.
 
-    :Reference:
+    Parameters
+    ----------
+    iFile : str or os.PathLike
+        Input spatiotemporal utility database: the name of a file. Each line of a text file is one transaction of
+        the form ``items:transactionUtility:utilities:pmus``, in which ``items``, ``utilities`` and ``pmus`` are
+        lists separated by ``sep``, ``transactionUtility`` is the sum of the utilities of the transaction and
+        ``pmus`` holds the probable maximum utility of every item (see Notes), e.g. ``bread milk:5:3 2:5 5`` for
+        ``sep=' '``. The fourth section is required. Files in the parquet, feather, json, jsonl and xlsx formats are
+        converted to lines of this form, and the format is detected from the extension.
+    nFile : str or os.PathLike
+        Neighbourhood file: each line lists an item followed by its neighbours, separated by ``sep``, e.g. ``bread
+        milk butter jam``. An item without a line has no neighbours.
+    minUtil : int or float
+        Minimum utility (minUtil), compared with the sum of the utilities of a pattern; it is used as given, so that
+        it must be a number.
+    sep : str, default='\t'
+        Separator of the items and of the utilities in a line of the input files.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-        Rage, Uday & Veena, Pamalla & Penugonda, Ravikumar & Raj, Bathala & Dao, Minh & Zettsu, Koji & Bommisetti, Sai. 
-        (2023). HDSHUI-miner: a novel algorithm for discovering spatial high-utility itemsets in high-dimensional 
-        spatiotemporal databases. Applied Intelligence. 53. 1-26. 10.1007/s10489-022-04436-w.
+    See Also
+    --------
+    HDSHUIM : Spatial high utility itemsets with compact utility lists.
+    TKSHUIM : The k spatial itemsets of highest utility.
+    SHUFIM : Spatial high utility itemsets with a support constraint.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of High Utility Spatial patterns
-    :param  oFile: str :
-                   Name of the output file to store complete set of High Utility Spatial patterns
-    :param  minSup: int or float or str :
-                   The user can specify minSup either in count or proportion of database size. If the program detects the data type of minSup is integer, then it treats minSup is expressed in count. Otherwise, it will be treated as float.
-    :param maxPer: float :
-                   The user can specify maxPer in count or proportion of database size. If the program detects the data type of maxPer is integer, then it treats maxPer is expressed in count.
-    :param minUtil: int :
-                   Minimum utility threshold given by User
-    :param maxMemory: int :
-                   Maximum memory used by this program for running
-    :param candidateCount: int :
-                   Number of candidates to consider when calculating a high utility spatial pattern
-    :param nFile: str :
-                   Name of the input file to mine complete set of High Utility Spatial patterns
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    Notes
+    -----
+    Let :math:`I` be a set of items and let a utility database :math:`UDB` be a list of transactions. Every
+    transaction :math:`T \subseteq I` stores, for each item :math:`i \in T`, a positive utility :math:`u(i, T)`, such as
+    the quantity of the item multiplied by its unit price. The utility of an itemset :math:`X \subseteq T` in :math:`T`
+    is :math:`u(X, T) = \sum_{i \in X} u(i, T)`, and the utility of :math:`X` in the database is
+    :math:`u(X) = \sum_{T \in UDB,\, X \subseteq T} u(X, T)`. The transaction utility of :math:`T` is
+    :math:`tu(T) = \sum_{i \in T} u(i, T)`, and the transaction-weighted utility (TWU) of :math:`X` is
+    :math:`TWU(X) = \sum_{T \in UDB,\, X \subseteq T} tu(T)`. An itemset :math:`X` is a high utility itemset (HUI) if
+    :math:`u(X) \geq minUtil`, where minUtil is the user-specified minimum utility. Utility is neither monotone nor
+    anti-monotone, so that a superset of a low-utility itemset may be a HUI. However,
+    :math:`u(Y) \leq TWU(Y) \leq TWU(X)` for every :math:`Y \supseteq X`, which implies that no superset of an itemset
+    whose TWU is below minUtil is a HUI (the transaction-weighted downward-closure property).
 
+    A neighbourhood file assigns to every item :math:`i` a set of neighbours :math:`N(i)`, for example the
+    items whose locations lie within a user-specified maximum distance (maxDist) of the location of :math:`i`. An itemset
+    :math:`X` is spatial if every two items of :math:`X` are neighbours, and a spatial itemset is a spatial high utility
+    itemset (SHUI) if :math:`u(X) \geq minUtil`. The probable maximum utility of :math:`i` in :math:`T` is
+    :math:`pmu(i, T) = u(i, T) + \sum_{j \in T \cap N(i)} u(j, T)`, and its sum over the transactions,
+    :math:`PMU(i) = \sum_{T \ni i} pmu(i, T)`, bounds the utility of every spatial itemset that contains :math:`i`, since
+    all other items of such an itemset are neighbours of :math:`i`. PMU therefore replaces the TWU of non-spatial
+    miners and is a tighter bound.
 
+    The PMU of every item is the sum of the ``pmus`` section of the input file, which must therefore hold
+    :math:`pmu(i, T)`. Items whose PMU is below minUtil are removed and renamed in ascending order of PMU, and identical
+    projected transactions are merged as in EFIM. The subtree utility of an extension counts only the items that are
+    neighbours of the extension and of every item of the prefix, and an itemset is extended only by items in the common
+    neighbourhood of its items.
 
-    :Attributes:
+    The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
+    whose unit prices are 1, 2, 4 and 5:
 
-        iFile : file
-            Name of the input file to mine complete set of frequent patterns
-        nFile : file
-            Name of the Neighbours file that contain neighbours of items
-        oFile : file
-            Name of the output file to store complete set of frequent patterns
-        memoryRSS : float
-            To store the total amount of RSS memory consumed by the program
-        startTime:float
-            To record the start time of the mining process
-        endTime:float
-            To record the completion time of the mining process
-        minUtil : int
-            The user given minUtil
-        highUtilityItemSets: map
-            set of high utility itemSets
-        candidateCount: int
-             Number of candidates 
-        utilityBinArrayLU: list
-             A map to hold the pmu values of the items in database
-        utilityBinArraySU: list
-            A map to hold the subtree utility values of the items is database
-        oldNamesToNewNames: list
-            A map to hold the subtree utility values of the items is database
-        newNamesToOldNames: list
-            A map to store the old name corresponding to new name
-        Neighbours : map
-            A dictionary to store the neighbours of a item
-        maxMemory:Maximum memory used by this program for running
-        patternCount: int
-            Number of SHUI's
-        itemsToKeep: list
-            keep only the promising items ie items having twu >= minUtil
-        itemsToExplore: list
-            keep items that subtreeUtility grater than minUtil
+    ===  ===================================  =====
+    TID  items with their utilities           tu(T)
+    ===  ===================================  =====
+    1    bread (3), milk (2)                  5
+    2    bread (1), butter (8), milk (4)      13
+    3    bread (2), butter (4)                6
+    4    bread (1), milk (2), jam (10)        13
+    5    bread (2), butter (4), milk (6)      12
+    ===  ===================================  =====
 
-    :Methods:
+    In the spatial running example, :math:`N(bread) = \{milk, butter, jam\}`, :math:`N(milk) = \{bread, jam\}`,
+    :math:`N(butter) = \{bread\}` and :math:`N(jam) = \{bread, milk\}`. Since butter and milk are not neighbours,
+    {butter, milk} and {bread, butter, milk} are not spatial, and at minUtil = 20 the SHUIs are {bread, milk} (21) and
+    {bread, butter} (21). For example, :math:`pmu(bread, T_2) = 1 + 8 + 4 = 13` and
+    :math:`pmu(butter, T_2) = 8 + 1 = 9`.
 
-        mine()
-                Mining process will start from here
-        getPatterns()
-                Complete set of patterns will be retrieved with this function
-        save(oFile)
-                Complete set of frequent patterns will be loaded in to a output file
-        getPatternsAsDataFrame()
-                Complete set of frequent patterns will be loaded in to a dataframe
-        getMemoryUSS()
-                Total amount of USS memory consumed by the mining process will be retrieved from this function
-        getMemoryRSS()
-                Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        getRuntime()
-               Total amount of runtime taken by the mining process will be retrieved from this function
-        calculateNeighbourIntersection(self, prefixLength)
-               A method to return common Neighbours of items
-        backtrackingEFIM(transactionsOfP, itemsToKeep, itemsToExplore, prefixLength)
-               A method to mine the SHUIs Recursively
-        useUtilityBinArraysToCalculateUpperBounds(transactionsPe, j, itemsToKeep, neighbourhoodList)
-               A method to  calculate the sub-tree utility and local utility of all items that can extend itemSet P and e
-        output(tempPosition, utility)
-               A method ave a high-utility itemSet to file or memory depending on what the user chose
-        _isEqual(transaction1, transaction2)
-               A method to Check if two transaction are identical
-        intersection(lst1, lst2)
-               A method that return the intersection of 2 list
-        useUtilityBinArrayToCalculateSubtreeUtilityFirstTime(dataset)
-              Scan the initial database to calculate the subtree utility of each items using a utility-bin array
-        sortDatabase(self, transactions)
-              A Method to sort transaction in the order of PMU
-        sort_transaction(self, trans1, trans2)
-              A Method to sort transaction in the order of PMU
-        useUtilityBinArrayToCalculateLocalUtilityFirstTime(self, dataset)
-             A method to scan the database using utility bin array to calculate the pmus                   
+    The complete program was written by Pradeep Pallikila under the supervision of Professor Rage Uday Kiran.
 
-    **Executing the code on terminal:**
-    ---------------------------------------
+    References
+    ----------
+    .. [1] R. U. Kiran, K. Zettsu, M. Toyoda, P. Fournier-Viger, P. K. Reddy and M. Kitsuregawa, "Discovering
+       spatial high utility itemsets in spatiotemporal databases," in *Proc. 31st International Conference on
+       Scientific and Statistical Database Management (SSDBM)*, 2019, pp. 49-60.
+       https://doi.org/10.1145/3335783.3335789
+    .. [2] R. U. Kiran, P. Veena, P. Ravikumar, B. V. V. Raj, M.-S. Dao, K. Zettsu and S. C. Bommisetti,
+       "HDSHUI-miner: a novel algorithm for discovering spatial high-utility itemsets in high-dimensional
+       spatiotemporal databases," *Applied Intelligence*, vol. 53, no. 8, pp. 8536-8561, 2023.
+       https://doi.org/10.1007/s10489-022-04436-w
+
+    Examples
+    --------
+    >>> rows = ["bread milk:5:3 2:5 5", "bread butter milk:13:1 8 4:13 9 5", "bread butter:6:2 4:6 6",
+    ...         "bread milk jam:13:1 2 10:13 13 13", "bread butter milk:12:2 4 6:12 6 8"]
+    >>> with open("spatialUtilityDatabase.txt", "w") as f:
+    ...     _ = f.write("\n".join(rows) + "\n")
+    >>> neighbours = ["bread milk butter jam", "milk bread jam", "butter bread", "jam bread milk"]
+    >>> with open("neighbours.txt", "w") as f:
+    ...     _ = f.write("\n".join(neighbours) + "\n")
+    >>> from PAMI.highUtilitySpatialPattern.basic.SHUIM import SHUIM
+    >>> miner = SHUIM("spatialUtilityDatabase.txt", "neighbours.txt", minUtil=20, sep=" ")
+    >>> miner.mine()
+    Spatial High Utility patterns were generated successfully using SHUIM algorithm
+    >>> for pattern, utility in sorted(miner.getPatterns().items()):
+    ...     print(repr(pattern), repr(utility))
+    'butter\tbread' '21'
+    'milk\tbread' '21'
+
+    The utilities are strings. The patterns can also be written to a file, or
+    returned as a data frame with the columns ``Patterns`` and ``Utility``:
+
+    >>> miner.save("spatialHighUtilityPatterns.txt", fileFormat="txt")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (2, 2)
+
+    From a terminal, the program reads ``inputFile`` and ``neighbourFile``, mines them with the integer
+    ``minUtil`` and writes the patterns to ``outputFile``; the optional ``sep`` is the separator of the
+    items:
 
     .. code-block:: console
 
-      Format:
-
-      (.venv) $ python3 SHUIM.py <inputFile> <outputFile> <Neighbours> <minUtil> <sep>
-
-      Example Usage:
-
-      (.venv) $ python3 SHUIM.py sampleTDB.txt output.txt sampleN.txt 35
-
-    .. note:: minSup will be considered in percentage of database transactions
-
-
-    **Sample run of importing the code:**
-    --------------------------------------
-    .. code-block:: python
-         
-            from PAMI.highUtilitySpatialPattern.basic import SHUIM as alg
-
-            obj=alg.SHUIM("input.txt","Neighbours.txt",35)
-
-            obj.mine()
-
-            frequentPatterns = obj.getPatterns()
-
-            print("Total number of Spatial high utility Patterns:", len(frequentPatterns))
-
-            obj.save("output")
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-
-    **Credits:**
-    --------------
-         The complete program was written by Pradeep Pallikila under the supervision of Professor Rage Uday Kiran.
+       $ python -m PAMI.highUtilitySpatialPattern.basic.SHUIM inputFile outputFile neighbourFile minUtil [sep]
     """
     _highUtilityItemSets = []
     _candidateCount = 0
@@ -468,22 +413,42 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
     def __init__(self, iFile: str, nFile: str, minUtil: int, sep: str="\t") -> None:
         super().__init__(iFile, nFile, minUtil, sep)
 
-    @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self) -> None:
-        """
-        main program to start the operation
+        """Mine the complete set of spatial high utility patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self) -> None:
-        """
-        main program to start the operation
+        """Mine the complete set of spatial high utility patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
         self._patternCount = 0
         self._finalPatterns = {}
+        self._candidateCount = 0
+        self._utilityBinArrayLU = {}
+        self._utilityBinArraySU = {}
+        self._oldNamesToNewNames = {}
+        self._newNamesToOldNames = {}
+        self._Neighbours = {}
+        self._temp = [0] * 5000
+        self._maxMemory = 0
         self._dataset = _Dataset(self._iFile, self._sep)
         with _dbIO.openDatabase(self._nFile, self._sep) as o:
             lines = o.readlines()
@@ -538,6 +503,7 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
         self._memoryRSS = float()
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
+        print("Spatial High Utility patterns were generated successfully using SHUIM algorithm")
 
     def _backtrackingEFIM(self, transactionsOfP: List[_Transaction], itemsToKeep: List[int], itemsToExplore: List[int], prefixLength: int) -> None:
         """
@@ -841,11 +807,14 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
                     self._utilityBinArrayLU[item] = transaction.getPmus()[idx]
 
     def getPatternsAsDataFrame(self) -> pd.DataFrame:
-        """
-        Storing final patterns in a dataframe
+        """Return the spatial high utility patterns as a data frame, one row per pattern.
 
-        :return: returning patterns in a dataframe
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Utility``:
+
+            * ``Utility`` (str) -- utility of the pattern
         """
         dataFrame = {}
         data = []
@@ -856,25 +825,24 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
         return dataFrame
     
     def getPatterns(self) -> Dict[str, str]:
-        """
-        Function to send the set of patterns after completion of the mining process
+        """Return the spatial high utility patterns found by the last call of :meth:`mine`.
 
-        :return: returning patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern joined by a tab character) to the utility of the pattern (str).
         """
         return self._finalPatterns
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """
-        Complete set of patterns will be loaded in to an output file
+        """Write the spatial high utility patterns to a file.
 
-        :param outFile: name of the output file
-
-        :type outFile: csv file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
-
-        :return: None
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -886,37 +854,38 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
             writer.write("%s \n" % patternsAndSupport)
 
     def getMemoryUSS(self) -> float:
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self) -> float:
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
         return self._memoryRSS
 
     def getRuntime(self) -> float:
-        """
-        Calculating the total amount of runtime taken by the mining process
+        """Return the wall-clock time of the last mining run.
 
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
         return self._endTime-self._startTime
 
     def printResults(self) -> None:
-        """
-        This function is used to print the results
-        """
+        """Print the number of spatial high utility patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Spatial High Utility Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
@@ -931,20 +900,11 @@ if __name__ == '__main__':
         if len(_ab._sys.argv) == 5:
             _ap = SHUIM(_ab._sys.argv[1], _ab._sys.argv[3], int(_ab._sys.argv[4]))
         _ap.mine()
-        _ap.mine()
         print("Total number of Spatial High Utility Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        for i in [100000, 500000]:
-            _ap = SHUIM('/Users/Likhitha/Downloads/mushroom_main_2000.txt', '/Users/Likhitha/Downloads/mushroom_neighbors_2000.txt', i, ' ')
-            _ap.mine()
-            _ap.mine()
-            print("Total number of Spatial High Utility Patterns:", len(_ap.getPatterns()))
-            #_ap.save(_ab._sys.argv[2])
-            print("Total Memory in USS:", _ap.getMemoryUSS())
-            print("Total Memory in RSS", _ap.getMemoryRSS())
-            print("Total ExecutionTime in seconds:", _ap.getRuntime())
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.highUtilitySpatialPattern.basic.SHUIM inputFile outputFile neighbourFile minUtil [sep]")
+        _ab._sys.exit(1)

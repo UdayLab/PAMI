@@ -1,40 +1,7 @@
-# CorrelatedECLAT is a vertical algorithm to discover correlated patterns in a transactional database.
-#
-# **Importing this algorithm into a python program**
-#
-#             from PAMI.correlatedPattern.basic import CorrelatedECLAT as alg
-#
-#             iFile = 'sampleTDB.txt'
-#
-#             minSup = 0.25 # can be specified between 0 and 1
-#
-#             minAllConf = 0.2 # can  be specified between 0 and 1
-#
-#             obj = alg.CorrelatedECLAT(iFile, minSup, minAllConf, sep)
-#
-#             obj.mine()
-#
-#             patterns = obj.getPatterns()
-#
-#             print("Total number of  Patterns:", len(patterns))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""CorrelatedECLAT: correlated pattern mining in transactional databases.
 
+The algorithm is implemented by the class :class:`CorrelatedECLAT`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -68,87 +35,107 @@ from PAMI import _databaseIO as _dbIO
 
 
 class CorrelatedECLAT(CandidatePatternsMixin, _ab._correlatedPatterns):
-    """
-    **About this algorithm**
+    r"""Correlated pattern mining with the ECLAT strategy over tid-sets.
 
-    :**Description**: CorrelatedECLAT discovers the complete set of correlated patterns in a transactional database using
-                      the vertical (tidset) ECLAT strategy. A pattern is correlated when its support is at least ``minSup``
-                      and its all-confidence ``support(P) / max_{i in P} support(i)`` is at least ``minAllConf``. Both
-                      support and all-confidence are anti-monotone, so the depth-first search over prefix-equivalence
-                      classes prunes any itemset that is not itself correlated. It returns the same patterns as CoMine
-                      and CoMinePlus.
+    CorrelatedECLAT discovers the complete set of correlated patterns in a transactional database, the patterns
+    whose support reaches minSup and whose all-confidence [1]_ reaches minAllConf. Instead of the frequent-pattern
+    tree of CoMine [2]_, it stores the tid-set (the set of identifiers of the transactions that contain a pattern) of
+    every pattern and searches the prefix equivalence classes depth-first, as ECLAT does; the support of an
+    extension is the size of the intersection of two tid-sets. It returns the same patterns as CoMine.
 
-    :**Reference**: Omiecinski, E. R. (2003). Alternative interest measures for mining associations in databases. IEEE TKDE 15(1), 57-69.
-                    Lee, Y.K., Kim, W.Y., Cao, D., Han, J. (2003). CoMine: efficient mining of correlated patterns. In ICDM (pp. 581-584).
+    Parameters
+    ----------
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input transactional database: the name or URL of a file, or a data frame. A text file holds one transaction
+        per line, the items separated by ``sep``; a data frame holds one transaction per row, as a list of items or
+        as a string of items joined by ``sep``. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl
+        or xlsx) is detected from its extension.
+    minSup : int, float or str
+        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1) is a proportion of the
+        number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
+    minAllConf : float
+        Minimum all-confidence (minAllConf), a proportion in [0, 1]. A pattern is reported only if its all-
+        confidence is at least minAllConf.
+    sep : str, default='\t'
+        Separator of the items in a line of a text file, and of the items of a pattern in the output.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :**parameters**:    - **iFile** (*str or DataFrame or URL*) -- *Name of the Input file to mine complete set of correlated patterns*
-                        - **oFile** (*str*) -- *Name of the output file to store complete set of correlated patterns*
-                        - **minSup** (*int or float or str*) -- *The user can specify minSup either in count or proportion of database size. If the program detects the data type of minSup is integer, then it treats minSup is expressed in count.*
-                        - **minAllConf** (*float*) -- *The user can specify minAllConf values within the range (0, 1).*
-                        - **sep** (*str*) -- *This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.*
+    See Also
+    --------
+    CoMine : Correlated pattern growth over an FP-tree.
+    CoMinePlus : CoMine with an additional item bound.
 
-    :**Attributes**:    - **memoryUSS** (*float*) -- *To store the total amount of USS memory consumed by the program.*
-                        - **memoryRSS** (*float*) -- *To store the total amount of RSS memory consumed by the program.*
-                        - **startTime** (*float*) -- *To record the start time of the mining process.*
-                        - **endTime** (*float*) -- *To record the completion time of the mining process.*
-                        - **finalPatterns** (*dict*) -- *it represents to store the patterns.*
+    Notes
+    -----
+    Let :math:`I` be a set of items and let a transactional database :math:`TDB` be a list of transactions, each a
+    subset of :math:`I`. The support of a pattern :math:`X \subseteq I`, :math:`sup(X)`, is the number of transactions
+    that contain :math:`X`. The all-confidence [1]_ of :math:`X` is
 
-    **Execution methods**
+    .. math::
 
-    **Terminal command**
+       allConf(X) = \frac{sup(X)}{\max_{i \in X} sup(\{i\})},
 
-    .. code-block:: console
+    and :math:`X` is a correlated pattern if :math:`sup(X) \geq minSup` and :math:`allConf(X) \geq minAllConf`. A
+    single item has all-confidence 1. Both measures are anti-monotone (no superset of a pattern has a larger value), so a
+    pattern that fails either threshold is never extended.
 
-      Format:
+    The database is scanned once to build the tid-sets of the items. The items whose support reaches minSup are
+    ordered by ascending support (ties by item), and two members of a prefix equivalence class are joined into a
+    candidate whose tid-set is the intersection of theirs. A candidate is recorded and extended only if its support
+    reaches minSup and its all-confidence reaches minAllConf.
 
-      (.venv) $ python3 CorrelatedECLAT.py <inputFile> <outputFile> <minSup> <minAllConf> <sep>
+    .. figure:: /images/transactionalDatabaseExample.png
+       :width: 560px
+       :alt: The five transactions of the running example
 
-      Example Usage:
-
-      (.venv) $ python3 CorrelatedECLAT.py sampleTDB.txt output.txt 0.25 0.2
-
-    .. note:: minSup can be specified in support count or a value between 0 and 1.
-
-    **Calling from a python program**
-
-    .. code-block:: python
-
-            from PAMI.correlatedPattern.basic import CorrelatedECLAT as alg
-
-            iFile = 'sampleTDB.txt'
-
-            minSup = 0.25 # can be specified between 0 and 1
-
-            minAllConf = 0.2 # can  be specified between 0 and 1
-
-            obj = alg.CorrelatedECLAT(iFile, minSup, minAllConf, sep)
-
-            obj.mine()
-
-            patterns = obj.getPatterns()
-
-            print("Total number of  Patterns:", len(patterns))
-
-            obj.save(oFile)
-
-            df = obj.getPatternsAsDataFrame()
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-
-    **Credits**
+       The running example of the transactional miners: five transactions over the items bread, butter, jam and milk.
 
     The complete program was written under the supervision of Professor Rage Uday Kiran.
 
+    References
+    ----------
+    .. [1] E. R. Omiecinski, "Alternative interest measures for mining associations in databases," *IEEE
+       Transactions on Knowledge and Data Engineering*, vol. 15, no. 1, pp. 57-69, 2003.
+       https://doi.org/10.1109/TKDE.2003.1161582
+    .. [2] Y.-K. Lee, W.-Y. Kim, D. Cai and J. Han, "CoMine: efficient mining of correlated patterns," in
+       *Proc. IEEE International Conference on Data Mining (ICDM)*, 2003, pp. 581-584.
+       https://doi.org/10.1109/ICDM.2003.1250982
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({"Transactions": [
+    ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
+    ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
+    >>> from PAMI.correlatedPattern.basic.CorrelatedECLAT import CorrelatedECLAT
+    >>> miner = CorrelatedECLAT(db, minSup=2, minAllConf=0.5)
+    >>> miner.mine()
+    Correlated patterns were generated successfully using CorrelatedECLAT algorithm
+    >>> for pattern, (support, allConf) in sorted(miner.getPatterns().items()):
+    ...     print(pattern, support, round(allConf, 2))
+    ('bread',) 5 1.0
+    ('butter',) 3 1.0
+    ('butter', 'bread') 3 0.6
+    ('butter', 'milk') 2 0.5
+    ('milk',) 4 1.0
+    ('milk', 'bread') 4 0.8
+
+    Each value is the list ``[support, allConfidence]``. The patterns can also be written to a file, or returned as a
+    data frame with the columns ``Patterns``, ``Support`` and ``Confidence``:
+
+    >>> miner.save("correlatedPatterns.csv")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (6, 3)
+
+    From a terminal, the arguments are read in the following order:
+
+    .. code-block:: console
+
+       $ python -m PAMI.correlatedPattern.basic.CorrelatedECLAT inputFile outputFile minSup minAllConf [sep]
     """
 
     _startTime = float()
@@ -218,8 +205,10 @@ class CorrelatedECLAT(CandidatePatternsMixin, _ab._correlatedPatterns):
 
     @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self) -> None:
-        """
-        main method to start
+        """Mine the complete set of correlated patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
@@ -252,8 +241,18 @@ class CorrelatedECLAT(CandidatePatternsMixin, _ab._correlatedPatterns):
                 self._recursive(children)
 
     def mine(self) -> None:
-        """
-        main method to start
+        """Mine the complete set of correlated patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
@@ -261,7 +260,7 @@ class CorrelatedECLAT(CandidatePatternsMixin, _ab._correlatedPatterns):
             raise Exception("Please enter the file path or file name:")
         self._finalPatterns = {}
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
+        self._minSup = self._convert(self._minSupInput)
 
         # Build the vertical representation: tidset (set of transaction ids) of every item.
         tidsets: Dict[str, set] = {}
@@ -290,38 +289,45 @@ class CorrelatedECLAT(CandidatePatternsMixin, _ab._correlatedPatterns):
         self._memoryRSS = process.memory_info().rss
 
     def getMemoryUSS(self) -> float:
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
         return self._memoryUSS
 
     def getMemoryRSS(self) -> float:
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
         return self._memoryRSS
 
     def getRuntime(self) -> float:
-        """
-        Calculating the total amount of runtime taken by the mining process
+        """Return the wall-clock time of the last mining run.
 
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self) -> _pd.DataFrame:
-        """
-        Storing final correlated patterns in a dataframe
+        """Return the correlated patterns as a data frame, one row per pattern.
 
-        :return: returning correlated patterns in a dataframe
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern, separated by a space) and ``Support``, ``Confidence``:
+
+            * ``Support`` (int) -- number of transactions that contain the pattern
+            * ``Confidence`` (float) -- all-confidence of the pattern
         """
         dataframe = {}
         data = []
@@ -329,51 +335,48 @@ class CorrelatedECLAT(CandidatePatternsMixin, _ab._correlatedPatterns):
             pat = " "
             for i in a:
                 pat += str(i) + " "
-            data.append([pat, b[0], b[1]])
+            data.append([pat.strip(), b[0], b[1]])
         dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Confidence'])
         return dataframe
 
     def save(self, outFile, fileFormat="csv") -> None:
-        """
-        Complete set of correlated patterns will be saved into an output file
+        """Write the correlated patterns to a file.
 
-        :param outFile: name of the outputfile
-        :type outFile: file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
-        :return: None
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            pat = ""
-            for i in x:
-                pat += str(i) + "\t"
-            patternsAndSupport = pat.strip() + ":" + str(y[0]) + ":" + str(y[1])
-            writer.write("%s \n" % patternsAndSupport)
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self._finalPatterns.items():
+                pat = ""
+                for i in x:
+                    pat += str(i) + "\t"
+                patternsAndSupport = pat.strip() + ":" + str(y[0]) + ":" + str(y[1])
+                writer.write("%s \n" % patternsAndSupport)
 
     def getPatterns(self) -> Dict[Tuple[str, ...], List[Union[int, float]]]:
-        """
-        Function to send the set of correlated patterns after completion of the mining process
+        """Return the correlated patterns found by the last call of :meth:`mine`.
 
-        :return: returning correlated patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (tuple of str, the items of the pattern) to the list ``[support, allConfidence]`` of the pattern (list of an int and a float).
         """
         return self._finalPatterns
 
     def printResults(self) -> None:
-        """
-        function to print the result after completing the process
-
-        :return: None
-        """
+        """Print the number of correlated patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Correlated Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:", self.getRuntime())
+        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":
@@ -391,3 +394,5 @@ if __name__ == "__main__":
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.correlatedPattern.basic.CorrelatedECLAT inputFile outputFile minSup minAllConf [sep]")
+        _ab._sys.exit(1)

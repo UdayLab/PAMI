@@ -1,38 +1,7 @@
-# WFRIMiner is one of the fundamental algorithm to discover weighted frequent regular patterns in a transactional database. It stores the database in compressed WFRI-tree decreasing the memory usage and extracts the patterns from tree.It employs downward closure property to  reduce the search space effectively.
-#
-# **Importing this algorithm into a python program**
-#
-#             from PAMI.weightedFrequentRegularPattern.basic import WFRIMiner as alg
-#
-#             iFile = 'sampleDB.txt'
-#
-#             minSup = 10  # can also be specified between 0 and 1
-#
-#             obj = alg.WFRIMiner(iFile, WS, regularity)
-#
-#             obj.mine()
-#
-#             weightedFrequentRegularPatterns = obj.getPatterns()
-#
-#             print("Total number of Frequent Patterns:", len(weightedFrequentRegularPatterns))
-#
-#             obj.save(oFile)
-#
-#             Df = obj.getPatternsAsDataFrame()
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""WFRIMiner: weighted frequent regular pattern mining in temporal databases.
 
+The algorithm is implemented by the class :class:`WFRIMiner`.
+"""
 
 __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
@@ -336,159 +305,112 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
 class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
-    """
-    About this algorithm
-    ====================
+    r"""Weighted frequent regular pattern mining with the WFRIM algorithm.
 
-    :Description: WFRIMiner is one of the fundamental algorithm to discover weighted frequent regular patterns in a transactional database.
-       * It stores the database in compressed WFRI-tree decreasing the memory usage and extracts the patterns from tree.It employs downward closure property to  reduce the search space effectively.
+    WFRIM (Weighted-Frequent-Regular Itemset Miner) [1]_ discovers the complete set of weighted frequent regular
+    patterns in a temporal database whose items carry weights (for example, prices or importance): the patterns
+    whose weighted support reaches WS and whose largest period is at most the regularity. The weights let rare but
+    important items form patterns that support alone would discard. WFRIM compresses the database into a prefix tree
+    (the WFRI-tree) and grows the patterns from conditional trees.
 
-    :Reference:  K. Klangwisan and K. Amphawan, "Mining weighted-frequent-regular itemsets from transactional database,"
-                 2017 9th International Conference on Knowledge and Smart Technology (KST), 2017, pp. 66-71,
-                 doi: 10.1109/KST.2017.7886090.
+    Parameters
+    ----------
+    iFile : str or pandas.DataFrame
+        Input temporal database: the name or URL of a file, or a data frame with the columns ``TS`` (int timestamps)
+        and ``Transactions`` (lists of items). In a text file every line is one transaction,
+        ``timestamp<sep>item<sep>item...``, with an integer timestamp; several lines may share a timestamp. Lines
+        need not be sorted by timestamp. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx)
+        is detected from its extension; any other extension is read as text.
+    wFile : str or pandas.DataFrame
+        Weights of the items: the name or URL of a file whose every line is ``item<sep>weight``, or a data frame
+        with the columns ``items`` and ``weight``. An item without a weight has weight 0.
+    WS : int, float or str
+        Minimum weighted support (WS). An int is used as it is, and a float is multiplied by the number of
+        transactions (lines) of the database. A str is read as a float if it contains a decimal point and as an int
+        otherwise.
+    regularity : int, float or str
+        Maximum periodicity (regularity) (regularity), in units of the timestamps. An int is used as it is, and a
+        float is multiplied by the number of transactions (lines) of the database, not by the largest timestamp. A
+        str is read as a float if it contains a decimal point and as an int otherwise.
+    sep : str, default='\t'
+        Separator of the timestamp and the items in a line of a text file.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of Weighted Frequent Regular Patterns.
-    :param  oFile: str :
-                   Name of the output file to store complete set of Weighted Frequent Regular Patterns.
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
-    :param  wFile: str :
-                   This is a weighted file.
+    See Also
+    --------
+    EPCPGrowth : Periodic patterns with correlation measures.
+    PFPGrowth : Periodic-frequent patterns without weights.
 
+    Notes
+    -----
+    Let :math:`I` be a set of items. A temporal database :math:`TDB` is a list of transactions
+    :math:`t_k = (ts_k, Y_k)`, where :math:`ts_k` is an integer timestamp and :math:`Y_k \subseteq I`; several
+    transactions may share a timestamp. The ts-list :math:`TS^X = (ts^X_1, \ldots, ts^X_m)` of a pattern
+    :math:`X \subseteq I` is the list of the timestamps of the transactions that contain :math:`X`, in increasing
+    order and with repetition, and the support of :math:`X` is :math:`sup(X) = m`.
 
+    The periods of :math:`X` are :math:`per_1 = ts^X_1 - ts_{initial}`, :math:`per_k = ts^X_k - ts^X_{k-1}` for
+    :math:`1 < k \leq m`, and :math:`per_{m+1} = ts_{final} - ts^X_m`, where :math:`ts_{initial} = 0` and
+    :math:`ts_{final}` is the largest timestamp of the database; two transactions with the same timestamp give a
+    period of 0. The periodicity of :math:`X` is its largest period, :math:`per(X) = \max_k per_k`. Each item
+    :math:`i` has a weight :math:`w(i)`, the weight of :math:`X` is the average
+    :math:`w(X) = \sum_{i \in X} w(i) / |X|`, and its weighted support is :math:`ws(X) = w(X) \cdot sup(X)`.
+    :math:`X` is a weighted frequent regular pattern if :math:`ws(X) \geq WS` and :math:`per(X) \leq regularity`.
 
-    :Attributes:
+    The weighted support is not anti-monotone, so that the program prunes with the upper bound
+    :math:`sup(X) \cdot \max_i w(i)`, which holds for all supersets, together with the regularity, and reports a
+    pattern only if its weighted support reaches WS. Every line is one transaction; repeated items of a line are
+    dropped, and the lines are ordered by timestamp.
 
-        iFile : file
-            Input file name or path of the input file
+    The running example of the temporal families is the five transactions of the frequent-pattern miners with the
+    timestamps 1, 2, 3, 5 and 6, so that timestamp 4 is empty. With the weights bread 0.6, milk 0.8, butter 0.9 and
+    jam 0.5, the pattern {bread, milk} has support 4, periodicity 3 and weighted support
+    :math:`(0.6 + 0.8) / 2 \cdot 4 = 2.8`.
 
-        WS: float or int or str
-            The user can specify WS either in count or proportion of database size.
-            If the program detects the data type of WS is integer, then it treats WS is expressed in count.
-            Otherwise, it will be treated as float.
-            Example: WS=10 will be treated as integer, while WS=10.0 will be treated as float
+    The complete program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
-        regularity: float or int or str
-            The user can specify regularity either in count or proportion of database size.
-            If the program detects the data type of regularity is integer, then it treats regularity is expressed in count.
-            Otherwise, it will be treated as float.
-            Example: regularity=10 will be treated as integer, while regularity=10.0 will be treated as float
+    References
+    ----------
+    .. [1] K. Klangwisan and K. Amphawan, "Mining weighted-frequent-regular itemsets from transactional database," in
+       *Proc. 9th International Conference on Knowledge and Smart Technology (KST)*, 2017, pp. 66-71.
+       https://doi.org/10.1109/KST.2017.7886090
 
-        sep : str
-            This variable is used to distinguish items from one another in a transaction. The default separator is tab space or \t.
-            However, the users can override their default separator.
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({"TS": [1, 2, 3, 5, 6], "Transactions": [
+    ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
+    ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
+    >>> weights = pd.DataFrame({"items": ["bread", "milk", "butter", "jam"], "weight": [0.6, 0.8, 0.9, 0.5]})
+    >>> from PAMI.weightedFrequentRegularPattern.basic.WFRIMiner import WFRIMiner
+    >>> miner = WFRIMiner(db, weights, WS=0.5, regularity=3)
+    >>> miner.mine()
+    Weighted Frequent Regular patterns were generated successfully using WFRIM algorithm
+    >>> for pattern, (support, per, ws) in sorted(miner.getPatterns().items()):
+    ...     print(pattern.split(), support, per, round(ws, 2))
+    ['bread'] 5 2 3.0
+    ['butter'] 3 3 2.7
+    ['milk'] 4 3 3.2
+    ['milk', 'bread'] 4 3 2.8
 
-        oFile : file
-            Name of the output file or the path of the output file
+    WS = 0.5 is a proportion: the threshold is :math:`0.5 \cdot 5 = 2.5`. The patterns can also be written to a
+    file, or returned as a data frame with the columns ``Patterns``, ``Support``, ``Periodicity`` and
+    ``Weighted Support``:
 
-        startTime:float
-            To record the start time of the mining process
+    >>> miner.save("weightedFrequentRegularPatterns.txt")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (4, 4)
 
-        endTime:float
-            To record the completion time of the mining process
-
-        memoryUSS : float
-            To store the total amount of USS memory consumed by the program
-
-        memoryRSS : float
-            To store the total amount of RSS memory consumed by the program
-
-        Database : list
-            To store the transactions of a database in list
-
-        mapSupport : Dictionary
-            To maintain the information of item and their frequency
-
-        lno : int
-            it represents the total no of transactions
-
-        tree : class
-            it represents the Tree class
-
-        finalPatterns : dict
-            it represents to store the patterns
-
-    :Methods:
-
-        mine()
-            Mining process will start from here
-        getPatterns()
-            Complete set of patterns will be retrieved with this function
-        save(oFile)
-            Complete set of frequent patterns will be loaded in to an output file
-        getPatternsAsDataFrame()
-            Complete set of frequent patterns will be loaded in to a dataframe
-        getMemoryUSS()
-            Total amount of USS memory consumed by the mining process will be retrieved from this function
-        getMemoryRSS()
-            Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        getRuntime()
-            Total amount of runtime taken by the mining process will be retrieved from this function
-        creatingItemSets()
-            Scans the dataset or dataframes and stores in list format
-        frequentOneItem()
-            Extracts the one-frequent patterns from transactions
-
-
-    Execution methods
-    =================
-
-
-    **Terminal command**
+    From a terminal, the program reads ``inputFile`` and the weights in ``weightFile``, mines them with ``WS`` and
+    ``regularity`` and writes the patterns to ``outputFile``; the optional ``sep`` is the separator of a line:
 
     .. code-block:: console
 
-      Format:
-
-      (.venv) $ python3 WFRIMiner.py <inputFile> <outputFile> <weightSupport> <regularity>
-
-      Example Usage:
-
-      (.venv) $ python3 WFRIMiner.py sampleDB.txt patterns.txt 10 5
-
-    .. note:: WS & regularity will be considered in support count or frequency
-
-
-    **Calling from a python program**
-
-    .. code-block:: python
-
-            from PAMI.weightedFrequentRegularpattern.basic import WFRIMiner as alg
-
-            iFile = 'sampleDB.txt'
-
-            minSup = 10  # can also be specified between 0 and 1
-
-            obj = alg.WFRIMiner(iFile, WS, regularity)
-
-            obj.mine()
-
-            weightedFrequentRegularPatterns = obj.getPatterns()
-
-            print("Total number of Frequent Patterns:", len(weightedFrequentRegularPatterns))
-
-            obj.save(oFile)
-
-            Df = obj.getPatternsAsDataFrame()
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-
-    Credits
-    =======
-
-             The complete program was written by P.Likhitha  under the supervision of Professor Rage Uday Kiran.
-
+       $ python -m PAMI.weightedFrequentRegularPattern.basic.WFRIMiner inputFile outputFile weightFile WS regularity [sep]
     """
 
     _startTime = float()
@@ -691,17 +613,29 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
         return temp
 
     @deprecated(
-        "It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
+        "It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self) -> None:
-        """
-        Frequent pattern mining process will start from here
+        """Mine the complete set of weighted frequent regular patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self) -> None:
-        """
-        Frequent pattern mining process will start from here
+        """Mine the complete set of weighted frequent regular patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         global _WS, _regularity, _weights
@@ -737,64 +671,68 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
         self._memoryRSS = process.memory_info().rss
 
     def getMemoryUSS(self) -> float:
-        """
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
-
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self) -> float:
-        """
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
-
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self._memoryRSS
 
     def getRuntime(self) -> float:
-        """
+        """Return the wall-clock time of the last mining run.
 
-        Calculating the total amount of runtime taken by the mining process
-
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self) -> _fp._pd.DataFrame:
-        """
+        """Return the weighted frequent regular patterns as a data frame, one row per pattern.
 
-        Storing final frequent patterns in a dataframe
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Support``, ``Periodicity``, ``Weighted Support``:
 
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+            * ``Support`` (int) -- number of transactions that contain the pattern
+            * ``Periodicity`` (int) -- largest period of the pattern
+            * ``Weighted Support`` (float) -- weighted support of the pattern
         """
 
         dataframe = {}
         data = []
         for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' '), b])
-        dataframe = _fp._pd.DataFrame(data, columns=['Patterns', 'Support'])
+            # the key is a str whose items are each followed by a tab: join the items by a space, without a trailing one
+            data.append([a.strip('\t').replace('\t', ' '), b[0], b[1], b[2]])
+        dataframe = _fp._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity', 'Weighted Support'])
         return dataframe
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """
+        """Write the weighted frequent regular patterns to a file.
 
-        Complete set of frequent patterns will be loaded in to an output file
-
-        :param outFile: name of the output file
-        :type outFile: csv file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
-        :return: None
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -806,38 +744,32 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
                 writer.write("%s \n" % s1)
 
     def getPatterns(self) -> Dict[str, float]:
-        """
+        """Return the weighted frequent regular patterns found by the last call of :meth:`mine`.
 
-        Function to send the set of frequent patterns after completion of the mining process
-
-        :return: returning frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern, each followed by a tab) to the list ``[support, periodicity, weighted support]`` of the pattern (list of int, int and float).
         """
         return self._finalPatterns
 
     def printResults(self) -> None:
-        """
-        This function is used to print the results
-        """
+        """Print the number of weighted frequent regular patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of  Weighted Frequent Regular Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:",  self.getRuntime())
+        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 if __name__ == "__main__":
-    _ap = str()
-    if len(_fp._sys.argv) == 6 or len(_fp._sys.argv) == 7:
-        if len(_fp._sys.argv) == 7:
-            _ap = WFRIMiner(_fp._sys.argv[1], _fp._sys.argv[3], _fp._sys.argv[4], _fp._sys.argv[5], _fp._sys.argv[6])
-        if len(_fp._sys.argv) == 5:
-            _ap = WFRIMiner(_fp._sys.argv[1], _fp._sys.argv[3], _fp._sys.argv[4], _fp._sys.argv[5])
-        _ap.mine()
+    if len(_fp._sys.argv) in (6, 7):
+        _ap = WFRIMiner(_fp._sys.argv[1], *_fp._sys.argv[3:])
         _ap.mine()
         print("Total number of Weighted Frequent Regular Patterns:", len(_ap.getPatterns()))
         _ap.save(_fp._sys.argv[2])
-        print("Total Memory in USS:",  _ap.getMemoryUSS())
+        print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.weightedFrequentRegularPattern.basic.WFRIMiner inputFile outputFile weightFile WS regularity [sep]")
+        _fp._sys.exit(1)

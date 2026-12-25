@@ -1,17 +1,8 @@
-# BinaryDatabase generates a synthetic binary (0/1) transactional database. Each row is a transaction and each column is an item; a 1 means the item is present in that transaction. This is the native input format of the binary frequent-pattern miners (BinaryApriori, BinaryECLAT, BinaryFPGrowth).
-#
-#  **Importing this algorithm into a python program**
-#  --------------------------------------------------------
-#     from PAMI.extras.syntheticDataGenerator import BinaryDatabase as db
-#
-#     obj = db.BinaryDatabase(10, 5, 10)
-#
-#     obj.create()
-#
-#     obj.save('binaryDB.txt')
-#
-#     print(obj.getTransactions())
-#
+"""BinaryDatabase: generator of synthetic binary (0/1) transactional databases.
+
+The generator is implemented by the class :class:`BinaryDatabase`.
+"""
+
 import numpy as np
 import pandas as pd
 import sys, psutil, os, time
@@ -35,86 +26,65 @@ __copyright__ = """
 
 
 class BinaryDatabase:
+    r"""Generator of a synthetic binary transactional database.
+
+    The generator builds a 0/1 matrix in which every row is a transaction and every column an item; a 1 in column
+    :math:`j` of row :math:`k` means that item :math:`j` occurs in transaction :math:`k`. This matrix is the native input
+    of the binary frequent-pattern miners (BinaryApriori, BinaryECLAT and BinaryFPGrowth) and of the binary data-frame
+    converters, so that the generator makes test databases of a chosen size and density for them.
+
+    Parameters
+    ----------
+    databaseSize : int
+        Number of transactions (rows).
+    avgItemsPerTransaction : int or float
+        Desired average number of items (1s) per transaction; the realised average is approximate (see Notes).
+    numItems : int
+        Number of items (columns). No transaction holds more than ``numItems`` items.
+    sep : str, default='\t'
+        Separator of the 0/1 values of a row in the file written by :meth:`save`.
+
+    See Also
+    --------
+    PAMI.extras.generateDatabase.generateBinaryDatabase.generateBinaryDatabase : Binary generator with Poisson lengths.
+    PAMI.extras.syntheticDataGenerator.TransactionalDatabase.TransactionalDatabase : The same lengths as item lists.
+
+    Notes
+    -----
+    The number of items of every transaction is drawn by a weighting scheme: :math:`n` values
+    :math:`u_1, \ldots, u_n` are drawn uniformly from [0, 1), and transaction :math:`k` receives
+    :math:`\mathrm{round}(u_k \cdot avg \cdot n / \sum_j u_j)` items, where :math:`avg` is ``avgItemsPerTransaction``;
+    a transaction that receives 0 items receives 1 instead. The average length is therefore approximately, not
+    exactly, :math:`avg`, and the lengths vary widely (from 1 to several times :math:`avg`). The number of 1s of a row is then clipped to [1, ``numItems``], and the columns that hold a 1
+    are chosen uniformly at random without replacement. The generator uses ``numpy.random``, so that
+    ``numpy.random.seed`` makes the output reproducible.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from PAMI.extras.syntheticDataGenerator.BinaryDatabase import BinaryDatabase
+    >>> np.random.seed(0)
+    >>> generator = BinaryDatabase(4, 3, 6)
+    >>> generator.create()
+    >>> generator.getTransactions()
+       item1  item2  item3  item4  item5  item6
+    0      1      0      1      0      1      0
+    1      0      1      1      1      1      0
+    2      0      0      1      1      0      1
+    3      0      0      1      1      1      0
+    >>> generator.save("binaryDatabase.txt")
+    >>> print(open("binaryDatabase.txt").read().splitlines()[0])
+    1	0	1	0	1	0
+
+    From a terminal, the program generates the database and, if ``outputFile`` is given, writes it; the optional
+    ``sep`` comes before ``outputFile``:
+
+    .. code-block:: console
+
+       $ python -m PAMI.extras.syntheticDataGenerator.BinaryDatabase databaseSize avgItemsPerTransaction numItems [sep] [outputFile]
     """
-        :Description: BinaryDatabase generates a synthetic binary (0/1) transactional database where rows are transactions
-                      and columns are items. A 1 in column *j* of row *i* means item *j* is present in transaction *i*.
-                      The output is directly consumable by the binary frequent-pattern miners (BinaryApriori, BinaryECLAT,
-                      BinaryFPGrowth) and by the binaryDF2DB converter.
-
-        :Attributes:
-
-            databaseSize: int
-                Number of transactions (rows) in the database
-            avgItemsPerTransaction: int
-                Average number of present items (1s) per transaction
-            numItems: int
-                Total number of items (columns)
-            memoryUSS : float
-                To store the total amount of USS memory consumed by the program
-            memoryRSS : float
-                To store the total amount of RSS memory consumed by the program
-            startTime : float
-                To record the start time of the generation process
-            endTime : float
-                To record the completion time of the generation process
-
-        :Methods:
-
-            create:
-                Generate the binary transactional database
-            save:
-                Save the binary database to a user-specified file (one row of 0/1 values per line)
-            getTransactions:
-                Get the binary database as a pandas DataFrame (columns item1..itemN)
-            getMemoryUSS()
-                Total amount of USS memory consumed by the generation process will be retrieved from this function
-            getMemoryRSS()
-                Total amount of RSS memory consumed by the generation process will be retrieved from this function
-            getRuntime()
-                Total amount of runtime taken by the generation process will be retrieved from this function
-
-        **Methods to execute code on terminal**
-        ---------------------------------------------
-
-        .. code-block:: console
-
-          Format:
-
-          (.venv) $ python3 BinaryDatabase.py <databaseSize> <avgItemsPerTransaction> <numItems> <outputFile>
-
-          Example Usage:
-
-          (.venv) $ python3 BinaryDatabase.py 50 10 100 binaryDB.txt
-
-
-        **Importing this algorithm into a python program**
-        --------------------------------------------------------
-            from PAMI.extras.syntheticDataGenerator import BinaryDatabase as db
-
-            obj = db.BinaryDatabase(10, 5, 10)
-
-            obj.create()
-
-            obj.save('binaryDB.txt')
-
-            print(obj.getTransactions())
-
-
-        """
 
     def __init__(self, databaseSize, avgItemsPerTransaction, numItems, sep="\t") -> None:
-        """
-        Initialize the binary database with the given parameters
-
-        :param databaseSize: total number of transactions (rows) in the database
-        :type databaseSize: int
-        :param avgItemsPerTransaction: average number of present items (1s) per transaction
-        :type avgItemsPerTransaction: int
-        :param numItems: total number of items (columns)
-        :type numItems: int
-        :param sep: separator used between the 0/1 values of a row
-        :type sep: str
-        """
 
         self.databaseSize = databaseSize
         self.avgItemsPerTransaction = avgItemsPerTransaction
@@ -144,8 +114,13 @@ class BinaryDatabase:
         return valuesInt
 
     def create(self) -> None:
-        """
-        Generate the binary transactional database as a (databaseSize x numItems) 0/1 matrix.
+        """Generate the binary database as a (databaseSize, numItems) 0/1 matrix.
+
+        The runtime and the memory of the process are recorded at the end.
+
+        Returns
+        -------
+        None
         """
         self._startTime = time.time()
         counts = self._generateArray(self.databaseSize, self.avgItemsPerTransaction)
@@ -158,39 +133,67 @@ class BinaryDatabase:
             matrix[i, chosen] = 1
         self._matrix = matrix
         self._endTime = time.time()
+        process = psutil.Process(os.getpid())
+        self._memoryUSS = process.memory_full_info().uss
+        self._memoryRSS = process.memory_info().rss
 
     def save(self, filename) -> None:
-        """
-        Save the binary database to a file, one transaction per line as sep-separated 0/1 values.
+        """Write the binary database to a text file.
 
-        :param filename: name of the output file
-        :type filename: str
+        Every line holds one transaction as ``numItems`` 0/1 values separated by ``sep``; the file has no header.
+
+        Parameters
+        ----------
+        filename : str
+            Name of the output file.
+
+        Returns
+        -------
+        None
         """
         with open(filename, 'w') as f:
             for row in self._matrix:
                 f.write(str(self.sep).join(map(str, row.tolist())) + '\n')
 
     def getTransactions(self) -> pd.DataFrame:
-        """
-        Get the binary database as a pandas DataFrame whose columns are item1..itemN.
+        """Return the binary database as a data frame.
 
-        :return: the binary database
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Data frame of shape (databaseSize, numItems) with the columns ``item1``, ..., ``itemN`` and 0/1 values of type uint8.
         """
         columns = ["item" + str(j + 1) for j in range(self.numItems)]
         return pd.DataFrame(self._matrix, columns=columns)
 
     def getMemoryUSS(self) -> float:
-        process = psutil.Process(os.getpid())
-        self._memoryUSS = process.memory_full_info().uss
+        """Return the unique set size (USS) recorded by the generation.
+
+        Returns
+        -------
+        float
+            USS memory of the process, in bytes, measured at the end of :meth:`create`.
+        """
         return self._memoryUSS
 
     def getMemoryRSS(self) -> float:
-        process = psutil.Process(os.getpid())
-        self._memoryRSS = process.memory_info().rss
+        """Return the resident set size (RSS) recorded by the generation.
+
+        Returns
+        -------
+        float
+            RSS memory of the process, in bytes, measured at the end of :meth:`create`.
+        """
         return self._memoryRSS
 
     def getRuntime(self) -> float:
+        """Return the time taken by :meth:`create`.
+
+        Returns
+        -------
+        float
+            Wall-clock time of the last call of :meth:`create`, in seconds.
+        """
         return self._endTime - self._startTime
 
 
@@ -201,21 +204,20 @@ if __name__ == "__main__":
         obj.save(sys.argv[4])
         print("Total Memory in USS:", obj.getMemoryUSS())
         print("Total Memory in RSS", obj.getMemoryRSS())
-        print("Total ExecutionTime in ms:", obj.getRuntime())
+        print("Total ExecutionTime in seconds:", obj.getRuntime())
     elif len(sys.argv) == 6:
         obj = BinaryDatabase(int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]), sys.argv[4])
         obj.create()
         obj.save(sys.argv[5])
         print("Total Memory in USS:", obj.getMemoryUSS())
         print("Total Memory in RSS", obj.getMemoryRSS())
-        print("Total ExecutionTime in ms:", obj.getRuntime())
+        print("Total ExecutionTime in seconds:", obj.getRuntime())
     elif len(sys.argv) == 4:
         obj = BinaryDatabase(int(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]))
         obj.create()
         print("Total Memory in USS:", obj.getMemoryUSS())
         print("Total Memory in RSS", obj.getMemoryRSS())
-        print("Total ExecutionTime in ms:", obj.getRuntime())
+        print("Total ExecutionTime in seconds:", obj.getRuntime())
     else:
-        raise ValueError(
-            "Invalid number of arguments. Args: <databaseSize> <avgItemsPerTransaction> <numItems> <filename> "
-            "or Args: <databaseSize> <avgItemsPerTransaction> <numItems> <sep> <filename>")
+        print("Usage: python BinaryDatabase.py databaseSize avgItemsPerTransaction numItems [sep] [outputFile]")
+        sys.exit(1)

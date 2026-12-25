@@ -1,42 +1,7 @@
-# PPF_DFS is algorithm to mine the partial periodic frequent patterns.
-#
-# **Importing this algorithm into a python program**
-#
-#           from PAMI.partialPeriodicFrequentPattern.basic import PPF_DFS as alg
-#
-#           iFile = 'sampleTDB.txt'
-#
-#           minSup = 0.25 # can be specified between 0 and 1
-#
-#           maxPer = 300 # can  be specified between 0 and 1
-#
-#           minPR = 0.7 # can  be specified between 0 and 1
-#
-#           obj = alg.PPF_DFS(iFile, minSup, maxPer, minPR, sep)
-#
-#           obj.mine()
-#
-#           frequentPatterns = obj.getPatterns()
-#
-#           print("Total number of Frequent Patterns:", len(frequentPatterns))
-#
-#           obj.save(oFile)
-#
-#           Df = obj.getPatternsAsDataFrame()
-#
-#           memUSS = obj.getMemoryUSS()
-#
-#           print("Total Memory in USS:", memUSS)
-#
-#           memRSS = obj.getMemoryRSS()
-#
-#           print("Total Memory in RSS", memRSS)
-#
-#           run = obj.getRuntime()
-#
-#           print("Total ExecutionTime in seconds:", run)
-#
+"""PPF_DFS: partial periodic-frequent pattern mining in temporal databases.
 
+The algorithm is implemented by the class :class:`PPF_DFS`.
+"""
 
 __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
@@ -70,97 +35,110 @@ from PAMI import _databaseIO as _dbIO
 
 
 class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
-    """
-    **About this algorithm**
+    r"""Partial periodic-frequent pattern mining with the partial periodic-frequent depth-first search (PPF-DFS) algorithm.
 
-    :**Description**:   PPF_DFS is algorithm to mine the partial periodic frequent patterns.
+    PPF-DFS discovers the complete set of partial periodic-frequent patterns of the model of [1]_ in a temporal
+    database by a depth-first search over equivalence classes of patterns that share a prefix, in the manner of
+    ECLAT. Each pattern is stored with the set of the row numbers of the transactions that contain it, so that
+    transactions sharing a timestamp stay separate. Unlike GPPF_DFS, it prunes with support only.
 
-    :**References**:    (Has to be added)
+    Parameters
+    ----------
+    iFile : str or pandas.DataFrame
+        Input temporal database: the name or URL of a file, or a data frame with the columns ``TS`` (int timestamps)
+        and ``Transactions`` (lists of items). In a text file every line is one transaction,
+        ``timestamp<sep>item<sep>item...``, with an integer timestamp; several lines may share a timestamp. Lines
+        need not be sorted by timestamp. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx)
+        is detected from its extension; any other extension is read as text.
+    minSup : int, float or str
+        Minimum support (minSup). An int is used as it is, and a float is multiplied by the number of transactions
+        (lines) of the database. A str is read as a float if it contains a decimal point and as an int otherwise.
+    maxPer : int, float or str
+        Maximum period (maxPer), in units of the timestamps. An int is used as it is, and a float is multiplied by
+        the number of transactions (lines) of the database, not by the largest timestamp. A str is read as a float
+        if it contains a decimal point and as an int otherwise.
+    minPR : float or str
+        Minimum periodic-ratio (minPR), in [0, 1]; it is converted with ``float``.
+    sep : str, default='\t'
+        Separator of the timestamp and the items in a line of a text file.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :**parameters**:    - **iFile** (*str*) -- *Name of the Input file to mine complete set of correlated patterns.*
-                        - **oFile** (*str*) -- *Name of the output file to store complete set of correlated patterns.*
-                        - **minSup** (*int or float or str*) -- *The user can specify minSup either in count or proportion of database size. If the program detects the data type of minSup is integer, then it treats minSup is expressed in count.*
-                        - **minPR** (*str*) -- *Controls the maximum number of transactions in which any two items within a pattern can reappear.*
-                        - **maxPer** (*str*) -- *Controls the maximum number of transactions in which any two items within a pattern can reappear.*
-                        - **sep** (*str*) -- *This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.*
+    See Also
+    --------
+    GPPF_DFS : Depth-first search with periodic-ratio pruning.
+    GPFgrowth : Pattern growth over a prefix tree.
 
-    :**Attributes**:    - **memoryUSS** (*float*) -- *To store the total amount of USS memory consumed by the program.*
-                        - **memoryRSS** (*float*) -- *To store the total amount of RSS memory consumed by the program.*
-                        - **startTime** (*float*) -- *To record the start time of the mining process.*
-                        - **endTime** (*float*) -- *To record the completion time of the mining process.*
-                        - **minSup** (*int*) -- *The user given minSup.*
-                        - **maxPer** (*int*) -- *The user given maxPer.*
-                        - **minPR** (*int*) -- *The user given minPR.*
-                        - **finalPatterns** (*dict*) -- *It represents to store the pattern.*
+    Notes
+    -----
+    Let :math:`I` be a set of items. A temporal database :math:`TDB` is a list of transactions
+    :math:`t_k = (ts_k, Y_k)`, where :math:`ts_k` is an integer timestamp and :math:`Y_k \subseteq I`; several
+    transactions may share a timestamp. The ts-list :math:`TS^X = (ts^X_1, \ldots, ts^X_m)` of a pattern
+    :math:`X \subseteq I` is the list of the timestamps of the transactions that contain :math:`X`, in increasing
+    order and with repetition, and the support of :math:`X` is :math:`sup(X) = m`.
 
-    :**Methods**:       - **mine()** -- *Mining process will start from here.*
-                        - **Generation(prefix, itemsets, tidsets)** -- *Used to implement prefix class equibalence method to generate the periodic patterns recursively.*
-                        - **getPartialPeriodicPatterns()** -- *Complete set of patterns will be retrieved with this function.*
-                        - **storePatternsInFile(ouputFile)** -- *Complete set of frequent patterns will be loaded in to an output file.*
-                        - **getPatternsAsDataFrame()** -- *Complete set of frequent patterns will be loaded in to an output file.*
-                        - **getMemoryUSS()** -- *Total amount of USS memory consumed by the mining process will be retrieved from this function.*
-                        - **getMemoryRSS()** -- *Total amount of RSS memory consumed by the mining process will be retrieved from this function.*
-                        - **getRuntime()** -- *Total amount of runtime taken by the mining process will be retrieved from this function.*
+    The periods of :math:`X` are :math:`per_1 = ts^X_1 - ts_{initial}`, :math:`per_k = ts^X_k - ts^X_{k-1}` for
+    :math:`1 < k \leq m`, and :math:`per_{m+1} = ts_{final} - ts^X_m`, where :math:`ts_{initial} = 0` and
+    :math:`ts_{final}` is the largest timestamp of the database; two transactions with the same timestamp give a
+    period of 0. A period is interesting if it is at most the user-specified maximum period :math:`maxPer`, and
+    :math:`IP^X` is the set of the interesting periods of :math:`X`. Since :math:`X` has :math:`sup(X) + 1` periods,
+    its periodic-ratio :math:`PR(X) = |IP^X| / (sup(X) + 1)` lies in [0, 1]. :math:`X` is a partial
+    periodic-frequent pattern if :math:`sup(X) \geq minSup` and :math:`PR(X) \geq minPR`. Support is anti-monotone,
+    whereas the periodic-ratio is not, so that a pattern whose periodic-ratio fails minPR may still have supersets
+    that satisfy it.
 
+    The running example of the temporal families is the five transactions of the frequent-pattern miners with the
+    timestamps 1, 2, 3, 5 and 6, so that timestamp 4 is empty. For example, butter occurs at the timestamps 2, 3 and
+    6, whose periods are 2, 1, 3 and 0; with maxPer = 2 three of the four periods are interesting, so that
+    :math:`PR(butter) = 3/4 = 0.75`.
 
-    **Execution methods**
+    The database is read once into the row set of every item (an item repeated in a line is counted once). Every
+    member of a class is joined with each later member by intersecting their row sets; an extension is kept for the
+    next level if its support is at least minSup, and reported if its periodic-ratio reaches minPR. The old
+    documentation of this program gives no publication for the algorithm itself; [1]_ defines the model.
 
-    **Terminal command**
+    The program was written by Nakamura and revised by Tarun Sreepada under the supervision of Professor Rage Uday
+    Kiran.
+
+    References
+    ----------
+    .. [1] R. U. Kiran, J. N. Venkatesh, M. Toyoda, M. Kitsuregawa and P. K. Reddy, "Discovering partial
+       periodic-frequent patterns in a transactional database," *Journal of Systems and Software*, vol. 125, pp.
+       170-182, 2017. https://doi.org/10.1016/j.jss.2016.11.035
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({"TS": [1, 2, 3, 5, 6], "Transactions": [
+    ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
+    ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
+    >>> from PAMI.partialPeriodicFrequentPattern.basic.PPF_DFS import PPF_DFS
+    >>> miner = PPF_DFS(db, minSup=3, maxPer=2, minPR=0.75)
+    >>> miner.mine()
+    >>> for pattern, (support, ratio) in sorted(miner.getPatterns().items()):
+    ...     print(pattern.split("\t"), support, ratio)
+    ['bread'] 5 1.0
+    ['bread', 'butter'] 3 0.75
+    ['bread', 'milk'] 4 0.8
+    ['butter'] 3 0.75
+    ['milk'] 4 0.8
+
+    The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns``,
+    ``Support`` and ``Periodic Ratio``:
+
+    >>> miner.save("partialPeriodicFrequentPatterns.csv")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (5, 3)
+
+    From a terminal, the program reads ``inputFile``, mines it with ``minSup``, ``maxPer`` and ``minPR`` and writes
+    the patterns to ``outputFile``; the optional ``sep`` is the separator of a line:
 
     .. code-block:: console
 
-      Format:
-
-      (.venv) $ python3 PPF_DFS.py <inputFile> <outputFile> <minSup> <maxPer> <minPR>
-
-      Example Usage:
-
-      (.venv) $ python3 PPF_DFS.py sampleTDB.txt output.txt 0.25 300 0.7
-
-    .. note:: minSup can be specified in support count or a value between 0 and 1.
-
-    **Calling from a python program**
-
-    .. code-block:: python
-
-            from PAMI.partialPeriodicFrequentPattern.basic import PPF_DFS as alg
-
-            iFile = 'sampleTDB.txt'
-
-            minSup = 0.25 # can be specified between 0 and 1
-
-            maxPer = 300 # can  be specified between 0 and 1
-
-            minPR = 0.7 # can  be specified between 0 and 1
-
-            obj = alg.PPF_DFS(inputFile, minSup, maxPer, minPR, sep)
-
-            obj.mine()
-
-            partialPeriodicFrequentPatterns = obj.getPatterns()
-
-            print("Total number of partial periodic Patterns:", len(partialPeriodicFrequentPatterns))
-
-            obj.save(oFile)
-
-            Df = obj.getPatternsAsDataFrame()
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-
-    **Credits**
-
-    The complete program was written by Nakamura and revised by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
-
+       $ python -m PAMI.partialPeriodicFrequentPattern.basic.PPF_DFS inputFile outputFile minSup maxPer minPR [sep]
     """
 
     __path = ' '
@@ -266,6 +244,11 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
 
 
     def startMine(self):
+        """Mine the complete set of partial periodic-frequent patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
+        """
         self._resetCandidatePatterns()
         self.mine()
 
@@ -322,9 +305,18 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
 
 
     def mine(self):
-        """
-        Main program start with extracting the periodic frequent items from the database and
-        performs prefix equivalence to form the combinations and generates closed periodic frequent patterns.
+        """Mine the complete set of partial periodic-frequent patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         self._partialPeriodicPatterns__startTime = time.time()
@@ -389,41 +381,48 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         self._partialPeriodicPatterns__memoryRSS = process.memory_info().rss
 
     def getMemoryUSS(self):
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._partialPeriodicPatterns__memoryUSS
 
     def getMemoryRSS(self):
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self._partialPeriodicPatterns__memoryRSS
 
     def getRuntime(self):
-        """
-        Calculating the total amount of runtime taken by the mining process
+        """Return the wall-clock time of the last mining run.
 
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self.__runTime
 
     def getPatternsAsDataFrame(self):
-        """
-        Storing final frequent patterns in a dataframe
+        """Return the partial periodic-frequent patterns as a data frame, one row per pattern.
 
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern joined by a tab) and ``Support``, ``Periodic Ratio``:
+
+            * ``Support`` (int) -- number of transactions that contain the pattern
+            * ``Periodic Ratio`` (float) -- periodic-ratio of the pattern
         """
 
         # print("Storing the patterns in a dataframe")
@@ -435,13 +434,14 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         return dataFrame
 
     def save(self, outFile, fileFormat="csv"):
-        """
-        Complete set of frequent patterns will be loaded in to an output file
+        """Write the partial periodic-frequent patterns to a file.
 
-        :param outFile: name of the output file
-        :type outFile: csv file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -453,37 +453,32 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
                 f.write(x + ":" + str(y[0]) + ":" + str(y[1]) + "\n")
 
     def getPatterns(self):
-        """
-        Function to send the set of frequent patterns after completion of the mining process
+        """Return the partial periodic-frequent patterns found by the last call of :meth:`mine`.
 
-        :return: returning frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern joined by a tab) to the list ``[support, periodic-ratio]`` of the pattern (list of int and float).
         """
         return self._partialPeriodicPatterns__finalPatterns
 
 
     def printResults(self):
-        """
-        this function is used to print the results
-        """
+        """Print the number of partial periodic-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Partial Periodic Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in s:", self.getRuntime())
+        print("Total ExecutionTime in seconds:", self.getRuntime())
 
-if __name__ == '__main__':
-    ap = str()
-    if len(sys.argv) == 6 or len(sys.argv) == 7:
-        if len(sys.argv) == 7:
-            ap = PPF_DFS(sys.argv[1], sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6])
-        if len(sys.argv) == 6:
-            ap = PPF_DFS(sys.argv[1], sys.argv[3], sys.argv[4], sys.argv[5])
-        ap.mine()
-        print("Total number of Frequent Patterns:", len(ap.getPatterns()))
-        ap.save(sys.argv[2])
-        print("Total Memory in USS:", ap.getMemoryUSS())
-        print("Total Memory in RSS", ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", ap.getRuntime())
+if __name__ == "__main__":
+    if len(sys.argv) in (6, 7):
+        _ap = PPF_DFS(sys.argv[1], *sys.argv[3:])
+        _ap.mine()
+        print("Total number of Partial Periodic Frequent Patterns:", len(_ap.getPatterns()))
+        _ap.save(sys.argv[2])
+        print("Total Memory in USS:", _ap.getMemoryUSS())
+        print("Total Memory in RSS", _ap.getMemoryRSS())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
-
+        print("Usage: python -m PAMI.partialPeriodicFrequentPattern.basic.PPF_DFS inputFile outputFile minSup maxPer minPR [sep]")
+        sys.exit(1)

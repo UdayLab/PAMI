@@ -41,6 +41,17 @@ from urllib.request import urlopen as _urlopen
 from collections import OrderedDict as _OrderedDict
 
 
+def _mutualNeighbours(neighboursMap):
+    """Keep j in the neighbours of i only if i is also a neighbour of j (each item stays its own neighbour).
+
+    The model requires every two items of a pattern to be neighbours of each other, so that a pair listed in one
+    direction only is not a pair of neighbours; all miners of the family therefore give the same patterns, also for an
+    asymmetric neighbourhood file.
+    """
+    return {item: {y for y in neighbours if y == item or item in neighboursMap.get(y, ())}
+            for item, neighbours in neighboursMap.items()}
+
+
 class _spatialFrequentPatterns(_ABC):
     """
     :Description:   This abstract base class defines the variables and methods that every frequent pattern mining algorithm must
@@ -112,6 +123,7 @@ class _spatialFrequentPatterns(_ABC):
         self._oFile = str()
         self._sep = sep
         self._minSup = minSup
+        self._minSupInput = minSup  # the user's value, converted again at every call of mine()
         self._startTime = float()
         self._endTime = float()
         self._memoryUSS = float()

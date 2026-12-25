@@ -1,3 +1,5 @@
+"""vertex: labelled vertex of a graph, used by TKG."""
+
 class Vertex:
     """
     Represents a vertex in a graph.

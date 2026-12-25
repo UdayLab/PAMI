@@ -1,36 +1,7 @@
-# TSPIN is an algorithm to discover top stable periodic-frequent patterns in a transactional database.
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#
-#     from PAMI.stablePeriodicFrequentPattern.basic import TSPIN as alg
-#
-#     obj = alg.TSPIN(iFile, maxPer, maxLa, k)
-#
-#     obj.mine()
-#
-#     stablePeriodicFrequentPatterns = obj.getPatterns()
-#
-#     print("Total number of Periodic Frequent Patterns:", len(stablePeriodicFrequentPatterns))
-#
-#     obj.save(oFile)
-#
-#     Df = obj.getPatternsAsDataFrame()
-#
-#     memUSS = obj.getMemoryUSS()
-#
-#     print("Total Memory in USS:", memUSS)
-#
-#     memRSS = obj.getMemoryRSS()
-#
-#     print("Total Memory in RSS", memRSS)
-#
-#     run = obj.getRuntime()
-#
-#     print("Total ExecutionTime in seconds:", run)
+"""TSPIN: top-k stable periodic pattern mining in temporal databases.
 
-
+The algorithm is implemented by the class :class:`TSPIN`.
+"""
 
 __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
@@ -328,136 +299,113 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
 class TSPIN(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
-    """
-    :Description:   TSPIN is an algorithm to discover top stable periodic-frequent patterns in a transactional database.
+    r"""Top-k stable periodic pattern mining with the TSPIN algorithm.
 
-    :Reference:   Fournier-Viger, P., Wang, Y., Yang, P. et al. TSPIN: mining top-k stable periodic patterns.
-                  Appl Intell 52, 6917–6938 (2022). https://doi.org/10.1007/s10489-020-02181-6
+    TSPIN (Top-k Stable Periodic pattern mINer) [1]_ discovers the k stable periodic patterns of highest support in
+    a temporal database, so that the user need not choose a minimum support. A pattern is stable if its lability,
+    the accumulated excess of its periods over maxPer, never exceeds maxLa. TSPIN grows the patterns from a prefix
+    tree, as SPPGrowth does, and raises the support threshold dynamically to the k-th highest support found so far.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of frequent pattern's
-    :param  oFile: str :
-                   Name of the output file to store complete set of frequent patterns
-    :param  maxPer: float:
-                   Maximum number of frequent patterns to be included in the output file.
-    :param  maxLa: str:
-                   Maximum number of frequent patterns to be included in the output file.
+    Parameters
+    ----------
+    iFile : str or pandas.DataFrame
+        Input temporal database: the name or URL of a file, or a data frame with the columns ``TS`` (int timestamps)
+        and ``Transactions`` (lists of items). In a text file every line is one transaction,
+        ``timestamp<sep>item<sep>item...``, with an integer timestamp; several lines may share a timestamp. Lines
+        need not be sorted by timestamp. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx)
+        is detected from its extension; any other extension is read as text.
+    maxPer : int, float or str
+        Maximum period (maxPer), in units of the timestamps. An int is used as it is, and a float is multiplied by
+        the number of transactions (lines) of the database, not by the largest timestamp. A str is read as a float
+        if it contains a decimal point and as an int otherwise.
+    maxLa : int, float or str
+        Maximum lability (maxLa), in units of the timestamps. An int is used as it is, and a float is multiplied by
+        the number of transactions (lines) of the database, not by the largest timestamp. A str is read as a float
+        if it contains a decimal point and as an int otherwise.
+    k : int or str
+        Number of patterns to find (k). A str without a decimal point is read as an int. A float is multiplied by
+        the number of transactions, which yields a float that cannot be used as an index, so that a float k raises a
+        TypeError.
+    sep : str, default='\t'
+        Separator of the timestamp and the items in a line of a text file.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    See Also
+    --------
+    SPPGrowth : All stable periodic-frequent patterns for a given minSup.
+    SPPEclat : The same by depth-first search over tid-lists.
 
-    :Attributes:
+    Notes
+    -----
+    Let :math:`I` be a set of items. A temporal database :math:`TDB` is a list of transactions
+    :math:`t_k = (ts_k, Y_k)`, where :math:`ts_k` is an integer timestamp and :math:`Y_k \subseteq I`; several
+    transactions may share a timestamp. The ts-list :math:`TS^X = (ts^X_1, \ldots, ts^X_m)` of a pattern
+    :math:`X \subseteq I` is the list of the timestamps of the transactions that contain :math:`X`, in increasing
+    order and with repetition, and the support of :math:`X` is :math:`sup(X) = m`.
 
-        iFile : file
-            Name of the Input file or path of the input file
-        oFile : file
-            Name of the output file or path of the output file
-        maxPer : int or float or str
-            The user can specify maxPer either in count or proportion of database size.
-            If the program detects the data type of maxPer is integer, then it treats maxPer is expressed in count.
-            Otherwise, it will be treated as float.
-            Example: maxPer=10 will be treated as integer, while maxPer=10.0 will be treated as float
-        maxLa : int or float or str
-            The user can specify maxLa either in count or proportion of database size.
-            If the program detects the data type of maxLa is integer, then it treats maxLa is expressed in count.
-            Otherwise, it will be treated as float.
-            Example: maxLa=10 will be treated as integer, while maxLa=10.0 will be treated as float
-        sep : str
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
-            However, the users can override their default separator.
-        memoryUSS : float
-            To store the total amount of USS memory consumed by the program
-        memoryRSS : float
-            To store the total amount of RSS memory consumed by the program
-        startTime : float
-            To record the start time of the mining process
-        endTime : float
-            To record the completion time of the mining process
-        Database : list
-            To store the transactions of a database in list
-        mapSupport : Dictionary
-            To maintain the information of item and their frequency
-        lno : int
-            To represent the total no of transaction
-        tree : class
-            To represents the Tree class
-        itemSetCount : int
-            To represents the total no of patterns
-        finalPatterns : dict
-            To store the complete patterns
+    The periods of :math:`X` are :math:`per_1 = ts^X_1 - ts_{initial}`, :math:`per_k = ts^X_k - ts^X_{k-1}` for
+    :math:`1 < k \leq m`, and :math:`per_{m+1} = ts_{final} - ts^X_m`, where :math:`ts_{initial} = 0` and
+    :math:`ts_{final}` is the largest timestamp of the database; two transactions with the same timestamp give a
+    period of 0. The lability of :math:`X` accumulates the excess of its periods over the user-specified maximum
+    period: :math:`la_0 = 0` and :math:`la_k = \max(0, la_{k-1} + per_k - maxPer)`; the largest lability of
+    :math:`X` is :math:`maxla(X) = \max_k la_k`. :math:`X` is stable if :math:`maxla(X) \leq maxLa`, so that a few
+    long periods are tolerated as long as they are compensated by short ones, whereas the periodic-frequent model
+    rejects any period above maxPer. Both support and the stability condition are anti-monotone, which bounds the
+    search space.
 
-    :Methods:
+    The running example of the temporal families is the five transactions of the frequent-pattern miners with the
+    timestamps 1, 2, 3, 5 and 6, so that timestamp 4 is empty. With maxPer = 2, butter (timestamps 2, 3, 6) has the
+    periods 2, 1, 3, 0 and the labilities 0, 0, 1, 0, so that :math:`maxla(butter) = 1`. The top-k stable periodic
+    patterns are the k stable patterns of highest support.
 
-        mine()
-            Mining process will start from here
-        getPatterns()
-            Complete set of patterns will be retrieved with this function
-        save(oFile)
-            Complete set of periodic-frequent patterns will be loaded in to a output file
-        getPatternsAsDataFrame()
-            Complete set of periodic-frequent patterns will be loaded in to a dataframe
-        getMemoryUSS()
-            Total amount of USS memory consumed by the mining process will be retrieved from this function
-        getMemoryRSS()
-            Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        getRuntime()
-            Total amount of runtime taken by the mining process will be retrieved from this function
-        creatingItemSets(fileName)
-            Scans the dataset and stores in a list format
-        PeriodicFrequentOneItem()
-            Extracts the one-periodic-frequent patterns from database
-        updateDatabases()
-            Update the database by removing aperiodic items and sort the Database by item decreased support
-        buildTree()
-            After updating the Database, remaining items will be added into the tree by setting root node as null
-        convert()
-            to convert the user specified value
+    Every line is one transaction; repeated items of a line are dropped, and the lines are ordered by timestamp. The
+    stable items are sorted by descending support, and the k-th highest support of the items is a lower bound of the
+    support of the k-th pattern, so that the items of lower support are removed at once. During the pattern growth a
+    pattern enters the result only if fewer than k patterns are kept or its support exceeds the smallest support
+    kept; the pattern of smallest support is then removed. Since the comparison is strict, of several patterns that
+    tie at the k-th support only the first ones found are kept.
 
-    **Methods to execute code on terminal**
-    ------------------------------------------
-            Format:
-                      >>>   python3 TSPIN.py <inputFile> <outputFile> <maxPer> <maxLa>
+    The complete program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
-            Example:
-                      >>>  python3 TSPIN.py sampleTDB.txt patterns.txt 0.3 0.4 0.6
+    References
+    ----------
+    .. [1] P. Fournier-Viger, Y. Wang, P. Yang, J. C.-W. Lin, U. Yun and R. U. Kiran, "TSPIN: mining top-k stable
+       periodic patterns," *Applied Intelligence*, vol. 52, no. 6, pp. 6917-6938, 2022.
+       https://doi.org/10.1007/s10489-020-02181-6
 
-                      .. note:: maxPer, maxLa and k will be considered in percentage of database transactions
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({"TS": [1, 2, 3, 5, 6], "Transactions": [
+    ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
+    ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
+    >>> from PAMI.stablePeriodicFrequentPattern.topK.TSPIN import TSPIN
+    >>> miner = TSPIN(db, maxPer=2, maxLa=1, k=3)
+    >>> miner.mine()
+    Top-K Stable Periodic patterns were generated successfully using TSPIN algorithm
+    >>> for pattern, (support, la) in sorted(miner.getPatterns().items()):
+    ...     print(pattern.split(), support, la)
+    ['bread'] 5 0
+    ['milk'] 4 1
+    ['milk', 'bread'] 4 1
 
-    **Importing this algorithm into a python program**
-    ----------------------------------------------------
-    .. code-block:: python
+    The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns``,
+    ``Support`` and ``Lability`` (the largest lability):
 
-                from PAMI.stablePeriodicFrequentPattern.basic import TSPIN as alg
+    >>> miner.save("topKStablePeriodicPatterns.txt")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (3, 3)
 
-                obj = alg.TSPIN(iFile, maxPer, maxLa, k)
+    From a terminal, the program reads ``inputFile``, mines it with ``maxPer``, ``maxLa`` and ``k`` and writes the
+    patterns to ``outputFile``; the optional ``sep`` is the separator of a line:
 
-                obj.mine()
+    .. code-block:: console
 
-                stablePeriodicFrequentPatterns = obj.getPatterns()
-
-                print("Total number of Periodic Frequent Patterns:", len(stablePeriodicFrequentPatterns))
-
-                obj.save(oFile)
-
-                Df = obj.getPatternsAsDataFrame()
-
-                memUSS = obj.getMemoryUSS()
-
-                print("Total Memory in USS:", memUSS)
-
-                memRSS = obj.getMemoryRSS()
-
-                print("Total Memory in RSS", memRSS)
-
-                run = obj.getRuntime()
-
-                print("Total ExecutionTime in seconds:", run)
-
-    **Credits:**
-    ---------------
-             The complete program was written by P.Likhitha  under the supervision of Professor Rage Uday Kiran.
-
-
+       $ python -m PAMI.stablePeriodicFrequentPattern.topK.TSPIN inputFile outputFile maxPer maxLa k [sep]
     """
     _startTime = float()
     _endTime = float()
@@ -612,12 +560,27 @@ class TSPIN(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
         return value
 
     def startMine(self) -> None:
+        """Mine the complete set of top-k stable periodic patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
+        """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self) -> None:
-        """
-        Mining process will start from this function
+        """Mine the complete set of top-k stable periodic patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
 
         self._resetCandidatePatterns()
@@ -632,7 +595,8 @@ class TSPIN(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
             self._inputs = (self._maxLa, self._maxPer, self._k)
         self._maxLa = self._convert(self._inputs[0])
         self._maxPer = self._convert(self._inputs[1])
-        self._k = self._convert(self._inputs[2])
+        # k is a number of patterns: a float (a proportion of the database size) is rounded down to an int
+        self._k = int(self._convert(self._inputs[2]))
         _maxLa, _maxPer, _k, _lno = self._maxLa, self._maxPer, self._k, len(self._Database)
         generatedItems, pfList = self._periodicFrequentOneItem()
         # every stable item is a pattern, so the k-th highest support of the items is a lower bound of the support
@@ -663,55 +627,67 @@ class TSPIN(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
         print("Top-K Stable Periodic patterns were generated successfully using TSPIN algorithm ")
 
     def getMemoryUSS(self) -> float:
-        """Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self) -> float:
-        """Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self._memoryRSS
 
     def getRuntime(self) -> float:
-        """Calculating the total amount of runtime taken by the mining process
+        """Return the wall-clock time of the last mining run.
 
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self) -> _ab._pd.DataFrame:
-        """
-        Storing final periodic-frequent patterns in a dataframe
+        """Return the top-k stable periodic patterns as a data frame, one row per pattern.
 
-        :return: returning periodic-frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Support``, ``Lability``:
+
+            * ``Support`` (int) -- number of transactions that contain the pattern
+            * ``Lability`` (int) -- largest lability of the pattern
         """
 
         dataFrame = {}
         data = []
         for a, b in self._finalPatterns.items():
-            data.append([a, b[0], b[1]])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
+            # the key is a str whose items are each followed by a space: drop the trailing space
+            data.append([a.rstrip(' '), b[0], b[1]])
+        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Lability'])
         return dataFrame
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """
-        Complete set of periodic-frequent patterns will be loaded in to an output file
+        """Write the top-k stable periodic patterns to a file.
 
-        :param outFile: name of the output file
-        :type outFile: file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -723,55 +699,33 @@ class TSPIN(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
                 writer.write("%s \n" % s1)
 
     def getPatterns(self) -> dict:
-        """
-        Function to send the set of periodic-frequent patterns after completion of the mining process
+        """Return the top-k stable periodic patterns found by the last call of :meth:`mine`.
 
-        :return: returning periodic-frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern, each followed by a space) to the support and the largest lability of the pattern (a list for an item, a tuple for a longer pattern) (list or tuple of int).
         """
         return self._finalPatterns
 
     def printResults(self) -> None:
-        """
-        This function is used to print the results
-        """
+        """Print the number of top-k stable periodic patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Periodic Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:",  self.getRuntime())
+        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 
 if __name__ == "__main__":
-    _ap = str()
-    if len(_ab._sys.argv) == 6 or len(_ab._sys.argv) == 7:
-        if len(_ab._sys.argv) == 7:
-            _ap = TSPIN(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4], _ab._sys.argv[5], _ab._sys.argv[6])
-        if len(_ab._sys.argv) == 6:
-            _ap = TSPIN(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4], _ab._sys.argv[5])
+    if len(_ab._sys.argv) in (6, 7):
+        _ap = TSPIN(_ab._sys.argv[1], *_ab._sys.argv[3:])
         _ap.mine()
-        _Patterns = _ap.getPatterns()
-        print("Total number of Patterns:", len(_Patterns))
+        print("Total number of Top-K Stable Periodic Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
-        _memUSS = _ap.getMemoryUSS()
-        print("Total Memory in USS:", _memUSS)
-        _memRSS = _ap.getMemoryRSS()
-        print("Total Memory in RSS", _memRSS)
-        _run = _ap.getRuntime()
-        print("Total ExecutionTime in ms:", _run)
+        print("Total Memory in USS:", _ap.getMemoryUSS())
+        print("Total Memory in RSS", _ap.getMemoryRSS())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        _ap = TSPIN('/Users/Likhitha/Downloads/SPP_sample.txt', 5, 1, 1, ' ')
-        _ap.mine()
-        print(len(_ap._Database))
-        _Patterns = _ap.getPatterns()
-        for x, y in _Patterns.items():
-            print(x, y)
-        print("Total number of Patterns:", len(_Patterns))
-        _ap.save('/Users/Likhitha/Downloads/output.txt')
-        _memUSS = _ap.getMemoryUSS()
-        print("Total Memory in USS:", _memUSS)
-        _memRSS = _ap.getMemoryRSS()
-        print("Total Memory in RSS", _memRSS)
-        _run = _ap.getRuntime()
-        print("Total ExecutionTime in ms:", _run)
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.stablePeriodicFrequentPattern.topK.TSPIN inputFile outputFile maxPer maxLa k [sep]")
+        _ab._sys.exit(1)

@@ -84,9 +84,9 @@ class TestTKG(unittest.TestCase):
         self.assertEqual(tkg.k, 4)
 
     def test_save(self):
+        # mine before open() is replaced, since psutil reads /proc with open() while mining
         tkg = TKG(iFile=self.input_file, k=4)
         tkg.mine()
-        # only save() may see the mock: psutil opens files of its own while mining on Linux
         with patch("builtins.open", new_callable=mock_open) as mock_file:
             tkg.save(self.output_file)
 

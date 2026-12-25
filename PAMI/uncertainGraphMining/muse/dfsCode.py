@@ -1,4 +1,7 @@
+"""dfsCode: DFS code of an uncertain graph, used by :class:`~PAMI.uncertainGraphMining.muse.muse.Muse`."""
+
 class DFSCode:
+    """DFS code of an uncertain graph: the list of its edges in depth-first order."""
     def __init__(self):
         self.code = []
 
@@ -28,6 +31,7 @@ class DFSCode:
         return [EE(*e) for e in self.code]
 
 class EE:
+    """Edge of a DFS code: the depth, the two vertices, their labels and the edge label."""
     def __init__(self, depth, v1, v2, v1Label, eLabel, v2Label):
         self.v1 = v1
         self.v2 = v2

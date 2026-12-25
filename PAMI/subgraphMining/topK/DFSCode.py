@@ -1,6 +1,9 @@
+"""DFSCode: DFS code of a subgraph, used by :class:`~PAMI.subgraphMining.topK.tkg.TKG`."""
+
 import pickle
 
 class DfsCode:
+    """DFS code of a subgraph: the list of its extended edges in depth-first order, with its rightmost path."""
     def __init__(self):
         """
         Initializes the DFSCode object with default values.

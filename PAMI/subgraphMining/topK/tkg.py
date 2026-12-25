@@ -1,37 +1,109 @@
-# from PAMI.subgraphMining.topK import tkg as alg
+"""tkg: top-k frequent subgraph mining in graph databases.
 
-# obj = alg.TKG(iFile, k)
-
-# obj.mine()
-
-# frequentGraphs = obj.getKSubgraphs()
-
-# memUSS = obj.getMemoryUSS()
-
-# obj.save(oFile)
-
-# print("Total Memory in USS:", memUSS)
-
-# memRSS = obj.getMemoryRSS()
-
-# print("Total Memory in RSS", memRSS)
-
-# run = obj.getRuntime()
-
-# print("Total ExecutionTime in seconds:", run)
-
-# minSup = obj.getMinSupport()
-
-# print("Minimum support:", minSup)
-
+The algorithm is implemented by the class :class:`TKG`.
+"""
 
 from PAMI.subgraphMining.topK import abstract as _ab
+from PAMI.subgraphMining.basic import abstract as _basic
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
 class TKG(CandidatePatternsMixin, _ab._TKG):
+    r"""Top-k frequent subgraph mining in graph databases with the TKG algorithm.
+
+    TKG [1]_ discovers the k subgraphs with the highest support in a database of labelled graphs, so that no
+    minimum support has to be chosen. It runs the gSpan search with an internal minimum support that starts
+    at 1 and is raised to the support of the k-th best subgraph found so far, and it explores the most
+    promising candidates first (dynamic search), which raises the threshold early and prunes the search.
+
+    Parameters
+    ----------
+    iFile : str or os.PathLike
+        Input graph database: the name of a text file. In the text file every graph starts with a line ``t # <graph
+        id>``, followed by one line ``v <vertex id> <label>`` per vertex and one line ``e <vertex id> <vertex id>
+        <label>`` per undirected edge; the fields are separated by single spaces. Vertex and edge labels that are not
+        digits are mapped to integers that no other label uses, and back in :meth:`save` and :meth:`getKSubgraphs`.
+    k : int
+        Number k of subgraphs to report.
+    maxNumberOfEdges : int or float, default=inf
+        Maximum number of edges of a subgraph; if it is at most 0, :meth:`mine` returns at once.
+    outputSingleVertices : bool, default=True
+        If True, frequent single vertices are reported as subgraphs.
+    outputGraphIds : bool, default=False
+        If True, :meth:`save` writes, after every subgraph, a line ``x <graph id> ...`` with the graphs that contain
+        it.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+
+    See Also
+    --------
+    GSpan : All frequent subgraphs at a minimum support.
+
+    Notes
+    -----
+    A graph database :math:`GDB` is a list of labelled undirected graphs. A graph :math:`S` is a subgraph of
+    :math:`G` if there is an injective mapping of the vertices of :math:`S` to vertices of :math:`G` that preserves the
+    vertex labels, the edges and the edge labels (a subgraph isomorphism). The support of :math:`S`, :math:`sup(S)`, is
+    the number of graphs of :math:`GDB` that contain :math:`S`. The top-k frequent subgraphs are k subgraphs such that no other subgraph has a higher support.
+
+    The running example of the graph miners has three graphs: graph 0 is the path 1 -(1)- 2 -(2)- 3, graph 1 the edge
+    1 -(1)- 2, and graph 2 the vertex 1 joined to 2 by an edge with label 1 and to 3 by an edge with label 2 (vertex
+    labels outside, edge labels in parentheses). The vertices 1 and 2 and the edge 1 -(1)- 2 occur in all three graphs,
+    and the vertex 3 in two of them.
+
+    The search follows gSpan: every subgraph is encoded by its minimum DFS code, the sequence of edges visited by
+    a depth-first search; a code is extended only along its rightmost path (rightmost path extension), and a code that
+    is not the minimum code of its graph is pruned (canonical check), so that every subgraph is generated once. Before
+    the search, infrequent vertex labels, infrequent vertex-label pairs and infrequent edge labels are removed from the
+    graphs.
+
+    The k best subgraphs are kept in a priority queue; when it holds more than k subgraphs, the subgraph with
+    the lowest support is removed and the internal minimum support is raised to its support. The candidates
+    are kept in a second priority queue and explored in descending order of support by threads
+    (:class:`~PAMI.subgraphMining.topK.DFSThread.DfsThread`). The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`. Ties at the k-th support are broken
+    by the order of discovery.
+
+    References
+    ----------
+    .. [1] P. Fournier-Viger, C. Cheng, J. C.-W. Lin, U. Yun and R. U. Kiran, "TKG: efficient mining of top-K frequent subgraphs," in
+       *Proc. BDA*, LNCS 11932, 2019, pp. 209-226. https://doi.org/10.1007/978-3-030-37188-3_13
+
+    Examples
+    --------
+    >>> _ = open("graphs.txt", "w").write(
+    ...     "t # 0\nv 0 1\nv 1 2\nv 2 3\ne 0 1 1\ne 1 2 2\n"
+    ...     "t # 1\nv 0 1\nv 1 2\ne 0 1 1\n"
+    ...     "t # 2\nv 0 1\nv 1 2\nv 2 3\ne 0 1 1\ne 0 2 2\n")
+    >>> from PAMI.subgraphMining.topK.tkg import TKG
+    >>> miner = TKG("graphs.txt", k=3)
+    >>> miner.mine()
+    >>> sorted((subgraph.support, str(subgraph.dfsCode)) for subgraph in miner.getSubgraphsList())
+    [(3, 'DfsCode: <0,0,1,1,-1>'), (3, 'DfsCode: <0,0,2,2,-1>'), (3, 'DfsCode: <0,1,1,2,1>')]
+    >>> miner.getMinSupport()
+    2
+
+    The three subgraphs with support 3 are the vertices 1 and 2 and the edge 1 -(1)- 2 (an extended edge of a DFS code
+    is written ``<v1,v2,label1,label2,edge label>``, with edge label -1 for a single vertex).
+    :meth:`getKSubgraphs` returns them as text:
+
+    >>> print(miner.getKSubgraphs())
+    t # 0 * 3
+    v 0 1
+    <BLANKLINE>
+    t # 1 * 3
+    v 0 2
+    <BLANKLINE>
+    t # 2 * 3
+    v 0 1
+    v 1 2
+    e 0 1 1
+    >>> miner.save("topKSubgraphs.txt")  # doctest: +SKIP
+    """
     ELIMINATE_INFREQUENT_VERTICES = True
     ELIMINATE_INFREQUENT_VERTEX_PAIRS = True
     ELIMINATE_INFREQUENT_EDGE_LABELS = True
@@ -64,12 +136,23 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
         self.pruneByEdgeCount = 0
         self.label_mapping = {}
         self.reverse_label_mapping = {}
+        self.edge_label_mapping = {}
+        self.reverse_edge_label_mapping = {}
         self.current_label = 0
 
     def mine(self):
-        """
-        This Python function starts a mining process on a graph database, calculates runtime, pattern count,
-        and memory usage metrics.
+        """Mine the complete set of top-k frequent subgraphs from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getKSubgraphs`,
+        :meth:`getSubgraphsList` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         if self.maxNumberOfEdges <= 0:
@@ -105,40 +188,18 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
     def readGraphs(self, path):
         """
         Reads graph data from a file and constructs a list of graphs with vertices and edges.
-        Handles character vertex labels by mapping them to unique integers.
-        Edge labels are assumed to be integers.
+        Vertex and edge labels that are not digits are mapped to integers that no other label uses.
         """
-        with open(path, 'r') as br:
-            graphDatabase = []
-            vMap = {}
-            gId = None
-
-            for line in br:
-                line = line.strip()
-                if line.startswith("t"):
-                    if vMap:
-                        graphDatabase.append(_ab.Graph(gId, vMap))
-                        vMap = {}
-                    gId = int(line.split()[2])
-                elif line.startswith("v"):
-                    items = line.split()
-                    vId = int(items[1])
-                    label = items[2]
-                    # Map vertex label if it's a string, else convert to integer
-                    if label.isdigit():
-                        vLabel = int(label)
-                    else:
-                        vLabel = self.get_label(label)
-                    vMap[vId] = _ab.Vertex(vId, vLabel)
-                elif line.startswith("e"):
-                    items = line.split()
-                    v1 = int(items[1])
-                    v2 = int(items[2])
-                    eLabel = int(items[3])  # Assuming edge labels are integers
-                    edge = _ab.Edge(v1, v2, eLabel)
-                    vMap[v1].addEdge(edge)
-                    vMap[v2].addEdge(edge)
-
+        graphs, self.label_mapping, self.edge_label_mapping = _basic._readGraphLines(path)
+        self.reverse_label_mapping = {v: k for k, v in self.label_mapping.items()}
+        self.reverse_edge_label_mapping = {v: k for k, v in self.edge_label_mapping.items()}
+        graphDatabase = []
+        for gId, vertices, edges in graphs:
+            vMap = {vId: _ab.Vertex(vId, vLabel) for vId, vLabel in vertices}
+            for v1, v2, eLabel in edges:
+                edge = _ab.Edge(v1, v2, eLabel)
+                vMap[v1].addEdge(edge)
+                vMap[v2].addEdge(edge)
             if vMap:
                 graphDatabase.append(_ab.Graph(gId, vMap))
 
@@ -159,46 +220,45 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
         return self.label_mapping[label_char]
 
     def save(self, oFile):
-        """
-        Saves the frequent subgraphs to an output file.
-        Converts integer vertex labels back to their original characters.
-        """
-        subgraphsList = self.getSubgraphsList()
+        """Write the top-k frequent subgraphs to a file.
 
+        Parameters
+        ----------
+        oFile : str or os.PathLike
+            Name of the output file.
+        """
         with open(oFile, 'w') as bw:
-            for i, subgraph in enumerate(subgraphsList):
-                sb = []
-                dfsCode = subgraph.dfsCode
+            # one blank line after every subgraph
+            bw.write("".join(block + "\n\n" for block in self._subgraphBlocks()))
 
-                sb.append(f"t # {i} * {subgraph.support}\n")
-                if len(dfsCode.eeList) == 1:
-                    ee = dfsCode.eeList[0]
-                    # Convert labels back to characters if mapped
-                    vLabel1 = self.reverse_label_mapping.get(ee.vLabel1, ee.vLabel1)
-                    sb.append(f"v 0 {vLabel1}\n")
-                    if ee.edgeLabel != -1:
-                        vLabel2 = self.reverse_label_mapping.get(ee.vLabel2, ee.vLabel2)
-                        sb.append(f"v 1 {vLabel2}\n")
-                        sb.append(f"e 0 1 {ee.edgeLabel}\n")
-                else:
-                    vLabels = dfsCode.getAllVLabels()
-                    for j, vLabel in enumerate(vLabels):
-                        # Convert labels back to characters if mapped
-                        vLabel = self.reverse_label_mapping.get(vLabel, vLabel)
-                        sb.append(f"v {j} {vLabel}\n")
-                    for ee in dfsCode.eeList:
-                        sb.append(f"e {ee.v1} {ee.v2} {ee.edgeLabel}\n")
-
-                # Include graph IDs if the feature is enabled
-                if self.outputGraphIds and subgraph.setOfGraphsIds:
-                    sb.append("x " + " ".join(str(iD) for iD in subgraph.setOfGraphsIds))
-
-                sb.append("\n\n")
-                bw.write("".join(sb))
+    def _subgraphBlocks(self):
+        """Text of every top-k subgraph, in decreasing order of support, with the labels of the input file."""
+        blocks = []
+        for i, subgraph in enumerate(self.getSubgraphsList()):
+            lines = [f"t # {i} * {subgraph.support}"]
+            dfsCode = subgraph.dfsCode
+            vertexLabel = self.reverse_label_mapping
+            edgeLabel = self.reverse_edge_label_mapping
+            if len(dfsCode.eeList) == 1:
+                ee = dfsCode.eeList[0]
+                lines.append(f"v 0 {vertexLabel.get(ee.vLabel1, ee.vLabel1)}")
+                if ee.edgeLabel != -1:
+                    lines.append(f"v 1 {vertexLabel.get(ee.vLabel2, ee.vLabel2)}")
+                    lines.append(f"e 0 1 {edgeLabel.get(ee.edgeLabel, ee.edgeLabel)}")
+            else:
+                for j, vLabel in enumerate(dfsCode.getAllVLabels()):
+                    lines.append(f"v {j} {vertexLabel.get(vLabel, vLabel)}")
+                for ee in dfsCode.eeList:
+                    lines.append(f"e {ee.v1} {ee.v2} {edgeLabel.get(ee.edgeLabel, ee.edgeLabel)}")
+            if self.outputGraphIds and subgraph.setOfGraphsIds:
+                lines.append("x " + " ".join(str(iD) for iD in subgraph.setOfGraphsIds))
+            blocks.append("\n".join(lines))
+        return blocks
 
     def savePattern(self, subgraph):
         # previousMinSup = self.minSup
 
+        """Insert a subgraph into the top-k queue and raise the internal minimum support if the queue holds more than k subgraphs."""
         self.kSubgraphs.put(subgraph)
         if self.kSubgraphs.qsize() > self.k:
             while self.kSubgraphs.qsize() > self.k:
@@ -209,6 +269,7 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
 
 
     def getQueueSize(self, queue):
+        """Return the number of elements of a priority queue without emptying it."""
         size = 0
         tempQueue = _ab.PriorityQueue()
         
@@ -223,6 +284,7 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
         return size
 
     def subgraphIsomorphisms(self, c, g):
+        """Return the isomorphisms (vertex mappings) of a DFS code into a graph."""
         isoms = []
         startLabel = c.getEeList()[0].vLabel1
         for vId in g.findAllWithLabel(startLabel):
@@ -250,6 +312,7 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
 
 
     def rightMostPathExtensionsFromSingle(self, c, g):
+        """Return the rightmost path extensions of a DFS code in one graph."""
         gid = g.getId()
         extensions = {}
     
@@ -286,6 +349,7 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
         return extensions
 
     def rightMostPathExtensions(self, c, graphDB, graphIds):
+        """Return the rightmost path extensions of a DFS code in the given graphs, with the ids of the graphs that contain each extension."""
         extensions = {}
     
         if c.isEmpty():
@@ -333,6 +397,7 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
 
 
     def gSpan(self, graphDB, outputFrequentVertices):
+        """Run the search on a graph database: frequent vertices, label pruning, then the DFS-code growth."""
         if outputFrequentVertices or self.ELIMINATE_INFREQUENT_VERTICES:
             self.findAllOnlyOneVertex(graphDB, outputFrequentVertices)
         
@@ -371,6 +436,7 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
                 self.gspanDfs(_ab.DfsCode(), graphDB, graphIds)
 
     def startThreads(self, graphDB, candidates, minSup):
+        """Start the threads that explore the candidate queue and wait for them."""
         threads = []
         for _ in range(self.threadCount):
             thread = _ab.DfsThread(graphDB, candidates, minSup, self)
@@ -381,6 +447,7 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
             thread.join()
 
     def gspanDfs(self, c: _ab.DfsCode, graphDB, subgraphId):
+        """Grow a DFS code depth-first by its frequent rightmost path extensions."""
         if c.size == self.maxNumberOfEdges - 1:
             return
         extensions = self.rightMostPathExtensions(c, graphDB, subgraphId)
@@ -398,6 +465,7 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
 
     
     def gspanDynamicDFS(self, c, graphDB, graphIds):
+        """Grow a DFS code by its extensions, registering them as candidates for the dynamic search."""
         if c.size == self.maxNumberOfEdges - 1:
             return
 
@@ -416,10 +484,12 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
                     self.registerAsCandidate(subgraph)
     
     def registerAsCandidate(self, subgraph):
+        """Put a subgraph into the queue of candidates of the dynamic search."""
         self.candidates.put((-subgraph.support, subgraph))
 
     
     def isCanonical(self, c: _ab.DfsCode):
+        """Return True if a DFS code is the minimum DFS code of its graph."""
         canC = _ab.DfsCode()
         for i in range(c.size):
             extensions = self.rightMostPathExtensionsFromSingle(canC, _ab.Graph(-1, None, c))
@@ -455,6 +525,7 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
 
 
     def findAllOnlyOneVertex(self, graphDB, outputFrequentVertices):
+        """Find the frequent single vertices and save them as subgraphs if requested."""
         self.frequentVertexLabels = []
         labelM = {} 
         for g in graphDB:
@@ -479,6 +550,7 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
 
     def removeInfrequentVertexPairs(self, graphDB):
 
+        """Remove the edges whose pair of vertex labels or edge label is infrequent."""
         alreadySeenPair = None
         matrix = None
         mapEdgeLabelToSupport = None
@@ -544,44 +616,48 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
                             self.edgeRemovedByLabel += 1
 
     def getMemoryRSS(self):
+        """Return the resident set size (RSS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
+        """
         return self._memoryRSS
 
     def getMemoryUSS(self):
+        """Return the unique set size (USS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
+        """
         return self._memoryUSS
 
     def getRuntime(self):
+        """Return the wall-clock time of the last mining run.
+
+        Returns
+        -------
+        float
+            Runtime in seconds.
+        """
         return self.runtime
     
     def getMinSupport(self):
+        """Return the internal minimum support reached by the last call of :meth:`mine`.
+
+        Returns
+        -------
+        int
+            The support at which the search stopped; it is at most the support of the k-th subgraph.
+        """
         return self.minSup
     
     def getKSubgraphs(self):
         """ Return the formatted subgraphs as a single string with correct formatting and newlines. """
-        subgraphsList = self.getSubgraphsList()  
-        sb = [] 
-        for i, subgraph in enumerate(subgraphsList):
-            subgraphDescription = [f"t # {i} * {subgraph.support}"]  
-            dfsCode = subgraph.dfsCode
-            if len(dfsCode.eeList) == 1:
-                ee = dfsCode.eeList[0]
-                subgraphDescription.append(f"v 0 {ee.vLabel1}")
-                if ee.edgeLabel != -1:
-                    subgraphDescription.append(f"v 1 {ee.vLabel2}")
-                    subgraphDescription.append(f"e 0 1 {ee.edgeLabel}")
-            else:
-                vLabels = dfsCode.getAllVLabels()
-                for j, vLabel in enumerate(vLabels):
-                    subgraphDescription.append(f"v {j} {vLabel}")
-                for ee in dfsCode.eeList:
-                    subgraphDescription.append(f"e {ee.v1} {ee.v2} {ee.edgeLabel}")
-
-            # Include graph IDs if the feature is enabled
-            if self.outputGraphIds and subgraph.setOfGraphsIds:
-                subgraphDescription.append("x " + " ".join(str(ID) for ID in subgraph.setOfGraphsIds))
-            sb.append('\n'.join(subgraphDescription)) 
-        return '\n\n'.join(sb)  
-
-
+        return '\n\n'.join(self._subgraphBlocks())
 
     def getSubgraphsList(self):
         """Creates a copy of the queue's contents without emptying the original queue."""
@@ -589,3 +665,18 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
         subgraphsList.sort(key=lambda sg: sg.support, reverse=True)
         return subgraphsList
 
+
+
+if __name__ == "__main__":
+    import sys as _sys
+    if len(_sys.argv) == 4:
+        _ap = TKG(_sys.argv[1], int(_sys.argv[3]))
+        _ap.mine()
+        print("Total number of top-k Subgraphs:", len(_ap.getSubgraphsList()))
+        _ap.save(_sys.argv[2])
+        print("Total Memory in USS:", _ap.getMemoryUSS())
+        print("Total Memory in RSS", _ap.getMemoryRSS())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
+    else:
+        print("Usage: python tkg.py inputFile outputFile k")
+        _sys.exit(1)

@@ -1,20 +1,7 @@
-# MaxMiner is an algorithm to discover maximal frequent patterns in a transactional database.
-#
-# **Importing this algorithm into a python program**
-#-------------------------------------------------------
-#             from PAMI.frequentPattern.maximal import MaxMiner as alg
-#
-#             obj = alg.MaxMiner(iFile, minSup)
-#
-#             obj.mine()
-#
-#             maximalPatterns = obj.getPatterns()
-#
-#             print("Total number of Maximal Frequent Patterns:", len(maximalPatterns))
-#
-#             obj.save(oFile)
-#
+"""MaxMiner: maximal frequent pattern mining in transactional databases.
 
+The algorithm is implemented by the class :class:`MaxMiner`.
+"""
 
 __copyright__ = """
 Copyright (C)  2026 Rage Uday Kiran
@@ -43,54 +30,95 @@ from PAMI.frequentPattern import _tidsets
 
 
 class MaxMiner(CandidatePatternsMixin, _ab._frequentPatterns):
-    """
-    :**Description**:   MaxMiner discovers the complete set of maximal frequent itemsets in a
-                        transactional database. It explores a set-enumeration tree whose nodes
-                        are (head, tail) pairs and prunes with **lookahead superset-frequency
-                        testing**: if the head-union-tail is frequent, the entire subtree is
-                        subsumed by that single itemset and can be dropped. Tail items are
-                        reordered by increasing support to maximise pruning.
+    r"""Maximal frequent pattern mining with the Max-Miner algorithm.
 
-    :**Reference**:     Roberto J. Bayardo Jr. Efficiently Mining Long Patterns from Databases.
-                        SIGMOD 1998, 85-93. https://doi.org/10.1145/276304.276313
+    Max-Miner [1]_ discovers the complete set of maximal frequent patterns in a transactional database, the
+    frequent patterns that have no frequent proper superset. It searches the set-enumeration tree of candidate
+    groups, each made of a head (the items of the pattern) and a tail (the items that may extend it), and tests the
+    union of the head and the tail first: if this look-ahead pattern is frequent, it is reported and the whole
+    subtree is pruned, which makes the search efficient on databases with long patterns.
 
-    :**Parameters**:    - **iFile** (*str or URL or dataFrame*) -- *Name of the input file to mine the maximal frequent patterns.*
-                        - **oFile** (*str*) -- *Name of the output file to store the maximal frequent patterns.*
-                        - **minSup** (*int or float or str*) -- *The user can specify minSup in count or as a proportion of the database size.*
-                        - **sep** (*str*) -- *Separator used to distinguish items within a transaction. Default is a tab space.*
+    Parameters
+    ----------
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input transactional database: the name or URL of a file, or a data frame with a column ``Transactions``
+        whose values are lists of items (or strings of items separated by ``sep``). A text file holds one
+        transaction per line, its items separated by ``sep``. The format of a file (csv, tsv, txt, parquet, feather,
+        json, jsonl or xlsx) is detected from its extension; any other extension is read as text.
+    minSup : int, float or str
+        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1) is a proportion of the
+        number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
+    sep : str, default='\t'
+        Separator of the items in a line of a text file. The items of a pattern in :meth:`getPatterns` are always
+        separated by a tab, and by a space in :meth:`getPatternsAsDataFrame`.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    **Execution methods**
+    See Also
+    --------
+    GenMax : Maximal patterns by backtracking search with tid-sets or diffsets.
+    MaxFPGrowth : Maximal patterns from an FP-tree.
 
-    **Terminal command**
+    Notes
+    -----
+    Let :math:`I` be a set of items and let a transactional database :math:`TDB` be a list of transactions, each a
+    subset of :math:`I`. The support of a pattern :math:`X \subseteq I`, :math:`sup(X)`, is the number of transactions
+    that contain :math:`X`, and :math:`X` is a frequent pattern if :math:`sup(X) \geq minSup`. Since every subset of a
+    frequent pattern is frequent (the downward-closure property), a pattern with an infrequent subset is never
+    extended. A frequent pattern :math:`X` is maximal if no proper superset of :math:`X` is
+    frequent. Every frequent pattern is a subset of a maximal frequent pattern, but the supports of the subsets are not
+    recoverable from the maximal patterns.
+
+    The tid-set of every frequent item is stored as a set or as a bitset. For a group :math:`(h, t)`, the tid-set of
+    :math:`h \cup t` is the intersection of the tid-sets of the tail items, which already contain the head; it is
+    abandoned as soon as its size falls below minSup. If :math:`h \cup t` is frequent, it is added to the maximal patterns
+    and the subtree is pruned; if it is contained in a known maximal pattern, the subtree is pruned as well. Otherwise
+    every tail item :math:`i` forms the head :math:`h \cup \{i\}`, whose tail holds the later tail items that remain
+    frequent with it, sorted by increasing support so that the look-ahead succeeds early. A head with an empty tail is a
+    maximal candidate and is added unless a known maximal pattern contains it.
+
+    .. figure:: /images/transactionalDatabaseExample.png
+       :width: 560px
+       :alt: The five transactions of the running example and their frequent patterns at minSup = 3
+
+       The running example of the frequent-pattern miners: five transactions and the frequent patterns at minSup = 3.
+
+    The program was written under the supervision of Professor Rage Uday Kiran.
+
+    References
+    ----------
+    .. [1] R. J. Bayardo Jr., "Efficiently mining long patterns from databases," in *Proc. ACM SIGMOD*, 1998,
+       pp. 85-93. https://doi.org/10.1145/276304.276313
+
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({"Transactions": [
+    ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
+    ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
+    >>> from PAMI.frequentPattern.maximal.MaxMiner import MaxMiner
+    >>> miner = MaxMiner(db, minSup=3)
+    >>> miner.mine()
+    Maximal Frequent patterns were generated successfully using MaxMiner algorithm
+    >>> sorted(miner.getPatterns().items())
+    [('bread\tbutter', 3), ('bread\tmilk', 4)]
+
+    The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns``
+    and ``Support``:
+
+    >>> miner.save("patterns.txt")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (2, 2)
+
+    From a terminal, the program reads ``inputFile``, mines it with ``minSup`` and writes the
+    maximal frequent patterns to ``outputFile``; the optional ``sep`` is the separator of the items:
 
     .. code-block:: console
 
-      Format:
-
-      (.venv) $ python3 MaxMiner.py <inputFile> <outputFile> <minSup>
-
-      Example Usage:
-
-      (.venv) $ python3 MaxMiner.py sampleDB.txt patterns.txt 10.0
-
-    .. note:: minSup can be specified in support count or a value between 0 and 1.
-
-
-    **Calling from a python program**
-
-    .. code-block:: python
-
-            from PAMI.frequentPattern.maximal import MaxMiner as alg
-
-            obj = alg.MaxMiner('sampleDB.txt', 10)
-
-            obj.mine()
-
-            maximalPatterns = obj.getPatterns()
-
-            print("Total number of Maximal Frequent Patterns:", len(maximalPatterns))
-
-            obj.save('output.txt')
+       $ python -m PAMI.frequentPattern.maximal.MaxMiner inputFile outputFile minSup [sep]
     """
 
     _startTime = float()
@@ -214,15 +242,27 @@ class MaxMiner(CandidatePatternsMixin, _ab._frequentPatterns):
 
     @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self):
-        """
-        Mining process will start from this function
+        """Mine the complete set of maximal frequent patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self):
-        """
-        Mining process will start from this function
+        """Mine the complete set of maximal frequent patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
@@ -263,34 +303,44 @@ class MaxMiner(CandidatePatternsMixin, _ab._frequentPatterns):
         print("Maximal Frequent patterns were generated successfully using MaxMiner algorithm")
 
     def getMemoryUSS(self):
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        """Return the unique set size (USS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
         return self._memoryUSS
 
     def getMemoryRSS(self):
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        """Return the resident set size (RSS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
         return self._memoryRSS
 
     def getRuntime(self):
-        """
-        Calculating the total amount of runtime taken by the mining process
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        """Return the wall-clock time of the last mining run.
+
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self):
-        """
-        Storing final maximal frequent patterns in a dataframe
-        :return: returning maximal frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+        """Return the maximal frequent patterns as a data frame, one row per pattern.
+
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern separated by spaces) and ``Support``:
+
+            * ``Support`` (int) -- number of transactions that contain the pattern
         """
         dataframe = _ab._pd.DataFrame(
             list([[x.replace('\t', ' '), y] for x, y in self._finalPatterns.items()]),
@@ -298,12 +348,14 @@ class MaxMiner(CandidatePatternsMixin, _ab._frequentPatterns):
         return dataframe
 
     def save(self, outFile, fileFormat="csv"):
-        """
-        Complete set of maximal frequent patterns will be loaded in to an output file
-        :param outFile: name of the output file
-        :type outFile: csvfile
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        """Write the maximal frequent patterns to a file.
+
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -315,17 +367,17 @@ class MaxMiner(CandidatePatternsMixin, _ab._frequentPatterns):
             writer.write("%s \n" % s1)
 
     def getPatterns(self):
-        """
-        Function to send the set of maximal frequent patterns after completion of the mining process
-        :return: returning maximal frequent patterns
-        :rtype: dict
+        """Return the maximal frequent patterns found by the last call of :meth:`mine`.
+
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern in lexicographic order, separated by tabs) to the support of the pattern (int).
         """
         return self._finalPatterns
 
     def printResults(self):
-        """
-        This function is used to print the results
-        """
+        """Print the number of maximal frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print('Total number of Maximal Frequent Patterns: ' + str(len(self.getPatterns())))
         print('Runtime: ' + str(self.getRuntime()))
         print('Memory (RSS): ' + str(self.getMemoryRSS()))
@@ -344,6 +396,8 @@ if __name__ == "__main__":
         print("Total number of Maximal Frequent Patterns:", len(_ap.getPatterns()))
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.frequentPattern.maximal.MaxMiner inputFile outputFile minSup [sep]")
+        _ab._sys.exit(1)

@@ -1,26 +1,19 @@
-#  Copyright (C)  2021 Rage Uday Kiran
-#
-#             This program is free software: you can redistribute it and/or modify
-#
-#             it under the terms of the GNU General Public License as published by
-#
-#             the Free Software Foundation, either version 3 of the License, or
-#
-#             (at your option) any later version.
-#
-#             This program is distributed in the hope that it will be useful,
-#
-#             but WITHOUT ANY WARRANTY; without even the implied warranty of
-#
-#             MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-#
-#             GNU General Public License for more details.
-#
-#             You should have received a copy of the GNU General Public License
-#
-#             along with this program.  If not, see <https://www.gnu.org/licenses/>.
-#
+"""SHUGrowth: high utility pattern mining in data streams with a sliding window.
 
+The algorithm is implemented by the class :class:`SHUGrowth`.
+
+Copyright (C)  2021 Rage Uday Kiran
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public
+License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later
+version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License along with this program.  If not, see
+<https://www.gnu.org/licenses/>.
+"""
 
 from PAMI.highUtilityPatternsInStreams import abstract as _hus
 import pandas as pd
@@ -431,144 +424,131 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
 class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
-    """
-    :Description:   High-utility pattern mining over data stream is one of the challenging problems in data stream mining.
-                    SHUGrowth is an algorithm that discovers high-utility patterns from data streams without rebuilding the tree.
-                    It stores the database of the current window in form of SHUTree and adjusts the tree based on upcoming
-                    transactions removing the oldest batch. It is an optimized varaint of HUPMS algorithm.
+    r"""High utility pattern mining over data streams with the SHU-Grow algorithm.
 
-    :References:   Chowdhury Farhan Ahmed and Syed Khairuzzaman Tanbeer and Byeong-Soo Jeong and Ho-Jin Choi : High utility
-                   pattern mining over data streams with sliding window technique. Expert Systems with Applications Vol 57,
-                   214 - 231, 2016. https://doi.org/10.1016/j.eswa.2016.03.001
+    SHU-Grow (Sliding window based High Utility Growth) [1]_ discovers the high utility itemsets (HUIs) of every
+    sliding window of a transactional data stream. Like HUPMS it keeps the window in a prefix tree updated pane by
+    pane, but the nodes of its SHU-tree store the accumulated utilities of the items on their path instead of
+    transaction utilities, and the last node of every transaction marks its pane (tail information). These path
+    utilities never exceed the transaction utilities, so that they overestimate the utility of a candidate less.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of High Utility patterns in Streams
-    :param  oFile: str :
-                   Name of the output file to store complete set of High Utility patterns in Streams
-    :param minUtil: int :
-                   Minimum utility threshold
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    Parameters
+    ----------
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input data stream: the name of a file, or a data frame. Each line of a text file is one transaction of the
+        form ``items:transactionUtility:utilities``, in which ``items`` and ``utilities`` are lists separated by
+        ``sep`` and ``transactionUtility`` is the sum of the utilities of the transaction, e.g. ``bread milk:5:3 2``
+        for ``sep=' '``; the utilities may be real numbers. Files in the parquet, feather, json, jsonl and xlsx
+        formats are converted to lines of this form, and the format is detected from the extension. A data frame has
+        the columns ``Transactions`` (lists of items), ``Utilities`` (lists of utilities) and ``UtilitySum``
+        (transaction utilities). A stream with fewer than windowSize * paneSize transactions has no complete window,
+        so that no patterns are found.
+    oFile : str or os.PathLike
+        Name of the output file that :meth:`save` writes by default.
+    minUtil : int, float or str
+        Minimum utility (minUtil) of a pattern in a window; it is converted with ``float``.
+    windowSize : int or str
+        Number of panes in a window; it is converted with ``int``.
+    paneSize : int or str
+        Number of transactions in a pane; it is converted with ``int``.
+    sep : str, default=','
+        Separator of the items and of the utilities in a line of the input file.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
+    See Also
+    --------
+    HUPMS : Sliding-window mining over the HUS-tree with transaction-weighted utilities.
+    EFIM : High utility itemsets of a static database.
 
-    :Attributes:
+    Notes
+    -----
+    Let :math:`I` be a set of items and let a utility database :math:`UDB` be a list of transactions. Every
+    transaction :math:`T \subseteq I` stores, for each item :math:`i \in T`, a positive utility :math:`u(i, T)`, such as
+    the quantity of the item multiplied by its unit price. The utility of an itemset :math:`X \subseteq T` in :math:`T`
+    is :math:`u(X, T) = \sum_{i \in X} u(i, T)`, and the utility of :math:`X` in the database is
+    :math:`u(X) = \sum_{T \in UDB,\, X \subseteq T} u(X, T)`. The transaction utility of :math:`T` is
+    :math:`tu(T) = \sum_{i \in T} u(i, T)`, and the transaction-weighted utility (TWU) of :math:`X` is
+    :math:`TWU(X) = \sum_{T \in UDB,\, X \subseteq T} tu(T)`. An itemset :math:`X` is a high utility itemset (HUI) if
+    :math:`u(X) \geq minUtil`, where minUtil is the user-specified minimum utility. Utility is neither monotone nor
+    anti-monotone, so that a superset of a low-utility itemset may be a HUI. However,
+    :math:`u(Y) \leq TWU(Y) \leq TWU(X)` for every :math:`Y \supseteq X`, which implies that no superset of an itemset
+    whose TWU is below minUtil is a HUI (the transaction-weighted downward-closure property).
 
-        __startTime : float
-            start time of the mining process
+    A data stream is a sequence of transactions :math:`T_0, T_1, \ldots`. It is divided into panes (batches)
+    of paneSize consecutive transactions, and a sliding window :math:`W` holds windowSize consecutive panes; after the
+    patterns of a window are reported, the window slides by one pane, so that the oldest pane is removed and the next
+    one is added. An itemset :math:`X` is a high utility itemset of :math:`W` if
+    :math:`u_W(X) = \sum_{T \in W,\, X \subseteq T} u(X, T) \geq minUtil`, and the patterns of every window are reported
+    separately. The windows are identified by the 0-based index of their first transaction and the index after their
+    last one; the last transactions that do not fill a whole pane are not mined.
 
-        __endTime : float
-            end time of the mining process
+    The transactions of a window are inserted into the SHU-tree with their items in lexicographic order; a node
+    adds, for its pane, the sum of the utilities of the items from the root to the node. For every window, pattern growth
+    over conditional trees yields candidate itemsets, using the path utilities and the minimum path utilities given by the
+    tail information as overestimates, and a scan of the transactions of the window computes their exact utilities.
+    Sliding the window shifts the pane entries and the tail information of every node.
 
-        _minUtil : str
-            minimum utility threshold
+    The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
+    whose unit prices are 1, 2, 4 and 5:
 
-        __finalPatterns : dict
-            dictionary of the final patterns generated in each window
+    ===  ===================================  =====
+    TID  items with their utilities           tu(T)
+    ===  ===================================  =====
+    1    bread (3), milk (2)                  5
+    2    bread (1), butter (8), milk (4)      13
+    3    bread (2), butter (4)                6
+    4    bread (1), milk (2), jam (10)        13
+    5    bread (2), butter (4), milk (6)      12
+    ===  ===================================  =====
 
-        _iFile : str
-            input file name
+    With windowSize = 2 and paneSize = 1 the windows are :math:`\{T_1, T_2\}`, :math:`\{T_2, T_3\}`,
+    :math:`\{T_3, T_4\}` and :math:`\{T_4, T_5\}`, identified as (0, 2), (1, 3), (2, 4) and (3, 5). At minUtil = 12, for
+    example, the HUIs of (1, 3) are {butter} (12), {butter, milk} (12), {bread, butter} (15) and {bread, butter, milk}
+    (13).
 
-        _oFile : str
-            output file name
+    The code is written by Vipul Chhabra under the supervision of Professor Rage Uday Kiran.
 
-        _sep : str
-            seperator of the input file
+    References
+    ----------
+    .. [1] H. Ryang and U. Yun, "High utility pattern mining over data streams with sliding window technique,"
+       *Expert Systems with Applications*, vol. 57, pp. 214-231, 2016.
+       https://doi.org/10.1016/j.eswa.2016.03.001
 
-        __memoryUSS : float
-            memory usage of the algorithm in user space
+    Examples
+    --------
+    >>> rows = ["bread milk:5:3 2", "bread butter milk:13:1 8 4", "bread butter:6:2 4",
+    ...         "bread milk jam:13:1 2 10", "bread butter milk:12:2 4 6"]
+    >>> with open("utilityDatabase.txt", "w") as f:
+    ...     _ = f.write("\n".join(rows) + "\n")
+    >>> from PAMI.highUtilityPatternsInStreams.SHUGrowth import SHUGrowth
+    >>> miner = SHUGrowth("utilityDatabase.txt", "patterns.txt", minUtil=12, windowSize=2, paneSize=1, sep=" ")
+    >>> miner.mine()
+    High Utility patterns were generated successfully using SHUGrowth algorithm
+    >>> for window, patterns in miner.getPatterns().items():
+    ...     print(window, sorted((" ".join(sorted(p)), u) for p, u in patterns))
+    (0, 2) [('bread butter milk', 13.0), ('butter milk', 12.0)]
+    (1, 3) [('bread butter', 15.0), ('bread butter milk', 13.0), ('butter', 12.0), ('butter milk', 12.0)]
+    (2, 4) [('bread jam milk', 13.0), ('jam milk', 12.0)]
+    (3, 5) [('bread butter milk', 12.0), ('bread jam milk', 13.0), ('jam milk', 12.0)]
 
-        __memoryRSS : float
-            memory usage of the algorithm in resident set size
+    The patterns can also be written to ``oFile``, or returned as a data frame with one
+    row per pattern and window:
 
-        __transactions : list
-            list of transactions in the database
+    >>> miner.save(fileFormat="txt")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (11, 4)
 
-        __utilities : list
-            list of utilities of each item of a transaction in the database
-
-            __utilitySum : list
-                list of utility sum of each transaction in the database
-
-            __tree : _SHUTree
-                SHU tree of the current window
-
-            __windowSize : int
-                The size of the sliding window. It specifies the number of panes to be considered for mining patterns.
-
-            __paneSize : int
-                The size of the pane. It specifies the number of transactions to be considered for mining in each pane.
-
-    :Methods:
-
-        _createItemsets()
-            Storing the complete transactions of the database/input file in a transaction variable with their utilities.
-
-        minPathUtil(nodeIndex, stack)
-            Calculates the minimum utility of the path from the root to the ends of the tree
-
-        createPrefixBranch(root)
-            Creates the prefix branch of the current SHU-Tree for construction of prefix tree
-
-        fixUtility(root)
-            Fixes the utility of the nodes in the tree by merging the utility values
-
-        createConditionalTree(root, transactions, minUtil)
-            Creates the conditional tree for the given prefix tree
-
-        contains(superset, subset)
-            Checks if the superset contains the subset
-
-        treeGenerations(root, netUtil, candidatePattern, curItem)
-            Generates the tree of the high utility patterns
-
-        mine()
-            Starts the mining process
-
-        printTree(root, level)
-            Prints the SHU-tree in a readable format
-
-        getMemoryRSS()
-            Returns the memory usage of the algorithm in resident set size
-
-        getMemoryUSS()
-            Returns the memory usage of the algorithm in user space
-
-        getPatterns()
-            Returns the final patterns generated in each window
-
-        getPatternsAsDataFrame()
-            Returns the final patterns generated in each window as a pandas dataframe
-
-        getRuntime()
-            Returns the runtime of the algorithm
-
-        printResults()
-            Prints the stats of the mining process
-
-        save()
-            Saves the patterns generated from each window in a file
-
-
-    ** Executing the code on terminal:**
-    ---------------------------------------
+    From a terminal, the program reads ``inputFile``, mines it with ``minUtil``, ``windowSize`` and
+    ``paneSize`` and writes the patterns to ``outputFile`` and to ``result.csv``; the optional
+    ``sep`` is the separator of the items:
 
     .. code-block:: console
 
-      Format:
-
-      (.venv) $ python3 SHUGrowth.py <inputFile> <outputFile> <minUtil> <windowSize> <paneSize> <separator>
-
-      Example Usage:
-
-      (.venv) $ python3 SHUGrowth.py retail.txt output.txt 107 100 1000 ','
-
-    .. note:: Here minimum utility is 107, Window size is 100 and pane size is 1000. The separator is comma for the input file
-
-
-    **Credits:**
-    --------------
-    The code is written by Vipul Chhabra under the supervision of Prof. Rage Uday Kiran.
-    
+       $ python -m PAMI.highUtilityPatternsInStreams.SHUGrowth inputFile outputFile minUtil windowSize paneSize [sep]
     """
 
     __startTime = float()
@@ -614,11 +594,11 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
                     line = line.split("\n")[0]
                     parts = line.split(":")
                     items = parts[0].split(self._sep)
-                    self.__transactions.append([x for x in items if x])
+                    self._transactions.append([x for x in items if x])
                     utilities = parts[2].split(self._sep)
                     utilities = [float(x) for x in utilities]
-                    self.__utilities.append(utilities)
-                    self.__utilitySum.append(int(parts[1]))
+                    self._utilities.append(utilities)
+                    self._utilitySum.append(float(parts[1]))
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
@@ -733,11 +713,11 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
         """
         
         for transaction in transactions:
-            for item in transaction["transaction"]:
-                if root.headerTable.table[item][0] < minUtil:
-                    itemIndex = transaction["transaction"].index(item)
-                    transaction["transaction"].remove(item)
-                    del transaction["itemwiseUtility"][itemIndex]
+            # new lists, since removing items from the list that is iterated over would skip the item after each
+            keep = [k for k, item in enumerate(transaction["transaction"])
+                    if root.headerTable.table[item][0] >= minUtil]
+            transaction["itemwiseUtility"] = [transaction["itemwiseUtility"][k] for k in keep]
+            transaction["transaction"] = [transaction["transaction"][k] for k in keep]
 
         tempTree = _SHUTree(1, 1, True)
         for transaction in transactions:
@@ -831,17 +811,29 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
                 if len(conditionalTree.headerTable.table) != 0:
                     self.treeGenerations(conditionalTree, netUtil, candidatePattern, newItemset)
 
-    @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self):
-        """
-        This function will start the mining process
+        """Mine the complete set of high utility patterns of every window.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self):
-        """
-        This function will start the mining process
+        """Mine the complete set of high utility patterns of every window from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         #global _minUtil
         self._resetCandidatePatterns()
@@ -871,7 +863,11 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
                 curTrans[self._transactions[i][j]] = self._utilities[i][j]
             transactionwiseUtility.append(curTrans)
 
-        for i in range(0, self.__windowSize):
+        # a stream shorter than one window has no complete window, and so no patterns
+        numberOfWindowTransactions = self.__windowSize * self.__paneSize
+        if len(self._transactions) < numberOfWindowTransactions:
+            numberOfWindowTransactions = 0
+        for i in range(0, self.__windowSize if numberOfWindowTransactions else 0):
             self.__tree.batchIndex = i
             for j in range(0, self.__paneSize):
                 self.__tree.addTransaction(self._transactions[i * self.__paneSize + j],
@@ -920,6 +916,7 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
         process = _hus._psutil.Process(_hus._os.getpid())
         self.__memoryUSS = process.memory_full_info().uss
         self.__memoryRSS = process.memory_info().rss
+        print("High Utility patterns were generated successfully using SHUGrowth algorithm")
 
     def printTree(self, root, level = 0):
         """
@@ -943,38 +940,45 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
             self.printTree(child, level + 1)
 
     def getMemoryRSS(self):
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
         return self.__memoryRSS
 
     def getMemoryUSS(self):
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
         return self.__memoryUSS
 
     def getPatterns(self):
-        """
-        Returns the frequent patterns generated by the mining process over the complete datastream.
+        """Return the high utility patterns of every window found by the last call of :meth:`mine`.
 
-        :return: returning frequent patterns generated by the mining process
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each window, a tuple ``(start, end)`` of the index of its first transaction and the index after its last
+            one, to a list of ``[pattern, utility]`` pairs, in which the pattern is a list of str and the utility a float
+            (an int for a data frame with integer utilities).
         """
         return self.__finalPatterns
 
     def getPatternsAsDataFrame(self):
-        """
-        Stores the final patterns generated by the mining process in a dataframe.
+        """Return the high utility patterns as a data frame, one row per pattern and window.
 
-        :return: returning dataframe containing the final patterns generated by the mining process
-        :rtype: pandas.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Window Start Index`` and ``Window End Index`` (int, the window), ``Pattern`` (str, the items joined by
+            a space) and ``Utility`` (float, the utility of the pattern in the window).
         """
 
         dataframe = {}
@@ -987,37 +991,36 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
         return dataframe
 
     def getRuntime(self):
-        """
-        Total amount of time taken by the mining process will be retrieved from this function
+        """Return the wall-clock time of the last mining run.
 
-        :return: returning time taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self.__endTime - self.__startTime
 
     def printResults(self):
-        """
-        Prints the stats of the mining process
-        """
+        """Print the number of high utility patterns of every window, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Windows Processed:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:", self.getRuntime())
+        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
     def save(self, outFile=None, fileFormat="csv"):
-        """
-        Complete set of frequent patterns will be loaded in to a output file
+        """Write the high utility patterns of every window to a file.
 
-        :param outFile: name of the output file. By default, it is the output file given to the constructor.
-        :type outFile: str
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        Parameters
+        ----------
+        outFile : str, os.PathLike or None, default=None
+            Name of the output file; None writes to the ``oFile`` given to the constructor.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if outFile is not None:
             self._oFile = outFile
-        print("Output file name", self._oFile)
         if not _dbIO.isTextFormat(fileFormat):
             # one row for every pattern of every window
             _dbIO.saveTable(self.getPatternsAsDataFrame(), self._oFile, fileFormat)
@@ -1039,12 +1042,12 @@ if __name__ == "__main__":
         if len(_hus._sys.argv) == 6:
             _ap = SHUGrowth(_hus._sys.argv[1], _hus._sys.argv[2], _hus._sys.argv[3], _hus._sys.argv[4], _hus._sys.argv[5])
         _ap.mine()
-        _ap.mine()
         print("Total number of Windows Processes:", len( _ap.getPatterns()))
         _ap.getPatternsAsDataFrame().to_csv("result.csv", index = False, sep='\t')
         _ap.save()
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.highUtilityPatternsInStreams.SHUGrowth inputFile outputFile minUtil windowSize paneSize [sep]")
+        _hus._sys.exit(1)

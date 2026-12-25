@@ -1,35 +1,7 @@
-#  SpatialEclat is an Extension of ECLAT algorithm,which  stands for Equivalence Class Clustering and bottom-up
-#  Lattice Traversal.It is one of the popular methods of Association Rule mining. It is a more efficient and
-#  scalable version of the Apriori algorithm.
-#
-#  **Importing this algorithm into a python program**
-#  ---------------------------------------------------
-#
-#             from PAMI.georeferencedFrequentPattern.basic import SpatialECLAT as alg
-#
-#             obj = alg.SpatialECLAT("sampleTDB.txt", "sampleN.txt", 5)
-#
-#             obj.mine()
-#
-#             spatialFrequentPatterns = obj.getPatterns()
-#
-#             print("Total number of Spatial Frequent Patterns:", len(spatialFrequentPatterns))
-#
-#             obj.save("outFile")
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""SpatialECLAT: geo-referenced frequent pattern mining in transactional databases.
 
+The algorithm is implemented by the class :class:`SpatialECLAT`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -59,128 +31,113 @@ from PAMI import _databaseIO as _dbIO
 
 
 class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
-    """
-    :Description:   Spatial Eclat is a Extension of ECLAT algorithm,which  stands for Equivalence Class Clustering and bottom-up
-                    Lattice Traversal.It is one of the popular methods of Association Rule mining. It is a more efficient and
-                    scalable version of the Apriori algorithm.
+    r"""Geo-referenced frequent pattern mining with the Spatial ECLAT algorithm.
 
-    :Reference:   Rage, Uday & Fournier Viger, Philippe & Zettsu, Koji & Toyoda, Masashi & Kitsuregawa, Masaru. (2020).
-                  Discovering Frequent Spatial Patterns in Very Large Spatiotemporal Databases.
+    Spatial ECLAT discovers the complete set of geo-referenced frequent patterns (GFPs) [1]_, the sets of pairwise
+    neighbouring items whose support reaches minSup, by extending ECLAT (Equivalence CLAss Transformation). It
+    searches the itemset lattice depth-first over the vertical layout of the database, in which every item is
+    stored with its tid-set (the set of identifiers of the transactions that contain it), and joins two members
+    of an equivalence class only if the added item is a neighbour of every item of the pattern. Unlike FSP-growth,
+    it keeps the patterns as tuples.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of Geo-referenced frequent patterns
-    :param  oFile: str :
-                   Name of the output file to store complete set of Geo-referenced frequent patterns
-    :param  minSup: int or float or str :
-                   The user can specify minSup either in count or proportion of database size. If the program detects the data type of minSup is integer, then it treats minSup is expressed in count. Otherwise, it will be treated as float.
-    :param maxPer: float :
-                   The user can specify maxPer in count or proportion of database size. If the program detects the data type of maxPer is integer, then it treats maxPer is expressed in count.
-    :param nFile: str :
-                   Name of the input file to mine complete set of Geo-referenced frequent patterns
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    Parameters
+    ----------
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input transactional database: the name or URL of a file, or a data frame. In a file every line is a
+        transaction whose items are separated by ``sep``; the format (csv, tsv, txt, parquet, feather, json, jsonl
+        or xlsx) is detected from the extension. A data frame has a column ``Transactions`` (or ``Patterns``) whose
+        rows are lists of items.
+    nFile : str, os.PathLike or pandas.DataFrame
+        Neighbourhood file: the name or URL of a file in which every line holds an item followed by its neighbours,
+        separated by ``sep``, or a data frame with the columns ``items`` and ``Neighbours`` (a list of the
+        neighbours of the item in every row).
+    minSup : int, float or str
+        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1) is a proportion of the
+        number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
+    sep : str, default='\t'
+        Separator of the items in a line of a text file, and of the items of a pattern in the output.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
+    See Also
+    --------
+    FSPGrowth : Pattern growth over an FP-tree.
+    GFPTidDFS : Vertical mining over tid-lists (GeoVert).
 
-    :Attributes:
+    Notes
+    -----
+    Let :math:`I` be a set of items (spatial objects such as the locations ``Point(x y)``), let a transactional
+    database :math:`TDB` be a list of transactions, each a subset of :math:`I`, and let :math:`N(i) \subseteq I` be
+    the neighbours of item :math:`i` given by the neighbourhood file. The support of a pattern :math:`X \subseteq I`,
+    :math:`sup(X)`, is the number of transactions that contain :math:`X`. :math:`X` is a geo-referenced frequent
+    pattern (GFP) if :math:`sup(X) \geq minSup` and its items are pairwise neighbours, that is,
+    :math:`j \in N(i)` for every two distinct items :math:`i, j \in X`; a single item is a GFP if it is frequent,
+    whether or not it has neighbours. Since both conditions are anti-monotone, no superset of a pattern that
+    violates either of them is examined.
 
-        iFile : str
-            Input file name or path of the input file
-        nFile : str
-            Name of Neighbourhood file name
-        minSup : int or float or str
-            The user can specify minSup either in count or proportion of database size.
-            If the program detects the data type of minSup is integer, then it treats minSup is expressed in count.
-            Otherwise, it will be treated as float.
-            Example: minSup=10 will be treated as integer, while minSup=10.0 will be treated as float
-        startTime : float
-            To record the start time of the mining process
-        endTime : float
-            To record the completion time of the mining process
-        finalPatterns : dict
-            Storing the complete set of patterns in a dictionary variable
-        oFile : str
-            Name of the output file to store complete set of frequent patterns
-        memoryUSS : float
-            To store the total amount of USS memory consumed by the program
-        memoryRSS : float
-            To store the total amount of RSS memory consumed by the program
-        Database : list
-            To store the complete set of transactions available in the input database/file
+    The database is scanned once to build the tid-set of every item. The frequent items, sorted by name, form the
+    first equivalence class. A pattern :math:`X` of a class is joined with a later member :math:`Y` only if the last
+    item of :math:`Y` belongs to :math:`\bigcap_{i \in X} (N(i) \cup \{i\})`, the common neighbours of the items of
+    :math:`X`; the support of the join is the size of the intersection of the two tid-sets, and only the frequent
+    joins form the next class. Two items are neighbours only if each lists the other (mutual rule), as the
+    definition requires, so that the patterns equal those of FSPGrowth also for an asymmetric neighbourhood file.
 
-    :Methods:
+    The complete program was written by B.Sai Chitra under the supervision of Professor Rage Uday Kiran.
 
-        mine()
-            Mining process will start from here
-        getPatterns()
-            Complete set of patterns will be retrieved with this function
-        save(oFile)
-            Complete set of frequent patterns will be loaded in to a output file
-        getPatternsAsDataFrame()
-            Complete set of frequent patterns will be loaded in to a dataframe
-        getMemoryUSS()
-            Total amount of USS memory consumed by the mining process will be retrieved from this function
-        getMemoryRSS()
-            Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        getRuntime()
-            Total amount of runtime taken by the mining process will be retrieved from this function
-        creatingItemSets(iFileName)
-            Storing the complete transactions of the database/input file in a database variable
-        convert(value)
-            To convert the given user specified value
-        getNeighbourItems(keySet)
-            A function to get common neighbours of a itemSet
-        mapNeighbours(file)
-            A function to map items to their neighbours
+    References
+    ----------
+    .. [1] R. U. Kiran, S. Shrivastava, P. Fournier-Viger, K. Zettsu, M. Toyoda and M. Kitsuregawa, "Discovering
+       frequent spatial patterns in very large spatiotemporal databases," in *Proc. 28th International
+       Conference on Advances in Geographic Information Systems (SIGSPATIAL)*, 2020, pp. 445-448.
+       https://doi.org/10.1145/3397536.3422206
 
-    **Executing the code on terminal :**
-    ----------------------------------------
+    Examples
+    --------
+    The running example of the geo-referenced frequent-pattern miners has seven transactions over five locations.
+    Two locations are neighbours when their Euclidean distance is at most 1.5, so that ``Point(0 0)``,
+    ``Point(0 1)`` and ``Point(1 0)`` are pairwise neighbours, ``Point(2 0)`` is a neighbour of ``Point(1 0)`` only, and
+    ``Point(5 5)`` has no neighbour. Although ``{Point(0 0), Point(2 0)}`` occurs in four transactions, it is not a
+    GFP, since its items are not neighbours.
+
+    >>> import pandas as pd
+    >>> A, B, C, F, D = "Point(0 0)", "Point(0 1)", "Point(1 0)", "Point(2 0)", "Point(5 5)"
+    >>> db = pd.DataFrame({"Transactions": [
+    ...     [A, B, C, F], [A, B, C], [A, B, F], [A, C, F, D], [B, C, D], [A, F, D], [A, B, C]]})
+    >>> nb = pd.DataFrame({"items": [A, B, C, F, D],
+    ...                    "Neighbours": [[B, C], [A, C], [A, B, F], [C], []]})
+    >>> from PAMI.georeferencedFrequentPattern.basic.SpatialECLAT import SpatialECLAT
+    >>> miner = SpatialECLAT(db, nb, minSup=3)
+    >>> miner.mine()
+    Spatial Frequent patterns were generated successfully using SpatialECLAT algorithm
+    >>> patterns = {tuple(sorted(p)): s for p, s in miner.getPatterns().items()}
+    >>> for pattern, support in sorted(patterns.items()):
+    ...     print(pattern, support)
+    ('Point(0 0)',) 6
+    ('Point(0 0)', 'Point(0 1)') 4
+    ('Point(0 0)', 'Point(0 1)', 'Point(1 0)') 3
+    ('Point(0 0)', 'Point(1 0)') 4
+    ('Point(0 1)',) 5
+    ('Point(0 1)', 'Point(1 0)') 4
+    ('Point(1 0)',) 5
+    ('Point(2 0)',) 4
+    ('Point(5 5)',) 3
+
+    The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns``
+    and ``Support``:
+
+    >>> miner.save("geoFrequentPatterns.csv")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (9, 2)
+
+    From a terminal, the program reads ``inputFile`` and ``neighbourFile``, mines them with ``minSup``
+    and writes the patterns to ``outputFile``; the optional ``sep`` is the separator of the items:
 
     .. code-block:: console
 
-      Format:
-
-      (.venv) $ python3 SpatialECLAT.py <inputFile> <outputFile> <neighbourFile> <minSup>
-
-      Example Usage:
-
-      (.venv) $ python3 SpatialECLAT.py sampleTDB.txt output.txt sampleN.txt 0.5
-
-    .. note:: minSup will be considered in percentage of database transactions
-
-
-
-    **Sample run of importing the code :**
-    ------------------------------------------
-    .. code-block:: python
-
-        from PAMI.georeferencedFrequentPattern.basic import SpatialECLAT as alg
-
-        obj = alg.SpatialECLAT("sampleTDB.txt", "sampleN.txt", 5)
-
-        obj.mine()
-
-        spatialFrequentPatterns = obj.getPatterns()
-
-        print("Total number of Spatial Frequent Patterns:", len(spatialFrequentPatterns))
-
-        obj.save("outFile")
-
-        memUSS = obj.getMemoryUSS()
-
-        print("Total Memory in USS:", memUSS)
-
-        memRSS = obj.getMemoryRSS()
-
-        print("Total Memory in RSS", memRSS)
-
-        run = obj.getRuntime()
-
-        print("Total ExecutionTime in seconds:", run)
-
-
-    **Credits:**
-    ----------------
-        The complete program was written by B.Sai Chitra under the supervision of Professor Rage Uday Kiran.
+       $ python -m PAMI.georeferencedFrequentPattern.basic.SpatialECLAT inputFile outputFile neighbourFile minSup [sep]
     """
 
     _minSup = float()
@@ -232,8 +189,7 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
                             if temp:
                                 self._Database.append(temp)
                 except IOError:
-                    print("File Not Found")
-                    quit()
+                    raise
 
     def _convert(self, value):
         """
@@ -258,7 +214,15 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
 
     def _mapNeighbours(self):
         """
-        A function to map items to their Neighbours
+        A function to map items to their Neighbours; only the pairs of mutual neighbours are kept, as the model
+        requires.
+        """
+        self._readNeighbours()
+        self._NeighboursMap = _ab._mutualNeighbours(self._NeighboursMap)
+
+    def _readNeighbours(self):
+        """
+        Read the neighbourhood file into self._NeighboursMap (item -> set of its neighbours and itself).
         """
         self._NeighboursMap = {}
         if isinstance(self._nFile, _ab._pd.DataFrame):
@@ -301,8 +265,7 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
                             neighbours.add(item)
                             self._NeighboursMap[item] = neighbours
                 except IOError:
-                    print("File Not Found")
-                    quit()
+                    raise
 
     def _getNeighbourItems(self, pattern):
         """
@@ -326,15 +289,27 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
         "It is recommended to use 'mine()' instead of 'startMine()' for the mining process. "
         "Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self):
-        """
-        Frequent pattern mining process will start from here
+        """Mine the complete set of geo-referenced frequent patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self):
-        """
-        Frequent pattern mining process will start from here
+        """Mine the complete set of geo-referenced frequent patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
@@ -344,7 +319,7 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
             raise Exception("Please enter the file path or file name:")
 
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
+        self._minSup = self._convert(self._minSupInput)
         self._mapNeighbours()
 
         tid_list = {}
@@ -399,38 +374,44 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
                 self._dfs(children)
 
     def getMemoryUSS(self):
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
         return self._memoryUSS
 
     def getMemoryRSS(self):
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
         return self._memoryRSS
 
     def getRuntime(self):
-        """
-        Calculating the total amount of runtime taken by the mining process
+        """Return the wall-clock time of the last mining run.
 
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self):
-        """
-        Storing final frequent patterns in a dataframe
+        """Return the geo-referenced frequent patterns as a data frame, one row per pattern.
 
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Support``:
+
+            * ``Support`` (int) -- number of transactions that contain the pattern
         """
         data = []
         for a, b in self._finalPatterns.items():
@@ -444,13 +425,14 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
         return _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
 
     def save(self, outFile, fileFormat="csv"):
-        """
-        Complete set of frequent patterns will be loaded in to a output file
+        """Write the geo-referenced frequent patterns to a file.
 
-        :param outFile: name of the output file
-        :type outFile: str
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -467,18 +449,17 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
                 writer.write("%s:%s \n" % (pat.strip(), str(y)))
 
     def getPatterns(self):
-        """
-        Function to send the set of frequent patterns after completion of the mining process
+        """Return the geo-referenced frequent patterns found by the last call of :meth:`mine`.
 
-        :return: returning frequent patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (tuple of str, the items of the pattern) to the support of the pattern (int).
         """
         return self._finalPatterns
 
     def printResults(self):
-        """
-        This function is used to print the results
-        """
+        """Print the number of geo-referenced frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Spatial Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
@@ -499,4 +480,5 @@ if __name__ == "__main__":
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: SpatialECLAT.py <inputFile> <outputFile> <neighbourFile> <minSup> [<separator>]")
+        _ab._sys.exit(1)

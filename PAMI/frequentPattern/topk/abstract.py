@@ -82,6 +82,7 @@ class _frequentPatterns(_ABC):
 
         self._iFile = iFile
         self._k = k
+        self._kInput = k
         self._sep = sep
         self._oFile = str()
         self._startTime = float()

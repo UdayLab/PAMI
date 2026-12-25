@@ -1,15 +1,7 @@
-# csv2Parquet converts the input CSV file to a data frame, which is then transformed into a Parquet file.
-#
-# **Importing this algorithm into a python program**
-#
-#             from PAMI.extras.convert import csvParquet as cp
-#
-#             obj = cp.CSV2Parquet(sampleDB.csv, output.parquet, sep)
-#
-#             obj.convert()
-#
-#             obj.printStats()
-#
+"""CSV2Parquet: conversion of a text database into a Parquet file.
+
+The conversion is implemented by the class :class:`CSV2Parquet`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -35,63 +27,46 @@ import time
 
 
 class CSV2Parquet:
-    """
-        **About this algorithm**
+    r"""Conversion of a text database into a Parquet file.
 
-        :**Description**:  This class is to convert CSV files into Parquet format.
+    Parquet is a compressed, columnar file format that pandas reads much faster than text. The class reads a text
+    database line by line, splits every line at ``sep``, pads the shorter lines with empty strings to the length of the
+    longest line and writes the resulting table of strings as a Parquet file.
 
-        :**Reference**:
+    Parameters
+    ----------
+    inputFile : str
+        Name of the input text file; every line is split at ``sep`` after leading and trailing white space is removed.
+    outputFile : str
+        Name of the output Parquet file. Its columns are named ``'0'``, ``'1'``, ...
+    sep : str
+        Separator of the fields of a line.
 
-        :**Parameters**:    - **inputFile** (*str*) -- *Path to the input CSV file.*
-                            - **outputFile** (*str*) -- *Path to the output Parquet file.*
-                            - **sep** (*str*) -- *This variable is used to distinguish items from one another. The default seperator is tab space. However, the users can override their default separator.*
+    See Also
+    --------
+    PAMI.extras.convert.Parquet2CSV.Parquet2CSV : The inverse conversion.
 
-        :**Attributes**:    - **getMemoryUSS** (*float*) -- *Returns the memory used by the process in USS.*
-                            - **getMemoryRSS** (*float*) -- *Returns the memory used by the process in RSS.*
-                            - **getRuntime()** (*float*) -- *Returns the time taken to execute the conversion.*
-                            - **printStats()** -- *Prints statistics about memory usage and runtime.*
+    Notes
+    -----
+    The program was written by P. Likhitha and revised by Tarun Sreepada under the supervision of Professor Rage Uday
+    Kiran.
 
-        :**Methods**:       - **convert()** -- *Reads the input file, converts it to a Parquet file, and tracks memory usage and runtime.*
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> from PAMI.extras.convert.CSV2Parquet import CSV2Parquet
+    >>> _ = open("transactions.txt", "w").write("a\tb\tc\nb\tc\n")
+    >>> CSV2Parquet("transactions.txt", "transactions.parquet", "\t").convert()
+    >>> pd.read_parquet("transactions.parquet")
+       0  1  2
+    0  a  b  c
+    1  b  c
 
+    From a terminal, the program converts ``inputFile`` and prints the runtime and memory:
 
-        **Execution methods**
+    .. code-block:: console
 
-        **Terminal command**
-
-        .. code-block:: console
-
-          Format:
-
-          (.venv) $ python3 CSV2Parquet.py <inputFile> <outputFile> <sep>
-
-          Example Usage:
-
-          (.venv) $ python3 CSV2Parquet.py sampleDB.csv output.parquet \t
-
-
-        **Calling from a python program**
-
-        .. code-block:: python
-
-                import PAMI.extras.convert.CSV2Parquet as cp
-
-                inputFile = 'sampleDB.csv'
-
-                sep = "\t"
-
-                outputFile = 'output.parquet'
-
-                obj = cp.CSV2Parquet(inputFile, outputFile, sep)
-
-                obj.convert()
-
-                obj.printStats()
-
-
-        **Credits**
-
-        The complete program was written by P. Likhitha  and revised by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
-
+       $ python -m PAMI.extras.convert.CSV2Parquet inputFile outputFile sep
     """
     def __init__(self, inputFile, outputFile, sep):
         self.inputFile = inputFile
@@ -104,8 +79,11 @@ class CSV2Parquet:
         self.memoryRSS = float()
 
     def convert(self):
-        """
-        This function converts the input CSV file to a data frame, which is then transformed into a Parquet file.
+        """Read the input file and write it as a Parquet file; measure the runtime and memory.
+
+        Returns
+        -------
+        None
         """
         self.start = time.time()
         file = []
@@ -132,37 +110,41 @@ class CSV2Parquet:
         self.memoryRSS = process.memory_info().rss
 
     def getMemoryUSS(self):
-        """
-        Returns the memory used by the process in USS (Unique Set Size).
+        """Return the unique set size (USS) of the process after the last conversion.
 
-        :return: The amount of memory (in bytes) used exclusively by the process
-        :rtype: int
+        Returns
+        -------
+        float
+            Memory in bytes used only by the process.
         """
         return self.memoryUSS
 
     def getMemoryRSS(self):
-        """
-        Returns the memory used by the process in RSS (Resident Set Size).
+        """Return the resident set size (RSS) of the process after the last conversion.
 
-        :return: The total memory (in bytes) used by the process in RAM.
-        :rtype: int
+        Returns
+        -------
+        float
+            Memory in bytes of the process that is held in RAM.
         """
         return self.memoryRSS
 
     def getRuntime(self):
-        """
-        Returns the time taken to complete the CSV to Parquet conversion.
+        """Return the runtime of the last conversion.
 
-        :return: The runtime of the conversion process in seconds.
-        :rtype: float
+        Returns
+        -------
+        float
+            Wall-clock time in seconds.
         """
         return self.end - self.start
 
     def printStats(self):
-        """
-        Prints the resource usage statistics including memory consumption (USS and RSS) and the runtime.
+        """Print the memory (USS and RSS) and the runtime of the last conversion.
 
-        :return: Prints memory usage and runtime to the console.
+        Returns
+        -------
+        None
         """
         print("Memory usage (USS):", self.memoryUSS)
         print("Memory usage (RSS):", self.memoryRSS)
@@ -170,12 +152,9 @@ class CSV2Parquet:
 
 
 if __name__ == '__main__':
-    #file = "Transactional_T10I4D100K.csv"
-    #sep = "\t"
-    #outputFile = "output.parquet"
-    if len(sys.argv) == 4:
-        obj = CSV2Parquet(sys.argv[1], sys.argv[2], sys.argv[3])
-    else:
-        raise ValueError("Invalid number of arguments. Args: <inputFile> <outputFile> <separator>")
-    #obj.convert()
-    #obj.printStats()
+    if len(sys.argv) != 4:
+        print("Usage: python -m PAMI.extras.convert.CSV2Parquet inputFile outputFile sep")
+        sys.exit(1)
+    obj = CSV2Parquet(sys.argv[1], sys.argv[2], sys.argv[3])
+    obj.convert()
+    obj.printStats()

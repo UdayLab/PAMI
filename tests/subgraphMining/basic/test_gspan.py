@@ -62,9 +62,9 @@ class TestGSpan(unittest.TestCase):
         self.assertEqual(num_patterns.count('#'), 4)
 
     def test_save(self):
+        # mine before open() is replaced, since psutil reads /proc with open() while mining
         gspan = GSpan(iFile=self.input_file, minSupport=0.3)
         gspan.mine()
-        # only save() may see the mock: psutil opens files of its own while mining on Linux
         with patch("builtins.open", new_callable=mock_open) as mock_file:
             gspan.save(self.output_file)
 

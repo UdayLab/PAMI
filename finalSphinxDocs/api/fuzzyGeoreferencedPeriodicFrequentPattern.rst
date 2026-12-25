@@ -1,0 +1,32 @@
+.. _api-fuzzyGeoreferencedPeriodicFrequentPattern:
+
+Fuzzy georeferenced periodic-frequent patterns
+==============================================
+
+``PAMI.fuzzyGeoreferencedPeriodicFrequentPattern`` -- fuzzy databases.
+
+Fuzzy periodic-frequent patterns whose items are pairwise neighbours.
+
+Complete set
+------------
+
+.. currentmodule:: PAMI.fuzzyGeoreferencedPeriodicFrequentPattern.basic
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+   :nosignatures:
+
+   FGPFPMiner.FGPFPMiner
+
+GPU (CUDA)
+----------
+
+.. currentmodule:: PAMI.fuzzyGeoreferencedPeriodicFrequentPattern.cuda
+
+.. autosummary::
+   :toctree: generated
+   :template: autosummary/class.rst
+   :nosignatures:
+
+   cuFGPFPMiner.cuFGPFPMiner

@@ -1,36 +1,7 @@
-# FTApriori is one of the fundamental algorithm to discover fault-tolerant frequent patterns in a transactional database.
-#
-# **Importing this algorithm into a python program**
-# ----------------------------------------------------------------
-#
-#
-#             from PAMI.faultTolerantFrequentPattern.basic import FTApriori as alg
-#
-#             obj = alg.FTApriori(inputFile,minSup,itemSup,minLength,faultTolerance)
-#
-#             obj.mine()
-#
-#             patterns = obj.getPatterns()
-#
-#             print("Total number of fault-tolerant frequent patterns:", len(patterns))
-#
-#             obj.save("outputFile")
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""FTApriori: fault-tolerant frequent pattern mining in transactional databases.
 
-
-
+The algorithm is implemented by the class :class:`FTApriori`.
+"""
 
 __copyright__ = """
 Copyright (C)  2026 Rage Uday Kiran
@@ -63,104 +34,112 @@ from PAMI import _databaseIO as _dbIO
 
 
 class FTApriori(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
-    """
+    r"""Fault-tolerant frequent pattern mining with the FT-Apriori algorithm.
 
-    :Description:   FT-Apriori is one of the fundamental algorithm to discover fault-tolerant frequent patterns in a transactional database.
-                    This implementation employs the downward-closure property of the fault-tolerant support (which is
-                    anti-monotone for a fixed ``faultTolerance``) to prune the search space with level-wise apriori
-                    candidate generation, instead of enumerating the whole power set.
+    FT-Apriori discovers the complete set of fault-tolerant frequent patterns [1]_ in a transactional database:
+    the patterns that are supported by enough transactions when each transaction may miss up to faultTolerance
+    items of the pattern. Such patterns tolerate noise in the data, which hides patterns whose items rarely occur
+    all together. FT-Apriori searches the patterns level-wise: the frequent patterns of length *k* are joined into
+    candidates of length *k* + 1, and the anti-monotone fault-tolerant support prunes every candidate with an
+    infrequent subset.
 
-    :Reference:    Pei, Jian & Tung, Anthony & Han, Jiawei. (2001). Fault-Tolerant Frequent Pattern Mining: Problems and Challenges.
+    Parameters
+    ----------
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input transactional database: the name or URL of a file, or a data frame. A text file holds one transaction
+        per line, the items separated by ``sep``; a data frame holds one transaction per row, as a list of items or
+        as a string of items joined by ``sep``. Duplicate items of a transaction are counted once. The format of a
+        file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from its extension.
+    minSup : int, float or str
+        Minimum fault-tolerant support (minSup). An int is a number of transactions, and a float in (0, 1) is a
+        proportion of the number of transactions. A str is read as a float if it contains a decimal point and as an
+        int otherwise.
+    itemSup : int, float or str
+        Minimum item support (itemSup): every item of a pattern must occur in at least itemSup of the transactions
+        that fault-tolerantly contain the pattern. It is converted like minSup.
+    minLength : int
+        Minimum number of items of a reported pattern (minLength). Shorter patterns are still used to grow longer
+        ones but are not reported.
+    faultTolerance : int
+        Maximum number of items of a pattern that a transaction may miss and still support the pattern (the fault
+        tolerance, :math:`\delta`).
+    sep : str, default='\t'
+        Separator of the items in a line of a text file, and of the items of a pattern in the output.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of fault Tolerant frequent patterns
-    :param  oFile: str :
-                   Name of the output file to store complete set of falut Tolerant frequent patterns
-    :param  minSup: float or int or str :
-                    The user can specify minSup either in count or proportion of database size.
-                    If the program detects the data type of minSup is integer, then it treats minSup is expressed in count.
-                    Otherwise, it will be treated as float.
-                    Example: minSup=10 will be treated as integer, while minSup=10.0 will be treated as float
-    :param  itemSup: int or float :
-                    Minimum support of an item to be considered as a candidate item of a fault-tolerant pattern
-    :param minLength: int :
-                     minimum length of a pattern
-    :param faultTolerance: int :
-                     maximum number of items of a pattern that a transaction is allowed to miss
+    See Also
+    --------
+    FTECLAT : Depth-first search over prefix equivalence classes.
+    FTFPGrowth : Depth-first pattern growth in descending order of support.
 
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    Notes
+    -----
+    Let :math:`I` be a set of items and let a transactional database :math:`TDB` be a list of transactions, each a
+    subset of :math:`I`. For a fault tolerance :math:`\delta \geq 0`, a transaction :math:`T` fault-tolerantly contains a
+    pattern :math:`X \subseteq I` if :math:`|X \cap T| \geq |X| - \delta`, i.e., if it misses at most :math:`\delta`
+    items of :math:`X`. The fault-tolerant support :math:`sup_{\delta}(X)` is the number of transactions that
+    fault-tolerantly contain :math:`X`, and the item support of an item :math:`i \in X` is the number of these
+    transactions that contain :math:`i`. As in [1]_, :math:`X` is a fault-tolerant frequent pattern if
+    :math:`sup_{\delta}(X) \geq minSup`, the item support of every item of :math:`X` is at least itemSup, and
+    :math:`|X| \geq minLength`. Removing an item from :math:`X` cannot remove a transaction that fault-tolerantly
+    contains it, so both the fault-tolerant support and the item supports are anti-monotone and prune the search. A
+    pattern with at most :math:`\delta` items is contained by every transaction, so that the item support of its items
+    is their support in the whole database.
 
+    The database is stored as a binary transaction-by-item matrix of the items that satisfy itemSup, taken in
+    lexicographic order. Two patterns of a level are joined only if they share all but their last item, a candidate is
+    discarded if one of its subsets of the previous level is not frequent, and its fault-tolerant support is computed
+    from the number of its items present in each transaction (a sum of matrix columns). The items of a pattern key are
+    in lexicographic order.
 
-    :Attributes:
+    .. figure:: /images/transactionalDatabaseExample.png
+       :width: 560px
+       :alt: The five transactions of the running example
 
-        startTime : float
-          To record the start time of the mining process
+       The running example of the transactional miners: five transactions over the items bread, butter, jam and milk.
 
-        endTime : float
-          To record the completion time of the mining process
+    The complete program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
-        finalPatterns : dict
-          Storing the complete set of patterns in a dictionary variable
+    References
+    ----------
+    .. [1] J. Pei, A. K. H. Tung and J. Han, "Fault-tolerant frequent pattern mining: problems and challenges,"
+       in *Proc. ACM SIGMOD Workshop on Research Issues in Data Mining and Knowledge Discovery (DMKD)*,
+       2001.
 
-        memoryUSS : float
-          To store the total amount of USS memory consumed by the program
+    Examples
+    --------
+    >>> import pandas as pd
+    >>> db = pd.DataFrame({"Transactions": [
+    ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
+    ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
+    >>> from PAMI.faultTolerantFrequentPattern.basic.FTApriori import FTApriori
+    >>> miner = FTApriori(db, minSup=5, itemSup=2, minLength=2, faultTolerance=1)
+    >>> miner.mine()
+    Fault-Tolerant Frequent patterns were generated successfully using FTApriori algorithm
+    >>> for pattern, support in sorted(miner.getPatterns().items()):
+    ...     print(pattern, support)
+    ('bread', 'butter') 5
+    ('bread', 'butter', 'milk') 5
+    ('bread', 'milk') 5
+    ('butter', 'milk') 5
 
-        memoryRSS : float
-          To store the total amount of RSS memory consumed by the program
+    Every reported pattern is supported by all five transactions when one missing item is tolerated; jam is not an item
+    of a pattern since its support is below itemSup. The patterns can also be written to a file, or returned as a data
+    frame with the columns ``Patterns`` and ``Support``:
 
-        Database : list
-          To store the transactions of a database in list
+    >>> miner.save("faultTolerantPatterns.csv")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (4, 2)
 
-
-    **Methods to execute code on terminal**
-    ------------------------------------------
+    From a terminal, the arguments are read in the following order:
 
     .. code-block:: console
 
-      Format:
-
-      (.venv) $ python3 FTApriori.py <inputFile> <outputFile> <minSup> <itemSup> <minLength> <faultTolerance>
-
-      Example Usage:
-
-      (.venv) $ python3 FTApriori.py sampleDB.txt patterns.txt 10.0 3.0 3 1
-
-
-    .. note:: minSup will be considered in times of minSup and count of database transactions
-
-    **Importing this algorithm into a python program**
-    ----------------------------------------------------------------
-    .. code-block:: python
-
-            from PAMI.faultTolerantFrequentPattern.basic import FTApriori as alg
-
-            obj = alg.FTApriori(inputFile,minSup,itemSup,minLength,faultTolerance)
-
-            obj.mine()
-
-            patterns = obj.getPatterns()
-
-            print("Total number of fault-tolerant frequent patterns:",  len(patterns))
-
-            obj.save("outputFile")
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:",  memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS",  memRSS)
-
-            run = obj.getRuntime
-
-            print("Total ExecutionTime in seconds:",  run)
-
-    **Credits:**
-    ----------------
-             The complete program was written by  P.Likhitha under the supervision of Professor Rage Uday Kiran.
-
+       $ python -m PAMI.faultTolerantFrequentPattern.basic.FTApriori inputFile outputFile minSup itemSup minLength faultTolerance [sep]
     """
 
     _minSup = float()
@@ -313,7 +292,7 @@ class FTApriori(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
                             continue
                         presentCount = countA + matrix[:, candidate[-1]]
                         support = int((presentCount >= len(candidate) - c).sum())
-                        if support >= minSup:
+                        if support >= minSup and self._itemSupported(candidate, presentCount, len(candidate), matrix):
                             nextLevel.append(candidate)
                             allFrequent[candidate] = support
                 i = j
@@ -323,26 +302,47 @@ class FTApriori(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
             if len(indexTuple) >= self._minLength:
                 self._finalPatterns[tuple(items[col] for col in indexTuple)] = support
 
+    def _itemSupported(self, columns, presentCount, length: int, matrix: _np.ndarray) -> bool:
+        """
+        Checks the item-support constraint: every item of the pattern must occur in at least ``itemSup`` of the
+        transactions that fault-tolerantly contain the pattern. Since these transactions can only become fewer when
+        items are added, a pattern that fails the check has no fault-tolerant frequent superset.
+        """
+        mask = presentCount >= length - self._faultTolerance
+        return bool((matrix[mask][:, list(columns)].sum(axis=0) >= self._itemSup).all())
+
     @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self) -> None:
-        """
-        Fault-tolerant frequent pattern mining process will start from here
+        """Mine the complete set of fault-tolerant frequent patterns.
+
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
 
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self) -> None:
-        """
-        Fault-tolerant frequent pattern mining process will start from here
+        """Mine the complete set of fault-tolerant frequent patterns from the input database.
+
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         self._Database = []
         self._finalPatterns = {}
         self._startTime = _ab._time.time()
         self._creatingItemSets()
-        self._minSup = self._convert(self._minSup)
-        self._itemSup = self._convert(self._itemSup)
+        self._minSup = self._convert(self._minSupInput)
+        self._itemSup = self._convert(self._itemSupInput)
         self._minLength = int(self._minLength)
         self._faultTolerance = int(self._faultTolerance)
         self._oneLengthFrequentItems()
@@ -354,56 +354,50 @@ class FTApriori(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
         self._memoryRSS = float()
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
-        print("Fault-Tolerant Frequent patterns were generated successfully using FTApriori algorithm ")
+        print("Fault-Tolerant Frequent patterns were generated successfully using FTApriori algorithm")
 
     def getMemoryUSS(self) -> float:
-        """
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
-
-        :return: returning USS memory consumed by the mining process
-
-        :rtype: float
-
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self) -> float:
-        """
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
-
-        :return: returning RSS memory consumed by the mining process
-
-        :rtype: float
-
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
 
         return self._memoryRSS
 
     def getRuntime(self) -> float:
-        """
+        """Return the wall-clock time of the last mining run.
 
-        Calculating the total amount of runtime taken by the mining process
-
-        :return: returning total amount of runtime taken by the mining process
-
-        :rtype: float
-
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
 
         return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self) -> pd.DataFrame:
-        """
+        """Return the fault-tolerant frequent patterns as a data frame, one row per pattern.
 
-        Storing final frequent patterns in a dataframe
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern, separated by a space) and ``Support``:
 
-        :return: returning frequent patterns in a dataframe
-
-        :rtype: pd.DataFrame
-
+            * ``Support`` (int) -- fault-tolerant support: number of transactions that contain all but at most faultTolerance items of the pattern
         """
 
         dataFrame = {}
@@ -412,56 +406,48 @@ class FTApriori(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
             s = str()
             for i in a:
                 s = s + i + ' '
-            data.append([s, b])
+            data.append([s.strip(), b])
         dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
         return dataFrame
 
     def save(self, outFile, fileFormat="csv") -> None:
-        """
+        """Write the fault-tolerant frequent patterns to a file.
 
-        Complete set of frequent patterns will be loaded in to an output file
-
-        :param outFile: name of the output file
-
-        :type outFile: csvfile
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
-
-        :return: None
-
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s = str()
-            for i in x:
-                s = s + i + '\t'
-            s1 = s.strip() + ":" + str(y)
-            writer.write("%s \n" % s1)
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self._finalPatterns.items():
+                s = str()
+                for i in x:
+                    s = s + i + '\t'
+                s1 = s.strip() + ":" + str(y)
+                writer.write("%s \n" % s1)
 
     def getPatterns(self) -> Dict[Tuple[str, ...], int]:
-        """
+        """Return the fault-tolerant frequent patterns found by the last call of :meth:`mine`.
 
-        Function to send the set of frequent patterns after completion of the mining process
-
-        :return: returning frequent patterns
-
-        :rtype: dict
-
+        Returns
+        -------
+        dict
+            Maps each pattern (tuple of str, the items of the pattern) to the support of the pattern (int).
         """
         return self._finalPatterns
 
     def printResults(self) -> None:
-        """
-        This is function is used to print the result
-        """
+        """Print the number of fault-tolerant frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of Fault-Tolerant Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:", self.getRuntime())
+        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":
@@ -478,6 +464,8 @@ if __name__ == "__main__":
         _ap.save(_ab._sys.argv[2])
         print("Total Memory in USS:", _ap.getMemoryUSS())
         print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in ms:", _ap.getRuntime())
+        print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
+        print("Usage: python -m PAMI.faultTolerantFrequentPattern.basic.FTApriori inputFile outputFile minSup itemSup minLength faultTolerance [sep]")
+        _ab._sys.exit(1)

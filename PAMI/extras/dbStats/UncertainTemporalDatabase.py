@@ -1,21 +1,7 @@
-# UncertainTemporalDatabase is a class used to get stats of database.
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#             from PAMI.extras.dbStats import UncertainTemporalDatabase as db
-#
-#             obj = db.UncertainTemporalDatabase(iFile, "\t")
-#
-#             obj.save(oFile)
-#
-#             obj.run()
-#
-#             obj.printStats()
-#
+"""UncertainTemporalDatabase: statistics of an uncertain temporal database.
 
-
-
+The statistics are computed by the class :class:`UncertainTemporalDatabase`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -39,201 +25,197 @@ import pandas as pd
 import validators
 import numpy as np
 from urllib.request import urlopen
+from PAMI.extras.dbStats._frequencyRanges import frequencyRanges as _frequencyRanges
+from PAMI.extras.dbStats._temporalStats import readTemporalDatabase as _readTemporalDatabase, \
+    interArrivalPeriods as _interArrivalPeriods, itemPeriodicities as _itemPeriodicities, \
+    timeStampCounts as _timeStampCounts
 from typing import List, Dict, Tuple, Set, Union, Any, Generator
 import PAMI.extras.graph.plotLineGraphFromDictionary as plt
 
 
 class UncertainTemporalDatabase:
-    """
-    :Description: UncertainTemporalDatabaseStats is class to get stats of database.
+    r"""Statistics of an uncertain temporal database.
 
-    :Attributes:
+    In an uncertain temporal database every transaction has a time stamp and every item carries the probability of its
+    existence. The class reports the number of transactions and items, the transaction lengths, the sparsity, the item
+    frequencies, the inter-arrival periods of the transactions and the number of transactions per time stamp. The
+    probabilities are read but not used.
 
-        :param inputFile : file
-            input file path
+    Parameters
+    ----------
+    inputFile : str
+        Name or URL of the input text file. Every line is one transaction of the form
+        ``ts<sep>item1<sep>item2<sep>...:p1<sep>p2<sep>...``, whose first field is an integer time stamp; only the part
+        before the first colon is used, and empty fields and empty lines are ignored. A data frame must have a
+        time-stamp column ``ts`` (or ``TS``) and a column ``Transactions`` (or ``Patterns``) whose cells are lists of
+        items; otherwise :meth:`run` raises ``ValueError``.
+    sep : str, default='\t'
+        Separator of the time stamp, the items and the probabilities in a line.
 
-        :param sep : str
-            separator in file. Default is tab space.
+    Attributes
+    ----------
+    database : dict of int to list of str
+        The items of every transaction, keyed by its line number (starting at 1); filled by :meth:`run`.
+    timeStamps : dict of int to int
+        The time stamp of every transaction, with the keys of ``database``.
+    periodList : list of int
+        The inter-arrival periods of the transactions.
+    timeStampCount : dict of int to int
+        The number of transactions counted for every time stamp.
 
-    :Methods:
+    See Also
+    --------
+    PAMI.extras.dbStats.TemporalDatabase.TemporalDatabase : Statistics of a temporal database.
+    PAMI.extras.dbStats.UncertainTransactionalDatabase.UncertainTransactionalDatabase : Statistics of an uncertain
+        transactional database.
 
-        run()
-            execute readDatabase function
-        readDatabase()
-            read database from input file
-        getDatabaseSize()
-            get the size of database
-        getMinimumTransactionLength()
-            get the minimum transaction length
-        getAverageTransactionLength()
-            get the average transaction length. It is sum of all transaction length divided by database length.
-        getMaximumTransactionLength()
-            get the maximum transaction length
-        getStandardDeviationTransactionLength()
-            get the standard deviation of transaction length
-        getSortedListOfItemFrequencies()
-            get sorted list of item frequencies
-        getSortedListOfTransactionLength()
-            get sorted list of transaction length
-        save(data, outputFile)
-            store data into outputFile
-        getMinimumPeriod()
-            get the minimum period
-        getAveragePeriod()
-            get the average period
-        getMaximumPeriod()
-            get the maximum period
-        getStandardDeviationPeriod()
-            get the standard deviation period
-        getNumberOfTransactionsPerTimestamp()
-            get number of transactions per time stamp. This time stamp range is 1 to max period.
+    Notes
+    -----
+    Let :math:`ts_1 \le \cdots \le ts_n` be the time stamps of the transactions in increasing order. The inter-arrival
+    periods are :math:`ts_1 - 0, ts_2 - ts_1, \ldots, ts_n - ts_{n-1}`. The other statistics are defined as for a
+    transactional database:
 
-    **Importing this algorithm into a python program**
-    --------------------------------------------------------
-    .. code-block:: python
+    Let :math:`D = \{t_1, \ldots, t_n\}` be a database of :math:`n` transactions over a set of items :math:`I`. The
+    length of a transaction is :math:`|t_k|`, and the frequency of an item is the number of transactions that contain
+    it. The sparsity of the database is the proportion of empty cells of its binary transaction-by-item matrix,
 
-            from PAMI.extras.dbStats import UncertainTemporalDatabase as db
+    .. math:: sparsity(D) = 1 - \frac{\sum_{k=1}^{n} |t_k|}{n \cdot |I|}.
 
-            obj = db.UncertainTemporalDatabase(iFile, "\t")
+    :meth:`getStandardDeviationTransactionLength` and :meth:`getVarianceTransactionLength` return the population
+    standard deviation and the population variance (divisor :math:`n`) of the transaction lengths.
 
-            obj.save(oFile)
+    Examples
+    --------
+    >>> from PAMI.extras.dbStats.UncertainTemporalDatabase import UncertainTemporalDatabase
+    >>> _ = open("uncertainTemporal.txt", "w").write(
+    ...     "1\ta\tb:0.9\t0.6\n3\tb\tc\td:0.5\t0.4\t0.8\n4\ta\tc:0.7\t0.2\n")
+    >>> stats = UncertainTemporalDatabase("uncertainTemporal.txt", sep="\t")
+    >>> stats.run()
+    >>> stats.printStats()
+    Database size : 3
+    Number of items : 4
+    Minimum Transaction Size : 2
+    Average Transaction Size : 2.3333333333333335
+    Maximum Transaction Size : 3
+    Minimum period : 1
+    Average period : 1.3333333333333333
+    Maximum period : 2
+    Standard Deviation Transaction Size : 0.4714045207910317
+    Variance : 0.2222222222222222
+    Sparsity : 0.4166666666666667
+    >>> stats.getNumberOfTransactionsPerTimestamp()
+    {1: 1, 2: 0, 3: 1, 4: 1}
 
-            obj.run()
+    From a terminal, the program prints the statistics of ``inputFile`` and plots them:
 
-            obj.printStats()
+    .. code-block:: console
 
+       $ python -m PAMI.extras.dbStats.UncertainTemporalDatabase inputFile sep
     """
 
     def __init__(self, inputFile: str, sep: str='\t') -> None:
-        """
-        :param inputFile: input file name or path
-        :type inputFile: str
-        :param sep: separator
-        :type sep: str
-        :return: None
-        """
         self.inputFile = inputFile
         self.database = {}
         self.lengthList = []
         self.timeStampCount = {}
+        self.timeStamps = {}
         self.periodList = []
         self.sep = sep
 
     def run(self) -> None:
+        """Read the database; call it before any other method.
+
+        Returns
+        -------
+        None
+        """
         self.readDatabase()
 
     def readDatabase(self) -> None:
-        """
-        read database from input file and store into database and size of each transaction.
-        And store the period between transactions as list
-        """
-        numberOfTransaction = 0
-        if isinstance(self.inputFile, pd.DataFrame):
-            if self.inputFile.empty:
-                print("its empty..")
-            i = self.inputFile.columns.values.tolist()
-            if 'TS' in i and 'Transactions' in i:
-                self.database = self.inputFile.set_index('ts').T.to_dict(orient='records')[0]
-            if 'TS' in i and 'Patterns' in i:
-                self.database = self.inputFile.set_index('ts').T.to_dict(orient='records')[0]
-            self.timeStampCount = self.inputFile.groupby('ts').count().T.to_dict(orient='records')[0]
+        """Read the input database and compute the inter-arrival periods and the number of transactions per time stamp.
 
-        if isinstance(self.inputFile, str):
-            if validators.url(self.inputFile):
-                data_ = urlopen(self.inputFile)
-                for line in data_:
-                    numberOfTransaction += 1
-                    line.strip()
-                    line = line.decode("utf-8")
-                    temp1 = line.split(':')
-                    temp = [i.rstrip() for i in temp1[0].split(self.sep)]
-                    self.database[numberOfTransaction] = temp[1:]
-                    self.timeStampCount[int(temp[0])] = self.timeStampCount.get(int(line[0]), 0)
-                    self.timeStampCount[int(temp[0])] += 1
-            else:
-                try:
-                    with open(self.inputFile, 'r', encoding='utf-8') as f:
-                        for line in f:
-                            numberOfTransaction += 1
-                            line = line.strip()
-                            temp1 = line.split(':')
-                            temp = [i for i in temp1[0].split(self.sep)]
-                            if len(temp) > 0:
-                                self.database[numberOfTransaction] = temp[1:]
-                                self.timeStampCount[int(temp[0])] = self.timeStampCount.get(int(line[0]), 0)
-                                self.timeStampCount[int(temp[0])] += 1
-                except IOError:
-                    print("File Not Found")
-                    quit()
+        A file that cannot be opened prints ``File Not Found`` and ends the program.
+
+        Returns
+        -------
+        None
+        """
+        self.database, self.timeStamps = _readTemporalDatabase(self.inputFile, self.sep, uncertain=True)
         self.lengthList = [len(s) for s in self.database.values()]
-        timeStampList = sorted(list(self.database.keys()))
-        preTimeStamp = 0
-        for ts in timeStampList:
-            self.periodList.append(int(ts) - preTimeStamp)
-            preTimeStamp = ts
+        self.timeStampCount = _timeStampCounts(self.timeStamps)
+        self.periodList = _interArrivalPeriods(self.timeStamps)
 
-        # for line in self.Database:
-        #     numberOfTransaction += 1
-        #     self.database[numberOfTransaction] = line[1:]
-        #     self.timeStampCount[int(line[0])] = self.timeStampCount.get(int(line[0]), 0)
-        #     self.timeStampCount[int(line[0])] += 1
-        # self.lengthList = [len(s) for s in self.database.values()]
-        # timeStampList = sorted(list(self.timeStampCount.keys()))
-        # preTimeStamp = 0
-        # for ts in timeStampList:
-        #     self.periodList.append(int(ts)-preTimeStamp)
-        #     preTimeStamp = ts
 
     def getDatabaseSize(self) -> int:
-        """
-        get the size of database
-        :return: dataset size
-        :rtype: int
+        """Return the number of transactions.
+
+        Returns
+        -------
+        int
+            Number of transactions of the database.
         """
         return len(self.database)
 
     def getMinimumTransactionLength(self) -> int:
-        """
-        get the minimum transaction length
-        :return: minimum transaction length
-        :rtype: int
+        """Return the length of the shortest transaction.
+
+        Returns
+        -------
+        int
+            Minimum number of items in a transaction.
         """
         return min(self.lengthList)
 
     def getAverageTransactionLength(self) -> float:
-        """
-        get the average transaction length. It is sum of all transaction length divided by database length.
-        :return: average transaction length
-        :rtype: float
+        """Return the average transaction length.
+
+        Returns
+        -------
+        float
+            Sum of the transaction lengths divided by the number of transactions.
         """
         totalLength = sum(self.lengthList)
         return totalLength / len(self.database)
 
     def getMaximumTransactionLength(self) -> int:
-        """
-        get the maximum transaction length
-        :return: maximum transaction length
-        :rtype: int
+        """Return the length of the longest transaction.
+
+        Returns
+        -------
+        int
+            Maximum number of items in a transaction.
         """
         return max(self.lengthList)
 
     def getStandardDeviationTransactionLength(self) -> float:
-        """
-        get the standard deviation transaction length
-        :return: standard deviation transaction length
-        :rtype: float
+        """Return the standard deviation of the transaction lengths.
+
+        Returns
+        -------
+        float
+            Population standard deviation (divisor :math:`n`) of the transaction lengths.
         """
         return statistics.pstdev(self.lengthList)
 
     def getVarianceTransactionLength(self) -> float:
+        """Return the variance of the transaction lengths.
+
+        Returns
+        -------
+        float
+            Population variance (divisor :math:`n`) of the transaction lengths.
         """
-        get the variance transaction length
-        :return: variance transaction length
-        :rtype: float
-        """
-        return statistics.variance(self.lengthList)
+        return statistics.pvariance(self.lengthList)
 
     def convertDataIntoMatrix(self) -> np.ndarray:
+        """Return the binary item-by-transaction matrix of the database.
+
+        Returns
+        -------
+        numpy.ndarray
+            Array of shape (number of items, number of transactions); entry :math:`(i, k)` is 1 if transaction :math:`k`
+            contains the :math:`i`-th item in the order of :meth:`getSortedListOfItemFrequencies`, else 0.
+        """
         singleItems = self.getSortedListOfItemFrequencies()
         itemsets = {}
         for tid in self.database:
@@ -253,10 +235,12 @@ class UncertainTemporalDatabase:
         return an_array
 
     def getSparsity(self) -> float:
-        """
-        get the sparsity of database. sparsity is percentage of 0 of database.
-        :return: database sparsity
-        :rtype: float
+        """Return the sparsity of the database.
+
+        Returns
+        -------
+        float
+            Proportion of empty cells of the transaction-by-item matrix, in [0, 1].
         """
         # big_array = self.convertDataIntoMatrix()
         # n_zeros = np.count_nonzero(big_array == 0)
@@ -268,28 +252,34 @@ class UncertainTemporalDatabase:
         return (totalCells - totalNonZeroCells) / totalCells
 
     def getDensity(self) -> float:
-        """
-        get the sparsity of database. sparsity is percentage of 0 of database.
-        :return: database sparsity
-        :rtype: float
+        """Return the density of the database.
+
+        Returns
+        -------
+        float
+            Proportion of non-empty cells of the transaction-by-item matrix, in [0, 1]; equal to ``1 - getSparsity()``.
         """
         big_array = self.convertDataIntoMatrix()
-        n_zeros = np.count_nonzero(big_array == 1)
-        return 1.0 - n_zeros / big_array.size
+        n_ones = np.count_nonzero(big_array == 1)
+        return n_ones / big_array.size
 
     def getTotalNumberOfItems(self) -> int:
-        """
-        get the number of items in database.
-        :return: number of items
-        :rtype: int
+        """Return the number of distinct items.
+
+        Returns
+        -------
+        int
+            Number of distinct items of the database.
         """
         return len(self.getSortedListOfItemFrequencies())
 
     def getSortedListOfItemFrequencies(self) -> dict:
-        """
-        get sorted list of item frequencies
-        :return: item frequencies
-        :rtype: dict
+        """Return the frequency of every item, most frequent first.
+
+        Returns
+        -------
+        dict of str to int
+            Maps every item to the number of transactions that contain it, in decreasing order of frequency.
         """
         itemFrequencies = {}
         for tid in self.database:
@@ -298,25 +288,28 @@ class UncertainTemporalDatabase:
                 itemFrequencies[item] += 1
         return {k: v for k, v in sorted(itemFrequencies.items(), key=lambda x: x[1], reverse=True)}
     
-    def getFrequenciesInRange(self) -> dict:
-        fre = self.getSortedListOfItemFrequencies()
-        rangeFrequencies = {}
-        maximum = max([i for i in fre.values()])
-        values = [int(i*maximum/6) for i in range(1,6)]
-        #print(maximum)
-        va = len({key: val for key, val in fre.items() if 0 < val < values[0]})
-        rangeFrequencies[va] = values[0]
-        for i in range(1,len(values)):
-            
-            va = len({key: val for key, val in fre.items() if values[i] > val > values[i - 1]})
-            rangeFrequencies[va] = values[i]
-        return rangeFrequencies
+    def getFrequenciesInRange(self, numberOfRanges: int = 6) -> dict:
+        r"""Return the number of items in equal-width ranges of item frequency.
+
+        Parameters
+        ----------
+        numberOfRanges : int, default=6
+            Number of ranges into which (0, maximum frequency] is divided.
+
+        Returns
+        -------
+        dict of int to int
+            Maps the inclusive upper bound of every range to the number of items whose frequency lies in it.
+        """
+        return _frequencyRanges(self.getSortedListOfItemFrequencies().values(), numberOfRanges)
 
     def getTransanctionalLengthDistribution(self) -> dict:
-        """
-        get transaction length
-        :return: transactional length
-        :rtype: dict
+        """Return the distribution of the transaction lengths.
+
+        Returns
+        -------
+        dict of int to int
+            Maps every transaction length to the number of transactions of that length, in increasing order of length.
         """
         transactionLength = {}
         for length in self.lengthList:
@@ -325,61 +318,83 @@ class UncertainTemporalDatabase:
         return {k: v for k, v in sorted(transactionLength.items(), key=lambda x: x[0])}
 
     def save(self, data_: dict, outputFile: str) -> None:
-        """
-        store data into outputFile
-        :param data_: input data
-        :type data_: dict
-        :param outputFile: output file name or path to store
-        :type outputFile: str
-        :return: None
+        r"""Write a dictionary to a text file, one ``key<TAB>value`` pair per line.
+
+        Parameters
+        ----------
+        data\_ : dict
+            The data to write, e.g. the result of :meth:`getSortedListOfItemFrequencies`.
+        outputFile : str
+            Name of the output file.
+
+        Returns
+        -------
+        None
         """
         with open(outputFile, 'w') as f:
             for key, value in data_.items():
                 f.write(f'{key}\t{value}\n')
 
     def getMinimumPeriod(self) -> int:
-        """
-        get the minimum period
-        :return: minimum period
-        :rtype: int
+        """Return the smallest inter-arrival period.
+
+        Returns
+        -------
+        int
+            Minimum difference of consecutive time stamps (see Notes).
         """
         return min(self.periodList)
 
     def getAveragePeriod(self) -> float:
-        """
-        get the average period. It is sum of all period divided by number of period.
-        :return: average period
-        :rtype: float
+        """Return the average inter-arrival period.
+
+        Returns
+        -------
+        float
+            Sum of the inter-arrival periods divided by their number.
         """
         totalPeriod = sum(self.periodList)
         return totalPeriod / len(self.periodList)
 
     def getMaximumPeriod(self) -> int:
-        """
-        get the maximum period
-        :return: maximum period
-        :rtype: int
+        """Return the largest inter-arrival period.
+
+        Returns
+        -------
+        int
+            Maximum difference of consecutive time stamps (see Notes).
         """
         return max(self.periodList)
 
     def getStandardDeviationPeriod(self) -> float:
-        """
-        get the standard deviation period
-        :return: standard deviation period
-        :rtype: float
+        """Return the standard deviation of the inter-arrival periods.
+
+        Returns
+        -------
+        float
+            Population standard deviation of the inter-arrival periods.
         """
         return statistics.pstdev(self.periodList)
 
     def getNumberOfTransactionsPerTimestamp(self) -> dict:
-        """
-        get number of transactions per time stamp
-        :return: number of transactions per time stamp as dict
-        :rtype: float
+        """Return the number of transactions of every time stamp.
+
+        Returns
+        -------
+        dict of int to int
+            Maps every time stamp from 1 to the largest time stamp to the number of transactions with that time stamp
+            (0 if none).
         """
         maxTS = max(list(self.timeStampCount.keys()))
         return {ts: self.timeStampCount.get(ts, 0) for ts in range(1, maxTS + 1)}
    
     def printStats(self) -> None:
+        """Print the main statistics of the database.
+
+        Returns
+        -------
+        None
+        """
         print(f'Database size : {self.getDatabaseSize()}')
         print(f'Number of items : {self.getTotalNumberOfItems()}')
         print(f'Minimum Transaction Size : {self.getMinimumTransactionLength()}')
@@ -393,6 +408,12 @@ class UncertainTemporalDatabase:
         print(f'Sparsity : {self.getSparsity()}')
   
     def plotGraphs(self) -> None:
+        """Plot the item frequency ranges and the transaction-length distribution.
+
+        Returns
+        -------
+        None
+        """
         itemFrequencies = self.getFrequenciesInRange()
         transactionLength = self.getTransanctionalLengthDistribution()
         #numberOfTransactionPerTimeStamp = self.getNumberOfTransactionsPerTimestamp()
@@ -402,18 +423,13 @@ class UncertainTemporalDatabase:
 
 
 if __name__ == '__main__':
-    data = {'ts': [1, 1, 3, 4, 5, 6, 7],
-
-            'Transactions': [['a', 'd', 'e'], ['b', 'a', 'f', 'g', 'h'], ['b', 'a', 'd', 'f'], ['b', 'a', 'c'],
-                             ['a', 'd', 'g', 'k'],
-
-                             ['b', 'd', 'g', 'c', 'i'], ['b', 'd', 'g', 'e', 'j']]}
-
-    data = pd.DataFrame.from_dict(data)
-    obj = UncertainTemporalDatabase(sys.argv[1], sys.argv[2])
-    import PAMI.extras.graph.plotLineGraphFromDictionary as plt
+    if len(sys.argv) not in (2, 3):
+        print("Usage: python -m PAMI.extras.dbStats.UncertainTemporalDatabase inputFile [sep]")
+        sys.exit(1)
+    obj = UncertainTemporalDatabase(sys.argv[1], sys.argv[2] if len(sys.argv) == 3 else '\t')
     obj.run()
-    obj.printStats()
-    obj.plotGraphs()
-
-
+    if obj.getDatabaseSize() > 0:
+        obj.printStats()
+        obj.plotGraphs()
+    else:
+        print("No data found in the database.")

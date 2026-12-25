@@ -1,38 +1,7 @@
-# HUFIM (High Utility Frequent Itemset Miner) algorithm helps us to mine High Utility Frequent ItemSets (HUFIs) from transactional databases.
-#
-# **Importing this algorithm into a python program**
-# --------------------------------------------------------
-#
-#
-#             from PAMI.highUtilityFrequentPattern.basic import HUFIM as alg
-#
-#             obj =alg.HUFIM("input.txt", 35, 20)
-#
-#             obj.mine()
-#
-#             Patterns = obj.getPatterns()
-#
-#             print("Total number of high utility frequent Patterns:", len(Patterns))
-#
-#             obj.save("output")
-#
-#             memUSS = obj.getMemoryUSS()
-#
-#             print("Total Memory in USS:", memUSS)
-#
-#             memRSS = obj.getMemoryRSS()
-#
-#             print("Total Memory in RSS", memRSS)
-#
-#             run = obj.getRuntime()
-#
-#             print("Total ExecutionTime in seconds:", run)
-#
+"""HUFIM: high utility-frequent pattern mining in transactional utility databases.
 
-
-
-
-
+The algorithm is implemented by the class :class:`HUFIM`.
+"""
 
 __copyright__ = """
 Copyright (C)  2021 Rage Uday Kiran
@@ -337,157 +306,128 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
 class HUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
-    """
-    :Description:  HUFIM (High Utility Frequent Itemset Miner) algorithm helps us to mine High Utility Frequent ItemSets (HUFIs) from transactional databases.
+    r"""High utility-frequent pattern mining with the HUFIM algorithm.
 
+    HUFIM (High Utility-Frequent Itemset Miner) [1]_ discovers the complete set of high utility-frequent itemsets
+    (HUFIs), i.e., the itemsets whose utility and support reach the user-specified minUtil and minSup, in a
+    transactional utility database. Since a HUI that occurs in few transactions is often uninteresting, the support
+    constraint removes such itemsets; and since support is anti-monotone, it also prunes the search space, which the
+    algorithm combines with two utility-based bounds, namely the cutoff utility and the suffix utility.
 
-    :Reference:     Kiran, R.U., Reddy, T.Y., Fournier-Viger, P., Toyoda, M., Reddy, P.K., & Kitsuregawa, M. (2019).
-                   Efficiently Finding High Utility-Frequent Itemsets Using Cutoff and Suffix Utility. PAKDD 2019.
-                   DOI: 10.1007/978-3-030-16145-3_15
+    Parameters
+    ----------
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input utility database: the name or URL of a file, or a data frame. Each line of a text file is one
+        transaction of the form ``items:transactionUtility:utilities``, in which ``items`` and ``utilities`` are
+        lists separated by ``sep`` and ``transactionUtility`` is the sum of the utilities of the transaction, e.g.
+        ``bread milk:5:3 2`` for ``sep=' '``. Files in the parquet, feather, json, jsonl and xlsx formats are
+        converted to lines of this form, and the format is detected from the extension. A data frame has the columns
+        ``Transactions`` (lists of items), ``Utilities`` (lists of utilities) and ``UtilitySum`` (transaction
+        utilities).
+    minUtil : int
+        Minimum utility (minUtil), compared with the sum of the utilities of a pattern. The value is converted with
+        ``int``.
+    minSup : int, float or str
+        Minimum support (minSup). An int is a number of transactions, and a float is multiplied by the number of
+        transactions (a proportion if it lies in (0, 1)). A str is read as a float if it contains a decimal point
+        and as an int otherwise.
+    sep : str, default='\t'
+        Separator of the items and of the utilities in a line of the input files.
+    timeout : float or None, default=2700
+        Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
+        environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
+    memoryLimitMB : float or None, default=None
+        Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
 
+    See Also
+    --------
+    EFIM : High utility itemsets without a support constraint.
+    SHUFIM : High utility-frequent itemsets with a spatial constraint.
 
-    :param  iFile: str :
-                   Name of the Input file to mine complete set of Geo-referenced frequent sequence patterns
-    :param  oFile: str :
-                   Name of the output file to store complete set of Geo-referenced frequent sequence patterns
-    :param  minSup: int or float or str :
-                   The user can specify minSup either in count or proportion of database size. If the program detects the data type of minSup is integer, then it treats minSup is expressed in count. Otherwise, it will be treated as float.
-    :param minUtil: int :
-                   The user given minUtil value.
-    :param candidateCount: int
-                   Number of candidates
-    :param maxMemory: int
-                   Maximum memory used by this program for running
-    :param nFile: str :
-                   Name of the input file to mine complete set of Geo-referenced frequent sequence patterns
-    :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    Notes
+    -----
+    Let :math:`I` be a set of items and let a utility database :math:`UDB` be a list of transactions. Every
+    transaction :math:`T \subseteq I` stores, for each item :math:`i \in T`, a positive utility :math:`u(i, T)`, such as
+    the quantity of the item multiplied by its unit price. The utility of an itemset :math:`X \subseteq T` in :math:`T`
+    is :math:`u(X, T) = \sum_{i \in X} u(i, T)`, and the utility of :math:`X` in the database is
+    :math:`u(X) = \sum_{T \in UDB,\, X \subseteq T} u(X, T)`. The transaction utility of :math:`T` is
+    :math:`tu(T) = \sum_{i \in T} u(i, T)`, and the transaction-weighted utility (TWU) of :math:`X` is
+    :math:`TWU(X) = \sum_{T \in UDB,\, X \subseteq T} tu(T)`. An itemset :math:`X` is a high utility itemset (HUI) if
+    :math:`u(X) \geq minUtil`, where minUtil is the user-specified minimum utility. Utility is neither monotone nor
+    anti-monotone, so that a superset of a low-utility itemset may be a HUI. However,
+    :math:`u(Y) \leq TWU(Y) \leq TWU(X)` for every :math:`Y \supseteq X`, which implies that no superset of an itemset
+    whose TWU is below minUtil is a HUI (the transaction-weighted downward-closure property).
 
-    
-    :Attributes:
+    The support of :math:`X`, :math:`sup(X)`, is the number of transactions that contain :math:`X`. An itemset is a HUFI
+    if :math:`u(X) \geq minUtil` and :math:`sup(X) \geq minSup`.
 
-        iFile : file
-            Name of the input file to mine complete set of patterns
-        oFile : file
-            Name of the output file to store complete set of patterns
-        memoryRSS : float
-            To store the total amount of RSS memory consumed by the program
-        startTime:float
-            To record the start time of the mining process
-        endTime:float
-            To record the completion time of the mining process
-        minUtil : int
-            The user given minUtil value
-        minSup : float
-            The user given minSup value
-        highUtilityFrequentItemSets: map
-            set of high utility frequent itemSets
-        candidateCount: int
-             Number of candidates 
-        utilityBinArrayLU: list
-             A map to hold the local utility values of the items in database
-        utilityBinArraySU: list
-            A map to hold the subtree utility values of the items is database
-        oldNamesToNewNames: list
-            A map which contains old names, new names of items as key value pairs
-        newNamesToOldNames: list
-            A map which contains new names, old names of items as key value pairs
-        singleItemSetsSupport: map
-            A map which maps from single itemsets (items) to their support
-        singleItemSetsUtility: map
-            A map which maps from single itemsets (items) to their utilities
-        maxMemory: float
-            Maximum memory used by this program for running
-        patternCount: int
-            Number of RHUI's
-        itemsToKeep: list
-            keep only the promising items i.e items that can extend other items to form RHUIs
-        itemsToExplore: list
-            list of items that needs to be explored
+    Items whose support is below minSup or whose TWU is below minUtil are removed, since no superset of them is a HUFI.
+    The remaining items are ordered by descending utility; scanning them in this order, an item is used as the first
+    item of a pattern only while the summed utility of itself and of the items after it (its suffix utility) is at least
+    minUtil, because a pattern that starts with a later item cannot reach minUtil. The search then follows EFIM, with
+    transaction merging and the local and subtree utilities as bounds, and an itemset is extended only if its support
+    reaches minSup.
 
-    :Methods:
+    The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
+    whose unit prices are 1, 2, 4 and 5:
 
-        mine()
-                Mining process will start from here
-        getPatterns()
-                Complete set of patterns will be retrieved with this function
-        save(oFile)
-                Complete set of patterns will be loaded in to a output file
-        getPatternsAsDataFrame()
-                Complete set of patterns will be loaded in to a dataframe
-        getMemoryUSS()
-                Total amount of USS memory consumed by the mining process will be retrieved from this function
-        getMemoryRSS()
-                Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        getRuntime()
-               Total amount of runtime taken by the mining process will be retrieved from this function
-        backTrackingHUFIM(transactionsOfP, itemsToKeep, itemsToExplore, prefixLength)
-               A method to mine the RHUIs Recursively
-        useUtilityBinArraysToCalculateUpperBounds(transactionsPe, j, itemsToKeep)
-               A method to calculate the sub-tree utility and local utility of all items that can extend itemSet P and e
-        output(tempPosition, utility)
-               A method to output a relative-high-utility itemSet to file or memory depending on what the user chose
-        isEqual(transaction1, transaction2)
-               A method to Check if two transaction are identical
-        useUtilityBinArrayToCalculateSubtreeUtilityFirstTime(dataset)
-              A method to calculate the sub tree utility values for single items
-        sortDatabase(self, transactions)
-              A Method to sort transaction
-        sortTransaction(self, trans1, trans2)
-              A Method to sort transaction
-        useUtilityBinArrayToCalculateLocalUtilityFirstTime(self, dataset)
-             A method to calculate local utility values for single itemSets
+    ===  ===================================  =====
+    TID  items with their utilities           tu(T)
+    ===  ===================================  =====
+    1    bread (3), milk (2)                  5
+    2    bread (1), butter (8), milk (4)      13
+    3    bread (2), butter (4)                6
+    4    bread (1), milk (2), jam (10)        13
+    5    bread (2), butter (4), milk (6)      12
+    ===  ===================================  =====
 
-    **Executing the code on terminal**
-    --------------------------------------------
+    For example, :math:`u(\{bread, milk\}) = 5 + 5 + 3 + 8 = 21` and
+    :math:`TWU(\{bread, milk\}) = 5 + 13 + 13 + 12 = 43`. At minUtil = 20 the HUIs are {bread, milk} (21),
+    {bread, butter} (21), {butter, milk} (22) and {bread, butter, milk} (25). No single item is a HUI, since the largest
+    utility of an item is :math:`u(\{butter\}) = 16`, which shows that utility is not anti-monotone.
+
+    At minUtil = 20 and minSup = 3, the HUFIs are {bread, milk} (utility 21, support 4) and {bread, butter} (21, 3),
+    whereas {butter, milk} and {bread, butter, milk} occur in only two transactions.
+
+    The complete program was written by Pradeep Pallikila under the supervision of Professor Rage Uday Kiran.
+
+    References
+    ----------
+    .. [1] R. U. Kiran, T. Y. Reddy, P. Fournier-Viger, M. Toyoda, P. K. Reddy and M. Kitsuregawa, "Efficiently
+       finding high utility-frequent itemsets using cutoff and suffix utility," in *Advances in Knowledge
+       Discovery and Data Mining (PAKDD 2019)*, LNCS, pp. 191-203, 2019.
+       https://doi.org/10.1007/978-3-030-16145-3_15
+
+    Examples
+    --------
+    >>> rows = ["bread milk:5:3 2", "bread butter milk:13:1 8 4", "bread butter:6:2 4",
+    ...         "bread milk jam:13:1 2 10", "bread butter milk:12:2 4 6"]
+    >>> with open("utilityDatabase.txt", "w") as f:
+    ...     _ = f.write("\n".join(rows) + "\n")
+    >>> from PAMI.highUtilityFrequentPattern.basic.HUFIM import HUFIM
+    >>> miner = HUFIM("utilityDatabase.txt", minUtil=20, minSup=3, sep=" ")
+    >>> miner.mine()
+    High Utility Frequent patterns were generated successfully using HUFIM algorithm
+    >>> for pattern, (utility, support) in sorted(miner.getPatterns().items()):
+    ...     print(repr(pattern), utility, support)
+    'butter\tbread' 21 3
+    'milk\tbread' 21 4
+
+    The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns``, ``Utility``
+    and ``Support``:
+
+    >>> miner.save("highUtilityFrequentPatterns.txt", fileFormat="txt")  # doctest: +SKIP
+    >>> miner.getPatternsAsDataFrame().shape
+    (2, 3)
+
+    From a terminal, the program reads ``inputFile``, mines it with the integer ``minUtil`` and
+    ``minSup`` and writes the patterns to ``outputFile``; the optional ``sep`` is the separator of the
+    items. ``minSup`` is read as a string, i.e. as a proportion of the number of transactions if it contains a
+    decimal point and as a number of transactions otherwise:
 
     .. code-block:: console
 
-      Format:
-
-      (.venv) $ python3 HUFIM.py <inputFile> <outputFile> <minUtil> <sep>
-
-      Example Usage:
-
-      (.venv) $ python3 HUFIM.py sampleTDB.txt output.txt 35 20
-
-      (.venv) $ python3 HUFIM.py sampleTDB.txt output.txt 35 20
-
-    .. note:: minSup will be considered in percentage of database transactions
-
-
-    **Sample run of importing the code**
-    -----------------------------------------------
-    .. code-block:: python
-
-            from PAMI.highUtilityFrequentPattern.basic import HUFIM as alg
-
-            obj=alg.HUFIM("input.txt", 35, 20)
-
-            obj.mine()
-
-            Patterns = obj.getPatterns()
-
-            print("Total number of high utility frequent Patterns:", len(Patterns))
-
-            obj.save("output")
-
-            memUSS = obj.getMemoryUSS()
-
-            print("Total Memory in USS:", memUSS)
-
-            memRSS = obj.getMemoryRSS()
-
-            print("Total Memory in RSS", memRSS)
-
-            run = obj.getRuntime()
-
-            print("Total ExecutionTime in seconds:", run)
-   
-    **Credits:**
-    --------------------
-            The complete program was written by pradeep pallikila under the supervision of Professor Rage Uday Kiran.
-     
+       $ python -m PAMI.highUtilityFrequentPattern.basic.HUFIM inputFile outputFile minUtil minSup [sep]
     """
 
     _highUtilityFrequentItemSets = []
@@ -518,6 +458,7 @@ class HUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
 
     def __init__(self, iFile: str, minUtil: Union[int, float], minSup: Union[int, float], sep: str="\t") -> None:
         super().__init__(iFile, minUtil, minSup, sep)
+        self._userMinSup = minSup
 
     def _convert(self, value) -> Union[int, float]:
         """
@@ -540,32 +481,49 @@ class HUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
                 value = int(value)
         return value
 
-    @deprecated("It is recommended to use 'mine()' instead of 'mine()' for mining process. Starting from January 2025, 'mine()' will be completely terminated.")
+    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self) -> None:
-        """
-        High Utility Frequent Pattern mining start here
+        """Mine the complete set of high utility-frequent patterns.
 
-        :return: None
+        .. deprecated:: 2024.1
+            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
         self._resetCandidatePatterns()
         self.mine()
 
     def mine(self) -> None:
-        """
-        High Utility Frequent Pattern mining start here
+        """Mine the complete set of high utility-frequent patterns from the input database.
 
-        :return: None
+        The results replace those of any earlier call and are read with :meth:`getPatterns`,
+        :meth:`getPatternsAsDataFrame` or :meth:`save`.
+
+
+        Raises
+        ------
+        TimeoutError
+            If mining runs longer than ``timeout`` seconds.
+        MemoryError
+            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
         self._finalPatterns = {}
+        self._candidateCount = 0
+        self._utilityBinArrayLU = {}
+        self._utilityBinArraySU = {}
+        self._oldNamesToNewNames = {}
+        self._newNamesToOldNames = {}
+        self._strToInt = {}
+        self._intToStr = {}
+        self._temp = [0] * 5000
+        self._patternCount = 0
 
         self._dataset = _Dataset(self._iFile, self._sep)
         self._singleItemSetsSupport = _ab._defaultdict(int)
         self._singleItemSetsUtility = _ab._defaultdict(int)
         self._useUtilityBinArrayToCalculateLocalUtilityFirstTime(self._dataset)
         self._minUtil = int(self._minUtil)
-        self._minSup = self._convert(self._minSup)
+        self._minSup = self._convert(self._userMinSup)
         itemsToKeep = []
         for key in self._utilityBinArrayLU.keys():
             if self._utilityBinArrayLU[key] >= self._minUtil and self._singleItemSetsSupport[key] >= self._minSup:
@@ -873,11 +831,15 @@ class HUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
                     self._utilityBinArrayLU[item] = transaction.transactionUtility
 
     def getPatternsAsDataFrame(self) -> _ab._pd.DataFrame:
-        """
-        Storing final patterns in a dataframe
+        """Return the high utility-frequent patterns as a data frame, one row per pattern.
 
-        :return: returning patterns in a dataframe
-        :rtype: pd.DataFrame
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Utility``, ``Support``:
+
+            * ``Utility`` (int) -- utility of the pattern
+            * ``Support`` (int) -- number of transactions that contain the pattern
         """
         dataFrame = {}
         data = []
@@ -888,23 +850,24 @@ class HUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
         return dataFrame
     
     def getPatterns(self) -> Dict[str, List[Union[int, float]]]:
-        """
-        Function to send the set of patterns after completion of the mining process
+        """Return the high utility-frequent patterns found by the last call of :meth:`mine`.
 
-        :return: returning patterns
-        :rtype: dict
+        Returns
+        -------
+        dict
+            Maps each pattern (str, the items of the pattern joined by a tab character) to the utility and the support of the pattern (list of two int).
         """
         return self._finalPatterns
 
     def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """
-        Complete set of frequent patterns will be loaded in to an output file
+        """Write the high utility-frequent patterns to a file.
 
-        :param outFile: name of the output file
-        :type outFile: csv file
-        :param fileFormat: format of the output file: csv, tsv, txt, parquet, feather, json, jsonl or xlsx. The default is csv.
-        :type fileFormat: str
-        :return: None
+        Parameters
+        ----------
+        outFile : str or os.PathLike
+            Name of the output file.
+        fileFormat : str, default='csv'
+            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
@@ -916,37 +879,38 @@ class HUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
             writer.write("%s \n" % patternsAndSupport)
 
     def getMemoryUSS(self) -> float:
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
+        """Return the unique set size (USS) memory of the process after the last mining run.
 
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
         """
 
         return self._memoryUSS
 
     def getMemoryRSS(self) -> float:
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
+        """Return the resident set size (RSS) memory of the process after the last mining run.
 
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
         """
         return self._memoryRSS
 
     def getRuntime(self) -> float:
-        """
-        Calculating the total amount of runtime taken by the mining process
+        """Return the wall-clock time of the last mining run.
 
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
+        Returns
+        -------
+        float
+            Runtime in seconds.
         """
         return self._endTime-self._startTime
     
     def printResults(self) -> None:
-        """
-        This function is used to print the results
-        """
+        """Print the number of high utility-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
         print("Total number of High Utility Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
@@ -956,10 +920,9 @@ if __name__ == '__main__':
     _ap = str()
     if len(_ab._sys.argv) == 5 or len(_ab._sys.argv) == 6:
         if len(_ab._sys.argv) == 6:    #includes separator
-            _ap = HUFIM(_ab._sys.argv[1], int(_ab._sys.argv[3]), float(_ab._sys.argv[4]), _ab._sys.argv[5])
+            _ap = HUFIM(_ab._sys.argv[1], int(_ab._sys.argv[3]), _ab._sys.argv[4], _ab._sys.argv[5])
         if len(_ab._sys.argv) == 5:    #takes "\t" as a separator
-            _ap = HUFIM(_ab._sys.argv[1], int(_ab._sys.argv[3]), float(_ab._sys.argv[4]))
-        _ap.mine()
+            _ap = HUFIM(_ab._sys.argv[1], int(_ab._sys.argv[3]), _ab._sys.argv[4])
         _ap.mine()
         print("Total number of High Utility Frequent Patterns:", len(_ap.getPatterns()))
         _ap.save(_ab._sys.argv[2])
@@ -967,5 +930,5 @@ if __name__ == '__main__':
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
-
+        print("Usage: python -m PAMI.highUtilityFrequentPattern.basic.HUFIM inputFile outputFile minUtil minSup [sep]")
+        _ab._sys.exit(1)
