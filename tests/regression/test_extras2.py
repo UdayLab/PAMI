@@ -93,7 +93,7 @@ def test_C3_D17_temporal_average_over_nonempty_transactions(tmp_path, module, cl
     with deadline():
         generator.createTemporalFile()
     frame = generator.getTransactions() if hasattr(generator, "getTransactions") else generator.getDatabaseAsDataFrame()
-    cells = [cell for cell in frame["Transactions"] if cell is not None and len(cell) > 0]
+    cells = [cell for cell in frame["Transactions"] if isinstance(cell, str) and cell]
     sizes = [len(cell.split("\t")) for cell in cells]
     assert sizes and sum(sizes) == 6 * len(sizes)
     # an int percentage is a percentage: 1 means 1 %, not 100 %
