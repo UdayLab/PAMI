@@ -100,7 +100,7 @@ class CMine(CandidatePatternsMixin, _ab._coveragePatterns):
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
-       - ``keepCandidates``: True or False.
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
     See Also
     --------
@@ -278,8 +278,8 @@ class CMine(CandidatePatternsMixin, _ab._coveragePatterns):
                             splitter = [i.rstrip() for i in line.split(self._sep)]
                             splitter = [x for x in splitter if x]
                             self._Database.append(splitter)
-                except IOError:
-                    print("File Not Found")
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def creatingCoverageItems(self) -> Dict[str, List[str]]:
         """
@@ -363,7 +363,7 @@ class CMine(CandidatePatternsMixin, _ab._coveragePatterns):
             #print(i,tidData[i][0])
             self.genPatterns(tidData[i],tidData,i+1)
 
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
+    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
     def startMine(self) -> None:
         """Mine the complete set of coverage patterns.
 

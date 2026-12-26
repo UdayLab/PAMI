@@ -156,7 +156,7 @@ class PFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
-       - ``keepCandidates``: True or False.
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
     See Also
     --------
@@ -328,7 +328,7 @@ class PFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                 value = int(value)
         return value
 
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
+    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
     def startMine(self) -> None:
         """Mine the complete set of periodic-frequent patterns.
 

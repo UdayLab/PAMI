@@ -247,8 +247,7 @@ class FrequentPatternMiner(CandidatePatternsMixin, _abstract._frequentPatterns):
         if self.verbose:
             print(self._message.format(name=self._name))
 
-    @_deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from "
-                 "January 2025, 'startMine()' will be completely terminated.")
+    @_deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
     def startMine(self) -> None:
         """Mine the patterns.
 

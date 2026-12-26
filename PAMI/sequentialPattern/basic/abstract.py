@@ -124,9 +124,8 @@ def _readSequences(iFile, sep, sepSeq, fallbackSepSeq=None):
         try:
             with _dbIO.openDatabase(iFile, sep) as f:
                 lines = list(f)
-        except IOError:
-            print("File Not Found")
-            lines = []
+        except FileNotFoundError as error:
+            raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
     if fallbackSepSeq is not None and not any(sepSeq in line for line in lines) \
             and any(fallbackSepSeq in line for line in lines):
         sepSeq = fallbackSepSeq

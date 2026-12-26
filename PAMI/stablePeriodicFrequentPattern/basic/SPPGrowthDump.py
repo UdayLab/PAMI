@@ -330,13 +330,13 @@ class SPPGrowth(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
          the next.
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
-         largest timestamp); a str is read as a number.
+         number of transactions); a str is read as a number.
        - ``maxLa``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
-         largest timestamp); a str is read as a number.
+         number of transactions); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
-       - ``keepCandidates``: True or False.
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
     See Also
     --------

@@ -96,7 +96,7 @@ class VBFTMine(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
-       - ``keepCandidates``: True or False.
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
     See Also
     --------
@@ -235,9 +235,8 @@ class VBFTMine(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
             try:
                 with _dbIO.openDatabase(self._iFile, self._sep) as f:
                     lines = list(f)
-            except IOError:
-                print("File Not Found")
-                lines = []
+            except FileNotFoundError as error:
+                raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
         for line in lines:
             temp = [i.strip() for i in line.split(self._sep)]
             temp = [x for x in temp if x]
@@ -323,7 +322,7 @@ class VBFTMine(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
             self._extend(pattern, new, items[index + 1:])
 
     @deprecated(
-        "It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
+        "'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
     def startMine(self):
         """Mine the complete set of fault-tolerant frequent patterns.
 

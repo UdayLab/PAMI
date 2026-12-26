@@ -30,8 +30,9 @@ following steps.
 
 #. **Profiling.** The Data Profiling agent (:func:`~PAMI.agent.profile`) describes the database in one pass: its kind
    (transactional, temporal, utility, fuzzy or uncertain), the numbers of transactions and of distinct items, the
-   minimum, average and maximum transaction length, the density, the temporal features and the data-quality
-   problems, such as empty transactions or timestamps out of order.
+   minimum, average and maximum transaction length, the density, that is, the average transaction length divided by
+   the number of distinct items, the temporal features and the data-quality problems, such as empty transactions or
+   timestamps out of order.
 #. **Specification.** The request becomes a mining specification with the keys ``family``, ``output`` (``all``,
    ``closed``, ``maximal`` or ``topk``), ``parameters`` and ``primary`` (``runtime`` or ``memory``). It is given by
    the user (``spec=`` or ``--family``) or derived by a language model, whose answer must satisfy a JSON schema built
@@ -47,7 +48,9 @@ following steps.
    frequent patterns does not increase when minSup increases; any other missing threshold stops the experiment. All
    thresholds are then checked with :func:`PAMI.constraints.check` (see :ref:`parameters-constraints`) against every
    candidate, before any run: a candidate whose constructor lacks a given parameter, needs one that is not given, or
-   rejects a value is excluded and the reason recorded in the ledger, and when no candidate remains the experiment
+   rejects a value is excluded and the reason recorded in the ledger, the file ``ledger.jsonl`` of the experiment
+   in which every tool call and every decision is recorded (see the step Report), and when no candidate remains the
+   experiment
    stops in ``REQUIRES_USER_INPUT`` with these reasons. A probe of the advice that ends in an error, rather than a
    time or memory limit, stops the experiment in ``FAILED``, since it says nothing about the number of patterns.
 #. **Trials on samples.** The Optimization agent runs every candidate algorithm on a small sample and applies
@@ -57,24 +60,29 @@ following steps.
    kept. A candidate whose patterns differ from those of a strict majority of the candidates is dropped, whereas
    without a strict majority none is dropped and the disagreement is recorded in the ledger and the report, so that
    the validation, which then compares the chosen algorithm with an implementation of another group, decides. The
-   algorithm is
-   chosen from the Pareto front of runtime and peak memory, that is, the candidates that no other candidate
-   dominates by being at least as fast and at most as large in peak memory and strictly better in one of the two;
-   among them, the agent chooses the one with the smallest value of the measure named by ``primary``.
+   algorithm is chosen from the Pareto front of runtime and peak memory, that is, the candidates that no other
+   candidate dominates by being at least as fast and at most as large in peak memory and strictly better in one of
+   the two; among them, the agent chooses the one with the smallest value of the measure named by ``primary``.
 #. **Approval.** In the default semi-autonomous mode of the policy (:class:`~PAMI.agent.Policy`),
    ``Policy(autonomy="semi")``, the plan (the algorithm, the parameters and the limits) is shown and must be
-   approved before the full run. In the mode ``full``, runs within the budget start without approval, whereas in the
-   mode ``manual`` the trial runs and the probes of the minSup advice need approval too, in one request made before
-   either. GPU and Spark algorithms need approval in every mode: when a candidate runs on such a backend, the agent
-   asks once before any run, and drops these candidates if the request is refused. Without an interactive terminal
-   every gated step is refused.
+   approved before the full run; the plan also names the validation runs, that is, a second implementation on the
+   full database and the chosen algorithm with the reference miner on sub-databases. In the mode ``full``, runs
+   within the budget start without approval, whereas in the mode ``manual`` every run needs approval: the trial runs
+   and the probes of the minSup advice in one request made before either, the full run with the plan, and the
+   validation runs in one request made after the full run. If the validation runs are refused, only the checks that
+   run no algorithm are made, and the validation status is partial, with a note that says so. GPU and Spark
+   algorithms need approval in every mode: when a candidate runs on such a backend, the agent asks once before any
+   run, for the trial, full and validation runs, and drops these candidates if the request is refused. Without an
+   interactive terminal every gated step is refused.
 #. **Execution with limits.** The Execution agent runs only registered algorithms, with arguments matched against the
    constructor, so that no code written by a language model is executed. The run takes place in a separate Python
    process whose resident memory is sampled every 50 ms, and the process is stopped when it exceeds
    ``Policy.maxMemoryMB`` (default 4096) or ``Policy.maxSeconds`` (default 300). The patterns are written in a
    normalised form, one JSON object per line.
 #. **Validation.** The Validation agent checks the result independently of the algorithm and of the language model,
-   by (i) the schema of the patterns; (ii) the measures, recomputed from the database with tid-sets; (iii) the
+   by (i) the schema of the patterns; (ii) the measures, recomputed from the database with tid-sets, where the
+   tid-set of an item is the set of the indices of the transactions (lines) that contain it, so that the support of
+   a pattern is the size of the intersection of the tid-sets of its items; (iii) the
    closure under subsets; (iv) the completeness on a sub-database against the brute-force reference miner of the
    correctness benchmark; and (v) the agreement, on the full database, with the best-ranked other candidate of the
    trials. Checks (ii) to (iv) exist for the families with a reference definition, that is, frequent and
@@ -119,26 +127,28 @@ and ends with the following lines, in which the experiment folder ``exp/<id>`` l
 
 .. code-block:: text
 
-   Plan: run PAMI.frequentPattern.basic.ECLATDiffset.ECLATDiffset on sample.txt (10 transactions) with {'minSup': 4}, at most 300 s and 4096 MB.
+   Plan: run PAMI.frequentPattern.basic.Apriori.Apriori on sample.txt (10 transactions) with {'minSup': 4}, at most 300 s and 4096 MB. The validation then runs a second implementation (ECLATDiffset) on the full database, and Apriori with the reference miner on sub-databases.
    Approved by --yes.
-   Experiment 20261226T192948-e699b4: COMPLETED
-   Algorithm: PAMI.frequentPattern.basic.ECLATDiffset.ECLATDiffset
-   Patterns: 7 in 0.021 s, peak memory 102.8 MB
+   Experiment 20261226T203955-12327d: COMPLETED
+   Algorithm: PAMI.frequentPattern.basic.Apriori.Apriori
+   Patterns: 7 in 0.022 s, peak memory 102.8 MB
    Validation: validated
-   Report: exp/20261226T192948-e699b4/report.md
+   Report: exp/20261226T203955-12327d/report.md
 
-In this run the trial runtimes of the six candidates lay between 0.0207 s and 0.0231 s, and in a second run of the
-same command between 0.0215 s and 0.0234 s, with the other five candidates in a different order; since these
-differences are at most 2.4 ms, another run may choose another algorithm. The report records that ECLATDiffset
-tested 13 candidates, that all five validation checks passed, and that ECLAT, the best-ranked other candidate,
-returned the same patterns, whereas in the second run the agreement partner was Apriori. With ``--minSup 1.5`` the
-experiment stops before any run with
+The plan names the algorithm, the parameters and the limits of the full run, and also the validation runs that
+follow it. In this run the trial runtimes of the six candidates lay between 0.0176 s and 0.0259 s, whereas in a
+second run of the same command they lay between 0.0203 s and 0.0221 s and ECLATDiffset was chosen; since the
+differences between the candidates are a few milliseconds, another run may choose another algorithm. The report
+records that Apriori tested 13 candidates, that all five validation checks passed, and that ECLATDiffset, the
+best-ranked other candidate, returned the same patterns, whereas in the second run the agreement partner was
+Apriori. With ``--minSup 1.5`` the experiment stops before any run with
 
 .. code-block:: text
 
-   Experiment 20261226T190601-046998: REQUIRES_USER_INPUT (Apriori: minSup=1.5 is invalid: it must be an int of at least 1 (a count) or a float in (0, 1] (a proportion).)
+   Experiment 20261226T202448-9cf2d9: REQUIRES_USER_INPUT (no candidate algorithm accepts the parameters: Apriori, Aprioribitset, ECLAT, ECLATbitset, ECLATDiffset, FPGrowth: minSup=1.5 is invalid: it must be an int of at least 1 (a count) or a float in (0, 1] (a proportion))
 
-whereas the class itself would have accepted the value and returned no pattern (:ref:`parameters-errors`). Without
+and exits with status 1, as it does for every experiment that does not end ``COMPLETED``, whereas the class itself
+would have accepted the value and returned no pattern (:ref:`parameters-errors`). Without
 ``--minSup`` the Parameter Advisor searches for a minSup whose number of patterns lies between 100 and 10,000; since
 the running example has only 27 distinct itemsets that occur in a transaction, the target cannot be reached, and the
 advisor returned ``minSup=0.001976``, below one transaction, so that all 27 itemsets were reported. The advice is
@@ -213,5 +223,5 @@ For example, the code that such a procedure yields for the running example is
    miner.mine()
    print(miner.getPatternsAsDataFrame())
 
-When no human reviews the code before it runs, ``PAMI.agent`` is the safer interface, since it performs these steps
-itself, runs only registered algorithms under limits, and validates the result before it reports it.
+When no human reviews the code before it runs, ``PAMI.agent`` performs these steps itself, runs only registered
+algorithms under limits, and validates the result before it reports it.

@@ -12,7 +12,8 @@ Validity constraints
 --------------------
 
 .. automodule:: PAMI.constraints
-   :members: InvalidParameterError, Rule, rule, constraints, check, describe, docstringSection
+   :members: InvalidParameterError, Rule, RULES, OVERRIDES, rule, durationBase, constraints, check, describe,
+             docstringSection
 
 .. autoexception:: PAMI.InvalidThresholdError
 
@@ -21,12 +22,15 @@ The constructor check
 
 .. automodule:: PAMI._thresholds
    :members: isThreshold, checkThreshold, checkingThresholds
+   :exclude-members: InvalidThresholdError
 
 PAMI.agent
 ----------
 
 .. automodule:: PAMI.agent
-   :no-members:
+   :members:
+   :exclude-members: PAMIAgent, Policy, Result, profile, registry, compatible, terminalApproval, ModelProvider,
+                     LocalProvider, OpenAICompatibleProvider, AnthropicProvider, ProviderError, ProfileError
 
 .. autoclass:: PAMI.agent.PAMIAgent
    :members: run

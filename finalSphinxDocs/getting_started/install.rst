@@ -40,7 +40,7 @@ Required packages
    * - ``bitarray``
      - GTCP (graph transactional coverage patterns)
    * - ``networkx``
-     - the graph miners and ``PAMI.extras.graph``
+     - ``PAMI.extras.graph`` and the graph utilities of ``PAMI.extras.stats`` and ``PAMI.extras.visualize``
    * - ``matplotlib``, ``plotly``
      - static and interactive plots in ``PAMI.extras``
    * - ``tqdm``
@@ -48,9 +48,9 @@ Required packages
    * - ``discord.py``
      - ``PAMI.extras.messaging.discord``
 
-Since none of these packages reads parquet or feather files, a database or a result in either format requires
-``pyarrow``, which the extra ``formats`` installs; without it, PAMI raises an :class:`ImportError` that names the
-package to install.
+Since none of these packages reads parquet, feather or Excel files, a database or a result in parquet or feather
+format requires ``pyarrow``, and one in Excel format (xlsx) requires ``openpyxl``, both of which the extra
+``formats`` installs; without the package, PAMI raises an :class:`ImportError` that names the package to install.
 
 Optional packages (extras)
 --------------------------
@@ -65,7 +65,8 @@ Optional dependencies are installed with *extras*, several of which can be combi
    * - Command
      - Adds
    * - ``pip install 'pami[formats]'``
-     - reading and writing parquet, feather, Excel and Avro files (``pyarrow``, ``openpyxl``, ``fastavro``)
+     - reading and writing parquet, feather and Excel files (``pyarrow``, ``openpyxl``), and Avro files in the Spark
+       miners of :doc:`../api/frequentPattern` (``fastavro``)
    * - ``pip install 'pami[gpu]'``
      - the CUDA algorithms (``*/cuda/``, GPUEFIM, cuREFIM; ``cupy``, ``pycuda``); needs an NVIDIA GPU and the CUDA
        toolkit, and if the generic ``cupy`` does not build, the wheel for the CUDA version, e.g. ``cupy-cuda12x``
@@ -122,4 +123,7 @@ The installed version is printed by
 
    $ python -c "import importlib.metadata as m; print(m.version('pami'))"
 
-which gives ``2026.12.26.1`` for the version that this documentation describes.
+which gives ``2026.12.26.1`` for the version that this documentation describes. This command reports the version of
+the installed distribution, as recorded by ``pip``, whereas ``python -c "import PAMI; print(PAMI.__version__)"``
+reports the version of the code that is actually imported; the two differ when, for example, a checkout of the
+repository precedes the installed package on ``sys.path``.

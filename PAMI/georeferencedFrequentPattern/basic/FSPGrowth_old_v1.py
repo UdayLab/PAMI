@@ -508,7 +508,7 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
                 value = int(value)
         return value
 
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
+    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
     def startMine(self):
         """
         Start pattern mining from here

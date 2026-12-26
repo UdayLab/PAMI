@@ -144,7 +144,7 @@ class leverage(CandidatePatternsMixin):
        - ``dbFile``: a file name or URL, used only when dbLen is None.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
-       - ``keepCandidates``: True or False.
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
     See Also
     --------

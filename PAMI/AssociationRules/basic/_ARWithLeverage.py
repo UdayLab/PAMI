@@ -298,7 +298,7 @@ class ARWithLeverage(CandidatePatternsMixin):
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
         return k
 
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
+    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
     def startMine(self) -> None:
         """
         Association rule mining process will start from here

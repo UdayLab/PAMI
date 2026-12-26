@@ -141,7 +141,7 @@ class parallelECLAT(_engine._DistributedFrequentPatternMiner, _ab._frequentPatte
        - ``numWorkers``: an int of at least 1 (workers).
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``numGroups``: None or an int of at least 1 (item groups; None means numWorkers).
-       - ``keepCandidates``: True or False.
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
        - ``distribution``, ``heavyFactor``, ``maxSubSplits``, ``costSampleFraction``, ``scheduling``,
          ``numPartitions``, ``seed``, ``aggregatePrefixes``, ``costFeedback``, ``pilotFraction``, ``pilotBudget``,
          ``graphSample``, ``graphBalance``, ``outputDir``, ``unitVolumeBudget``, ``maxUnitNodes``, ``maxRetries``,

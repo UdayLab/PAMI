@@ -2161,3 +2161,79 @@ def test_fix_temporalGenerators_keepEmptyTransactionsUnderPandas3(tmp_path, modu
     generator.save("\t")
     lines = (tmp_path / "o.txt").read_text().splitlines()
     assert lines and not any("nan" in line for line in lines)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# A missing input file raises FileNotFoundError: the readers printed "File Not Found" and went on with an empty
+# database, so that a typing error in a file name gave an empty result instead of an error.
+
+_MISSING_INPUT = "/nonexistent-pami-folder/missing-input.txt"
+
+
+def _validValueForFixes(algorithm, name, tmp_path):
+    """A value of the constructor parameter ``name`` that satisfies its rule in PAMI.constraints; an input file is the
+    missing file, an output file one in ``tmp_path``. Raises LookupError for a rule without a generic value."""
+    from PAMI import constraints
+    rule = constraints.rule(algorithm, name)
+    if name == "oFile":
+        return str(tmp_path / "out.txt")
+    values = {"file": _MISSING_INPUT, "countOrFraction": 2, "duration": 2, "positiveInt": 2, "nonNegativeInt": 1,
+              "optionalPositiveInt": 1, "optionalNonNegativeInt": 1, "proportion": 0.5, "positive": 1.0,
+              "separator": "\t", "flag": False}
+    if rule.kind in values:
+        return values[rule.kind]
+    if rule.kind == "range":
+        if rule.low is not None and rule.high is not None:
+            return (rule.low + rule.high) / 2
+        return 1 if rule.low is None else rule.low + 1
+    raise LookupError(f"no generic value of {name} (a parameter of kind {rule.kind})")
+
+
+def _cpuAlgorithmsForFixes():
+    from PAMI.agent._registry import registry
+    return sorted(key for key, entry in registry().items() if entry["backend"] == "cpu" and entry["available"])
+
+
+# every CPU algorithm of the registry can be built generically from PAMI.constraints: the only required parameter
+# without a generic value, the output file oFile of HUPMS and SHUGrowth (of kind free), is given a path in tmp_path
+@pytest.mark.parametrize("algorithm", _cpuAlgorithmsForFixes())
+def test_fix_missingInputFile_raisesFileNotFoundError(tmp_path, algorithm):
+    import contextlib
+    import importlib
+    import io
+    from PAMI.agent._registry import registry
+    name = algorithm.rsplit(".", 1)[1]
+    arguments = {p["name"]: _validValueForFixes(name, p["name"], tmp_path)
+                 for p in registry()[algorithm]["parameters"] if p["required"]}
+    assert _MISSING_INPUT in arguments.values(), arguments
+    cls = getattr(importlib.import_module(algorithm.rsplit(".", 1)[0]), name)
+    with pytest.raises(FileNotFoundError), contextlib.redirect_stdout(io.StringIO()):
+        miner = cls(**arguments)
+        (miner.mine if hasattr(miner, "mine") else miner.startMine)()
+
+
+def test_fix_missingSecondFile_raisesFileNotFoundError(tmp_path):
+    # the weights file of WUFIM and the neighbourhood file of the uncertain GFPGrowth are read like the database
+    from PAMI.weightedUncertainFrequentPattern.basic.WUFIM import WUFIM
+    from PAMI.uncertainGeoreferencedFrequentPattern.basic.GFPGrowth import GFPGrowth
+    database = tmp_path / "u.txt"
+    database.write_text("a\tb:0.5\t0.6\na:0.9\n")
+    with pytest.raises(FileNotFoundError, match="w.txt"):
+        WUFIM(str(database), str(tmp_path / "w.txt"), 1, 1).mine()
+    with pytest.raises(FileNotFoundError, match="n.txt"):
+        GFPGrowth(str(database), str(tmp_path / "n.txt"), 1).mine()
+
+
+def test_fix_calculateMISValues_missingInputFile(tmp_path):
+    from PAMI.extras.calculateMISValues.usingBeta import usingBeta
+    from PAMI.extras.calculateMISValues.usingSD import usingSD
+    with pytest.raises(FileNotFoundError, match="missing.txt"):
+        usingBeta(str(tmp_path / "missing.txt"), 1, 1).calculateMIS()
+    with pytest.raises(FileNotFoundError, match="missing.txt"):
+        usingSD(str(tmp_path / "missing.txt"), 1, "\t").calculateMIS()
+
+
+def test_fix_cuCMine_missingInputFile(monkeypatch, tmp_path):
+    cls = _fuzzyShimForFixes(monkeypatch, "PAMI.coveragePattern.cuda.cuCMine")
+    with pytest.raises(FileNotFoundError, match="missing.txt"):
+        cls(str(tmp_path / "missing.txt"), 0.2, 0.5, 0.5).mine()

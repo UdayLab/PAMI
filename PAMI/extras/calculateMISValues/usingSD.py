@@ -131,8 +131,8 @@ class usingSD:
                             splitter = [i.rstrip() for i in line.split(self._sep)]
                             splitter = [x for x in splitter if x]
                             self._Database.append(splitter)
-                except IOError:
-                    print("File Not Found")
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _creatingFrequentItems(self) -> tuple:
         """

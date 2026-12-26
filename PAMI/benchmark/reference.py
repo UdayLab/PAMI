@@ -1,9 +1,11 @@
 """Reference (brute-force, depth-first) miners used to validate PAMI's results on samples of the databases.
 
 Definitions (those of the PAMI documentation and of the original papers of the algorithms)
-  support      sup(X) = number of transactions that contain every item of X
-  periodicity  per(X) = max(ts_1 - 0, ts_2 - ts_1, ..., ts_n - ts_{n-1}, ts_max - ts_n), where ts_1 < ... < ts_n are the
-               timestamps of the transactions containing X and ts_max is the largest timestamp of the database
+  support      sup(X) = number of transactions (lines) that contain every item of X; lines with the same timestamp
+               are distinct transactions, as in PAMI
+  periodicity  per(X) = max(ts_1 - 0, ts_2 - ts_1, ..., ts_n - ts_{n-1}, ts_max - ts_n), where ts_1 <= ... <= ts_n
+               are the timestamps of the transactions containing X (a repeated timestamp gives a period of 0) and
+               ts_max is the largest timestamp of the database
   spatial      every two items of X are neighbours (neighbourhood file)
   fuzzy        only the label of a cell with the largest total membership is kept (k = 1); the fuzzy support of X is the sum,
                over the transactions containing X, of the minimum membership of its items; fuzzy periodicity uses the
@@ -74,10 +76,11 @@ def mine(db, min_sup, max_per=None, nb=None, fuzzy=False, labels="best"):
     fuzzy frequent model of FFI-Miner), whereas labels="all" keeps every label and allows at most one label of a cell
     in a pattern (the multiple fuzzy frequent model of MFFI-Miner)."""
     ts_max = max(ts for ts, _ in db)
-    tid = defaultdict(dict)                       # item -> {ts: membership}
-    for ts, t in db:
-        for i in (t if fuzzy else t):
-            tid[i][ts] = t[i] if fuzzy else 1.0
+    stamps = [ts for ts, _ in db]                 # line index -> timestamp
+    tid = defaultdict(dict)                       # item -> {line index: membership}
+    for n, (ts, t) in enumerate(db):
+        for i in t:
+            tid[i][n] = t[i] if fuzzy else 1.0
     if fuzzy and labels == "best":                 # k = 1: keep the label with the largest total membership
         best = {}
         for i, d in tid.items():
@@ -91,7 +94,7 @@ def mine(db, min_sup, max_per=None, nb=None, fuzzy=False, labels="best"):
         sup = sum(d.values())
         if sup < min_sup - 1e-9:
             return None
-        per = periodicity(d.keys(), ts_max) if max_per is not None else None
+        per = periodicity([stamps[n] for n in d], ts_max) if max_per is not None else None
         if per is not None and per > max_per:
             return None
         return sup, per
@@ -109,7 +112,7 @@ def mine(db, min_sup, max_per=None, nb=None, fuzzy=False, labels="best"):
 
     def dfs(prefix, d, cands):
         for k, i in enumerate(cands):
-            nd = {ts: min(m, tid[i][ts]) for ts, m in d.items() if ts in tid[i]} if prefix else dict(tid[i])
+            nd = {n: min(m, tid[i][n]) for n, m in d.items() if n in tid[i]} if prefix else dict(tid[i])
             r = ok(nd)
             if not r:
                 continue

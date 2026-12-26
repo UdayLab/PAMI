@@ -83,14 +83,14 @@ class GTCP(CandidatePatternsMixin):
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters.
-       - ``minsup``: an int of at least 1 (a count, graphs) or a float in (0, 1] (a proportion); a str is read as a
+       - ``minsup``: an int of at least 1 (a count of graphs) or a float in (0, 1] (a proportion); a str is read as a
          number.
        - ``minGTC``: a number in (0, 1].
        - ``minGTPC``: a number in (0, 1].
        - ``maxOR``: a number in (0, 1].
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
-       - ``keepCandidates``: True or False.
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
     See Also
     --------

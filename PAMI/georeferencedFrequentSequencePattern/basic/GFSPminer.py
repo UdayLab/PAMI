@@ -97,7 +97,7 @@ class GFSPminer(CandidatePatternsMixin, _ab._GeorefarencedFequentialPatterns):
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
-       - ``keepCandidates``: True or False.
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
     See Also
     --------
@@ -439,7 +439,7 @@ class GFSPminer(CandidatePatternsMixin, _ab._GeorefarencedFequentialPatterns):
                 self._store(newPattern, len(newPositions))
                 self._extend(newPattern, items | {item}, newPositions)
 
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
+    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
     def startMine(self):
         """Mine the complete set of geo-referenced frequent sequential patterns.
 

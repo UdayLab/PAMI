@@ -80,7 +80,7 @@ True
 Mining a benchmark database
 ---------------------------
 
-:mod:`PAMI.datasets` downloads benchmark databases once and returns the path of the local copy:
+``PAMI.datasets`` (:doc:`../api/datasets`) downloads benchmark databases once and returns the path of the local copy:
 
 .. code-block:: python
 

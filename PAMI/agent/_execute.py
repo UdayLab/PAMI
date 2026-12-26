@@ -119,10 +119,11 @@ def arguments(entry, database, parameters, sep="\t", timeout=None, memoryLimitMB
     if "sep" in names:
         result["sep"] = sep
     result.update(given)
+    # the limits are passed as floats: int() would turn a limit below 1 into 0, which the constructors reject
     if timeout and "timeout" in names:
-        result["timeout"] = int(timeout)
+        result["timeout"] = float(timeout)
     if memoryLimitMB and "memoryLimitMB" in names:
-        result["memoryLimitMB"] = int(memoryLimitMB)
+        result["memoryLimitMB"] = float(memoryLimitMB)
     missing = [name for name, p in names.items() if p["required"] and name not in result]
     if missing:
         raise ExecutionError(f"{entry['name']} needs a value for {missing}")
@@ -141,7 +142,9 @@ def run(algorithm, database, parameters, output, sep="\t", timeout=300, memoryLi
     dict
         ``status`` (ok, error, timeout or memory), the number of patterns, the runtime measured around ``mine()``,
         the peak resident memory of the process in MB, the wall time, and the miner's own statistics (candidates,
-        memoryRSS, reportedRuntime) when it reports them; for an error, its type and message.
+        memoryRSS, reportedRuntime) when it reports them; for an error, its type and message. A run is stopped by the
+        time or memory limit either by the watchdog of this process or by the miner's own limit (a ``MemoryError`` or
+        ``TimeoutError`` in the child), and both give the status timeout or memory.
 
     Raises
     ------
@@ -201,7 +204,17 @@ def run(algorithm, database, parameters, output, sep="\t", timeout=300, memoryLi
     if not marked:
         lines = stderr.strip().splitlines()
         return dict(base, status="error", error="crash", message=lines[-1][:500] if lines else "no output")
-    return dict(base, **json.loads(marked[-1][2:]))
+    summary = json.loads(marked[-1][2:])
+    # the miner's own limit (the same as the watchdog's) may stop it first: a MemoryError or TimeoutError of the
+    # child is then the limit of this run, not an error of the algorithm
+    limited = _LIMIT_ERRORS.get(summary.get("error")) if summary.get("status") == "error" else None
+    if limited:
+        summary = dict(summary, status=limited, message=f"stopped by the miner's own limit: {summary.get('message')}")
+    return dict(base, **summary)
+
+
+# errors of the child that mean that a limit of the run was reached
+_LIMIT_ERRORS = {"MemoryError": "memory", "TimeoutError": "timeout"}
 
 
 def _kill(process, watched):

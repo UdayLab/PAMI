@@ -38,8 +38,8 @@ Section                   Required    Content
 summary line              yes         one sentence, ending with a full stop
 extended summary          yes         the problem, the idea of the algorithm, and what distinguishes it from the other members
                                       of the family; cite the original paper as ``[1]_``
-``Parameters``            yes         every argument of the constructor, including ``timeout`` and ``memoryLimitMB``; the format
-                                      of the input database
+``Parameters``            yes         every argument of the constructor, including ``verbose`` where the constructor takes it,
+                                      ``timeout``, ``memoryLimitMB`` and ``keepCandidates``; the format of the input database
 ``Attributes``            yes         the public attributes of an instance: ``timeout``, ``memoryLimitMB``, ``keepCandidates``,
                                       ``verbose`` where the constructor takes it (the miners of ``frequentPattern``), and
                                       any attribute of the algorithm itself
@@ -81,10 +81,15 @@ Template of a class
            a proportion of the number of transactions. ...
        sep : str, default='\t'
            Separator of the items in a line of a text file, and of the items of a pattern in the output.
+       verbose : bool, default=True
+           Print a message when mining ends; False mines silently.
        timeout : float or None, default=2700
            Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. ...
        memoryLimitMB : float or None, default=None
            Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+       keepCandidates : bool, default=False
+           Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them;
+           their number, :meth:`getNumberOfCandidates`, is counted in either case.
 
        Validity constraints
        --------------------
@@ -160,17 +165,19 @@ of support:
      - Description
    * - ``iFile``
      - str, os.PathLike or pandas.DataFrame
-     - Input {db}: the name or URL of a file, or a data frame. The format of a file is detected from its extension.
+     - Input {db}: the name or URL of a file, or a data frame. The format of a file (csv, tsv, txt, parquet, feather,
+       json, jsonl or xlsx) is detected from its extension; any other extension is read as text.
    * - ``minSup``
      - int, float or str
      - Minimum support (minSup). An int is a number of {unit}, and a float in (0, 1] is a proportion of the number
-       of {unit}.
+       of {unit}. A str is read as a float if it contains a decimal point and as an int otherwise.
    * - ``sep``
      - str, default='\\t'
      - Separator of the items in a line of a text file, and of the items of a pattern in the output.
    * - ``timeout``
      - float or None, default=2700
-     - Maximum wall-clock time of one call of ``mine``, in seconds; None disables the limit.
+     - Maximum wall-clock time of one call of ``mine``, in seconds; None disables the limit. When the environment
+       variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
    * - ``memoryLimitMB``
      - float or None, default=None
      - Maximum resident memory of the process during ``mine``, in mebibytes; None disables the limit.

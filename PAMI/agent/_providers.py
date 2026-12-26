@@ -192,6 +192,10 @@ class LocalProvider(OpenAICompatibleProvider):
 class AnthropicProvider(ModelProvider):
     """Claude through the official ``anthropic`` SDK.
 
+    A reply cut off at ``max_tokens`` is requested again with twice the limit, up to the class attribute
+    ``maxTokensCap`` (64,000 tokens). The models that actually answered, which after a server-side fallback may
+    differ from ``model``, are recorded and given by :meth:`metadata`.
+
     Parameters
     ----------
     model : str, default='claude-opus-5-6'
@@ -201,10 +205,10 @@ class AnthropicProvider(ModelProvider):
         ``output_config.effort``: low, medium, high, xhigh or max.
     fallbacks : bool, default=True
         Re-run a request that the model declines on Anthropic's recommended fallback model, server-side.
-
-    A reply cut off at ``max_tokens`` is requested again with twice the limit, up to :attr:`maxTokensCap`. The models
-    that actually answered (which, after a server-side fallback, may differ from ``model``) are recorded and given by
-    :meth:`metadata`.
+    client : object or None, default=None
+        The client that sends the requests; None creates ``anthropic.Anthropic()``, which reads the API key from
+        the environment variable ``ANTHROPIC_API_KEY``. Another object with the same ``messages.create`` and
+        ``beta.messages.create`` methods, such as a stub in a test, may be given instead.
     """
 
     remote = True

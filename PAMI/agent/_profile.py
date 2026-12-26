@@ -56,7 +56,7 @@ def profile(path, sep=None, kind=None, maxLines=None):
 
     Parameters
     ----------
-    path : str or Path
+    path : str or pathlib.Path
         The database file.
     sep : str, optional
         The separator of the items; detected from the first lines when not given.

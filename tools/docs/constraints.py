@@ -87,7 +87,7 @@ def update(path, name, section):
 def page(entries):
     """The Sphinx page with the constraints of every algorithm, by family."""
     text = [
-        "Parameter constraints", "=====================", "",
+        "Validity constraints of all algorithms", "======================================", "",
         ".. important::", "",
         "   The constructor of an algorithm rejects a threshold that is 0, negative, not a number or a ratio above 1",
         "   (``PAMI.InvalidThresholdError``), but not every other value outside its valid range: ``minSup=1.5``, for",
@@ -102,7 +102,9 @@ def page(entries):
         "The rules are those of ``PAMI/constraints.py``; the same text is the *Validity constraints* section of the page of",
         "each algorithm. A support threshold (``minSup``, ``minPS``, ...) is read as a count when it is an int and as a",
         "proportion of the database when it is a float; a duration (``maxPer``, ``period``, ...) is in the unit of the",
-        "timestamps when it is an int, and a proportion when it is a float.", ""]
+        "timestamps when it is an int, whereas a float is a proportion of the largest timestamp for some algorithms,",
+        "such as PFPGrowth, and of the number of transactions for others, such as GPFgrowth, as the constraint of each",
+        "duration below states and ``PAMI.constraints.durationBase`` returns.", ""]
     byFamily = {}
     for entry in entries.values():
         byFamily.setdefault(entry["family"], []).append(entry)

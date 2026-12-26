@@ -34,4 +34,4 @@ Among the basic algorithms, the search strategy matters most:
   or diffsets; bit vectors and diffsets are compact on dense databases.
 
 Since the miners of a family return the same patterns, the choice can be made empirically: run two or three of them on
-a sample and compare :meth:`getRuntime` and :meth:`getMemoryUSS`.
+a sample and compare ``getRuntime()`` and ``getMemoryUSS()``.

@@ -42,9 +42,15 @@ database has been read.
 
    where ``size`` is the number of transactions.
 #. **Durations** (``maxPer``, ``period``, ``maxIAT``, ``maxSoPer``, ``minDur``, ...). An ``int`` is in the unit of
-   the timestamps, whereas a ``float`` is a proportion of the largest timestamp :math:`ts_{max}`, which PFP-growth
-   passes to ``_convert`` as ``size``. On the running example, ``maxPer=0.3`` is therefore :math:`0.3 \times 10 = 3`
-   timestamps (Example 5 of :doc:`model`).
+   the timestamps, whereas a ``float`` is a proportion of a size of the database that depends on the algorithm,
+   namely the largest timestamp :math:`ts_{max}`, which PFP-growth and the other miners of periodic-frequent, partial
+   periodic and uncertain periodic-frequent patterns pass to ``_convert`` as ``size``, or the number of transactions
+   :math:`|TDB|`, which GPF-growth, the local periodic, recurring and stable periodic-frequent miners and most other
+   temporal miners use. On the running example, whose timestamps are the line numbers, both sizes are 10, so that
+   ``maxPer=0.3`` is :math:`0.3 \times 10 = 3` timestamps (Example 5 of :doc:`model`); on a database with the
+   timestamps 2, 4, ..., 20, however, it is 6 timestamps for PFP-growth and 3 for GPF-growth. The fuzzy partial
+   periodic-frequent miners FPPFPMiner and FPPFPTwoPhase read ``maxIAT`` as a duration in the unit of the timestamps
+   even when it is a ``float``. :func:`PAMI.constraints.durationBase` returns the base of a duration of an algorithm.
 #. **Ratios** (``minAllConf``, ``minRS``, ``minPR``, ``maxOR``, ``minConf``, ...), which are numbers in (0, 1] by
    definition and are not converted.
 #. **Absolute measures** (``minUtil``, ``minWeight``, ``minWS``). A minimum utility is a utility, for example a
@@ -95,14 +101,19 @@ The module defines the following names, which :doc:`../api/agent` documents toge
   the name of the algorithm and its attribute ``problems`` a list with one message per invalid argument, so that all
   problems are reported at once.
 * ``Rule`` is a frozen data class that holds the constraint of one parameter, namely its ``kind``, an optional
-  ``unit``, the bounds ``low`` and ``high`` with the flags ``lowOpen`` and ``highOpen``, and a ``note``. Its method
+  ``unit``, the bounds ``low`` and ``high`` with the flags ``lowOpen`` and ``highOpen``, a ``note`` and, for a
+  duration, the ``base`` of a ``float`` value (``"timestamp"`` or ``"transactions"``). Its method
   ``text()`` states the constraint in words, and ``problem(value)`` returns ``None`` for a valid value and the reason
   otherwise.
 * ``RULES`` maps a parameter name to its rule for every algorithm that has the parameter, whereas ``OVERRIDES`` maps
   a pair (algorithm, parameter) to a rule where an algorithm reads a parameter differently from the others; for
-  example, ``k`` of FGPFPMiner is the number of fuzzy regions kept per item, and ``minsup`` of GTCP is a count of
-  graphs or a proportion.
+  example, ``k`` of FGPFPMiner is the number of fuzzy regions kept per item, ``minsup`` of GTCP is a count of
+  graphs or a proportion, and ``maxPer`` of GPFgrowth is a duration whose ``float`` value is a proportion of the
+  number of transactions.
 * ``rule(algorithm, parameter)`` returns the rule that applies, and ``Rule("free")`` if none is catalogued.
+* ``durationBase(algorithm, name)`` returns ``"timestamp"`` if the algorithm multiplies a ``float`` value of the
+  duration ``name`` by the largest timestamp, ``"transactions"`` if it multiplies it by the number of transactions,
+  and ``None`` if the parameter is not a duration of the algorithm.
 * ``constraints(algorithm)`` returns, for every constructor parameter, a dictionary with the keys ``parameter``,
   ``kind`` and ``constraint``; the constraint of the input file also states the invariant of its lines, for example
   that every line of a temporal database starts with an integer timestamp.
@@ -124,25 +135,26 @@ Every rule has one of the following kinds.
    * - ``countOrFraction``
      - an ``int`` of at least 1 (a count) or a ``float`` in (0, 1] (a proportion); a ``str`` is read as a number
    * - ``duration``
-     - an ``int`` of at least 1, in the unit of the timestamps, or a ``float`` in (0, 1] (a proportion of the largest
-       timestamp)
+     - an ``int`` of at least 1, in the unit of the timestamps, or a ``float`` in (0, 1], a proportion of the largest
+       timestamp or of the number of transactions, as ``Rule.base`` states
    * - ``proportion``, ``range``
      - a number in the interval given by ``low``, ``high``, ``lowOpen`` and ``highOpen``
    * - ``positiveInt``, ``nonNegativeInt``
      - an ``int`` of at least 1, respectively of at least 0; a ``float`` is rejected even when it is whole, since the
        top-*k* miners read ``k=3.0`` as a proportion of the database
-   * - ``optionalPositiveInt``
-     - ``None`` or an integer of at least 1
+   * - ``optionalPositiveInt``, ``optionalNonNegativeInt``
+     - ``None`` or an ``int`` of at least 1, respectively of at least 0
    * - ``positive``
      - a number greater than 0
    * - ``limit``
      - ``None`` (no limit) or a number greater than 0
    * - ``file``
-     - the name of an existing file, a URL (a string containing ``://``), or a :class:`pandas.DataFrame`
+     - the name of an existing file, given as a ``str`` or an :class:`os.PathLike`, a URL (a string containing
+       ``://``), or a :class:`pandas.DataFrame`
    * - ``separator``
      - a non-empty ``str``
    * - ``flag``
-     - ``True`` or ``False``
+     - ``True`` or ``False``, or the numbers 0 and 1
    * - ``free``
      - not checked; the valid values are given under *Parameters* on the page of the algorithm
 
@@ -164,7 +176,10 @@ every algorithm.
      - an ``int`` of at least 1 (a count) or a ``float`` in (0, 1] (a proportion)
    * - ``maxPer``, ``period``, ``maxIAT``, ``maxSoPer``, ``minDur``, ``maxLa``, ``maxLA``, ``regularity``,
        ``maxPeriod``
-     - an ``int`` of at least 1 (timestamps) or a ``float`` in (0, 1] (a proportion of :math:`ts_{max}`)
+     - an ``int`` of at least 1 (in the unit of the timestamps) or a ``float`` in (0, 1], a proportion of
+       :math:`ts_{max}` or, for the algorithms listed in ``OVERRIDES``, such as GPFgrowth, LPPGrowth, RPGrowth and
+       SPPGrowth, of :math:`|TDB|`; ``maxIAT`` of FPPFPMiner and FPPFPTwoPhase is any number greater than 0, in the
+       unit of the timestamps
    * - ``minAllConf``, ``minRS``, ``minPR``, ``maxOR``, ``relativePS``, ``minConf``, ``minGTC``, ``minGTPC``,
        ``ratio`` (efimParallel, GPUEFIM); ``minRF`` and ``minCS`` of FuzzyCMine
      - a number in (0, 1]
@@ -178,9 +193,15 @@ every algorithm.
      - a number of at least 1 (periodic intervals; not a proportion)
    * - ``maxPerAllConf``
      - a number of at least 1
-   * - ``k``, ``minLength``, ``maxlen``, ``maxlength``, ``maxGap``, ``maxNumberOfEdges``, ``numWorkers``,
-       ``numWorker``, ``batchSize``, ``windowSize`` and ``paneSize`` (HUPMS, SHUGrowth)
+   * - ``k``, ``minLength``, ``maxlen``, ``maxlength``, ``maxGap``, ``numWorkers``, ``numWorker``, ``batchSize``,
+       ``windowSize`` and ``paneSize`` (HUPMS, SHUGrowth)
      - an integer of at least 1
+   * - ``k`` of the fuzzy miners FFIMiner, FCPGrowth, FPFPMiner, F3PMiner, FFSPMiner, FGPFPMiner and cuFGPFPMiner
+     - an integer of at least 0, the number of fuzzy regions kept per item, where 0 keeps every region (and, for
+       cuFGPFPMiner, also ``None``, which is its default)
+   * - ``maxNumberOfEdges`` (GSpan, TKG)
+     - a number of at least 1, the largest number of edges of a reported subgraph; ``inf``, the default, sets no
+       limit
    * - ``minsup`` of the sequence miners
      - an integer of at least 1 (start positions; no proportion is accepted)
    * - ``minsup`` of GTCP
@@ -195,6 +216,13 @@ every algorithm.
      - ``True`` or ``False``
    * - ``oFile``, ``dbFile``, ``termOrder`` and the tuning options of the Spark miners
      - not checked (kind ``free``)
+
+**Definition 7 (Validity constraint).** The validity constraint of a parameter :math:`p` of an algorithm
+:math:`A` is the set :math:`V(A, p)` of the values that the rule ``PAMI.constraints.rule(A, p)`` admits, that is, of
+the values for which the definition of the patterns of :math:`A` is meaningful, such as the counts of at least 1 and
+the proportions in (0, 1] for a minimum support. A set of arguments of :math:`A` is valid if every argument
+:math:`v` of a parameter :math:`p` satisfies :math:`v \in V(A, p)`, which :func:`PAMI.constraints.check` verifies
+for each argument independently.
 
 **Example 7.** For the running example, ``check("FPGrowth", iFile="sample.txt", minSup=4)`` and
 ``check("FPGrowth", minSup="0.4")`` return their arguments, whereas each of the following calls raises
@@ -218,7 +246,7 @@ every algorithm.
    >>> check("FPGrowth", minsup=4)
    FPGrowth: it has no parameter 'minsup' (its parameters are iFile, minSup, sep, verbose, timeout, memoryLimitMB, keepCandidates).
    >>> check("PFPGrowth", maxPer=1.5)
-   PFPGrowth: maxPer=1.5 is invalid: it must be an int of at least 1 (a duration in the unit of the timestamps) or a float in (0, 1] (a proportion).
+   PFPGrowth: maxPer=1.5 is invalid: it must be an int of at least 1 (a duration in the unit of the timestamps) or a float in (0, 1] (a proportion of the largest timestamp).
 
 The function :func:`~PAMI.constraints.check` verifies the range of each value independently of the others and of the
 data. It does not verify (i) relations that depend on the database, for example that a ``minSup`` given as a count
@@ -270,7 +298,7 @@ prints them.
      - ``constraints.check``
    * - ``minSup=0``, ``-1`` or ``-0.2`` (FPG and PFP); ``maxPer=0`` or ``-1`` (PFP)
      - the constructor raises ``InvalidThresholdError: FPGrowth: minSup must be greater than 0, but 0 was given. Use
-       a value of at least 1, or, where FPGrowth reads minSup as a proportion of the database, a decimal number
+       a value of at least 1, or, where FPGrowth reads minSup as a proportion, a decimal number
        between 0 and 1.``
      - rejected
    * - ``minSup="abc"``, ``True`` or ``nan``

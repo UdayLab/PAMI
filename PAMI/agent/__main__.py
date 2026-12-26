@@ -9,8 +9,9 @@ Examples::
     python -m PAMI.agent --constraints PFPGrowth                     # the validity constraints of an algorithm
 
 Thresholds are given as ``--name value`` after the options (``--minSup 0.3 --maxPer 100``); an int is a count and a
-float a proportion. In the default semi-autonomous mode the plan is shown and must be approved before the full run;
-``--yes`` approves it, ``--autonomy full`` starts runs within the limits without asking.
+float a proportion; with a request in natural language they replace the thresholds that the model reads from it. In
+the default semi-autonomous mode the plan is shown and must be approved before the full run; ``--yes`` approves every
+gated step, ``--autonomy full`` starts runs within the limits without asking.
 """
 
 import argparse
@@ -38,11 +39,15 @@ def main(argv=None):
     parser.add_argument("--kind", help="the kind of the database, if the profile is wrong")
     parser.add_argument("--sep", help="the separator of the items")
     parser.add_argument("--autonomy", choices=["semi", "full", "manual"], default="semi")
-    parser.add_argument("--yes", action="store_true", help="approve the plan")
+    parser.add_argument("--yes", action="store_true", help="approve every gated step: the plan, the trial and "
+                                                           "validation runs of --autonomy manual, and the GPU or "
+                                                           "Spark algorithms")
     parser.add_argument("--max-seconds", type=float, default=300)
     parser.add_argument("--max-memory", type=float, default=4096, help="MB")
-    parser.add_argument("--gpu", action="store_true", help="allow CUDA algorithms (each run needs approval)")
-    parser.add_argument("--spark", action="store_true", help="allow Spark algorithms (each run needs approval)")
+    parser.add_argument("--gpu", action="store_true", help="allow CUDA algorithms (approved once, in every mode, "
+                                                           "before their first run)")
+    parser.add_argument("--spark", action="store_true", help="allow Spark algorithms (approved once, in every mode, "
+                                                             "before their first run)")
     parser.add_argument("--folder", help="where to store the experiment")
     parser.add_argument("--local", action="store_true", help="use the local open-weight model of PAMI.assistant")
     parser.add_argument("--url", help="an OpenAI-compatible chat server")
@@ -96,6 +101,9 @@ def main(argv=None):
             provider = AnthropicProvider(args.model if args.model != "default" else "claude-opus-5-6")
         else:
             parser.error("a request in natural language needs --local, --url or --anthropic; or give --family")
+        if args.output != "all" or args.memory:
+            parser.error("--output and --memory apply only with --family; with a request in natural language, state "
+                         "the output (closed, maximal, ...) and the preference for memory in the request")
     backends = ("cpu",) + (("cuda",) if args.gpu else ()) + (("spark",) if args.spark else ())
     policy = Policy(autonomy=args.autonomy, maxSeconds=args.max_seconds, maxMemoryMB=args.max_memory,
                     backends=backends)
@@ -106,7 +114,9 @@ def main(argv=None):
     if args.family:
         spec = {"family": args.family, "output": args.output, "parameters": parameters,
                 "primary": "memory" if args.memory else "runtime"}
-    result = agent.run(args.request, args.database, spec=spec, sep=args.sep, kind=args.kind)
+    # with a request in natural language, the thresholds given here replace those that the model reads
+    result = agent.run(args.request, args.database, spec=spec, sep=args.sep, kind=args.kind,
+                       parameters=None if spec else parameters)
     print(result.summary())
     return 0 if result.state == "COMPLETED" else 1
 

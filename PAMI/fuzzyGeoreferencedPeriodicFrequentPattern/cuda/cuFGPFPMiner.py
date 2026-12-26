@@ -104,12 +104,12 @@ class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
          Parameters; every line is ``item<sep>neighbour<sep>...``.
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
-         largest timestamp); a str is read as a number.
+         number of transactions); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
-       - ``k``: an int of at least 1 (fuzzy regions kept per item).
+       - ``k``: None or an int of at least 0 (fuzzy regions kept per item; None or 0, the default, keeps every region).
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
-       - ``keepCandidates``: True or False.
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
     See Also
     --------
@@ -502,7 +502,7 @@ class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                             _ab._np.float64(max(self._ts, default=0))))
         return maxPeriods.get()
 
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
+    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
     def startMine(self):
         """Mine the complete set of fuzzy geo-referenced periodic-frequent patterns.
 

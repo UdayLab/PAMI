@@ -201,7 +201,7 @@ class convertMultipleTSIntoFuzzy:
             # break
             writer.write("%s\n" %s2)
 
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
+    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
     def startMine(self) -> None:
         """Read the input database and the fuzzy file.
 

@@ -86,7 +86,7 @@ def checkThreshold(name, value, algorithm='The algorithm'):
     elif number <= 0:
         raise InvalidThresholdError(
             f"{algorithm}: {name} must be greater than 0, but {value!r} was given. Use a value of at least 1, "
-            f"or, where {algorithm} reads {name} as a proportion of the database, a decimal number between 0 and 1.",
+            f"or, where {algorithm} reads {name} as a proportion, a decimal number between 0 and 1.",
             algorithm)
 
 

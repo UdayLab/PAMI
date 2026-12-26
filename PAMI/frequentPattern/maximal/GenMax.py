@@ -100,7 +100,7 @@ class GenMax(TextSaveMixin, FrequentPatternMiner):
        - ``verbose``: True or False.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
-       - ``keepCandidates``: True or False.
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
     See Also
     --------

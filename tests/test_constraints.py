@@ -1,5 +1,6 @@
 """Tests of PAMI.constraints: the validity constraints of the parameters, their check, and their documentation."""
 
+import inspect
 import subprocess
 import sys
 from pathlib import Path
@@ -99,8 +100,8 @@ def test_every_docstring_section_is_current():
 def test_the_section_is_in_the_class_docstring():
     from PAMI.frequentPattern.basic.FPGrowth import FPGrowth
 
-    doc = FPGrowth.__doc__
-    assert "Validity constraints\n    --------------------\n    .. important::" in doc
+    doc = inspect.cleandoc(FPGrowth.__doc__)        # Python 3.13 and later strip the indentation themselves
+    assert "Validity constraints\n--------------------\n.. important::" in doc
     assert constraints.describe("FPGrowth", ["minSup"]).splitlines()[0][2:] in " ".join(doc.split())
 
 
@@ -177,3 +178,68 @@ def test_errors_survive_pickling():
         copy = pickle.loads(pickle.dumps(error))
         assert type(copy) is type(error) and copy.algorithm == "FPGrowth" and copy.problems == error.problems
         assert str(copy) == str(error)
+
+
+def test_duration_base_is_stated_and_returned():
+    assert constraints.durationBase("PFPGrowth", "maxPer") == "timestamp"
+    assert constraints.durationBase("PAMI.partialPeriodicFrequentPattern.basic.GPFgrowth.GPFgrowth",
+                                    "maxPer") == "transactions"
+    assert constraints.durationBase("FPGrowth", "minSup") is None
+    assert "a proportion of the largest timestamp" in constraints.describe("PFPGrowth", ["maxPer"])
+    assert "a proportion of the number of transactions" in constraints.describe("GPFgrowth", ["maxPer"])
+    with pytest.raises(constraints.InvalidParameterError, match="a proportion of the number of transactions"):
+        constraints.check("GPFgrowth", maxPer=1.5)
+
+
+@pytest.mark.parametrize("name", ["FFIMiner", "FCPGrowth", "FPFPMiner", "F3PMiner", "FFSPMiner", "FGPFPMiner"])
+def test_k_of_the_fuzzy_miners_is_a_number_of_regions(name):
+    # k is the number of fuzzy regions kept per item, and a k below 1 keeps every region
+    assert constraints.check(name, k=0) == {"k": 0} and constraints.check(name, k=2) == {"k": 2}
+    assert "fuzzy regions kept per item" in constraints.describe(name, ["k"])
+    with pytest.raises(constraints.InvalidParameterError):
+        constraints.check(name, k=1.5)
+
+
+def test_k_of_cuFGPFPMiner_accepts_its_default():
+    assert constraints.check("cuFGPFPMiner", k=None) == {"k": None}
+    assert constraints.check("cuFGPFPMiner", k=0) == {"k": 0}
+
+
+@pytest.mark.parametrize("name", ["GSpan", "TKG"])
+def test_maxNumberOfEdges_accepts_its_default(name):
+    assert constraints.check(name, maxNumberOfEdges=float("inf")) == {"maxNumberOfEdges": float("inf")}
+    assert constraints.check(name, maxNumberOfEdges=1) == {"maxNumberOfEdges": 1}
+    with pytest.raises(constraints.InvalidParameterError):
+        constraints.check(name, maxNumberOfEdges=0)
+
+
+def test_count_of_graphs_is_worded_as_a_count():
+    assert "an int of at least 1 (a count of graphs)" in constraints.describe("GTCP", ["minsup"])
+
+
+def test_every_default_value_satisfies_its_rule():
+    # a default that check() rejects (keepCandidates=None, maxlen=inf) would make PAMI.agent refuse a valid call
+    import importlib
+
+    from PAMI.agent import registry
+
+    wrong = []
+    for path, entry in registry().items():
+        if not entry["available"]:
+            continue
+        module, name = path.rsplit(".", 1)
+        try:
+            cls = getattr(importlib.import_module(module), name)
+        except Exception:                               # an optional package that is missing
+            continue
+        for parameter in list(inspect.signature(cls.__init__).parameters.values())[1:]:
+            if parameter.default is inspect.Parameter.empty or parameter.kind in (parameter.VAR_POSITIONAL,
+                                                                                  parameter.VAR_KEYWORD):
+                continue
+            if constraints.rule(path, parameter.name).kind == "file":
+                continue                                # a default output file need not exist
+            try:
+                constraints.check(path, **{parameter.name: parameter.default})
+            except constraints.InvalidParameterError as error:
+                wrong.append(f"{path}: {error}")
+    assert not wrong, "\n".join(wrong)

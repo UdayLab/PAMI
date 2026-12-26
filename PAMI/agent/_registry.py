@@ -6,9 +6,10 @@ algorithm it records:
 
 - ``id``: the full class path, e.g. ``PAMI.frequentPattern.basic.FPGrowth.FPGrowth``;
 - ``family``, ``database`` (the kind of input database, from ``PAMI._families``) and ``variant`` (basic, closed,
-  maximal, topk, cuda, pyspark, parallel);
-- ``output``: what the algorithm returns, ``all``, ``closed``, ``maximal`` or ``topk``. Two algorithms are
-  interchangeable only if they have the same family and the same output;
+  maximal, topk, topK, cuda, pyspark, parallel, binary or muse);
+- ``output``: what the algorithm returns, ``all``, ``closed``, ``maximal`` or ``topk``, and ``binary`` for the
+  variant binary, which reads 0/1 databases. Two algorithms are interchangeable only if they have the same family and
+  the same output;
 - ``backend``: ``cpu``, ``cuda`` or ``spark``;
 - ``parameters``: the constructor parameters with their defaults, and ``thresholds``, the required ones apart from
   the input file;

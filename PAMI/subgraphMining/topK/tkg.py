@@ -29,8 +29,8 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
         Number k of subgraphs to report.
     maxNumberOfEdges : int or float, default=inf
         Maximum number of edges of a reported subgraph: the search does not extend a subgraph with
-        maxNumberOfEdges edges (see How it works); 0 reports only single vertices, and if it is negative,
-        :meth:`mine` returns at once.
+        maxNumberOfEdges edges (see How it works). It is at least 1, and inf, the default, sets no limit; the
+        constructor rejects 0 and a negative value with :class:`PAMI.InvalidThresholdError`.
     outputSingleVertices : bool, default=True
         If True, frequent single vertices are reported as subgraphs.
     outputGraphIds : bool, default=False
@@ -93,12 +93,12 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters.
        - ``k``: an int of at least 1 (the number of patterns to find).
-       - ``maxNumberOfEdges``: an int of at least 1 (edges).
+       - ``maxNumberOfEdges``: an int of at least 1, or inf (edges; inf, the default, sets no limit).
        - ``outputSingleVertices``: True or False.
        - ``outputGraphIds``: True or False.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
-       - ``keepCandidates``: True or False.
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
     See Also
     --------

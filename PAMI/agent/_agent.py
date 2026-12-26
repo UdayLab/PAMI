@@ -64,6 +64,10 @@ class Policy:
     validate : bool
         Run the Validation agent (always recommended). Without it the experiment still ends COMPLETED, but its
         reason, :meth:`Result.summary` and the report say that the result was not validated.
+    trialSeconds : float
+        Time limit, 60 s by default, of each of the short runs that precede or check the full run: a trial run of a
+        candidate on a sample, a run of the Parameter Advisor that probes a minSup, and a run of the chosen
+        algorithm on the sub-database of the completeness check.
     """
 
     autonomy: str = "semi"
@@ -85,7 +89,40 @@ def terminalApproval(request):
 
 @dataclass
 class Result:
-    """The outcome of :meth:`PAMIAgent.run`."""
+    """The outcome of :meth:`PAMIAgent.run`.
+
+    Attributes
+    ----------
+    experiment : object
+        The experiment (an instance of ``PAMI.agent._state.Experiment``), with its identifier ``id``, its folder
+        ``folder`` and its provenance ledger ``ledger``.
+    state : str
+        The final state of the experiment: COMPLETED, VALIDATION_FAILED, FAILED, CANCELLED or REQUIRES_USER_INPUT.
+    spec : dict or None
+        The mining specification (family, output, parameters and primary objective), or None if the experiment
+        stopped before one was established.
+    algorithm : str or None
+        The class path of the chosen algorithm, or None if none was chosen.
+    patterns : str or None
+        The path of the JSON Lines file with the patterns of the full run, or None if the full run did not end.
+    run : dict or None
+        The result of the full run (status, number of patterns, seconds, peak memory and output file), or None if
+        it did not start.
+    selection : dict or None
+        The result of the trial runs: the ranking of the candidates, the Pareto front of runtime and memory, the
+        candidates dropped with their reasons, and the consistency of their patterns on the samples.
+    validation : dict or None
+        The status (validated, partial or failed), the checks, the note and the numbers of recomputed and reported
+        patterns, or None if the result was not validated.
+    report : str or None
+        The path of the report ``report.md``, written only when the full run has ended.
+    reason : str
+        Why the experiment stopped, or why a COMPLETED result was not validated; empty otherwise.
+    extra : dict
+        Further results; after a full run, ``extra["evaluation"]`` holds the statistics of the patterns.
+    folder : pathlib.Path
+        The folder of the experiment (a read-only property, ``experiment.folder``).
+    """
 
     experiment: Experiment
     state: str
@@ -123,6 +160,21 @@ class Result:
         if self.report:
             lines.append(f"Report: {self.report}")
         return "\n".join(lines)
+
+
+def _excludedReasons(excluded):
+    """The reasons why the candidates ``{class path: message}`` were left out, each reason given once with the
+    names of the algorithms that it concerns, e.g. ``Apriori, FPGrowth: minSup=1.5 is invalid: ...``. A message that
+    starts with the name of its algorithm, as that of :class:`PAMI.constraints.InvalidParameterError` does, loses
+    the name and its final period, so that neither is repeated."""
+    reasons = {}
+    for algorithm, why in excluded.items():
+        name = algorithm.rsplit(".", 1)[-1]
+        text = str(why)
+        if text.startswith(f"{name}: "):
+            text = text[len(name) + 2:]
+        reasons.setdefault(text.rstrip(". "), []).append(name)
+    return "; ".join(f"{', '.join(names)}: {text}" for text, names in reasons.items())
 
 
 # constructor parameters that are limits or options of a run, not thresholds of the mining task
@@ -207,7 +259,7 @@ class PAMIAgent:
         The language model that reads requests in natural language; not needed when the specification is given.
     policy : Policy or None
         What may run without approval.
-    approve : callable or None
+    approve : collections.abc.Callable or None
         ``approve(request) -> bool`` for the approval gates; by default the terminal is asked, and without an
         interactive terminal every gated step is refused.
     folder : str or None
@@ -241,6 +293,17 @@ class PAMIAgent:
         experiment.move(state, reason)
         return Result(experiment, state, reason=reason, **values)
 
+    @staticmethod
+    def _validationRuns(entry, others):
+        """The runs of the validation of ``entry`` in words, or None if it makes none: the second implementation
+        (``others[0]``) on the full database, and the algorithm and the reference miner on sub-databases."""
+        runs = []
+        if others:
+            runs.append(f"a second implementation ({others[0].rsplit('.', 1)[-1]}) on the full database")
+        if _validate.DEFINED.get((entry["family"], entry["output"])):
+            runs.append(f"{entry['name']} with the reference miner on sub-databases")
+        return ", and ".join(runs) or None
+
     def _gate(self, experiment, summary, details):
         """An approval gate; records the request and the decision."""
         request = {"summary": summary, "details": details}
@@ -250,14 +313,15 @@ class PAMIAgent:
         experiment.ledger.record("user", "approval", {"request": entry}, {"approved": approved})
         return approved
 
-    def _specification(self, experiment, objective, spec, profileOf):
-        """The mining specification: the user's, or one the model derives from the request."""
+    def _specification(self, experiment, objective, spec, profileOf, overrides=None):
+        """The mining specification: the user's, or one the model derives from the request; the thresholds of
+        ``overrides`` replace those of the model."""
         if spec is not None:
             spec = dict({"output": "all", "parameters": {}, "primary": "runtime", "missing": []}, **spec)
             problems = _providersValidate(spec, _userSpecSchema())
             if problems:
                 raise ValueError("invalid specification: " + "; ".join(problems))
-            spec["parameters"] = specParameters(spec["parameters"])
+            spec["parameters"] = dict(specParameters(spec["parameters"]), **(overrides or {}))
             experiment.ledger.record("user", "specification", {}, spec)
             return spec
         if self.provider is None:
@@ -270,10 +334,15 @@ class PAMIAgent:
                                          specSchema(), system=_SPEC_SYSTEM)
         experiment.ledger.record("planner", "specification", {"request": objective, "provider":
                                  self.provider.metadata()}, found)
-        return dict(found, parameters=specParameters(found["parameters"]))
+        found = dict(found, parameters=specParameters(found["parameters"]))
+        if overrides:
+            found["parameters"].update(overrides)
+            found["missing"] = [name for name in found.get("missing", []) if name not in overrides]
+            experiment.ledger.record("user", "thresholds", {"overrides": dict(overrides)}, found)
+        return found
 
     # -- the workflow ----------------------------------------------------------------------------------------------
-    def run(self, objective=None, database=None, spec=None, sep=None, kind=None):
+    def run(self, objective=None, database=None, spec=None, sep=None, kind=None, parameters=None):
         """Run an experiment; returns a :class:`Result` whatever its outcome.
 
         An unexpected error in any step (from an algorithm, a provider or the approval function) does not propagate:
@@ -291,10 +360,14 @@ class PAMIAgent:
             (``'runtime'`` or ``'memory'``).
         sep, kind : str or None
             The separator and the kind of the database, if the profiler should not infer them.
+        parameters : dict or None
+            Thresholds given by the user with a request in natural language; they are added to the thresholds that
+            the language model reads from the request and replace those of the same name. With ``spec``, they are
+            added to the thresholds of the specification in the same way.
         """
         experiment = self._new(objective or json.dumps(spec, default=str))
         try:
-            return self._run(experiment, objective, database, spec, sep, kind)
+            return self._run(experiment, objective, database, spec, sep, kind, parameters)
         except Exception as error:                  # noqa: BLE001 - every error ends the experiment with its reason
             reason = f"unexpected error: {type(error).__name__}: {error}"
             if experiment.state in FINAL or experiment.state == "REQUIRES_USER_INPUT":
@@ -316,9 +389,10 @@ class PAMIAgent:
             experiment.ledger.record("discovery", "excluded", {"parameters": parameters}, excluded)
         return usable, excluded
 
-    def _run(self, experiment, objective, database, spec, sep, kind):
+    def _run(self, experiment, objective, database, spec, sep, kind, overrides=None):
         experiment.ledger.record("user", "request", {"objective": objective, "database": str(database),
-                                                     "spec": spec, "policy": self.policy.__dict__}, None)
+                                                     "spec": spec, "parameters": overrides,
+                                                     "policy": self.policy.__dict__}, None)
         # profile
         if database is None:
             return self._stop(experiment, "FAILED", "no database was given")
@@ -332,7 +406,7 @@ class PAMIAgent:
                    profileOf["transactions"]}, evidence=[profileEntry])
         # specification
         try:
-            spec = self._specification(experiment, objective, spec, profileOf)
+            spec = self._specification(experiment, objective, spec, profileOf, overrides)
         except Exception as error:                  # noqa: BLE001 - every reason is reported
             return self._stop(experiment, "REQUIRES_USER_INPUT", f"no valid specification: {error}")
         experiment.move("PROFILED")
@@ -362,8 +436,7 @@ class PAMIAgent:
         candidates, excluded = self._usable(experiment, candidates, database, probe, separator)
         if not candidates:
             return self._stop(experiment, "REQUIRES_USER_INPUT", "no candidate algorithm accepts the parameters: "
-                              + "; ".join(f"{a.rsplit('.', 1)[-1]}: {why}" for a, why in excluded.items()),
-                              spec=spec)
+                              + _excludedReasons(excluded), spec=spec)
         # approvals before any run on the user's data
         if self.policy.autonomy == "manual":
             what = f"trial runs of {len(candidates)} algorithms" + (" and minSup probes" if missing else "")
@@ -373,7 +446,7 @@ class PAMIAgent:
         accelerated = [entry["id"] for entry in candidates if entry["backend"] != "cpu"]
         if accelerated:
             summary = (f"Use the GPU or Spark algorithms {', '.join(a.rsplit('.', 1)[-1] for a in accelerated)} in "
-                       "the trial runs on samples and in the validation runs?")
+                       "the trial runs on samples, in the full run and in the validation runs?")
             if not self._gate(experiment, summary, {"algorithms": accelerated}):
                 candidates = [entry for entry in candidates if entry["backend"] == "cpu"]
                 experiment.ledger.record("discovery", "excluded", {"reason": "GPU and Spark runs not approved"},
@@ -394,15 +467,15 @@ class PAMIAgent:
             candidates, excluded = self._usable(experiment, candidates, database, parameters, separator)
             if not candidates:
                 return self._stop(experiment, "REQUIRES_USER_INPUT", "no candidate algorithm accepts the advised "
-                                  "parameters: " + "; ".join(f"{a.rsplit('.', 1)[-1]}: {why}"
-                                                             for a, why in excluded.items()), spec=spec)
+                                  "parameters: " + _excludedReasons(excluded), spec=spec)
         # plan: trials on samples
         selection = _select.select(database, profileOf, family, parameters, workDir, output, self.policy.backends,
                                    timeout=self.policy.trialSeconds, memoryLimitMB=self.policy.maxMemoryMB,
                                    record=record, candidates=[entry["id"] for entry in candidates])
         selectionEntry = experiment.ledger.record("optimizer", "selection", {"parameters": parameters},
                                                   {k: selection.get(k) for k in ("ranking", "front", "dropped",
-                                                                                 "consistency", "disagreement")})
+                                                                                 "failedLater", "consistency",
+                                                                                 "disagreement")})
         if not selection["ranking"]:
             return self._stop(experiment, "FAILED", "no candidate algorithm finished on the samples: "
                               + "; ".join(f"{a.rsplit('.', 1)[-1]}: {why}" for a, why in selection["dropped"].items()),
@@ -415,11 +488,21 @@ class PAMIAgent:
                    evidence=[selectionEntry])
         # approval
         entry = registry()[chosen]
-        needsApproval = self.policy.autonomy in ("semi", "manual") or entry["backend"] != "cpu"
-        if needsApproval:
+        # the second implementation of the agreement check, the best-ranked other candidate
+        others = [row["algorithm"] for row in selection["ranking"] if row["algorithm"] != chosen]
+        if selection.get("disagreement"):
+            # the samples left a disagreement without a majority: compare with an implementation that disagreed
+            own = next((group for group in selection["disagreement"] if chosen in group), [])
+            others.sort(key=lambda algorithm: algorithm in own)
+        validationRuns = self._validationRuns(entry, others) if self.policy.validate else None
+        # a GPU or Spark algorithm was approved, for every run, before the trials: in full mode nothing is asked
+        if self.policy.autonomy in ("semi", "manual"):
             experiment.move("AWAITING_APPROVAL")
             summary = (f"Plan: run {chosen} on {database} ({profileOf['transactions']} transactions) with "
                        f"{parameters}, at most {self.policy.maxSeconds} s and {self.policy.maxMemoryMB} MB.")
+            if validationRuns:
+                summary += (f" The validation then runs {validationRuns}"
+                            + (", after a separate approval." if self.policy.autonomy == "manual" else "."))
             if not self._gate(experiment, summary, {"algorithm": chosen, "parameters": parameters}):
                 return self._stop(experiment, "CANCELLED", "the plan was not approved", spec=spec,
                                   selection=selection, algorithm=chosen)
@@ -438,13 +521,13 @@ class PAMIAgent:
         experiment.move("VALIDATING")
         validation = None
         if self.policy.validate:
-            others = [row["algorithm"] for row in selection["ranking"] if row["algorithm"] != chosen]
-            if selection.get("disagreement"):
-                # the samples left a disagreement without a majority: compare with an implementation that disagreed
-                own = next((group for group in selection["disagreement"] if chosen in group), [])
-                others.sort(key=lambda algorithm: algorithm in own)
+            runsApproved = True
+            if self.policy.autonomy == "manual" and validationRuns:
+                # in manual mode every run needs approval, the validation runs included, in one request
+                runsApproved = self._gate(experiment, f"Run {validationRuns} for the validation?",
+                                          {"validationRuns": validationRuns, "second": others[:1]})
             other = otherName = None
-            if others:
+            if others and runsApproved:
                 second = _execute.run(others[0], database, parameters, workDir / "agreement.jsonl", separator,
                                       self.policy.maxSeconds, self.policy.maxMemoryMB)
                 experiment.ledger.record("validator", "secondRun", {"algorithm": others[0]}, second)
@@ -453,7 +536,7 @@ class PAMIAgent:
             execute = lambda a, d, p, o: _execute.run(a, d, p, o, separator, self.policy.trialSeconds,
                                                       self.policy.maxMemoryMB)
             validation = _validate.validate(entry, result, database, parameters, workDir, execute, other, otherName,
-                                            sep=separator)
+                                            sep=separator, runsApproved=runsApproved)
             validationEntry = experiment.ledger.record("validator", "validate", {"algorithm": chosen}, validation)
         else:
             validationEntry = experiment.ledger.record("validator", "skipped", {}, {"status": "not validated"})

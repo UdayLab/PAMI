@@ -139,6 +139,15 @@ def test_invalid_threshold_needs_user_input(tmp_path, database):
     assert result.state == "REQUIRES_USER_INPUT" and "minSup=-1 is invalid" in result.reason and asked == []
 
 
+def test_rejected_parameters_are_named_once(tmp_path, database):
+    agent, _ = _agent(tmp_path)
+    result = agent.run(database=database, spec={"family": "frequentPattern", "parameters": {"minSup": 1.5}})
+    assert result.state == "REQUIRES_USER_INPUT"
+    # one reason for all the candidates that reject the value, without the algorithm name repeated or ".;"
+    assert result.reason.count("minSup=1.5 is invalid") == 1 and ".;" not in result.reason, result.reason
+    assert "Apriori: Apriori" not in result.reason and "FPGrowth" in result.reason
+
+
 def test_wrong_kind_of_database(tmp_path, database):
     agent, _ = _agent(tmp_path)
     result = agent.run(database=database, spec={"family": "periodicFrequentPattern",
@@ -239,6 +248,21 @@ def test_float_maxper_is_a_proportion_of_the_largest_timestamp(tmp_path):
     patterns = {("i1",): [len(covering), _validate.periodicity(covering, 2000)]}
     checks = _validate.measures(patterns, rows, "periodicFrequent", {"minSup": 1, "maxPer": 0.5})
     assert checks[0]["passed"], checks[0]                  # maxPer 0.5 is 1000 time units, not 100
+
+
+def test_float_maxper_follows_the_duration_base_of_the_algorithm():
+    # timestamps 10, 20, ..., 100: the largest timestamp (100) differs from the number of transactions (10)
+    rows = [(10 * ts, {"a"} if ts in (1, 2, 6, 10) else {"b"}) for ts in range(1, 11)]
+    assert _validate.durationSize("PFPGrowth", "maxPer", rows) == 100
+    assert _validate.durationSize("PAMI.partialPeriodicFrequentPattern.basic.GPFgrowth.GPFgrowth", "maxPer", rows) == 10
+    # the periodicity of a is 40; maxPer 0.5 is 50 time units for PFPGrowth but 5 for an algorithm whose float duration
+    # is a proportion of the number of transactions
+    patterns = {("a",): [4, 40]}
+    byTimestamp = _validate.measures(patterns, rows, "periodicFrequent", {"minSup": 1, "maxPer": 0.5},
+                                     algorithm="PAMI.periodicFrequentPattern.basic.PFPGrowth.PFPGrowth")
+    byTransactions = _validate.measures(patterns, rows, "periodicFrequent", {"minSup": 1, "maxPer": 0.5},
+                                        algorithm="GPFgrowth")
+    assert byTimestamp[0]["passed"] and not byTransactions[0]["passed"]
 
 
 def test_ledger_with_int_keys_verifies_after_reload(tmp_path):
@@ -507,3 +531,184 @@ def test_manifest_has_no_commit_outside_a_checkout(tmp_path, monkeypatch, databa
     found = _report.manifest(Experiment(tmp_path / "e", "test"), profile(database), {"minSup": 0.5}, "x", None)
     assert found["pami"]["commit"] is None and not calls
     assert "distribution" in found["pami"] and found["pami"]["distributionIsRunning"] is False
+
+
+# -- regression tests of the second review -------------------------------------------------------------------------
+
+
+def _repeatedTimestamps(path, lines=800, seed=1):
+    """A temporal database in which about 60% of the lines repeat the timestamp of the previous line."""
+    rng = random.Random(seed)
+    items = [f"i{k}" for k in range(12)]
+    rows, ts = [], 1
+    for _ in range(lines):
+        if rng.random() < 0.4:
+            ts += 1
+        rows.append("\t".join([str(ts)] + sorted(rng.sample(items, rng.randint(2, 6)))))
+    path.write_text("\n".join(rows) + "\n")
+    return str(path)
+
+
+def test_support_counts_lines_with_repeated_timestamps(tmp_path):
+    import sys
+    from pathlib import Path
+
+    # three lines contain a, two of them with timestamp 1: support 3, periodicity max(1, 0, 2, 4 - 3) = 2
+    rows = [(1, {"a"}), (1, {"a", "b"}), (3, {"a"}), (4, {"b"})]
+    checks = _validate.measures({("a",): [3, 2], ("b",): [2, 3]}, rows, "periodicFrequent",
+                                {"minSup": 1, "maxPer": 4})
+    assert checks[0]["passed"], checks[0]
+    sys.path.insert(0, str(Path(_validate.REFERENCE)))
+    try:
+        import reference
+    finally:
+        sys.path.pop(0)
+    assert reference.mine(rows, 1, 4) == {frozenset("a"): (3, 2), frozenset("b"): (2, 3),
+                                          frozenset("ab"): (1, 3)}
+    # the scenario of the review: the result of every algorithm is validated
+    database = _repeatedTimestamps(tmp_path / "repeated.txt")
+    agent, _ = _agent(tmp_path, autonomy="full")
+    result = agent.run(database=database, spec={"family": "periodicFrequentPattern",
+                                                "parameters": {"minSup": 0.05, "maxPer": 0.05}})
+    assert result.state == "COMPLETED" and result.validation["status"] == "validated", result.validation
+    rows = _validate.readDatabase(database, True)
+    for name in ("PFPGrowth", "PFECLAT", "PFPMC"):
+        run = _execute.run(f"PAMI.periodicFrequentPattern.basic.{name}.{name}", database,
+                           {"minSup": 0.05, "maxPer": 0.05}, tmp_path / f"{name}.jsonl")
+        checks = _validate.measures(_execute.readPatterns(run["output"]), rows, "periodicFrequent",
+                                    {"minSup": 0.05, "maxPer": 0.05})
+        assert run["status"] == "ok" and all(check["passed"] for check in checks), (name, checks)
+
+
+def test_limits_are_passed_as_floats(tmp_path, database):
+    from PAMI.agent._registry import registry
+
+    entry = registry()["PAMI.frequentPattern.basic.FPGrowth.FPGrowth"]
+    found = _execute.arguments(entry, database, {"minSup": 40}, timeout=0.5, memoryLimitMB=100.5)
+    assert found["timeout"] == 0.5 and found["memoryLimitMB"] == 100.5
+    # a fractional trialSeconds was int(0.5) = 0, which the constructor rejects
+    result = _execute.run(entry["id"], database, {"minSup": 40}, tmp_path / "o.jsonl", timeout=0.5)
+    assert result["status"] in ("ok", "timeout"), result
+
+
+@pytest.mark.parametrize("error, status", [("MemoryError", "memory"), ("TimeoutError", "timeout"),
+                                           ("ValueError", "error")])
+def test_the_miners_own_limit_gives_the_status_of_the_limit(tmp_path, database, monkeypatch, error, status):
+    # the miner's own limit, equal to the watchdog's, may stop it before the watchdog does
+    child = f'print("@@" + __import__("json").dumps({{"status": "error", "error": "{error}", "message": "x"}}))'
+    monkeypatch.setattr(_execute, "_CHILD", child)
+    result = _execute.run("PAMI.frequentPattern.basic.FPGrowth.FPGrowth", database, {"minSup": 40},
+                          tmp_path / "o.jsonl", timeout=60, memoryLimitMB=4096)
+    assert result["status"] == status and result["error"] == error
+
+
+def test_a_small_memory_limit_ends_with_status_memory(tmp_path):
+    rng = random.Random(2)
+    items = [f"i{k}" for k in range(40)]
+    dense = tmp_path / "dense.txt"
+    dense.write_text("".join("\t".join(sorted(rng.sample(items, 34))) + "\n" for _ in range(600)))
+    for _ in range(3):
+        result = _execute.run("PAMI.frequentPattern.basic.ECLAT.ECLAT", str(dense), {"minSup": 0.25},
+                              tmp_path / "m.jsonl", timeout=60, memoryLimitMB=150)
+        assert result["status"] == "memory", result
+
+
+def _approveExceptValidation(asked):
+    def approve(request):
+        asked.append(request["summary"])
+        return "for the validation?" not in request["summary"]
+    return approve
+
+
+def test_manual_mode_gates_the_validation_runs(tmp_path, database):
+    asked = []
+    agent = PAMIAgent(policy=Policy(autonomy="manual", trialSeconds=60), folder=tmp_path,
+                      approve=lambda request: asked.append(request["summary"]) or True)
+    result = agent.run(database=database, spec={"family": "frequentPattern", "parameters": {"minSup": 0.2}})
+    assert result.state == "COMPLETED" and result.validation["status"] == "validated"
+    assert len(asked) == 3 and "second implementation" in asked[1] and "after a separate approval" in asked[1]
+    assert "for the validation?" in asked[2]
+    # refused: only the checks that run no algorithm, and the status is partial with the reason
+    asked = []
+    agent = PAMIAgent(policy=Policy(autonomy="manual", trialSeconds=60), folder=tmp_path / "refused",
+                      approve=_approveExceptValidation(asked))
+    result = agent.run(database=database, spec={"family": "frequentPattern", "parameters": {"minSup": 0.2}})
+    assert result.state == "COMPLETED" and len(asked) == 3
+    assert result.validation["status"] == "partial" and "not approved" in result.validation["note"]
+    checks = {check["check"]: check for check in result.validation["checks"]}
+    assert checks["measures"]["passed"] and checks["completeness"].get("skipped") and checks["agreement"]["skipped"]
+    actions = [entry["action"] for entry in result.experiment.ledger.entries]
+    assert "secondRun" not in actions and not list(result.folder.glob("validation-subdatabase*"))
+
+
+def test_semi_mode_plan_names_the_validation_runs(tmp_path, database):
+    agent, asked = _agent(tmp_path)
+    result = agent.run(database=database, spec={"family": "frequentPattern", "parameters": {"minSup": 0.2}})
+    assert result.state == "COMPLETED" and len(asked) == 1
+    summary = asked[0]["summary"]
+    assert "second implementation" in summary and "reference miner on sub-databases" in summary
+    assert "separate approval" not in summary
+
+
+def test_gpu_approval_is_asked_once_in_full_mode(tmp_path, database, monkeypatch):
+    from PAMI.agent import _agent as agentModule
+    from PAMI.agent._registry import registry
+
+    entries = dict(registry())
+    gpuId = "PAMI.frequentPattern.basic.FPGrowth.FPGrowth"
+    entries[gpuId] = dict(entries[gpuId], backend="cuda")
+    monkeypatch.setattr(agentModule, "registry", lambda: entries)
+    monkeypatch.setattr(agentModule, "compatible", lambda family, output, backends: [entries[gpuId]])
+    agent, asked = _agent(tmp_path, autonomy="full", backends=("cpu", "cuda"))
+    result = agent.run(database=database, spec={"family": "frequentPattern", "parameters": {"minSup": 0.2}})
+    assert result.state == "COMPLETED" and result.algorithm == gpuId, result.reason
+    assert len(asked) == 1 and "GPU or Spark" in asked[0]["summary"] and "full run" in asked[0]["summary"]
+
+
+def test_thresholds_of_the_terminal_override_the_model(tmp_path, database, monkeypatch, capsys):
+    import PAMI.agent
+
+    reply = json.dumps({"family": "frequentPattern", "output": "all", "parameters": [{"name": "minSup", "value": 0.9}],
+                        "primary": "runtime", "missing": []})
+    monkeypatch.setattr(PAMI.agent, "OpenAICompatibleProvider", lambda url, model: Scripted(reply))
+    code = main(["--database", database, "frequent patterns", "--url", "http://127.0.0.1:1", "--autonomy", "full",
+                 "--folder", str(tmp_path), "--minSup", "0.3"])
+    assert code == 0, capsys.readouterr().out
+    report = next(tmp_path.glob("*/report.md")).read_text()
+    assert "{'minSup': 0.3}" in report and "0.9" not in report.split("## Result")[0]
+
+
+def test_ranked_candidates_from_an_earlier_sample_are_not_dropped(tmp_path, monkeypatch):
+    from PAMI.agent import _select
+
+    rng = random.Random(4)
+    path = tmp_path / "large.txt"
+    path.write_text("".join("\t".join(sorted({f"i{rng.randint(1, 10)}" for _ in range(4)})) + "\n"
+                            for _ in range(1200)))
+    real = _select.run
+
+    def run(algorithm, database, parameters, output, *args):
+        with open(database) as file:                        # every candidate exceeds the limit on the larger samples
+            if sum(1 for _ in file) > 600:
+                return {"algorithm": algorithm, "status": "timeout", "message": "stopped: longer than 60 s"}
+        return real(algorithm, database, parameters, output, *args)
+
+    monkeypatch.setattr(_select, "run", run)
+    found = _select.select(str(path), profile(str(path)), "frequentPattern", {"minSup": 0.2}, tmp_path,
+                           fractions=[500 / 1200, 1.0], candidates=["PAMI.frequentPattern.basic.ECLAT.ECLAT",
+                                                                    "PAMI.frequentPattern.basic.FPGrowth.FPGrowth"])
+    ranked = {row["algorithm"] for row in found["ranking"]}
+    assert ranked and not ranked & set(found["dropped"]) and set(found["failedLater"]) == ranked
+    agent, _ = _agent(tmp_path / "agent", autonomy="full")
+    result = agent.run(database=str(path), spec={"family": "frequentPattern", "parameters": {"minSup": 0.2}})
+    assert result.state == "COMPLETED", result.reason
+    assert result.algorithm not in result.selection["dropped"]
+    assert result.selection["failedLater"] and "earlier sample" in open(result.report).read()
+
+
+def test_terminal_help_names_every_gated_step(capsys):
+    with pytest.raises(SystemExit):
+        main(["--help"])
+    text = " ".join(capsys.readouterr().out.split())
+    assert "approve every gated step: the plan, the trial and validation runs of --autonomy manual" in text
+    assert "allow CUDA algorithms (approved once, in every mode, before their first run)" in text

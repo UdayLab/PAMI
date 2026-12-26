@@ -133,7 +133,7 @@ class FAE(TextSaveMixin, FrequentPatternMiner):
        - ``k``: an int of at least 1 (the number of patterns to find).
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``verbose``: True or False.
-       - ``keepCandidates``: True or False.
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
 

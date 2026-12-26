@@ -18,7 +18,8 @@ patterns); for the other families the report says that the measures were not rec
 made.
 
 The thresholds are read as PAMI reads them: an int is used as it is, whereas a float is a proportion of the number of
-transactions for a count (minSup) and of the largest timestamp for a duration (maxPer), of the database or
+transactions for a count (minSup), and for a duration (maxPer) a proportion of the largest timestamp or of the number
+of transactions, whichever the algorithm uses (:func:`PAMI.constraints.durationBase`), of the database or
 sub-database being checked. The database and the sub-database of check 4 are read and written with the separator of
 the database.
 """
@@ -54,15 +55,27 @@ def readDatabase(path, temporal, sep="\t"):
 
 def threshold(value, size):
     """A PAMI threshold as an absolute value: an int is used as it is, a float (or a str with a decimal point or an
-    exponent) is multiplied by ``size``, the number of transactions for a count and the largest timestamp for a
-    duration."""
+    exponent) is multiplied by ``size``, the number of transactions for a count and, for a duration, the size that
+    :func:`durationSize` returns."""
     if isinstance(value, str):
         value = float(value) if any(c in value for c in ".eE") else int(value)
     return value * size if isinstance(value, float) else value
 
 
+def durationSize(algorithm, name, database):
+    """The size by which ``algorithm`` multiplies a float value of the duration ``name`` on ``database``, a list of
+    (timestamp, items): the number of transactions if :func:`PAMI.constraints.durationBase` says so, and the
+    largest timestamp otherwise."""
+    from PAMI import constraints
+
+    if constraints.durationBase(algorithm, name) == "transactions":
+        return len(database)
+    return max(ts for ts, _ in database)
+
+
 def periodicity(timestamps, last):
-    """max(ts_1 - 0, ts_2 - ts_1, ..., last - ts_n), the definition of PAMI and of the reference miner."""
+    """max(ts_1 - 0, ts_2 - ts_1, ..., last - ts_n), the definition of PAMI and of the reference miner; ``timestamps``
+    are those of the transactions containing the pattern, a repeated timestamp included."""
     if not timestamps:
         return last
     ordered = sorted(timestamps)
@@ -81,15 +94,22 @@ def schema(patterns):
                   examples=[list(items) for items in bad[:5]])
 
 
-def measures(patterns, database, kind, parameters, maxChecked=5000, seed=7):
-    """Recompute support (and periodicity) of the patterns; returns the measures and closure checks."""
+def measures(patterns, database, kind, parameters, maxChecked=5000, seed=7, algorithm=None):
+    """Recompute support (and periodicity) of the patterns; returns the measures and closure checks.
+
+    The tid-sets hold line indices, so that the support counts transactions (lines) as PAMI does, also when several
+    lines of a temporal database have the same timestamp; the periodicity is computed from the timestamps of those
+    lines, repetitions kept (a repeated timestamp gives a period of 0). ``algorithm``, a name or class path, decides
+    whether a float maxPer is a proportion of the largest timestamp or of the number of transactions.
+    """
     tids = {}
-    for ts, items in database:
+    for index, (_, items) in enumerate(database):
         for item in items:
-            tids.setdefault(item, set()).add(ts)
+            tids.setdefault(item, set()).add(index)
     last = max(ts for ts, _ in database)
     minSup = threshold(parameters["minSup"], len(database))
-    maxPer = threshold(parameters["maxPer"], last) if kind == "periodicFrequent" else None
+    maxPer = threshold(parameters["maxPer"], durationSize(algorithm, "maxPer", database)) \
+        if kind == "periodicFrequent" else None
     keys = list(patterns)
     checked = keys if len(keys) <= maxChecked else random.Random(seed).sample(keys, maxChecked)
     wrong, violations = [], []
@@ -103,7 +123,7 @@ def measures(patterns, database, kind, parameters, maxChecked=5000, seed=7):
         if support < minSup - TOLERANCE:
             violations.append({"pattern": list(items), "support": support, "minSup": minSup})
         if kind == "periodicFrequent":
-            period = periodicity(covering, last)
+            period = periodicity([database[index][0] for index in covering], last)
             if len(reported) < 2 or abs(reported[1] - period) > TOLERANCE * max(1, period):
                 wrong.append({"pattern": list(items), "reported": reported, "periodicity": period})
             elif period > maxPer + TOLERANCE:
@@ -177,7 +197,7 @@ def _completeness(algorithm, parameters, database, kind, folder, execute, size, 
     if temporal:
         subParameters["maxPer"] = parameters["maxPer"]
     minSup = threshold(subParameters["minSup"], len(rows))
-    maxPer = threshold(subParameters["maxPer"], max(ts for ts, _ in rows)) if temporal else None
+    maxPer = threshold(subParameters["maxPer"], durationSize(algorithm, "maxPer", rows)) if temporal else None
     spec = {"database": [[ts, sorted(items)] for ts, items in rows], "minSup": minSup, "maxPer": maxPer}
     try:
         process = subprocess.run([sys.executable, "-c", _REFERENCE_CHILD, str(REFERENCE), json.dumps(spec)],
@@ -214,12 +234,14 @@ def agreement(patterns, other, otherName):
 
 
 def validate(entry, result, database, parameters, folder, execute, other=None, otherName=None, maxChecked=5000,
-             sep="\t"):
+             sep="\t", runsApproved=True):
     """Validate a result; returns {"status": validated | partial | failed, "checks": [...]}.
 
     ``entry`` is the registry entry of the algorithm, ``result`` its execution result, ``other`` the patterns of a
     second implementation (or None), ``execute`` the function that runs an algorithm (used on the sub-database), and
-    ``sep`` the separator of ``database``, with which the sub-database is also written.
+    ``sep`` the separator of ``database``, with which the sub-database is also written. ``runsApproved`` False (the
+    user refused the validation runs in manual mode) skips the checks that run an algorithm, completeness and
+    agreement; the status is then at most partial, with a note that says so.
     """
     patterns = readPatterns(result["output"])
     checks = [schema(patterns)]
@@ -227,11 +249,14 @@ def validate(entry, result, database, parameters, folder, execute, other=None, o
         checks.append(_check("count", False, f"the run reported {result['patterns']} patterns, the file has "
                                              f"{len(patterns)}"))
     kind = DEFINED.get((entry["family"], entry["output"]))
+    refused = "skipped: the validation runs were not approved"
     if kind:
         rows = readDatabase(database, kind == "periodicFrequent", sep)
-        checks += measures(patterns, rows, kind, parameters, maxChecked)
-        checks.append(completeness(entry["id"], parameters, rows, kind, folder, execute, sep=sep))
-    checks.append(agreement(patterns, other, otherName))
+        checks += measures(patterns, rows, kind, parameters, maxChecked, algorithm=entry["id"])
+        checks.append(completeness(entry["id"], parameters, rows, kind, folder, execute, sep=sep) if runsApproved
+                      else _check("completeness", True, refused, skipped=True))
+    checks.append(agreement(patterns, other, otherName) if runsApproved
+                  else _check("agreement", True, refused, skipped=True))
     failed = [check for check in checks if not check["passed"]]
     independent = kind is not None
     skipped = any(check.get("skipped") for check in checks if check["check"] == "completeness")
@@ -240,9 +265,13 @@ def validate(entry, result, database, parameters, folder, execute, other=None, o
     if not independent:
         note = (f"no independent definition of {entry['family']} ({entry['output']}) is implemented yet: the "
                 "measures were not recomputed")
-    elif skipped:
+    elif skipped and runsApproved:
         note = ("the measures of the reported patterns were recomputed, but completeness was not checked because "
                 "the reference miner did not finish")
+    if not runsApproved:
+        reason = ("the validation runs (a second implementation on the full database and the reference miner on "
+                  "sub-databases) were not approved: only the checks that run no algorithm were made")
+        note = reason if note is None else f"{note}; {reason}"
     return {"status": status, "checks": checks, "note": note,
             "recomputed": next((c["checked"] for c in checks if c["check"] == "measures"), 0),
             "total": len(patterns)}

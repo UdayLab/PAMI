@@ -13,7 +13,8 @@ Selection (the Algorithm Discovery and Optimization agents):
    candidate is left or the largest sample is reached; the samples are smaller than the database, since the full run
    follows anyway, except for a database of at most 500 transactions, which is itself the only sample;
 4. the result is the ranking at the last fidelity at which at least one candidate finished, and its Pareto front of
-   runtime against peak memory, since the fastest algorithm is not always the one that fits in memory.
+   runtime against peak memory, since the fastest algorithm is not always the one that fits in memory; a ranked
+   candidate that failed on a larger sample is then listed in ``failedLater``, not in ``dropped``.
 
 The ranking measured on a sample need not be the ranking on the whole database; the result therefore records every
 measurement, and :func:`rankingConsistency` gives Kendall's tau between two fidelities so that this can be checked.
@@ -65,11 +66,17 @@ def rankingConsistency(first, second):
 
 
 def _outcome(candidates, trials, dropped, rankings, results, fraction, disagreement, disagreements):
-    """The result of :func:`select` for the ranking of one fidelity."""
+    """The result of :func:`select` for the ranking of one fidelity.
+
+    When that fidelity is earlier than the last one tried, since no candidate finished on a larger sample, the
+    ranked candidates are not dropped: their failures on the larger samples are in ``failedLater`` instead.
+    """
     ranking = sorted(results, key=lambda a: (results[a]["seconds"], results[a]["peakMemoryMB"]))
     rows = [dict(results[a], algorithm=a) for a in ranking]
     previous = [r for f, r in rankings if f != fraction]
-    return {"candidates": candidates, "trials": trials, "dropped": dropped,
+    failedLater = {a: why for a, why in dropped.items() if a in results}
+    dropped = {a: why for a, why in dropped.items() if a not in results}
+    return {"candidates": candidates, "trials": trials, "dropped": dropped, "failedLater": failedLater,
             "ranking": [{"algorithm": a, "seconds": results[a]["seconds"], "peakMemoryMB": results[a]["peakMemoryMB"],
                          "patterns": results[a]["patterns"], "fraction": fraction} for a in ranking],
             "front": [row["algorithm"] for row in paretoFront(rows)],
@@ -96,8 +103,8 @@ def select(database, profile, family, parameters, folder, output="all", backends
         candidates = [entry["id"] for entry in compatible(family, output, backends)]
     candidates = list(candidates)
     if not candidates:
-        return {"candidates": [], "trials": [], "ranking": [], "front": [], "dropped": {}, "disagreement": None,
-                "disagreements": [],
+        return {"candidates": [], "trials": [], "ranking": [], "front": [], "dropped": {}, "failedLater": {},
+                "disagreement": None, "disagreements": [],
                 "message": f"no available algorithm returns {output} patterns of {family} on {', '.join(backends)}"}
     n = profile["transactions"]
     if fractions is None:                                  # samples of about 500, 1000, 2000, ... transactions

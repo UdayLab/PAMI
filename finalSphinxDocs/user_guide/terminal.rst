@@ -66,7 +66,7 @@ sample.txt out.txt 0`` ends with
 .. code-block:: text
 
    PAMI._thresholds.InvalidThresholdError: FPGrowth: minSup must be greater than 0, but '0' was given. Use a value of
-   at least 1, or, where FPGrowth reads minSup as a proportion of the database, a decimal number between 0 and 1.
+   at least 1, or, where FPGrowth reads minSup as a proportion, a decimal number between 0 and 1.
 
 .. _terminal-limits:
 
@@ -96,8 +96,8 @@ the start of the interpreter and native code. Its help is
 
 The arguments after the module are those of the module itself. The default timeout is 2700 seconds, ``none``
 disables it, and the memory is sampled every 50 ms. A run that exceeds a limit is killed, together with its process
-group, and the module prints the reason and exits with status 124 for the time limit and 125 for the memory limit; a
-limit that is not positive is rejected with exit status 2. On a synthetic dense database of 60 transactions with 25
+group, and the module prints the reason and exits with status 124 for the time limit and 125 for the memory limit;
+a limit that is not positive, and a module whose name does not start with ``PAMI.``, are rejected with exit status 2. On a synthetic dense database of 60 transactions with 25
 of 40 items each, for example,
 
 .. code-block:: console
@@ -127,24 +127,25 @@ The package :doc:`agent` chooses, runs and validates an algorithm for a request,
                                [--spark] [--folder FOLDER] [--local] [--url URL] [--model MODEL]
                                [--anthropic] [--constraints ALGORITHM]
                                [request]
-   
+
    Terminal interface of PAMI.agent.
-   
+
    Examples::
-   
+
        python -m PAMI.agent --database Mushroom.tsv --family frequentPattern --minSup 0.3
        python -m PAMI.agent --database Mushroom.tsv --family frequentPattern            # minSup is advised
        python -m PAMI.agent --database T10I4D100K.txt "frequent patterns, use little memory" --local
        python -m PAMI.agent --database Mushroom.tsv "frequent patterns" --url http://127.0.0.1:8080
        python -m PAMI.agent --constraints PFPGrowth                     # the validity constraints of an algorithm
-   
+
    Thresholds are given as ``--name value`` after the options (``--minSup 0.3 --maxPer 100``); an int is a count and a
-   float a proportion. In the default semi-autonomous mode the plan is shown and must be approved before the full run;
-   ``--yes`` approves it, ``--autonomy full`` starts runs within the limits without asking.
-   
+   float a proportion; with a request in natural language they replace the thresholds that the model reads from it. In
+   the default semi-autonomous mode the plan is shown and must be approved before the full run; ``--yes`` approves every
+   gated step, ``--autonomy full`` starts runs within the limits without asking.
+
    positional arguments:
      request               the request in natural language (needs --local, --url or --anthropic)
-   
+
    options:
      -h, --help            show this help message and exit
      --database DATABASE   the database file
@@ -154,12 +155,15 @@ The package :doc:`agent` chooses, runs and validates an algorithm for a request,
      --kind KIND           the kind of the database, if the profile is wrong
      --sep SEP             the separator of the items
      --autonomy {semi,full,manual}
-     --yes                 approve the plan
+     --yes                 approve every gated step: the plan, the trial and validation runs of
+                           --autonomy manual, and the GPU or Spark algorithms
      --max-seconds MAX_SECONDS
      --max-memory MAX_MEMORY
                            MB
-     --gpu                 allow CUDA algorithms (each run needs approval)
-     --spark               allow Spark algorithms (each run needs approval)
+     --gpu                 allow CUDA algorithms (approved once, in every mode, before their first
+                           run)
+     --spark               allow Spark algorithms (approved once, in every mode, before their first
+                           run)
      --folder FOLDER       where to store the experiment
      --local               use the local open-weight model of PAMI.assistant
      --url URL             an OpenAI-compatible chat server
@@ -170,9 +174,22 @@ The package :doc:`agent` chooses, runs and validates an algorithm for a request,
 
 Thresholds are given as ``--name value`` pairs whose name is not an option, as in ``--minSup 0.3 --maxPer 100``; a
 value is read as an ``int``, else as a ``float``, else kept as a string, so that the convention of :doc:`model`
-applies. The option ``--constraints`` prints the validity constraints of an algorithm (see
-:ref:`parameters-constraints`) and exits with status 0, or prints the error and exits with status 2 for an unknown
-name:
+applies. With ``--family`` the thresholds form the parameters of the specification, whereas with a request in natural
+language they are passed to :meth:`PAMIAgent.run <PAMI.agent.PAMIAgent.run>` as ``parameters`` and replace the
+values that the language model reads from the request. The options ``--output`` and ``--memory`` apply only with
+``--family``: with a request in natural language they are rejected with exit status 2 and the message "--output and
+--memory apply only with --family; with a request in natural language, state the output (closed, maximal, ...) and
+the preference for memory in the request". Since the help does not show the defaults, they are stated here:
+``--autonomy`` is ``semi``, so that the plan must be approved before the full run; ``--yes`` is off, so that every
+gated step is asked in the terminal and refused when no one can answer, whereas ``--yes`` approves every gated step,
+namely the plan, the trial and validation runs of ``--autonomy manual`` and the GPU or Spark algorithms, which
+``--gpu`` and ``--spark`` allow and which are approved once, in every mode, before their first run;
+``--max-seconds`` is 300 and ``--max-memory`` is 4096 (MB), the limits of the full run; and ``--output`` is ``all``.
+The command exits with status 0 if the experiment ends ``COMPLETED`` and with status 1 in every other final state,
+such as ``REQUIRES_USER_INPUT`` or ``VALIDATION_FAILED``.
+
+The option ``--constraints`` prints the validity constraints of an algorithm (see :ref:`parameters-constraints`) and
+exits with status 0, or prints the error and exits with status 2 for an unknown name:
 
 .. code-block:: console
 
@@ -203,8 +220,8 @@ the same source.
    ``python -m pydoc PAMI.frequentPattern.basic.FPGrowth`` in a terminal; ``FPGrowth.__doc__`` returns it as a
    string.
 #. The validity constraints alone, returned by ``PAMI.constraints.describe("FPGrowth")`` or printed by
-   ``python -m PAMI.agent --constraints FPGrowth``, which are the quickest answer to the question of which values a
-   parameter accepts.
+   ``python -m PAMI.agent --constraints FPGrowth``, which state the values that each parameter accepts without the
+   remainder of the documentation.
 #. The usage message of the module, printed by ``python -m <module>`` with no arguments, which gives the order of the
    terminal arguments.
 
@@ -213,7 +230,10 @@ the same source.
    >>> from PAMI import constraints
    >>> print(constraints.describe("PFPGrowth", parameters=["minSup", "maxPer"]))
    - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-   - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+   - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
+
+whereas the same call for GPFgrowth states that a ``float`` maxPer is a proportion of the number of transactions,
+since GPF-growth multiplies it by :math:`|TDB|` rather than by the largest timestamp (Definition 5 of :doc:`model`).
 
 In addition, ``python -m PAMI.assistant`` answers questions on pattern mining and on PAMI with a local language model
 whose answers are grounded in these docstrings, as :doc:`agent` describes.

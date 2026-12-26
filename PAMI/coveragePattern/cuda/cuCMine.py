@@ -96,7 +96,7 @@ class cuCMine(CandidatePatternsMixin, _ab._coveragePatterns):
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
-       - ``keepCandidates``: True or False.
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
     See Also
     --------
@@ -324,8 +324,8 @@ extern "C" __global__ void unionBits(
                             splitter = [i.rstrip() for i in line.split(self._sep)]
                             splitter = [x for x in splitter if x]
                             self._Database.append(splitter)
-                except IOError:
-                    print("File Not Found")
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def creatingCoverageItems(self) -> Dict[str, List[int]]:
         """
@@ -482,7 +482,7 @@ extern "C" __global__ void unionBits(
             frontBits = _ab._cp.concatenate(nextBits)
             frontUnion = _ab._cp.concatenate(nextUnion)
 
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
+    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
     def startMine(self) -> None:
         """Mine the complete set of coverage patterns.
 

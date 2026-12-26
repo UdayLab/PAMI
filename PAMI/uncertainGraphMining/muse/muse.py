@@ -239,7 +239,7 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
          Parameters; every item carries an existential probability in (0, 1].
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
-       - ``keepCandidates``: True or False.
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
     See Also
     --------

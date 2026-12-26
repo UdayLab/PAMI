@@ -114,6 +114,11 @@ def write(experiment, profile, spec, parameters, selection, algorithm, run, eval
                      f"| {row['patterns']} | {row['fraction']:.0%} |")
     for name, why in selection.get("dropped", {}).items():
         lines.append(f"\n- Dropped {name.rsplit('.', 1)[-1]}: {why}")
+    if selection.get("failedLater"):
+        fraction = selection["ranking"][0]["fraction"] if selection["ranking"] else 0
+        lines.append(f"\n- The choice comes from an earlier sample ({fraction:.0%} of the database), since no "
+                     "candidate finished on a larger one: "
+                     + "; ".join(f"{name.rsplit('.', 1)[-1]}: {why}" for name, why in selection["failedLater"].items()))
     for disagreement in selection.get("disagreements") or []:
         groups = " / ".join(", ".join(a.rsplit(".", 1)[-1] for a in group) for group in disagreement["groups"])
         lines.append(f"\n- On {disagreement['fraction']:.0%} of the database the candidates disagreed ({groups}): "

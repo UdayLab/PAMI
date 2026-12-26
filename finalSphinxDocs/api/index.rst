@@ -197,7 +197,7 @@ Datasets and utilities
      - ``PAMI.datasets``
    * - :doc:`Utilities: conversion, statistics, generation, plots <extras>`
      - ``PAMI.extras``
-   * - :doc:`Parameter constraints of every algorithm <constraints>`
+   * - :doc:`Validity constraints of all algorithms <constraints>`
      - ``PAMI.constraints``
    * - :doc:`Validity constraints and PAMI.agent: the programming interface <agent>`
      - ``PAMI.constraints``, ``PAMI.agent``

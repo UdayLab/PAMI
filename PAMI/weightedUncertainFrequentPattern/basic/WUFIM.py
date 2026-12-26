@@ -361,7 +361,7 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
-       - ``keepCandidates``: True or False.
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
     See Also
     --------
@@ -534,8 +534,8 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
                             temp = [x for x in temp if x]
                             if temp:
                                 self._weights[temp[0]] = float(temp[1])
-                except IOError:
-                    print("File Not Found")
+                except FileNotFoundError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _frequentOneItem(self) -> tuple:
         """
@@ -657,7 +657,7 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
                 self._finalPatterns[sample] = y
 
     @deprecated(
-        "It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
+        "'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
     def startMine(self) -> None:
         """Mine the complete set of weighted frequent patterns.
 

@@ -97,14 +97,13 @@ class FPPFPMiner(_fuzzyPartialPeriodicFrequentPatterns):
          Parameters; every item carries a membership in [0, 1]; every line starts with an int timestamp, and the
          timestamps should not decrease from one line to the next.
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-       - ``maxIAT``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
-         largest timestamp); a str is read as a number.
+       - ``maxIAT``: a number greater than 0 (a duration in the unit of the timestamps; a float is not a proportion).
        - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``termOrder``: a list of linguistic terms from the lowest to the highest.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
-       - ``keepCandidates``: True or False.
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
     See Also
     --------

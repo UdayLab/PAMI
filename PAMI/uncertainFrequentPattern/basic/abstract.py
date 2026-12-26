@@ -123,8 +123,8 @@ def _readUncertainDatabase(iFile, sep, bracketFormat=False):
                 transaction = _parseUncertainLine(line, sep, bracketFormat)
                 if transaction is not None:
                     database.append(transaction)
-    except IOError:
-        print("File Not Found")
+    except FileNotFoundError as error:
+        raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
     return database
 
 

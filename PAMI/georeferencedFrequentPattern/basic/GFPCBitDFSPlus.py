@@ -77,7 +77,7 @@ class GFPCBitDFSPlus(_GFPVerticalMiner):
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``threads``: None or an int of at least 1 (threads; None reads the environment variable GFP_THREADS).
-       - ``keepCandidates``: True or False.
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
     See Also
     --------

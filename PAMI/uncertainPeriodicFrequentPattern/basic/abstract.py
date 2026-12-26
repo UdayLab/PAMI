@@ -91,9 +91,8 @@ def _readUncertainTemporalDatabase(iFile, sep):
         try:
             with _dbIO.openDatabase(iFile, sep) as f:
                 lines = list(f)
-        except IOError:
-            print("File Not Found")
-            lines = []
+        except FileNotFoundError as error:
+            raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
     for line in lines:
         transaction = _parseLine(line, sep)
         if transaction is not None:

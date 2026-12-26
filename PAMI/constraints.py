@@ -13,6 +13,11 @@ constructor, so that values that pass :func:`check` are not rejected by it; the 
 ``free``, such as the tuning options ``maxRetries`` and ``maxSubSplits`` of the Spark miners, which :func:`check`
 does not examine.
 
+A duration given as a float is a proportion of a size of the database that differs between the algorithms: most
+periodic-frequent and partial periodic miners, such as PFPGrowth, multiply it by the largest timestamp, whereas
+others, such as GPFgrowth, multiply it by the number of transactions. The rule of every duration states its base,
+and :func:`durationBase` returns it.
+
 This module is the single source of the constraints: the *Validity constraints* section of every algorithm's
 docstring, and the Sphinx page that lists them, are generated from it (``python tools/docs/constraints.py``).
 
@@ -83,8 +88,11 @@ class Rule:
     """The validity constraint of one parameter.
 
     ``kind`` is one of countOrFraction, duration, proportion, positiveInt, nonNegativeInt, optionalPositiveInt,
-    positive, range, file, separator, limit, flag, or free (not checked). ``low`` and ``high`` bound a range;
-    ``lowOpen`` and ``highOpen`` say whether a bound is excluded. ``unit`` names what a count or a duration counts.
+    optionalNonNegativeInt, positive, range, file, separator, limit, flag, or free (not checked). ``low`` and ``high``
+    bound a range; ``lowOpen`` and ``highOpen`` say whether a bound is excluded. ``unit`` names what a count or a
+    duration counts. ``base`` applies to a duration only and names the quantity of which a float duration is a
+    proportion, since the algorithms differ in it: ``"timestamp"``, the largest timestamp :math:`ts_{max}` of the
+    database, or ``"transactions"``, the number :math:`|TDB|` of its transactions; :func:`durationBase` returns it.
     """
 
     kind: str
@@ -94,16 +102,17 @@ class Rule:
     lowOpen: bool = False
     highOpen: bool = False
     note: str = ""
+    base: str = "timestamp"
 
     def text(self):
         """The constraint in words, as the documentation shows it."""
         unit = f" ({self.unit})" if self.unit else ""
         if self.kind == "countOrFraction":
-            count = f"a count, {self.unit}" if self.unit else "a count"
+            count = f"a count of {self.unit}" if self.unit else "a count"
             words = f"an int of at least 1 ({count}) or a float in (0, 1] (a proportion); a str is read as a number"
         elif self.kind == "duration":
-            words = (f"an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the "
-                     f"largest timestamp{unit}); a str is read as a number")
+            words = (f"an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of "
+                     f"{self._baseWords()}{unit}); a str is read as a number")
         elif self.kind == "proportion":
             words = f"a number in {self._interval()}"
         elif self.kind == "positiveInt":
@@ -123,11 +132,20 @@ class Rule:
             words = f"None (no limit) or a number greater than 0{unit}"
         elif self.kind == "optionalPositiveInt":
             words = f"None or an int of at least 1{unit}"
+        elif self.kind == "optionalNonNegativeInt":
+            words = f"None or an int of at least 0{unit}"
         elif self.kind == "flag":
             words = "True or False"
+        elif self.kind == "optionalFlag":
+            words = f"True, False or None{unit}"
+        elif self.kind == "positiveIntOrInf":
+            words = f"an int of at least 1, or inf{unit}"
         else:
             words = "see Parameters"
         return words + (f"; {self.note}" if self.note else "") if self.kind != "free" or not self.note else self.note
+
+    def _baseWords(self):
+        return "the number of transactions" if self.base == "transactions" else "the largest timestamp"
 
     def _interval(self):
         low = "-inf" if self.low is None else f"{self.low:g}"
@@ -141,9 +159,11 @@ class Rule:
         kind = self.kind
         if kind == "free":
             return None
-        if kind == "flag":
+        if kind == "flag" or (kind == "optionalFlag" and value is not None):
             return None if isinstance(value, bool) or value in (0, 1) else "it must be True or False"
-        if kind in ("limit", "optionalPositiveInt") and value is None:
+        if kind == "optionalFlag":
+            return None
+        if kind in ("limit", "optionalPositiveInt", "optionalNonNegativeInt") and value is None:
             return None
         if kind == "separator":
             return None if isinstance(value, str) and value != "" else "it must be a non-empty str"
@@ -161,14 +181,19 @@ class Rule:
             return "it is not a number"
         if kind in ("countOrFraction", "duration"):
             whole = "a count" if kind == "countOrFraction" else "a duration in the unit of the timestamps"
+            part = "a proportion" if kind == "countOrFraction" else f"a proportion of {self._baseWords()}"
             valid = number >= 1 if isinstance(number, int) else 0 < number <= 1
-            return None if valid else f"it must be an int of at least 1 ({whole}) or a float in (0, 1] (a proportion)"
-        if kind in ("positiveInt", "nonNegativeInt", "optionalPositiveInt"):
+            return None if valid else f"it must be an int of at least 1 ({whole}) or a float in (0, 1] ({part})"
+        if kind in ("positiveInt", "nonNegativeInt", "optionalPositiveInt", "optionalNonNegativeInt"):
             # a float is rejected even when it is whole: the top-k miners read k=3.0 as a proportion of the database
-            least = 0 if kind == "nonNegativeInt" else 1
+            least = 0 if kind in ("nonNegativeInt", "optionalNonNegativeInt") else 1
             if not isinstance(number, int) or number < least:
                 return f"it must be an int of at least {least}"
             return None
+        if kind == "positiveIntOrInf":
+            if number == math.inf:
+                return None
+            return None if isinstance(number, int) and number >= 1 else "it must be an int of at least 1, or inf"
         if kind in ("positive", "limit"):
             return None if number > 0 else "it must be greater than 0"
         if kind in ("proportion", "range"):
@@ -184,13 +209,14 @@ _SUPPORT = Rule("countOrFraction")
 _PROPORTION = Rule("proportion", low=0, high=1, lowOpen=True)    # as the constructor, which rejects 0
 _FILE = Rule("file")
 
-# parameter name -> rule, for every algorithm that has the parameter (see OVERRIDES for the exceptions)
+#: The rule of every parameter name, for every algorithm that has a parameter of that name; :data:`OVERRIDES`
+#: holds the exceptions. A float duration is a proportion of the largest timestamp unless an override says otherwise.
 RULES = {
     "iFile": _FILE, "inputFile": _FILE, "iFile1": _FILE, "datapath": _FILE, "file_path": _FILE, "nFile": _FILE,
     "wFile": _FILE, "_wFile": _FILE, "MIS": _FILE,
     "sep": Rule("separator"),
     "timeout": Rule("limit", unit="seconds"), "memoryLimitMB": Rule("limit", unit="MB"),
-    "verbose": Rule("flag"), "keepCandidates": Rule("flag"),
+    "verbose": Rule("flag"), "keepCandidates": Rule("optionalFlag", unit="None, the default, takes the default of the class"),
     "minSup": _SUPPORT, "minsup": Rule("positiveInt", unit="start positions; no proportion is accepted"),
     "minSupport": _SUPPORT, "minPS": _SUPPORT, "periodicSupport": _SUPPORT, "itemSup": _SUPPORT, "expSup": _SUPPORT,
     "expWSup": _SUPPORT, "WS": _SUPPORT, "minRF": _SUPPORT, "minCS": _SUPPORT,
@@ -210,9 +236,10 @@ RULES = {
     "maxPerAllConf": Rule("range", low=1),
     "threads": Rule("optionalPositiveInt", unit="threads; None reads the environment variable GFP_THREADS"),
     "fastio": Rule("flag"), "outputSingleVertices": Rule("flag"), "outputGraphIds": Rule("flag"),
-    "maxlen": Rule("positiveInt", unit="itemsets"), "maxlength": Rule("positiveInt", unit="items"),
-    "maxGap": Rule("positiveInt", unit="itemsets; 1 admits no extension by a new itemset"),
-    "maxNumberOfEdges": Rule("positiveInt", unit="edges"),
+    "maxlen": Rule("positiveIntOrInf", unit="itemsets; inf, the default, sets no limit"), "maxlength": Rule("positiveInt", unit="items"),
+    "maxGap": Rule("positiveIntOrInf", unit="itemsets; 1 admits no extension by a new itemset; inf, the default, sets "
+                                          "no limit"),
+    "maxNumberOfEdges": Rule("positiveIntOrInf", unit="edges; inf, the default, sets no limit"),
     "sepSeq": Rule("separator"),
     "dbLen": Rule("optionalPositiveInt", unit="transactions; None counts the lines of dbFile"),
     "dbFile": Rule("free", note="a file name or URL, used only when dbLen is None"),
@@ -229,10 +256,33 @@ RULES = {
     "ratio": Rule("proportion", low=0, high=1, lowOpen=True, note="a fraction, unlike the percentage minUR of RHUIM"),
 }
 
-# (algorithm, parameter) -> rule, where an algorithm reads a parameter differently from the others
+_BY_TRANSACTIONS = Rule("duration", base="transactions")
+_FUZZY_REGIONS = Rule("nonNegativeInt", unit="fuzzy regions kept per item; 0 keeps every region")
+
+#: The rule of a parameter of one algorithm, by (algorithm name, parameter name), where the algorithm reads the
+#: parameter differently from the others: the algorithms that multiply a float duration by the number of
+#: transactions instead of the largest timestamp, the fuzzy miners whose ``k`` is the number of fuzzy regions kept
+#: per item, and a few others.
 OVERRIDES = {
-    ("cuFGPFPMiner", "k"): Rule("positiveInt", unit="fuzzy regions kept per item"),
-    ("FGPFPMiner", "k"): Rule("positiveInt", unit="fuzzy regions kept per item"),
+    # a float duration is a proportion of the number of transactions |TDB| (measured with timestamps 2, 4, ..., 20)
+    **{(algorithm, parameter): _BY_TRANSACTIONS for algorithm, parameters in {
+        "FGPFPMiner": ("maxPer",), "cuFGPFPMiner": ("maxPer",), "FPFPMiner": ("period",),
+        "cuFPFPMiner": ("maxPer",), "GPFPMiner": ("maxPer",), "STEclat": ("maxIAT",),
+        "LPPGrowth": ("maxPer", "maxSoPer", "minDur"), "LPPMBreadth": ("maxPer", "maxSoPer", "minDur"),
+        "LPPMDepth": ("maxPer", "maxSoPer", "minDur"), "GPFgrowth": ("maxPer",), "GPPF_DFS": ("maxPer",),
+        "PPF_DFS": ("maxPer",), "cuGPPMiner": ("maxPer",), "PPGrowth": ("period",), "EPCPGrowth": ("maxPer",),
+        "RPGrowth": ("maxPer",), "SPPEclat": ("maxPer", "maxLA"), "SPPGrowth": ("maxPer", "maxLa"),
+        "TSPIN": ("maxPer", "maxLa"), "WFRIMiner": ("regularity",)}.items() for parameter in parameters},
+    # an absolute duration: a float is a number of time units, not a proportion
+    ("FPPFPMiner", "maxIAT"): Rule("positive", unit="a duration in the unit of the timestamps; a float is not a "
+                                                    "proportion"),
+    ("FPPFPTwoPhase", "maxIAT"): Rule("positive", unit="a duration in the unit of the timestamps; a float is not a "
+                                                       "proportion"),
+    # the number of fuzzy regions kept per item, not the number of patterns to find
+    **{(algorithm, "k"): _FUZZY_REGIONS for algorithm in
+       ("FFIMiner", "FCPGrowth", "FPFPMiner", "F3PMiner", "FFSPMiner", "FGPFPMiner")},
+    ("cuFGPFPMiner", "k"): Rule("optionalNonNegativeInt", unit="fuzzy regions kept per item; None or 0, the "
+                                                               "default, keeps every region"),
     ("GTCP", "minsup"): Rule("countOrFraction", unit="graphs"),
     ("FuzzyCMine", "minRF"): Rule("proportion", low=0, high=1, lowOpen=True,
                                   note="the sum of the memberships of an item is compared with minRF times the "
@@ -316,6 +366,42 @@ def _algorithm(algorithm):
 def rule(algorithm, parameter):
     """The rule of a parameter of an algorithm (given by name); ``Rule("free")`` if none is catalogued."""
     return OVERRIDES.get((algorithm, parameter)) or RULES.get(parameter) or Rule("free")
+
+
+def durationBase(algorithm, name):
+    r"""The quantity of which an algorithm reads a float value of a duration parameter as a proportion.
+
+    A duration (``maxPer``, ``period``, ``maxIAT``, ...) given as an int is used in the unit of the timestamps,
+    whereas a float :math:`f \in (0, 1]` is multiplied by a size of the database, which is not the same for every
+    algorithm: PFPGrowth, for example, multiplies it by the largest timestamp :math:`ts_{max}`, whereas GPFgrowth
+    multiplies it by the number of transactions :math:`|TDB|`. The two differ whenever the timestamps are not the
+    line numbers.
+
+    Parameters
+    ----------
+    algorithm : type or str
+        The algorithm's class, its name (``"PFPGrowth"``) or its full class path.
+    name : str
+        The name of the parameter.
+
+    Returns
+    -------
+    str or None
+        ``"timestamp"`` if a float is a proportion of the largest timestamp, ``"transactions"`` if it is a
+        proportion of the number of transactions, and None if the parameter is not a duration of the algorithm.
+
+    Examples
+    --------
+    >>> from PAMI import constraints
+    >>> constraints.durationBase("PFPGrowth", "maxPer"), constraints.durationBase("GPFgrowth", "maxPer")
+    ('timestamp', 'transactions')
+    >>> print(constraints.durationBase("FPGrowth", "minSup"))
+    None
+    """
+    if isinstance(algorithm, type):
+        algorithm = algorithm.__name__
+    current = rule(str(algorithm).rsplit(".", 1)[-1], name)
+    return current.base if current.kind == "duration" else None
 
 
 def constraints(algorithm):

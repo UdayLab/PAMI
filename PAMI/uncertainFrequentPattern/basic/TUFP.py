@@ -106,7 +106,7 @@ class TUFP(CandidatePatternsMixin, _ab._frequentPatterns):
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
-       - ``keepCandidates``: True or False.
+       - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
     See Also
     --------
@@ -314,7 +314,7 @@ class TUFP(CandidatePatternsMixin, _ab._frequentPatterns):
             self._save(prefix + [item], y)
             self._Generation(prefix + [item], y, items[index + 1:])
 
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
+    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
     def startMine(self) -> None:
         """Mine the complete set of top-k frequent patterns.
 

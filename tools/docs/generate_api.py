@@ -76,7 +76,7 @@ def main():
     index += [title("Datasets and utilities", "-"),
               ".. list-table::", "   :widths: 60 40", "", "   * - :doc:`Benchmark datasets <datasets>`",
               "     - ``PAMI.datasets``", "   * - :doc:`Utilities: conversion, statistics, generation, plots <extras>`",
-              "     - ``PAMI.extras``", "   * - :doc:`Parameter constraints of every algorithm <constraints>`",
+              "     - ``PAMI.extras``", "   * - :doc:`Validity constraints of all algorithms <constraints>`",
               "     - ``PAMI.constraints``",
               "   * - :doc:`Validity constraints and PAMI.agent: the programming interface <agent>`",
               "     - ``PAMI.constraints``, ``PAMI.agent``", "",
