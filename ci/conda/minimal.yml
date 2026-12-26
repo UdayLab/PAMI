@@ -19,5 +19,7 @@ dependencies:
   - matplotlib-base
   - plotly
   - tqdm
-  - discord.py
   - pytest
+  # discord.py from PyPI: conda-forge has only 2.3.2, which imports audioop, removed in Python 3.13
+  - pip:
+      - discord.py

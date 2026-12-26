@@ -372,7 +372,7 @@ class PrefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
         writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():
             pattern=""
-            x=re.sub("[\['\]]","",x)
+            x=re.sub(r"[\['\]]","",x)
             for i in x.split(","):
                 
                 pattern=pattern+"\t"+str(i)

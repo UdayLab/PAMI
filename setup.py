@@ -16,7 +16,7 @@ _extras = {
     'notebook': ['ipython'],                 # display helpers in PAMI.extras.graph
     'docs': ['sphinx', 'pydata-sphinx-theme', 'sphinx-design', 'sphinx-copybutton'],
     'test': ['pytest', 'pyspark', 'openpyxl', 'bitarray'],   # the Spark tests also need Java
-    'dev': ['twine', 'setuptools', 'build'],
+    'dev': ['twine', 'setuptools', 'build', 'pyyaml'],   # pyyaml: tools/ci reads the environments
     # PAMI.agent and PAMI.assistant with Claude as the language model (AnthropicProvider); the local open-weight
     # model needs no Python package, since llama-server is downloaded as a binary on first use.
     'agent': ['anthropic'],
