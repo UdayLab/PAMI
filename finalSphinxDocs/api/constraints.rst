@@ -325,7 +325,7 @@ CoMine (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``minAllConf``: a number in [0, 1].
+- ``minAllConf``: a number in (0, 1].
 
 CoMinePlus (basic)
 ~~~~~~~~~~~~~~~~~~
@@ -334,7 +334,7 @@ CoMinePlus (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``minAllConf``: a number in [0, 1].
+- ``minAllConf``: a number in (0, 1].
 
 CorrelatedECLAT (basic)
 ~~~~~~~~~~~~~~~~~~~~~~~
@@ -343,7 +343,7 @@ CorrelatedECLAT (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``minAllConf``: a number in [0, 1].
+- ``minAllConf``: a number in (0, 1].
 
 Fault-tolerant frequent patterns
 --------------------------------
@@ -418,7 +418,7 @@ RSFPGrowth (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``minRS``: a number in [0, 1].
+- ``minRS``: a number in (0, 1].
 
 Coverage patterns
 -----------------
@@ -431,7 +431,7 @@ CMine (basic)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``minRF``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``minCS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``maxOR``: a number in [0, 1].
+- ``maxOR``: a number in (0, 1].
 
 CPPG (basic)
 ~~~~~~~~~~~~
@@ -441,7 +441,7 @@ CPPG (basic)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``minRF``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``minCS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``maxOR``: a number in [0, 1].
+- ``maxOR``: a number in (0, 1].
 
 FuzzyCMine (basic)
 ~~~~~~~~~~~~~~~~~~
@@ -449,9 +449,9 @@ FuzzyCMine (basic)
 :class:`PAMI.coveragePattern.basic.FuzzyCMine.FuzzyCMine`
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries a membership in [0, 1].
-- ``minRF``: a number in [0, 1]; the sum of the memberships of an item is compared with minRF times the transactions.
-- ``minCS``: a number in [0, 1].
-- ``maxOR``: a number in [0, 1].
+- ``minRF``: a number in (0, 1]; the sum of the memberships of an item is compared with minRF times the transactions.
+- ``minCS``: a number in (0, 1].
+- ``maxOR``: a number in (0, 1].
 
 cuCMine (cuda)
 ~~~~~~~~~~~~~~
@@ -461,7 +461,7 @@ cuCMine (cuda)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``minRF``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``minCS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``maxOR``: a number in [0, 1].
+- ``maxOR``: a number in (0, 1].
 
 Weighted frequent patterns
 --------------------------
@@ -608,7 +608,7 @@ GThreePGrowth (basic)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``period``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
-- ``relativePS``: a number in [0, 1].
+- ``relativePS``: a number in (0, 1].
 
 PPPGrowth (basic)
 ~~~~~~~~~~~~~~~~~
@@ -712,7 +712,7 @@ GPFgrowth (basic)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
-- ``minPR``: a number in [0, 1].
+- ``minPR``: a number in (0, 1].
 
 GPPF_DFS (basic)
 ~~~~~~~~~~~~~~~~
@@ -722,7 +722,7 @@ GPPF_DFS (basic)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
-- ``minPR``: a number in [0, 1].
+- ``minPR``: a number in (0, 1].
 
 PPF_DFS (basic)
 ~~~~~~~~~~~~~~~
@@ -732,7 +732,7 @@ PPF_DFS (basic)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
-- ``minPR``: a number in [0, 1].
+- ``minPR``: a number in (0, 1].
 
 cuGPPMiner (cuda)
 ~~~~~~~~~~~~~~~~~
@@ -742,7 +742,7 @@ cuGPPMiner (cuda)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
-- ``minPR``: a number in [0, 1].
+- ``minPR``: a number in (0, 1].
 
 Local periodic patterns
 -----------------------
@@ -843,7 +843,7 @@ EPCPGrowth (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``minAllConf``: a number in [0, 1].
+- ``minAllConf``: a number in (0, 1].
 - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
 - ``maxPerAllConf``: a number in [1, inf).
 
@@ -1206,7 +1206,7 @@ GPUEFIM (parallel)
 
 - ``inputFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
 - ``minUtil``: a number greater than 0 (a utility).
-- ``ratio``: a number in [0, 1]; a fraction, unlike the percentage minUR of RHUIM.
+- ``ratio``: a number in (0, 1]; a fraction, unlike the percentage minUR of RHUIM.
 
 efimParallel (parallel)
 ~~~~~~~~~~~~~~~~~~~~~~~
@@ -1215,7 +1215,7 @@ efimParallel (parallel)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
 - ``minUtil``: a number greater than 0 (a utility).
-- ``ratio``: a number in [0, 1]; a fraction, unlike the percentage minUR of RHUIM.
+- ``ratio``: a number in (0, 1]; a fraction, unlike the percentage minUR of RHUIM.
 - ``threads``: None or an int of at least 1 (threads; None reads the environment variable GFP_THREADS).
 
 High-utility patterns in data streams
@@ -1290,7 +1290,7 @@ FCPGrowth (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries a membership in [0, 1].
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``minAllConf``: a number in [0, 1].
+- ``minAllConf``: a number in (0, 1].
 - ``k``: an int of at least 1 (the number of patterns to find).
 
 cuFCPGrowth (cuda)
@@ -1300,7 +1300,7 @@ cuFCPGrowth (cuda)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries a membership in [0, 1].
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``minAllConf``: a number in [0, 1].
+- ``minAllConf``: a number in (0, 1].
 
 Fuzzy periodic-frequent patterns
 --------------------------------
@@ -1642,7 +1642,7 @@ GSpan (basic)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``minSupport``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``outputSingleVertices``: True or False.
-- ``maxNumberOfEdges``: an int of at least 0 (edges; 0 reports only single vertices).
+- ``maxNumberOfEdges``: an int of at least 1 (edges).
 - ``outputGraphIds``: True or False.
 
 TKG (topK)
@@ -1652,7 +1652,7 @@ TKG (topK)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``k``: an int of at least 1 (the number of patterns to find).
-- ``maxNumberOfEdges``: an int of at least 0 (edges; 0 reports only single vertices).
+- ``maxNumberOfEdges``: an int of at least 1 (edges).
 - ``outputSingleVertices``: True or False.
 - ``outputGraphIds``: True or False.
 
@@ -1676,9 +1676,9 @@ GTCP (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``minsup``: an int of at least 1 (a count, graphs) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``minGTC``: a number in [0, 1].
-- ``minGTPC``: a number in [0, 1].
-- ``maxOR``: a number in [0, 1].
+- ``minGTC``: a number in (0, 1].
+- ``minGTPC``: a number in (0, 1].
+- ``maxOR``: a number in (0, 1].
 
 Association rules
 -----------------
@@ -1689,7 +1689,7 @@ confidence (basic)
 :class:`PAMI.AssociationRules.basic.confidence.confidence`
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
-- ``minConf``: a number in [0, 1].
+- ``minConf``: a number in (0, 1].
 
 leverage (basic)
 ~~~~~~~~~~~~~~~~
@@ -1707,7 +1707,7 @@ lift (basic)
 :class:`PAMI.AssociationRules.basic.lift.lift`
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
-- ``minLift``: a number in [0, inf).
+- ``minLift``: a number in (0, inf).
 - ``dbLen``: None or an int of at least 1 (transactions; None counts the lines of dbFile).
 - ``dbFile``: a file name or URL, used only when dbLen is None.
 

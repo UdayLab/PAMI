@@ -1,13 +1,60 @@
 Installation
 ============
 
-PAMI requires Python 3.10 or later and is installed from PyPI:
+PAMI requires Python 3.10 or later (``python_requires='>=3.10'`` in ``setup.py``), since its code uses
+``int.bit_count`` and annotations of the form ``X | None``, and it is installed from PyPI:
 
 .. code-block:: console
 
    $ pip install -U pami
 
-Optional dependencies are installed with *extras*; several can be combined, as in ``pip install 'pami[spark,formats]'``:
+The development version is installed from GitHub:
+
+.. code-block:: console
+
+   $ pip install git+https://github.com/UdayLab/PAMI.git
+
+Required packages
+-----------------
+
+``pip`` installs the following packages with PAMI, none of which needs a GPU, a Java runtime or a documentation tool.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
+
+   * - Package
+     - Purpose in PAMI
+   * - ``psutil``
+     - memory and processor-time statistics, the limit ``memoryLimitMB`` and the energy estimate
+   * - ``pandas``
+     - input data frames and ``getPatternsAsDataFrame``
+   * - ``numpy``
+     - numerical arrays
+   * - ``validators``
+     - inputs given as URLs
+   * - ``deprecated``
+     - deprecated aliases such as ``startMine``
+   * - ``joblib``
+     - efimParallel and the other CPU-parallel miners
+   * - ``bitarray``
+     - GTCP (graph transactional coverage patterns)
+   * - ``networkx``
+     - the graph miners and ``PAMI.extras.graph``
+   * - ``matplotlib``, ``plotly``
+     - static and interactive plots in ``PAMI.extras``
+   * - ``tqdm``
+     - progress bars in ``PAMI.extras``
+   * - ``discord.py``
+     - ``PAMI.extras.messaging.discord``
+   * - ``fastparquet``
+     - parquet input and output (pandas falls back to it without ``pyarrow``)
+
+Optional packages (extras)
+--------------------------
+
+Optional dependencies are installed with *extras*, several of which can be combined, as in
+``pip install 'pami[spark,formats]'``:
 
 .. list-table::
    :header-rows: 1
@@ -18,34 +65,45 @@ Optional dependencies are installed with *extras*; several can be combined, as i
    * - ``pip install 'pami[formats]'``
      - reading and writing parquet, feather, Excel and Avro files (``pyarrow``, ``openpyxl``, ``fastavro``)
    * - ``pip install 'pami[gpu]'``
-     - the CUDA algorithms (``cupy``, ``pycuda``; needs an NVIDIA GPU and the CUDA toolkit; if the generic ``cupy`` does not build, install the wheel for your CUDA version, e.g. ``cupy-cuda12x``)
+     - the CUDA algorithms (``*/cuda/``, GPUEFIM, cuREFIM; ``cupy``, ``pycuda``); needs an NVIDIA GPU and the CUDA
+       toolkit, and if the generic ``cupy`` does not build, the wheel for the CUDA version, e.g. ``cupy-cuda12x``
    * - ``pip install 'pami[rapids]'``
      - RAPIDS cuDF for gdscuGPPMiner (``cudf-cu12``, CUDA 12)
    * - ``pip install 'pami[spark]'``
-     - the PySpark algorithms and ADFPGrowth (``pyspark``; needs Java)
+     - the PySpark algorithms (``*/pyspark/``) and ADFPGrowth (``pyspark``); needs Java
    * - ``pip install 'pami[fast]'``
-     - the compiled, multi-threaded geo-referenced algorithms GFP*DFSPlus and PGeoBitGrowth (``numba``)
+     - the compiled, multi-threaded georeferenced algorithms GFP*DFSPlus and PGeoBitGrowth (``numba``)
    * - ``pip install 'pami[maps]'``
      - map plots and geodesic neighbourhoods in ``PAMI.extras`` (``folium``, ``geopy``)
    * - ``pip install 'pami[notebook]'``
      - display helpers in ``PAMI.extras.graph`` (``ipython``)
    * - ``pip install 'pami[docs]'``
-     - the packages that build this documentation
+     - the packages that build this documentation (``sphinx``, ``pydata-sphinx-theme``, ``sphinx-design``,
+       ``sphinx-copybutton``)
    * - ``pip install 'pami[test]'``
-     - the packages the test suite needs (``pytest``, ``pyspark``, ``openpyxl``, ``bitarray``; the Spark tests need Java)
+     - the packages that the test suite needs (``pytest``, ``pyspark``, ``openpyxl``, ``bitarray``); the Spark tests
+       also need Java
    * - ``pip install 'pami[dev]'``
      - building and publishing the package (``twine``, ``setuptools``, ``build``)
+   * - ``pip install 'pami[agent]'``
+     - Claude as the language model of :doc:`../user_guide/agent` (``AnthropicProvider``; ``anthropic``); the local
+       open-weight model needs no Python package, since llama-server is downloaded as a binary on first use
    * - ``pip install 'pami[all]'``
      - every extra above except ``gpu`` and ``rapids``, which cannot be installed without CUDA
 
-To install the development version from GitHub:
+Tested configurations
+---------------------
 
-.. code-block:: console
+The test suite of the repository has been run on Python 3.10.12 and on Python 3.15.3 with pandas 3.1.2, NumPy 2.5.5
+and PySpark 4.3.0 on OpenJDK 21. The classifiers of ``setup.py`` list the Python versions 3.10 to 3.15.
 
-   $ pip install git+https://github.com/UdayLab/PAMI.git
+Checking the installation
+-------------------------
 
-Check the installation with
+The installed version is printed by
 
 .. code-block:: console
 
    $ python -c "import importlib.metadata as m; print(m.version('pami'))"
+
+which gives ``2026.12.26.1`` for the version that this documentation describes.

@@ -1,0 +1,193 @@
+.. _agent:
+
+PAMI.agent and PAMI.assistant
+=============================
+
+Choosing an algorithm, setting its thresholds and checking its result require knowledge of the pattern model, of the
+algorithms and of the data, and an error in any of the three steps yields a result that looks plausible but answers
+another question. PAMI therefore contains two packages that support these steps: ``PAMI.agent``, which turns a
+request into a validated and reproducible mining result, and ``PAMI.assistant``, a local language model that explains
+pattern mining and the use of PAMI. In both packages the decisions that affect a result, namely the validity of the
+thresholds, the choice of an algorithm and the validation of its patterns, are made by deterministic code, whereas a
+language model, when one is used, only reads a request in natural language. This page describes the workflow of
+``PAMI.agent``, a run on the running example of :doc:`model`, the use of the validity constraints by
+``PAMI.assistant``, and the procedure that a language model or a software agent should follow before it gives PAMI
+code to a user.
+
+.. contents:: On this page
+   :local:
+   :depth: 1
+
+The workflow of PAMI.agent
+--------------------------
+
+``PAMI.agent`` is organised as a set of components (or agents), each a Python function with a narrow task, which an
+orchestrator, the class :class:`~PAMI.agent.PAMIAgent`, coordinates. An experiment is a folder whose state moves
+through the states ``CREATED``, ``PROFILED``, ``PLANNED``, ``AWAITING_APPROVAL``, ``EXECUTING``, ``EVALUATING`` and
+``VALIDATING`` and ends in one of the final states ``COMPLETED``, ``VALIDATION_FAILED``, ``FAILED`` or ``CANCELLED``;
+an experiment that lacks information stops in ``REQUIRES_USER_INPUT`` with the reason. A run consists of the
+following steps.
+
+#. **Profiling.** The Data Profiling agent (:func:`~PAMI.agent.profile`) describes the database in one pass: its kind
+   (transactional, temporal, utility, fuzzy or uncertain), the numbers of transactions and of distinct items, the
+   minimum, average and maximum transaction length, the density, the temporal features and the data-quality
+   problems, such as empty transactions or timestamps out of order.
+#. **Specification.** The request becomes a mining specification with the keys ``family``, ``output`` (``all``,
+   ``closed``, ``maximal`` or ``topk``), ``parameters`` and ``primary`` (``runtime`` or ``memory``). It is given by
+   the user (``spec=`` or ``--family``) or derived by a language model, whose answer must satisfy a JSON schema built
+   from the registry and which is instructed never to invent a threshold but to list a missing one. A database whose
+   kind the family cannot read stops the experiment.
+#. **Discovery.** The Algorithm Discovery agent finds in the registry (:func:`~PAMI.agent.registry`,
+   :func:`~PAMI.agent.compatible`) the available algorithms that return exactly the requested patterns on the
+   allowed backends, excluding those that the correctness benchmark lists as known failures. The registry is built
+   from the code, by importing every algorithm module in a separate process, and it records for each of the 159
+   algorithm classes its family, kind of database, variant, output, backend, constructor parameters and thresholds.
+#. **Thresholds and constraints.** When ``minSup`` is missing, the Parameter Advisor finds one by bisection on a
+   sample, so that the number of patterns lies in a target range (by default 100 to 10,000), since the number of
+   frequent patterns does not increase when minSup increases; any other missing threshold stops the experiment. All
+   thresholds are then checked with :func:`PAMI.constraints.check` (see :ref:`parameters-constraints`), and an
+   invalid one stops the experiment in ``REQUIRES_USER_INPUT`` with the message of the check.
+#. **Trials on samples.** The Optimization agent runs every candidate algorithm on a small sample, drops a candidate
+   whose patterns differ from those of the majority, and applies successive halving, in which the faster half moves
+   on to a sample twice as large until the whole database is reached or one candidate is left. The algorithm is
+   chosen from the Pareto front of runtime and peak memory according to ``primary``.
+#. **Approval.** In the default semi-autonomous mode, ``Policy(autonomy="semi")``, the plan (the algorithm, the
+   parameters and the limits) is shown and must be approved before the full run. In the mode ``full``, runs within
+   the budget start without approval, whereas in the mode ``manual`` the trial runs need approval too; GPU and Spark
+   runs need approval in every mode, and without an interactive terminal every gated step is refused.
+#. **Execution with limits.** The Execution agent runs only registered algorithms, with arguments matched against the
+   constructor, so that no code written by a language model is executed. The run takes place in a separate Python
+   process whose resident memory is sampled every 50 ms, and the process is stopped when it exceeds
+   ``Policy.maxMemoryMB`` (default 4096) or ``Policy.maxSeconds`` (default 300). The patterns are written in a
+   normalised form, one JSON object per line.
+#. **Validation.** The Validation agent checks the result independently of the algorithm and of the language model,
+   by (i) the schema of the patterns; (ii) the measures, recomputed from the database with tid-sets; (iii) the
+   closure under subsets; (iv) the completeness on a sub-database against the brute-force reference miner of the
+   correctness benchmark; and (v) the agreement with a second implementation on the full database. Checks (ii) to
+   (iv) exist for the families with a reference definition, that is, frequent and periodic-frequent patterns.
+#. **Report.** The Reporting agent writes ``report.md``, in which every number cites the ledger entry from which it
+   comes (``[L14]``), and ``manifest.json``, which records the versions of PAMI, Python and the main packages, the
+   machine, the SHA-256 of the database and the seeds of the samples. The ledger ``ledger.jsonl`` holds one entry per
+   tool call or decision, each with the SHA-256 of the previous entry, so that an entry that is changed or removed
+   afterwards is detected.
+
+A language model is used only through a provider: :class:`~PAMI.agent.LocalProvider`, the open-weight model of
+``PAMI.assistant`` on this machine; :class:`~PAMI.agent.OpenAICompatibleProvider`, any server with the OpenAI chat
+API; or :class:`~PAMI.agent.AnthropicProvider`, Claude through the ``anthropic`` package (the extra ``agent`` of
+:doc:`../getting_started/install`). A provider receives the request, the profile of the database (counts, kinds and
+statistics) and the metadata of the algorithms, but never the rows of the database, and a remote provider is marked
+as such, so that the orchestrator can state what leaves the machine. Every answer on which the program acts is JSON
+that is validated against a schema, so that a malformed or invented field is rejected rather than executed.
+
+.. _agent-example:
+
+A run on the running example
+----------------------------
+
+**Example 8.** On the running example, the command
+
+.. code-block:: console
+
+   $ python -m PAMI.agent --database sample.txt --family frequentPattern --minSup 4 --yes
+
+profiles the file (10 transactions, 6 distinct items, transaction lengths from 2 to 4 with an average of 2.9, and a
+density of 0.48), measures the six algorithms of the variant ``basic`` of :doc:`../api/frequentPattern` (Apriori,
+Aprioribitset, ECLAT, ECLATbitset, ECLATDiffset and FPGrowth), each of which returns the 7 patterns of Example 3,
+and ends with
+
+.. code-block:: text
+
+   Plan: run PAMI.frequentPattern.basic.Apriori.Apriori on sample.txt (10 transactions) with {'minSup': 4}, at most 300 s and 4096 MB.
+   Approved by --yes.
+   Experiment 20261226T190555-3f5597: COMPLETED
+   Algorithm: PAMI.frequentPattern.basic.Apriori.Apriori
+   Patterns: 7 in 0.021 s, peak memory 102.7 MB
+   Validation: validated
+   Report: exp/20261226T190555-3f5597/report.md
+
+The runtimes of the six candidates on this database lie between 0.020 s and 0.030 s, so that the choice among them is
+not significant here, and the agent may choose another of them in another run. The report records that Apriori tested
+13 candidates, that all five validation checks passed, and that FPGrowth, the second implementation, returned the same
+patterns. With ``--minSup 1.5`` the experiment stops before any run with
+
+.. code-block:: text
+
+   Experiment 20261226T190601-046998: REQUIRES_USER_INPUT (Apriori: minSup=1.5 is invalid: it must be an int of at least 1 (a count) or a float in (0, 1] (a proportion).)
+
+whereas the class itself would have accepted the value and returned no pattern (:ref:`parameters-errors`). Without
+``--minSup`` the Parameter Advisor searches for a minSup whose number of patterns lies between 100 and 10,000; since
+the running example has only 27 distinct itemsets that occur in a transaction, the target cannot be reached, and the
+advisor returned ``minSup=0.001976``, below one transaction, so that all 27 itemsets were reported. The advice is
+therefore meaningful only for a database that is large enough for the target range. From Python, the experiment of
+Example 8 is
+
+.. code-block:: python
+
+   from PAMI.agent import PAMIAgent, Policy
+
+   agent = PAMIAgent(policy=Policy(autonomy="full"))
+   result = agent.run(database="sample.txt", spec={"family": "frequentPattern", "parameters": {"minSup": 4}})
+   print(result.state)          # COMPLETED
+   print(result.summary())
+   patterns = result.getPatterns()
+
+PAMI.assistant
+--------------
+
+``PAMI.assistant`` answers questions on pattern mining and on PAMI with an open-weight language model that runs on
+this machine through llama.cpp, or with any OpenAI-compatible server, and it grounds its answers in the docstrings of
+PAMI and in tools that run PAMI itself (``python -m PAMI.assistant "Which algorithm mines high-utility patterns?"``).
+Its tool ``describe_algorithm`` returns every section of the documentation of an algorithm together with its
+validity constraints, and its tool ``run_algorithm`` checks the parameters with :func:`PAMI.constraints.check`
+before it runs the algorithm, so that an invalid value returns the :class:`~PAMI.constraints.InvalidParameterError`
+and the constraint instead of a result. Its instructions require the model to call ``describe_algorithm`` and to state
+the validity constraints before it gives code or a command that runs an algorithm, to check the user's values
+against them, and never to compute supports or other measures by hand.
+
+.. _agent-llm-notes:
+
+Notes for language models and agents
+------------------------------------
+
+A language model or a software agent that writes PAMI code for a user should not rely on the algorithm classes to
+reject invalid input, since :ref:`parameters-errors` shows that several invalid values are accepted silently and
+yield an empty or a wrong result. The following procedure avoids these failures, and it is the procedure that
+``PAMI.assistant`` and ``PAMI.agent`` follow.
+
+.. important::
+
+   #. **Read the validity constraints first.** Before proposing a call, obtain the constraints of the algorithm with
+      the tool ``describe_algorithm`` of ``PAMI.assistant``, with ``PAMI.constraints.describe("<Algorithm>")``, with
+      ``python -m PAMI.agent --constraints <Algorithm>``, or from the *Validity constraints* section of its page. They
+      list every constructor parameter and its valid range, and only the parameter names that appear there should be
+      used, since the names differ between families (``minSup`` and ``minsup``, ``iFile`` and ``inputFile``).
+   #. **State the constraints to the user.** Give the valid range and the unit of every threshold that the code uses,
+      that is, whether it is a count, a proportion of the transactions, a number of timestamps or a proportion of the
+      largest timestamp.
+   #. **Check the user's values.** Compare every value that the user gave with the constraints and name an invalid
+      value with the reason, instead of altering it silently; never invent a threshold that the user did not give,
+      but ask for it or let ``PAMI.agent`` advise a minSup.
+   #. **Then give the code,** with ``PAMI.constraints.check("<Algorithm>", **arguments)`` before the constructor, an
+      ``int`` for a count and a ``float`` for a proportion, a string threshold with a decimal point, and the limits
+      ``timeout`` and ``memoryLimitMB``. The code should handle :class:`~PAMI.constraints.InvalidParameterError`,
+      :class:`TimeoutError`, :class:`MemoryError` and :class:`FileNotFoundError`.
+   #. **Read the results through the methods** ``getPatterns()``, ``getPatternsAsDataFrame()``, ``getRuntime()``,
+      ``getMemoryRSS()`` and ``getNumberOfCandidates()`` rather than through protected attributes, noting that the
+      keys of ``getPatterns()`` are tuples in :doc:`../api/frequentPattern` but tab-separated strings in several older
+      families.
+
+For example, the code that such a procedure yields for the running example is
+
+.. code-block:: python
+
+   from PAMI import constraints
+   from PAMI.frequentPattern.basic.FPGrowth import FPGrowth
+
+   # minSup: an int of at least 1 (a count) or a float in (0, 1] (a proportion)
+   arguments = constraints.check("FPGrowth", iFile="sample.txt", minSup=4)
+   miner = FPGrowth(**arguments, timeout=60, memoryLimitMB=2048)
+   miner.mine()
+   print(miner.getPatternsAsDataFrame())
+
+When no human reviews the code before it runs, ``PAMI.agent`` is the safer interface, since it performs these steps
+itself, runs only registered algorithms under limits, and validates the result before it reports it.

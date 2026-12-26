@@ -197,6 +197,8 @@ Datasets and utilities
      - ``PAMI.datasets``
    * - :doc:`Utilities: conversion, statistics, generation, plots <extras>`
      - ``PAMI.extras``
+   * - :doc:`Parameter constraints of every algorithm <constraints>`
+     - ``PAMI.constraints``
 
 .. toctree::
    :hidden:
@@ -250,3 +252,4 @@ Datasets and utilities
    AssociationRules
    datasets
    extras
+   constraints

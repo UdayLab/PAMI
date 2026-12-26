@@ -6,7 +6,10 @@ The miner interface
 Every algorithm of PAMI is a class with the same interface, much as every estimator of scikit-learn has ``fit`` and
 ``predict``: the constructor takes the database and the user-specified thresholds, :meth:`mine` discovers the
 complete set of patterns, and the patterns and the cost of mining are then read from the miner. Since the interface is
-shared, replacing one algorithm by another, for example FP-growth by ECLAT, changes only the import.
+shared, replacing one algorithm by another, for example FP-growth by ECLAT, changes only the import. This page first
+describes the use of a miner and then the anatomy of the file that defines it, that is, the layout of the package, the
+base classes from which an algorithm class derives, and the members of the class and of its module. The examples use
+the running example of :doc:`model`, a database of ten transactions stored in the file ``sample.txt``.
 
 .. figure:: ../images/pamiWorkflow.png
    :width: 100%
@@ -14,23 +17,20 @@ shared, replacing one algorithm by another, for example FP-growth by ECLAT, chan
 
    The life cycle of a miner.
 
+.. contents:: On this page
+   :local:
+   :depth: 1
+
 Constructing a miner
 --------------------
 
 The first argument, ``iFile``, is the database: a file name, a URL, or a :class:`pandas.DataFrame` (see
-:doc:`databases`). The thresholds follow, with the names used in the literature: ``minSup`` (minimum support),
-``maxPer`` (maximum periodicity), ``minUtil`` (minimum utility), and so on. A support-like threshold given as an
-``int`` is a count; given as a ``float`` in (0, 1) it is a proportion of the size of the database. ``sep`` is the
-separator of the items in a text file.
-
-Two keyword arguments, accepted by every miner, bound the cost of one call of :meth:`mine`:
-
-``timeout`` (float or None, default 2700)
-    Maximum wall-clock time in seconds. When it is exceeded, :meth:`mine` raises :class:`TimeoutError`. ``None``
-    disables the limit; the environment variable ``PAMI_MINING_TIMEOUT`` changes the default (``none`` disables it).
-``memoryLimitMB`` (float or None, default None)
-    Maximum resident memory of the process, in mebibytes. When it is exceeded, :meth:`mine` raises
-    :class:`MemoryError`.
+:doc:`databases`). The thresholds follow, in the order of the definition of the patterns and with the names used in
+the literature: ``minSup`` (minimum support), ``maxPer`` (maximum periodicity), ``minUtil`` (minimum utility), and so
+on. A support-like threshold given as an ``int`` is a count, whereas one given as a ``float`` in (0, 1] is a
+proportion of the size of the database (Definition 4 of :doc:`model`). ``sep`` is the separator of the items in a
+text file. The parameters that every miner accepts are listed in :ref:`miners-constructor`, and the valid values of
+every parameter in :doc:`parameters`.
 
 .. code-block:: python
 
@@ -41,41 +41,235 @@ Two keyword arguments, accepted by every miner, bound the cost of one call of :m
 Mining and reading the results
 ------------------------------
 
-==============================  ===========================================================================
-Method                          Returns
-==============================  ===========================================================================
-``mine()``                      ``None``; discovers the complete set of patterns
-``getPatterns()``               ``dict`` mapping each pattern to its measures
-``getPatternsAsDataFrame()``    :class:`pandas.DataFrame` with one row per pattern and one column per measure
-``save(oFile)``                 writes the patterns to csv, tsv, txt, parquet, feather, json, jsonl or xlsx
-``getRuntime()``                runtime of the last call of ``mine()``, in seconds
-``getMemoryUSS()``              unique set size (USS) memory of the process, in bytes
-``getMemoryRSS()``              resident set size (RSS) memory of the process, in bytes
-``getCandidatePatterns()``      candidates tested by the last run (empty for algorithms without candidates)
-``printResults()``              prints the number of patterns, the memory and the runtime
-==============================  ===========================================================================
+After :meth:`mine` has returned, the patterns and the statistics of the run are read with the methods below, each of
+which refers to the last call of :meth:`mine`.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 32 68
+
+   * - Method
+     - Returns
+   * - ``mine()``
+     - ``None``; discovers the complete set of patterns, replacing the results of any earlier call
+   * - ``getPatterns()``
+     - ``dict`` mapping each pattern to its measures
+   * - ``getPatternsAsDataFrame()``
+     - :class:`pandas.DataFrame` with a column ``Patterns`` and one column per measure, such as ``Support``
+   * - ``save(oFile)``
+     - writes the patterns to csv, tsv, txt, parquet, feather, json, jsonl or xlsx
+   * - ``getRuntime()``
+     - wall-clock runtime of the last call of ``mine()``, in seconds
+   * - ``getMemoryUSS()``
+     - unique set size (USS) memory of the process after the run, in bytes
+   * - ``getMemoryRSS()``
+     - resident set size (RSS) memory of the process after the run, in bytes
+   * - ``getNumberOfCandidates()``
+     - number of candidates tested by the last run (Definition 6 of :doc:`model`); 0 before mining
+   * - ``getCandidatePatterns()``
+     - the distinct candidates of the last run, rejected ones included, if the miner was built with
+       ``keepCandidates=True``; otherwise a warning is issued and the list is empty
+   * - ``getEnergyConsumed()``
+     - energy of the last run in joules, or ``None`` before mining
+   * - ``getEnergyMethod()``
+     - ``'measured'`` (from the RAPL counters of the processor), ``'estimated'`` (from the processor time) or ``None``
+   * - ``printResults()``
+     - prints the number of patterns, the memory and the runtime
 
 The keys and values of ``getPatterns()`` differ between families, because the measures differ: a frequent pattern has
-a support, a periodic-frequent pattern a support and a periodicity, a high-utility pattern a utility. The *Returns*
-section of ``getPatterns`` on the page of each algorithm states the exact types, and ``getPatternsAsDataFrame()`` is
-the representation that is uniform across the library.
+a support, a periodic-frequent pattern a support and a periodicity, and a high-utility pattern a utility. The miners
+of :doc:`../api/frequentPattern` use tuples of items as keys, as in ``{('a', 'b'): 5}``, whereas several older
+families use a string of tab-separated items as key and a list of measures as value, as PFP-growth does with
+``{'a\tb': [5, 3]}``. The *Returns* section of ``getPatterns`` on the page of each algorithm states the exact types,
+and ``getPatternsAsDataFrame()`` is the representation that is uniform across the library. On the running example the
+interface is exercised as follows.
+
+.. code-block:: python
+
+   from PAMI.frequentPattern.basic.FPGrowth import FPGrowth
+
+   miner = FPGrowth("sample.txt", minSup=4)
+   miner.mine()
+   print(miner.getPatterns())
+   print(miner.getNumberOfCandidates())
+   miner.save("frequentPatterns.txt")
+   miner.printResults()
+
+.. code-block:: text
+
+   Frequent patterns were generated successfully using frequentPatternGrowth algorithm
+   {('a',): 7, ('b',): 7, ('c',): 7, ('e',): 4, ('a', 'b'): 5, ('a', 'c'): 4, ('b', 'c'): 5}
+   13
+   Total number of Frequent Patterns: 7
+   Total Memory in USS: 51978240
+   Total Memory in RSS 106528768
+   Total ExecutionTime in seconds: 0.0005142688751220703
+
+The seven patterns and the 13 candidates are those of Examples 3 and 6 of :doc:`model`, whereas the memory and the
+runtime depend on the machine. The file ``frequentPatterns.txt`` holds one pattern per line, its items separated by
+tabs and followed by ``:`` and the support (``a:7``, ..., ``b<tab>c:5``).
 
 .. note::
 
-   ``startMine()`` is a deprecated alias of ``mine()``; use ``mine()`` in new code.
+   ``startMine()`` is a deprecated alias of ``mine()`` that issues a deprecation warning; use ``mine()`` in new code.
 
-From a terminal
----------------
+.. _miners-anatomy:
 
-Most algorithms can also be run as a module, with the input file, the output file and the thresholds as positional
-arguments; the *Examples* section of each algorithm shows its command line:
+Anatomy of an algorithm
+-----------------------
 
-.. code-block:: console
+Package layout
+~~~~~~~~~~~~~~
 
-   $ python -m PAMI.frequentPattern.basic.FPGrowth retail.txt patterns.csv 0.01
+Every algorithm is a class in a module of the form ``PAMI/<family>/<variant>/<Algorithm>.py``, whose class usually
+bears the name of its file, so that FP-growth is the class ``FPGrowth`` of the module
+``PAMI.frequentPattern.basic.FPGrowth``. The *family* (for example ``frequentPattern``, ``periodicFrequentPattern``
+or ``highUtilityPattern``) names the kind of pattern, whereas the *variant* names either the subset of the patterns
+that is returned or the platform on which the algorithm runs: ``basic`` (the complete set), ``closed``, ``maximal``,
+``topk`` or ``topK`` (the *k* patterns with the largest measure), ``cuda`` (GPUs), ``pyspark`` (Apache Spark
+clusters), ``parallel``, ``binary`` and ``muse``. Every variant folder holds a module ``abstract.py`` with the abstract
+base class of that folder.
 
-``python -m PAMI`` runs any miner under a time and memory limit enforced by a separate process:
+The module ``PAMI/_families.py`` is the registry of the families, from which the API reference, the test groups of
+the continuous integration, the validity constraints and the registry of :doc:`agent` are built. Its variable
+``DATABASES`` describes the nine kinds of input database, ``FAMILIES`` maps each of the 47 family names to its title,
+its kind of database and its definition, and ``VARIANTS`` maps each variant folder to its title. The function
+``algorithms(path)`` returns the public algorithm classes of a source file by parsing it without importing it, a
+public class being an algorithm if it, or one of its base classes, defines a mining entry point (``mine``,
+``startMine``, ``Mine`` or ``run``). In this version the registry of :doc:`agent`, which applies this function to
+every family, finds 159 algorithm classes, of which 108 belong to the variant ``basic``, 22 to ``cuda`` and 6 to
+``pyspark``.
 
-.. code-block:: console
+Base classes and mixins
+~~~~~~~~~~~~~~~~~~~~~~~
 
-   $ python -m PAMI --timeout 600 --memory-limit-mb 4096 PAMI.frequentPattern.basic.FPGrowth retail.txt patterns.csv 0.01
+An algorithm class derives from the abstract base class of its folder and from mixins that add the facilities common
+to all algorithms, and it lists the mixins first, as in
+``class PFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns)``.
+
+* The abstract base class, for example ``_frequentPatterns`` in ``PAMI/frequentPattern/basic/abstract.py``, derives
+  from :class:`abc.ABC`. Its constructor stores the input and the thresholds, and its abstract methods (``mine``,
+  ``startMine``, ``getPatterns``, ``save``, ``getPatternsAsDataFrame``, ``getMemoryUSS``, ``getMemoryRSS``,
+  ``getRuntime`` and ``printResults``) fix the interface of the folder. The abstract module also imports the modules
+  that the algorithms use under private aliases (``_time``, ``_pd``, ``_psutil``, ``_sys``, ...), so that an older
+  algorithm module imports it as ``_ab`` and writes, for example, ``_ab._sys.argv``.
+* ``MiningTimeoutMixin`` (``PAMI/_miningTimeout.py``) wraps the constructor of every subclass that defines a mining
+  entry point, so that it accepts the keyword-only parameters ``timeout`` and ``memoryLimitMB`` and checks every
+  threshold before any data is read (see :doc:`parameters`), and it wraps the entry points, so that a run that
+  exceeds a limit raises :class:`TimeoutError` or :class:`MemoryError`. It also records the energy of the last run,
+  which ``getEnergyConsumed()`` and ``getEnergyMethod()`` return.
+* ``CandidatePatternsMixin`` (``PAMI/_candidatePatterns.py``), a subclass of the former, adds the keyword-only
+  parameter ``keepCandidates`` and the methods ``getNumberOfCandidates()`` and ``getCandidatePatterns()``.
+* ``FrequentPatternMiner`` (``PAMI/frequentPattern/_miner.py``) is the shared base class of the miners of
+  :doc:`../api/frequentPattern`. It implements the whole public interface once, namely reading the database,
+  converting ``minSup``, timing, measuring the memory and the output methods, so that an algorithm such as
+  ``FPGrowth`` implements only its search, in a method ``_search(database, minSup)`` on a database whose items are
+  encoded as integers. The older families implement the interface in every algorithm module instead.
+
+.. _miners-constructor:
+
+The constructor and its parameters
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The constructor takes the input database first, then the thresholds of the model, then the separator, and finally
+the keyword-only options that the mixins add. The signatures of FP-growth and PFP-growth are
+
+.. code-block:: python
+
+   FPGrowth(iFile, minSup, sep='\t', *, verbose=True, timeout=2700, memoryLimitMB=None, keepCandidates=None)
+   PFPGrowth(iFile, minSup, maxPer, sep='\t', *, timeout=2700, memoryLimitMB=None, keepCandidates=None)
+
+and the parameters that are shared by the algorithm classes have the following meaning.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 20 16 64
+
+   * - Parameter
+     - Default
+     - Meaning
+   * - ``iFile``
+     - required
+     - the input database: a file name, an :class:`os.PathLike`, a URL or a :class:`pandas.DataFrame`; the format of
+       a file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from its extension, and any other
+       extension is read as text
+   * - thresholds
+     - required
+     - ``minSup``, ``maxPer``, ``minUtil``, ...; see :doc:`parameters`
+   * - ``sep``
+     - ``'\t'``
+     - separator of the items in a line of a text file, and of the items of a pattern in the output
+   * - ``verbose``
+     - ``True``
+     - print a message when mining ends (the miners of :doc:`../api/frequentPattern`)
+   * - ``timeout``
+     - 2700
+     - maximum wall-clock time of one call of ``mine()``, in seconds (45 minutes); ``None`` disables the limit, and the
+       environment variable ``PAMI_MINING_TIMEOUT`` (a number of seconds, or ``none``) replaces the default
+   * - ``memoryLimitMB``
+     - ``None``
+     - maximum resident memory of the process during ``mine()``, in mebibytes, sampled every 50 ms; ``None``
+       disables the limit
+   * - ``keepCandidates``
+     - ``None``
+     - keep the tested candidates, so that ``getCandidatePatterns()`` can return them; their number is counted in
+       either case
+
+The limits can also be given to a single call, as in ``miner.mine(timeout=60)``, in which case they override the
+values of the constructor for that call.
+
+Attributes
+~~~~~~~~~~
+
+The public attributes are ``verbose``, ``timeout``, ``memoryLimitMB`` and ``keepCandidates``, which hold the options
+of the constructor. The state of a run is held in protected attributes, which a caller should read only through the
+methods above: ``_iFile``, ``_sep``, ``_minSupInput`` (the value given by the user, kept so that repeated runs use the
+same threshold), ``_minSup`` (the internal value after ``mine()``), ``_finalPatterns``, ``_oFile``, ``_startTime``,
+``_endTime``, ``_memoryUSS`` and ``_memoryRSS``. Algorithms with further thresholds hold them likewise, as
+``_maxPer`` and ``_maxPerInput`` in PFP-growth.
+
+The methods ``save`` and ``getPatterns``
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Two methods have signatures that differ between families. The miners of ``frequentPattern/basic`` accept
+``save(outFile, seperator='\t', fileFormat='csv')``, whereas most other classes accept
+``save(outFile, fileFormat='csv')``; in either case the formats csv, tsv and txt write one line per pattern, the items
+followed by ``:`` and the measures, and parquet, feather, json, jsonl and xlsx write a table. The types of the keys of
+``getPatterns()`` differ as described in the previous section.
+
+Module-level variables and helper functions
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+An algorithm module contains, besides its algorithm class, the following elements:
+
+#. a module docstring and a variable ``__copyright__`` with the notice of the GNU General Public License;
+#. private helper classes for the data structures of the algorithm, such as ``_Tree``, an FP-tree stored in parallel
+   lists of items, counts and parents, in ``FPGrowth.py``, ``_Node`` in ``PFPGrowth.py``, or ``_Transaction`` and
+   ``_Dataset`` in ``EFIM.py``;
+#. in some older modules, module-level variables that hold the internal thresholds during a run, such as ``_minSup``,
+   ``_maxPer`` and ``_lno`` (the largest timestamp) in ``PFPGrowth.py``, which ``mine()`` sets through a ``global``
+   statement; since these variables are shared by all objects of the class, two objects of such a class should not
+   mine concurrently in threads of one process;
+#. in ``PAMI.frequentPattern._miner``, the type alias ``Pattern`` (a tuple of encoded items), the function
+   ``convertMinSup(value, numberOfTransactions)``, which implements Definition 4 of :doc:`model`, the class
+   ``EncodedDatabase``, in which item 0 is the most frequent item and infrequent items are removed, the mixin
+   ``TextSaveMixin`` (the ``save`` of the closed, maximal and top-*k* miners) and the function
+   ``runFromCommandLine(cls, module, threshold='minSup')``, which implements the terminal interface;
+#. a main block, ``if __name__ == "__main__":``, which runs the algorithm from a terminal.
+
+The main block
+~~~~~~~~~~~~~~
+
+The main block reads the input file, the output file, the thresholds in the order of the constructor and an optional
+separator from ``sys.argv``, passes the thresholds as strings, which are converted as in Definition 4 of
+:doc:`model`, mines, saves the patterns and prints the statistics; with a wrong number of arguments it prints the
+usage of the module and exits with status 1. In the frequent-pattern miners the block is a single call,
+
+.. code-block:: python
+
+   if __name__ == "__main__":
+       runFromCommandLine(FPGrowth, 'PAMI.frequentPattern.basic.FPGrowth')
+
+whereas the older modules write the same steps out, with one more argument per threshold. :doc:`terminal` shows the
+command lines, their outputs and the usage messages, together with ``python -m PAMI``, which runs any miner under a
+time and memory limit enforced by a separate process.
