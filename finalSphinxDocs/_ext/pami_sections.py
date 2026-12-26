@@ -14,7 +14,7 @@ from docutils import nodes
 from sphinx import addnodes
 
 # section titles as Napoleon renders them -> title in the panel
-_TITLES = {'Parameters': 'Parameters', 'Variables': 'Attributes', 'Attributes': 'Attributes', 'Notes': 'Notes',
+_TITLES = {'Parameters': 'Parameters', 'Variables': 'Attributes', 'Attributes': 'Attributes', 'Validity constraints': 'Validity constraints', 'Notes': 'Notes',
            'How it works': 'How it works', 'References': 'References', 'Examples': 'Examples',
            'Methods': 'Methods', 'See also': 'See also', 'See Also': 'See also'}
 

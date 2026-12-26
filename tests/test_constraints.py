@@ -1,0 +1,104 @@
+"""Tests of PAMI.constraints: the validity constraints of the parameters, their check, and their documentation."""
+
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from PAMI import constraints
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "PAMI" / "benchmark"))
+import _common as benchmark  # noqa: E402
+
+
+def _benchmarkCases():
+    registry = benchmark.load_registry()
+    for algorithm, typeName in sorted(benchmark.registered_algorithms(registry).items()):
+        spec = registry["types"][typeName]
+        for case in spec["cases"]:
+            parameters = dict(case["params"])
+            for name, source in spec.get("aliases", {}).items():
+                if source in parameters:
+                    parameters.setdefault(name, parameters[source])
+            yield algorithm, case["name"], parameters
+
+
+def test_valid_parameters_of_the_correctness_benchmark_are_accepted():
+    """No rule may reject the parameters with which the benchmark checks an algorithm's correct results."""
+    rejected = []
+    for algorithm, case, parameters in _benchmarkCases():
+        names = {item["parameter"] for item in constraints.constraints(algorithm)}
+        try:
+            constraints.check(algorithm, **{k: v for k, v in parameters.items() if k in names})
+        except constraints.InvalidParameterError as error:
+            rejected.append(f"{case}: {error}")
+    assert not rejected
+
+
+@pytest.mark.parametrize("algorithm, arguments, message", [
+    ("FPGrowth", {"minSup": -1}, "minSup=-1 is invalid"),
+    ("FPGrowth", {"minSup": 0}, "minSup=0 is invalid"),
+    ("FPGrowth", {"minSup": 1.5}, "a float in (0, 1]"),
+    ("FPGrowth", {"minSup": "abc"}, "it is not a number"),
+    ("FPGrowth", {"minSup": None}, "it is not a number"),
+    ("FPGrowth", {"minsup": 3}, "no parameter 'minsup'"),
+    ("FPGrowth", {"iFile": "no_such_file.txt"}, "does not exist"),
+    ("FPGrowth", {"sep": ""}, "non-empty"),
+    ("PFPGrowth", {"maxPer": 0}, "a duration in the unit of the timestamps"),
+    ("PFPGrowth", {"maxPer": 1.5}, "maxPer=1.5 is invalid"),
+    ("CoMine", {"minAllConf": 1.2}, "[0, 1]"),
+    ("RHUIM", {"minUR": 150}, "(0, 100]"),
+    ("TSPIN", {"k": 2.5}, "an int of at least 1"),
+    ("FTApriori", {"faultTolerance": -1}, "an int of at least 0"),
+    ("cuGPPMiner", {"period": 3}, "ambiguous"),
+    ("NoSuchMiner", {}, "no algorithm"),
+])
+def test_invalid_values_are_rejected_with_the_rule(algorithm, arguments, message):
+    with pytest.raises(constraints.InvalidParameterError) as raised:
+        constraints.check(algorithm, **arguments)
+    assert message in str(raised.value)
+
+
+@pytest.mark.parametrize("algorithm, arguments", [
+    ("FPGrowth", {"minSup": 3}), ("FPGrowth", {"minSup": 0.2}), ("FPGrowth", {"minSup": "0.2"}),
+    ("FPGrowth", {"minSup": 1.0}), ("PFPGrowth", {"minSup": 2, "maxPer": 5}), ("lift", {"minLift": 1.5}),
+    ("leverage", {"minLev": -0.1}), ("FTApriori", {"faultTolerance": 0}), ("FPGrowth", {"timeout": None}),
+    ("EFIM", {"minUtil": 100000}),
+])
+def test_valid_values_are_accepted(algorithm, arguments):
+    assert constraints.check(algorithm, **arguments) == arguments
+
+
+def test_check_accepts_the_class_itself_and_lists_every_problem():
+    from PAMI.frequentPattern.basic.FPGrowth import FPGrowth
+
+    assert constraints.check(FPGrowth, minSup=3) == {"minSup": 3}
+    with pytest.raises(constraints.InvalidParameterError) as raised:
+        constraints.check("PFPGrowth", minSup=0, maxPer="x")
+    assert len(raised.value.problems) == 2 and raised.value.algorithm == "PFPGrowth"
+
+
+def test_input_invariants_follow_the_algorithms_own_description():
+    def iFile(name):
+        return next(item["constraint"] for item in constraints.constraints(name) if item["parameter"] == "iFile")
+
+    assert "membership in [0, 1]" in iFile("FuzzyCMine")          # a fuzzy miner of a transactional family
+    assert "int timestamp" in iFile("PFPGrowth")
+    assert "transactionUtility" in iFile("EFIM")
+    assert "probability in (0, 1]" in iFile("PUFGrowth")
+
+
+def test_every_docstring_section_is_current():
+    process = subprocess.run([sys.executable, str(ROOT / "tools" / "docs" / "constraints.py"), "--check"],
+                             capture_output=True, text=True, env=dict(__import__("os").environ, PYTHONPATH=str(ROOT)))
+    assert process.returncode == 0, process.stdout + process.stderr
+
+
+def test_the_section_is_in_the_class_docstring():
+    from PAMI.frequentPattern.basic.FPGrowth import FPGrowth
+
+    doc = FPGrowth.__doc__
+    assert "Validity constraints\n    --------------------\n    .. important::" in doc
+    assert constraints.describe("FPGrowth", ["minSup"]).splitlines()[0][2:] in " ".join(doc.split())

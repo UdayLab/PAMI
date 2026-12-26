@@ -16,71 +16,15 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from families import DATABASES, FAMILIES, UNIMPORTABLE, VARIANTS  # noqa: E402
+from families import DATABASES, FAMILIES, UNIMPORTABLE, VARIANTS, algorithms, modules  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 PKG = ROOT / "PAMI"
 OUT = ROOT / "finalSphinxDocs" / "api"
-ENTRY = {"mine", "startMine", "Mine", "run"}
 
 
 def title(text, ch="="):
     return f"{text}\n{ch * len(text)}\n"
-
-
-def _definesEntry(module, name):
-    """True if the class ``name`` of the PAMI module ``module`` defines a mining entry point."""
-    path = ROOT.joinpath(*module.split(".")).with_suffix(".py")
-    try:
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-    except (OSError, SyntaxError):
-        return False
-    return any(isinstance(n, ast.ClassDef) and n.name == name and
-               any(isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef)) and m.name in ENTRY for m in n.body)
-               for n in tree.body)
-
-
-def algorithms(path):
-    """Return the public algorithm classes defined in ``path``."""
-    try:
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-    except SyntaxError:
-        return []
-    classes = {n.name: n for n in tree.body if isinstance(n, ast.ClassDef)}
-    # public classes imported from another PAMI module: a subclass of one of them is an algorithm under a former name
-    imported = {a.asname or a.name: n.module for n in tree.body if isinstance(n, ast.ImportFrom) and n.module
-                and n.module.startswith("PAMI.") for a in n.names}
-
-    def isAlgorithm(node, seen=()):
-        if any(ast.unparse(b).split(".")[-1] == "Thread" for b in node.bases):   # worker threads of a miner
-            return False
-        if any(isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef)) and m.name in ENTRY for m in node.body):
-            return True
-        for b in node.bases:
-            name = ast.unparse(b).split(".")[-1]
-            if name.startswith("_") and name not in classes:   # abstract or shared bases such as _frequentPatterns
-                return True
-            if name in imported and name not in classes and imported[name].rsplit(".", 1)[-1] == name:
-                return True                                     # e.g. class GFSP_Miner(GFSPminer)
-            if name in imported and name not in classes and _definesEntry(imported[name], name):
-                return True                                     # e.g. class FPGrowth(FrequentPatternMiner)
-            if name in classes and name not in seen and isAlgorithm(classes[name], seen + (name,)):
-                return True
-        return False
-
-    return [n for n in classes if not n.startswith("_") and isAlgorithm(classes[n])]
-
-
-def modules(folder, recursive=False):
-    files = folder.rglob("*.py") if recursive else folder.glob("*.py")
-    for f in sorted(files, key=lambda p: str(p).lower()):
-        if "__pycache__" in f.parts:
-            continue
-        if f.stem.startswith("_") or f.stem in ("abstract",) or "_old" in f.stem or " " in f.stem:
-            continue
-        if ".".join(f.relative_to(ROOT).with_suffix("").parts) in UNIMPORTABLE:
-            continue
-        yield f
 
 
 def familyPage(name, spec):
@@ -132,8 +76,9 @@ def main():
     index += [title("Datasets and utilities", "-"),
               ".. list-table::", "   :widths: 60 40", "", "   * - :doc:`Benchmark datasets <datasets>`",
               "     - ``PAMI.datasets``", "   * - :doc:`Utilities: conversion, statistics, generation, plots <extras>`",
-              "     - ``PAMI.extras``", "",
-              ".. toctree::", "   :hidden:", ""] + [f"   {n}" for n in FAMILIES] + ["   datasets", "   extras", ""]
+              "     - ``PAMI.extras``", "   * - :doc:`Parameter constraints of every algorithm <constraints>`",
+              "     - ``PAMI.constraints``", "",
+              ".. toctree::", "   :hidden:", ""] + [f"   {n}" for n in FAMILIES] + ["   datasets", "   extras", "   constraints", ""]
     (OUT / "index.rst").write_text("\n".join(index), encoding="utf-8")
     (OUT / "datasets.rst").write_text(title("Benchmark datasets") + """
 ``PAMI.datasets`` downloads named benchmark databases once and returns the path of the local copy, so that an example

@@ -398,6 +398,27 @@ class PGeoBitGrowth(FSPGrowth):
     chunkTimes : list of float
         Time spent on every chunk of items in the last call of :meth:`mine`, in seconds.
 
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("PGeoBitGrowth", ...)``,
+       which raises :class:`PAMI.constraints.InvalidParameterError`: not every algorithm of this version rejects a
+       value outside them, and such a value can make a run endless or its result wrong. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters.
+       - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line is ``item<sep>neighbour<sep>...``.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``threads``: None or an int of at least 1 (threads; None reads the environment variable GFP_THREADS).
+       - ``fastio``: True or False.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True or False.
+
     See Also
     --------
     GeoBitGrowth : The same algorithm in Python.
@@ -744,6 +765,23 @@ class PGeoBitGrowth1(PGeoBitGrowth):
         :meth:`mine`, in seconds, with the numbers of chunks, tasks and threads.
     chunkTimes : list of float
         Time spent on every chunk of items in the last call of :meth:`mine`, in seconds.
+
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("PGeoBitGrowth1", ...)``,
+       which raises :class:`PAMI.constraints.InvalidParameterError`: not every algorithm of this version rejects a
+       value outside them, and such a value can make a run endless or its result wrong. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters.
+       - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line is ``item<sep>neighbour<sep>...``.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``keepCandidates``: True or False.
 
     See Also
     --------

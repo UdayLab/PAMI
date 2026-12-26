@@ -84,6 +84,27 @@ class GPPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
     oFile : str or None
         Name of the file written by the last call of :meth:`save` in a text format; None before.
 
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("GPPF_DFS", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`: not every algorithm of this version rejects a value
+       outside them, and such a value can make a run endless or its result wrong. PAMI.agent and PAMI.assistant
+       check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
+         the next.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str
+         is read as a number.
+       - ``minPR``: a number in [0, 1].
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True or False.
+
     See Also
     --------
     PPF_DFS : Depth-first search with support pruning only.

@@ -329,6 +329,23 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
     oFile : str or None
         Name of the file written by the latest call of :meth:`save` in a text format; None before such a call.
 
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("EFIM", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`: not every algorithm of this version rejects a value
+       outside them, and such a value can make a run endless or its result wrong. PAMI.agent and PAMI.assistant
+       check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
+       - ``minUtil``: a number greater than 0 (a utility).
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True or False.
+
     See Also
     --------
     HMiner : Compact utility lists with transaction merging.

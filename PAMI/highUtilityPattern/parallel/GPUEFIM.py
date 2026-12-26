@@ -169,6 +169,24 @@ class GPUEFIM(CandidatePatternsMixin):
     memoryRSS, memoryUSS : int
         Resident set size and unique set size of the process at the end of the latest run, in bytes.
 
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with
+       ``PAMI.constraints.check("PAMI.highUtilityPattern.parallel.GPUEFIM.GPUEFIM", ...)``, which raises
+       :class:`PAMI.constraints.InvalidParameterError`: not every algorithm of this version rejects a value outside
+       them, and such a value can make a run endless or its result wrong. PAMI.agent and PAMI.assistant check them
+       before every run.
+
+       - ``inputFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
+       - ``minUtil``: a number greater than 0 (a utility).
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True or False.
+
     See Also
     --------
     EFIM : The sequential EFIM.

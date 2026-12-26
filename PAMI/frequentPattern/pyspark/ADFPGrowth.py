@@ -2763,6 +2763,34 @@ class ADFPGrowth(_frequentPatterns):
         :meth:`getLoadStatistics`, :meth:`getMemoryStatistics`, :meth:`getNetworkStatistics`,
         :meth:`getEnergyConsumed`, ...).
 
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("ADFPGrowth", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`: not every algorithm of this version rejects a value
+       outside them, and such a value can make a run endless or its result wrong. PAMI.agent and PAMI.assistant
+       check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``numWorkers``: an int of at least 1 (workers).
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``numGroups``: None or an int of at least 1 (item groups; None means numWorkers).
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True or False.
+       - ``distribution``, ``heavyFactor``, ``maxSubSplits``, ``costSampleFraction``, ``scheduling``,
+         ``numPartitions``, ``seed``, ``aggregatePrefixes``, ``costFeedback``, ``pilotFraction``, ``pilotBudget``,
+         ``graphSample``, ``graphBalance``, ``outputDir``, ``unitVolumeBudget``, ``maxUnitNodes``, ``maxRetries``,
+         ``maxRefinements``, ``costModel``, ``outputWeight``, ``pairPruning``, ``fpArray``, ``pairBuckets``,
+         ``maxPairItems``, ``arrayFactor``, ``arrayMinWork``, ``arrayMaxItems``, ``arrayProbe``, ``arrayKeepLimit``,
+         ``pairPruneGain``, ``sqlItemScan``, ``arrowScans``, ``arrowShuffle``, ``adaptiveExecution``,
+         ``arrowBatchSize``, ``arrowBatchCells``, ``dynamicAllocation``, ``retryResources``, ``escalation``,
+         ``recordPath``, ``bytesPerItem``, ``arrowVolumeFactor``, ``splitIdle``, ``splitPatience``,
+         ``splitMinSeconds``, ``splitInterval``: see Parameters; these values are not checked.
+
     See Also
     --------
     parallelFPGrowth : Distributed FP-growth with the DPF-growth planning.

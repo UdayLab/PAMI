@@ -83,6 +83,28 @@ class FPPFPMiner(_fuzzyPartialPeriodicFrequentPatterns):
         The representative term of every item of the database, selected by the last call of :meth:`mine`; empty
         before the first call.
 
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("FPPFPMiner", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`: not every algorithm of this version rejects a value
+       outside them, and such a value can make a run endless or its result wrong. PAMI.agent and PAMI.assistant
+       check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every item carries a membership in [0, 1]; every line starts with an int timestamp, and the
+         timestamps should not decrease from one line to the next.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``maxIAT``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str
+         is read as a number.
+       - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``termOrder``: a list of linguistic terms from the lowest to the highest.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True or False.
+
     See Also
     --------
     FPPFPTwoPhase : Fuzzy frequent patterns first, periodic-support afterwards.

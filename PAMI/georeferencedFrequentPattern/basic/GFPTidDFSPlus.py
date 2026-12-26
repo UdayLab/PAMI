@@ -60,6 +60,24 @@ class GFPTidDFSPlus(_GFPVerticalMiner):
         Wall-clock times of the phases ``read``, ``prepare``, ``mine`` and ``output`` of the last call of
         :meth:`mine`, in seconds, and the number of threads.
 
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("GFPTidDFSPlus", ...)``,
+       which raises :class:`PAMI.constraints.InvalidParameterError`: not every algorithm of this version rejects a
+       value outside them, and such a value can make a run endless or its result wrong. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters.
+       - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters; every line is ``item<sep>neighbour<sep>...``.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``threads``: None or an int of at least 1 (threads; None reads the environment variable GFP_THREADS).
+       - ``keepCandidates``: True or False.
+
     See Also
     --------
     GFPTidDFS : The same representation in Python.

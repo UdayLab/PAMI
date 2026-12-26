@@ -125,6 +125,27 @@ class parallelFPGrowth(_engine._DistributedFrequentPatternMiner, _ab._frequentPa
         Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
         :meth:`getNumberOfCandidates`).
 
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("parallelFPGrowth", ...)``,
+       which raises :class:`PAMI.constraints.InvalidParameterError`: not every algorithm of this version rejects a
+       value outside them, and such a value can make a run endless or its result wrong. PAMI.agent and
+       PAMI.assistant check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``numWorkers``: an int of at least 1 (workers).
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``numGroups``: None or an int of at least 1 (item groups; None means numWorkers).
+       - ``keepCandidates``: True or False.
+       - ``distribution``, ``heavyFactor``, ``maxSubSplits``, ``costSampleFraction``, ``scheduling``,
+         ``numPartitions``, ``seed``, ``aggregatePrefixes``, ``costFeedback``, ``pilotFraction``, ``pilotBudget``,
+         ``graphSample``, ``graphBalance``, ``outputDir``, ``unitVolumeBudget``, ``maxUnitNodes``, ``maxRetries``,
+         ``maxRefinements``, ``stopContext``, ``sparkConf``: see Parameters; these values are not checked.
+
     See Also
     --------
     parallelECLAT : The same distribution with tid-sets.

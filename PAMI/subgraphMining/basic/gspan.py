@@ -77,6 +77,25 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
     eliminate_infrequent_vertices, eliminate_infrequent_vertex_pairs, eliminate_infrequent_edge_labels, edge_count_pruning : bool
         Class attributes that switch the four pruning techniques on (the default) or off.
 
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("GSpan", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`: not every algorithm of this version rejects a value
+       outside them, and such a value can make a run endless or its result wrong. PAMI.agent and PAMI.assistant
+       check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters.
+       - ``minSupport``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``outputSingleVertices``: True or False.
+       - ``maxNumberOfEdges``: an int of at least 0 (edges; 0 reports only single vertices).
+       - ``outputGraphIds``: True or False.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True or False.
+
     See Also
     --------
     TKG : The k most frequent subgraphs, without a minimum support.

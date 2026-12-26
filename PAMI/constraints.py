@@ -1,0 +1,408 @@
+"""Validity constraints of the parameters of every PAMI algorithm, and a function that checks them before a run.
+
+Every algorithm takes an input database and thresholds whose valid values follow from the definitions of its
+patterns: a minimum support is a count of at least 1 or a proportion in (0, 1], a fuzzy membership lies in [0, 1], a
+period is a positive duration in the unit of the timestamps, and so on. Not every algorithm of this version rejects a
+value outside these ranges: some run without end (FPGrowth with ``minSup=0``), and some return an empty or a wrong
+result without an error (PFPGrowth with ``maxPer=1.5``, which it reads as 1.5 times the database size). Check the
+values with :func:`check` before calling ``mine()``; PAMI.agent and PAMI.assistant do so before every run.
+
+This module is the single source of the constraints: the *Validity constraints* section of every algorithm's
+docstring, and the Sphinx page that lists them, are generated from it (``python tools/docs/constraints.py``).
+
+Examples
+--------
+>>> from PAMI import constraints
+>>> constraints.check("FPGrowth", minSup=0.2)
+{'minSup': 0.2}
+>>> try:
+...     constraints.check("FPGrowth", minSup=0)
+... except constraints.InvalidParameterError as error:
+...     print(error.problems)
+['minSup=0 is invalid: it must be an int of at least 1 (a count) or a float in (0, 1] (a proportion)']
+>>> print(constraints.describe("FPGrowth", parameters=["minSup"]))
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+"""
+
+import math
+import os
+from dataclasses import dataclass
+
+
+class InvalidParameterError(ValueError):
+    """A parameter of a PAMI algorithm violates its validity constraint (or the algorithm has no such parameter).
+
+    Attributes
+    ----------
+    algorithm : str
+        The algorithm.
+    problems : list of str
+        One message per invalid parameter.
+    """
+
+    def __init__(self, algorithm, problems):
+        self.algorithm = algorithm
+        self.problems = list(problems)
+        super().__init__(f"{algorithm}: " + "; ".join(self.problems) + ".")
+
+
+def _number(value):
+    """The number a PAMI threshold stands for: a str is read as an int or, with a decimal point or exponent, a float.
+
+    Returns None if the value is not a number.
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return value if not (isinstance(value, float) and math.isnan(value)) else None
+    if isinstance(value, str):
+        text = value.strip()
+        try:
+            return float(text) if any(c in text for c in ".eE") else int(text)
+        except ValueError:
+            return None
+    try:                                              # numpy numbers
+        return int(value) if float(value).is_integer() and "int" in type(value).__name__ else float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+@dataclass(frozen=True)
+class Rule:
+    """The validity constraint of one parameter.
+
+    ``kind`` is one of countOrFraction, duration, proportion, positiveInt, nonNegativeInt, optionalPositiveInt,
+    positive, range, file, separator, limit, flag, or free (not checked). ``low`` and ``high`` bound a range;
+    ``lowOpen`` and ``highOpen`` say whether a bound is excluded. ``unit`` names what a count or a duration counts.
+    """
+
+    kind: str
+    unit: str = ""
+    low: float = None
+    high: float = None
+    lowOpen: bool = False
+    highOpen: bool = False
+    note: str = ""
+
+    def text(self):
+        """The constraint in words, as the documentation shows it."""
+        unit = f" ({self.unit})" if self.unit else ""
+        if self.kind == "countOrFraction":
+            count = f"a count, {self.unit}" if self.unit else "a count"
+            words = f"an int of at least 1 ({count}) or a float in (0, 1] (a proportion); a str is read as a number"
+        elif self.kind == "duration":
+            words = (f"an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion{unit}); "
+                     "a str is read as a number")
+        elif self.kind == "proportion":
+            words = f"a number in {self._interval()}"
+        elif self.kind == "positiveInt":
+            words = f"an int of at least 1{unit}"
+        elif self.kind == "nonNegativeInt":
+            words = f"an int of at least 0{unit}"
+        elif self.kind == "positive":
+            words = f"a number greater than 0{unit}"
+        elif self.kind == "range":
+            words = f"a number in {self._interval()}{unit}"
+        elif self.kind == "file":
+            words = "the name of an existing file, a URL, or a pandas DataFrame, in the format described under " \
+                    "Parameters"
+        elif self.kind == "separator":
+            words = "a non-empty str that does not occur inside an item"
+        elif self.kind == "limit":
+            words = f"None (no limit) or a number greater than 0{unit}"
+        elif self.kind == "optionalPositiveInt":
+            words = f"None or an int of at least 1{unit}"
+        elif self.kind == "flag":
+            words = "True or False"
+        else:
+            words = "see Parameters"
+        return words + (f"; {self.note}" if self.note else "") if self.kind != "free" or not self.note else self.note
+
+    def _interval(self):
+        low = "-inf" if self.low is None else f"{self.low:g}"
+        high = "inf" if self.high is None else f"{self.high:g}"
+        left = "(" if self.lowOpen or self.low is None else "["
+        right = ")" if self.highOpen or self.high is None else "]"
+        return f"{left}{low}, {high}{right}"
+
+    def problem(self, value):
+        """None if ``value`` satisfies the rule, otherwise why it does not."""
+        kind = self.kind
+        if kind == "free":
+            return None
+        if kind == "flag":
+            return None if isinstance(value, bool) or value in (0, 1) else "it must be True or False"
+        if kind in ("limit", "optionalPositiveInt") and value is None:
+            return None
+        if kind == "separator":
+            return None if isinstance(value, str) and value != "" else "it must be a non-empty str"
+        if kind == "file":
+            if value is None:
+                return "an input is required"
+            if isinstance(value, (str, os.PathLike)):
+                text = os.fspath(value)
+                if "://" in text or os.path.exists(text):
+                    return None
+                return f"the file {text!r} does not exist"
+            return None if hasattr(value, "columns") else "it must be a file name, a URL or a pandas DataFrame"
+        number = _number(value)
+        if number is None:
+            return "it is not a number"
+        if kind in ("countOrFraction", "duration"):
+            whole = "a count" if kind == "countOrFraction" else "a duration in the unit of the timestamps"
+            valid = number >= 1 if isinstance(number, int) else 0 < number <= 1
+            return None if valid else f"it must be an int of at least 1 ({whole}) or a float in (0, 1] (a proportion)"
+        if kind in ("positiveInt", "nonNegativeInt", "optionalPositiveInt"):
+            least = 0 if kind == "nonNegativeInt" else 1
+            if not (isinstance(number, int) or float(number).is_integer()) or number < least:
+                return f"it must be an int of at least {least}"
+            return None
+        if kind in ("positive", "limit"):
+            return None if number > 0 else "it must be greater than 0"
+        if kind in ("proportion", "range"):
+            if self.low is not None and (number < self.low or (self.lowOpen and number == self.low)):
+                return f"it must be in {self._interval()}"
+            if self.high is not None and (number > self.high or (self.highOpen and number == self.high)):
+                return f"it must be in {self._interval()}"
+            return None
+        return None
+
+
+_SUPPORT = Rule("countOrFraction")
+_PROPORTION = Rule("proportion", low=0, high=1)
+_FILE = Rule("file")
+
+# parameter name -> rule, for every algorithm that has the parameter (see OVERRIDES for the exceptions)
+RULES = {
+    "iFile": _FILE, "inputFile": _FILE, "iFile1": _FILE, "datapath": _FILE, "file_path": _FILE, "nFile": _FILE,
+    "wFile": _FILE, "_wFile": _FILE, "MIS": _FILE,
+    "sep": Rule("separator"),
+    "timeout": Rule("limit", unit="seconds"), "memoryLimitMB": Rule("limit", unit="MB"),
+    "verbose": Rule("flag"), "keepCandidates": Rule("flag"),
+    "minSup": _SUPPORT, "minsup": Rule("positiveInt", unit="start positions; no proportion is accepted"),
+    "minSupport": _SUPPORT, "minPS": _SUPPORT, "periodicSupport": _SUPPORT, "itemSup": _SUPPORT, "expSup": _SUPPORT,
+    "expWSup": _SUPPORT, "WS": _SUPPORT, "minRF": _SUPPORT, "minCS": _SUPPORT,
+    "maxPer": Rule("duration"), "period": Rule("duration"), "maxIAT": Rule("duration"), "maxSoPer": Rule("duration"),
+    "minDur": Rule("duration"), "maxLa": Rule("duration"), "maxLA": Rule("duration"), "regularity": Rule("duration"),
+    "minAllConf": _PROPORTION, "minRS": _PROPORTION, "minPR": _PROPORTION, "maxOR": _PROPORTION,
+    "relativePS": _PROPORTION, "minConf": _PROPORTION,
+    "k": Rule("positiveInt", unit="the number of patterns to find"),
+    "minLength": Rule("positiveInt", unit="items"),
+    "faultTolerance": Rule("nonNegativeInt", unit="items that a transaction may miss"),
+    "minUtil": Rule("positive", unit="a utility"), "minWeight": Rule("positive"), "minWS": Rule("positive"),
+    "minRec": Rule("range", low=1, unit="periodic-intervals; it is not a proportion"),
+    "X": Rule("positive"),
+    "minUR": Rule("range", low=0, high=100, lowOpen=True, unit="percent"),
+    "minLev": Rule("range", low=-0.25, high=0.25),
+    "minLift": Rule("range", low=0),
+    "maxPerAllConf": Rule("range", low=1),
+    "threads": Rule("optionalPositiveInt", unit="threads; None reads the environment variable GFP_THREADS"),
+    "fastio": Rule("flag"), "outputSingleVertices": Rule("flag"), "outputGraphIds": Rule("flag"),
+    "maxlen": Rule("positiveInt", unit="itemsets"), "maxlength": Rule("positiveInt", unit="items"),
+    "maxGap": Rule("positiveInt", unit="itemsets; 1 admits no extension by a new itemset"),
+    "maxNumberOfEdges": Rule("nonNegativeInt", unit="edges; 0 reports only single vertices"),
+    "sepSeq": Rule("separator"),
+    "dbLen": Rule("optionalPositiveInt", unit="transactions; None counts the lines of dbFile"),
+    "dbFile": Rule("free", note="a file name or URL, used only when dbLen is None"),
+    "termOrder": Rule("free", note="a list of linguistic terms from the lowest to the highest"),
+    "filePath": _FILE,
+    "numWorkers": Rule("positiveInt", unit="workers"), "numWorker": Rule("positiveInt", unit="workers"),
+    "numGroups": Rule("optionalPositiveInt", unit="item groups; None means numWorkers"),
+    "maxPeriod": Rule("duration"),
+    "batchSize": Rule("positiveInt", unit="candidate patterns per kernel launch"),
+    "minGTC": _PROPORTION, "minGTPC": _PROPORTION,
+    "oFile": Rule("free", note="the output file, written by save()"),
+    "windowSize": Rule("positiveInt", unit="panes per window"),
+    "paneSize": Rule("positiveInt", unit="transactions per pane"),
+    "ratio": Rule("proportion", low=0, high=1, note="a fraction, unlike the percentage minUR of RHUIM"),
+}
+
+# (algorithm, parameter) -> rule, where an algorithm reads a parameter differently from the others
+OVERRIDES = {
+    ("cuFGPFPMiner", "k"): Rule("positiveInt", unit="fuzzy regions kept per item"),
+    ("FGPFPMiner", "k"): Rule("positiveInt", unit="fuzzy regions kept per item"),
+    ("GTCP", "minsup"): Rule("countOrFraction", unit="graphs"),
+    ("FuzzyCMine", "minRF"): Rule("proportion", low=0, high=1, note="the sum of the memberships of an item is "
+                                                                     "compared with minRF times the transactions"),
+    ("FuzzyCMine", "minCS"): Rule("proportion", low=0, high=1),
+    ("FuzzyCMine", "maxOR"): Rule("proportion", low=0, high=1),
+}
+
+# words of the description of the input database in the algorithm's docstring -> invariant of its lines
+_INPUT = (
+    (("membership", "fuzzy"), "every item carries a membership in [0, 1]"),
+    (("probabilit", "uncertain"), "every item carries an existential probability in (0, 1]"),
+    (("utilit",), "every line is ``items:transactionUtility:utilities``, with one non-negative utility per item"),
+    (("timestamp",), "every line starts with an int timestamp, and the timestamps should not decrease from one line "
+                     "to the next"),
+)
+
+
+def _inputInvariants(description):
+    text = description.lower()
+    return [invariant for words, invariant in _INPUT if any(word in text for word in words)]
+
+
+def _parameterDescription(source, name, parameter):
+    """The description of a parameter in the Parameters section of class ``name`` of a source file."""
+    import ast
+    import re
+
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return ""
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef) and node.name == name:
+            doc = ast.get_docstring(node) or ""
+            match = re.search(rf"^{re.escape(parameter)}\s*:.*\n((?:[ \t]+.*\n?)*)", doc, re.M)
+            return " ".join(match.group(1).split()) if match else ""
+    return ""
+
+
+def _algorithm(algorithm):
+    """(name, family, database kind, [parameter names], module source) of an algorithm given by class, name or id."""
+    import inspect
+
+    from PAMI._families import FAMILIES
+
+    if inspect.isclass(algorithm):
+        parts = algorithm.__module__.split(".")
+        family = parts[1] if len(parts) > 1 else ""
+        names = [p for p in inspect.signature(algorithm.__init__).parameters if p != "self"]
+        source = inspect.getsource(inspect.getmodule(algorithm))
+        return algorithm.__name__, family, FAMILIES.get(family, ("", ""))[1], names, source
+    from PAMI.agent._registry import registry
+
+    entries = registry()
+    entry = entries.get(algorithm)
+    if entry is None and str(algorithm).startswith("PAMI.") and str(algorithm).count(".") >= 3:
+        import importlib                                # a class path the registry does not list (e.g. *_old)
+        module, name = str(algorithm).rsplit(".", 1)
+        try:
+            return _algorithm(getattr(importlib.import_module(module), name))
+        except (ImportError, AttributeError):
+            raise InvalidParameterError(str(algorithm), ["PAMI has no algorithm of that name"]) from None
+    if entry is None:
+        matches = sorted((e for e in entries.values() if e["name"].lower() == str(algorithm).lower()),
+                         key=lambda e: (e["variant"] != "basic", e["id"]))
+        if not matches:
+            raise InvalidParameterError(str(algorithm), ["PAMI has no algorithm of that name"])
+        if len({e["family"] for e in matches}) > 1:          # e.g. cuGPPMiner of two families
+            raise InvalidParameterError(str(algorithm), ["the name is ambiguous; give one of the class paths "
+                                                         + ", ".join(e["id"] for e in matches)])
+        entry = matches[0]                                    # several variants of one family: the basic one
+    import PAMI
+
+    path = os.path.join(os.path.dirname(os.path.dirname(PAMI.__file__)), *entry["id"].split(".")[:-1]) + ".py"
+    with open(path, encoding="utf-8", errors="replace") as file:
+        source = file.read()
+    return entry["name"], entry["family"], entry["database"], [p["name"] for p in entry["parameters"]], source
+
+
+def rule(algorithm, parameter):
+    """The rule of a parameter of an algorithm (given by name); ``Rule("free")`` if none is catalogued."""
+    return OVERRIDES.get((algorithm, parameter)) or RULES.get(parameter) or Rule("free")
+
+
+def constraints(algorithm):
+    """[{"parameter", "kind", "constraint"}] for every constructor parameter of an algorithm.
+
+    Parameters
+    ----------
+    algorithm : type or str
+        The algorithm's class, its name (``"FPGrowth"``) or its full class path.
+    """
+    name, family, database, parameters, source = _algorithm(algorithm)
+    found = []
+    for parameter in parameters:
+        current = rule(name, parameter)
+        text = current.text()
+        if parameter in ("iFile", "inputFile", "iFile1", "datapath", "file_path", "filePath"):
+            text += "".join(f"; {invariant}" for invariant in
+                            _inputInvariants(_parameterDescription(source, name, parameter)))
+        if parameter == "nFile":
+            text += "; every line is ``item<sep>neighbour<sep>...``"
+        found.append({"parameter": parameter, "kind": current.kind, "constraint": text})
+    return found
+
+
+def check(algorithm, **arguments):
+    """Check the arguments of an algorithm against its validity constraints and return them.
+
+    Parameters
+    ----------
+    algorithm : type or str
+        The algorithm's class, its name (``"FPGrowth"``) or its full class path.
+    **arguments
+        The arguments, by the names of the constructor's parameters.
+
+    Returns
+    -------
+    dict
+        The arguments, unchanged.
+
+    Raises
+    ------
+    InvalidParameterError
+        If an argument violates its constraint, or the algorithm has no parameter of that name; the message lists
+        every problem.
+    """
+    name, _, _, parameters, _ = _algorithm(algorithm)
+    problems = []
+    for parameter, value in arguments.items():
+        if parameter not in parameters:
+            problems.append(f"it has no parameter {parameter!r} (its parameters are {', '.join(parameters)})")
+            continue
+        reason = rule(name, parameter).problem(value)
+        if reason:
+            problems.append(f"{parameter}={value!r} is invalid: {reason}")
+    if problems:
+        raise InvalidParameterError(name, problems)
+    return dict(arguments)
+
+
+def describe(algorithm, parameters=None):
+    """The constraints of an algorithm as an RST bullet list (all parameters, or only those named).
+
+    The parameters without a catalogued rule, such as the tuning options of the Spark miners, are named together in
+    a last bullet, since their valid values are given only under Parameters and are not checked.
+    """
+    lines, unchecked = [], []
+    for item in constraints(algorithm):
+        if parameters is not None and item["parameter"] not in parameters:
+            continue
+        if item["kind"] == "free" and item["constraint"] == "see Parameters":
+            unchecked.append(item["parameter"])
+        else:
+            lines.append(f"- ``{item['parameter']}``: {item['constraint']}.")
+    if unchecked:
+        lines.append("- " + ", ".join(f"``{name}``" for name in unchecked)
+                     + ": see Parameters; these values are not checked.")
+    return "\n".join(lines)
+
+
+def _shortest(algorithm, name):
+    """The name of the algorithm if ``check`` resolves it unambiguously, otherwise its full class path."""
+    try:
+        _algorithm(name)
+        return name
+    except InvalidParameterError:
+        return algorithm if isinstance(algorithm, str) else f"{algorithm.__module__}.{algorithm.__name__}"
+
+
+def docstringSection(algorithm):
+    """The *Validity constraints* section of an algorithm's docstring, without indentation."""
+    name = _shortest(algorithm, _algorithm(algorithm)[0])
+    import textwrap
+
+    intro = textwrap.fill(
+        f"Check these constraints before calling ``mine()``, with ``PAMI.constraints.check(\"{name}\", ...)``, "
+        "which raises :class:`PAMI.constraints.InvalidParameterError`: not every algorithm of this version rejects a "
+        "value outside them, and such a value can make a run endless or its result wrong. PAMI.agent and "
+        "PAMI.assistant check them before every run.", width=108, break_long_words=False, break_on_hyphens=False)
+    return ("Validity constraints\n"
+            "--------------------\n"
+            ".. important::\n\n"
+            + "\n".join("   " + line for line in intro.splitlines()) + "\n\n"
+            + "\n".join("   " + line for line in describe(algorithm).splitlines()) + "\n")

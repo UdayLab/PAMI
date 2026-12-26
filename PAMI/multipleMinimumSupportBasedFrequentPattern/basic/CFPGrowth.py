@@ -281,6 +281,23 @@ class CFPGrowth(CandidatePatternsMixin, _fp._frequentPatterns):
         Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
         :meth:`getNumberOfCandidates`).
 
+    Validity constraints
+    --------------------
+    .. important::
+
+       Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("CFPGrowth", ...)``, which
+       raises :class:`PAMI.constraints.InvalidParameterError`: not every algorithm of this version rejects a value
+       outside them, and such a value can make a run endless or its result wrong. PAMI.agent and PAMI.assistant
+       check them before every run.
+
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+         Parameters.
+       - ``MIS``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+       - ``sep``: a non-empty str that does not occur inside an item.
+       - ``timeout``: None (no limit) or a number greater than 0 (seconds).
+       - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
+       - ``keepCandidates``: True or False.
+
     See Also
     --------
     CFPGrowthPlus : CFP-growth++, which proposes tighter pruning of the search space.

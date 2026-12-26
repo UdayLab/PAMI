@@ -52,8 +52,9 @@ napoleon_use_rtype = False
 napoleon_use_param = True
 napoleon_use_ivar = True
 napoleon_preprocess_types = True
-# 'How it works' is the PAMI section that explains the steps of an algorithm (see contributing/docstrings)
-napoleon_custom_sections = ['How it works']
+# 'How it works' is the PAMI section that explains the steps of an algorithm, and 'Validity constraints' the one that
+# lists the valid values of its parameters, generated from PAMI/constraints.py (see contributing/docstrings)
+napoleon_custom_sections = ['Validity constraints', 'How it works']
 
 autosummary_generate = True
 autosummary_imported_members = False

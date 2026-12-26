@@ -1,0 +1,1716 @@
+Parameter constraints
+=====================
+
+.. important::
+
+   Not every algorithm of this version rejects a parameter outside its valid range: such a value can make a
+   run endless or its result wrong without an error. Check the values with ``PAMI.constraints.check`` before
+   calling ``mine()``, as PAMI.agent and PAMI.assistant do before every run:
+
+   .. code-block:: python
+
+      from PAMI import constraints
+      constraints.check("FPGrowth", minSup=0.2)      # returns the arguments, or raises
+      # PAMI.constraints.InvalidParameterError: FPGrowth: minSup=0 is invalid: ...
+
+The rules are those of ``PAMI/constraints.py``; the same text is the *Validity constraints* section of the page of
+each algorithm. A support threshold (``minSup``, ``minPS``, ...) is read as a count when it is an int and as a
+proportion of the database when it is a float; a duration (``maxPer``, ``period``, ...) is in the unit of the
+timestamps when it is an int, and a proportion when it is a float.
+
+Frequent patterns
+-----------------
+
+Apriori (basic)
+~~~~~~~~~~~~~~~
+
+:class:`PAMI.frequentPattern.basic.Apriori.Apriori`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+Aprioribitset (basic)
+~~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.frequentPattern.basic.Aprioribitset.Aprioribitset`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+ECLAT (basic)
+~~~~~~~~~~~~~
+
+:class:`PAMI.frequentPattern.basic.ECLAT.ECLAT`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+ECLATDiffset (basic)
+~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.frequentPattern.basic.ECLATDiffset.ECLATDiffset`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+ECLATbitset (basic)
+~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.frequentPattern.basic.ECLATbitset.ECLATbitset`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+FPGrowth (basic)
+~~~~~~~~~~~~~~~~
+
+:class:`PAMI.frequentPattern.basic.FPGrowth.FPGrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+BinaryApriori (binary)
+~~~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.frequentPattern.binary.BinaryApriori.BinaryApriori`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+BinaryECLAT (binary)
+~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.frequentPattern.binary.BinaryECLAT.BinaryECLAT`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+BinaryFPGrowth (binary)
+~~~~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.frequentPattern.binary.BinaryFPGrowth.BinaryFPGrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+CHARM (closed)
+~~~~~~~~~~~~~~
+
+:class:`PAMI.frequentPattern.closed.CHARM.CHARM`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+cuApriori (cuda)
+~~~~~~~~~~~~~~~~
+
+:class:`PAMI.frequentPattern.cuda.cuApriori.cuApriori`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+cuAprioriBit (cuda)
+~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.frequentPattern.cuda.cuAprioriBit.cuAprioriBit`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+cuEclat (cuda)
+~~~~~~~~~~~~~~
+
+:class:`PAMI.frequentPattern.cuda.cuEclat.cuEclat`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+cuEclatBit (cuda)
+~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.frequentPattern.cuda.cuEclatBit.cuEclatBit`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+cudaAprioriGCT (cuda)
+~~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.frequentPattern.cuda.cudaAprioriGCT.cudaAprioriGCT`
+
+- ``filePath``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+
+cudaAprioriTID (cuda)
+~~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.frequentPattern.cuda.cudaAprioriTID.cudaAprioriTID`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+cudaEclatGCT (cuda)
+~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.frequentPattern.cuda.cudaEclatGCT.cudaEclatGCT`
+
+- ``filePath``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+GenMax (maximal)
+~~~~~~~~~~~~~~~~
+
+:class:`PAMI.frequentPattern.maximal.GenMax.GenMax`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+MaxFPGrowth (maximal)
+~~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.frequentPattern.maximal.MaxFPGrowth.MaxFPGrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+MaxMiner (maximal)
+~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.frequentPattern.maximal.MaxMiner.MaxMiner`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+ADFPGrowth (pyspark)
+~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.frequentPattern.pyspark.ADFPGrowth.ADFPGrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``numWorkers``: an int of at least 1 (workers).
+- ``distribution``: see Parameters.
+- ``numGroups``: None or an int of at least 1 (item groups; None means numWorkers).
+- ``heavyFactor``: see Parameters.
+- ``maxSubSplits``: see Parameters.
+- ``costSampleFraction``: see Parameters.
+- ``scheduling``: see Parameters.
+- ``numPartitions``: see Parameters.
+- ``seed``: see Parameters.
+- ``aggregatePrefixes``: see Parameters.
+- ``costFeedback``: see Parameters.
+- ``pilotFraction``: see Parameters.
+- ``pilotBudget``: see Parameters.
+- ``graphSample``: see Parameters.
+- ``graphBalance``: see Parameters.
+- ``outputDir``: see Parameters.
+- ``unitVolumeBudget``: see Parameters.
+- ``maxUnitNodes``: see Parameters.
+- ``maxRetries``: see Parameters.
+- ``maxRefinements``: see Parameters.
+- ``costModel``: see Parameters.
+- ``outputWeight``: see Parameters.
+- ``pairPruning``: see Parameters.
+- ``fpArray``: see Parameters.
+- ``pairBuckets``: see Parameters.
+- ``maxPairItems``: see Parameters.
+- ``arrayFactor``: see Parameters.
+- ``arrayMinWork``: see Parameters.
+- ``arrayMaxItems``: see Parameters.
+- ``arrayProbe``: see Parameters.
+- ``arrayKeepLimit``: see Parameters.
+- ``pairPruneGain``: see Parameters.
+- ``sqlItemScan``: see Parameters.
+- ``arrowScans``: see Parameters.
+- ``arrowShuffle``: see Parameters.
+- ``adaptiveExecution``: see Parameters.
+- ``arrowBatchSize``: see Parameters.
+- ``arrowBatchCells``: see Parameters.
+- ``dynamicAllocation``: see Parameters.
+- ``retryResources``: see Parameters.
+- ``escalation``: see Parameters.
+- ``recordPath``: see Parameters.
+- ``bytesPerItem``: see Parameters.
+- ``arrowVolumeFactor``: see Parameters.
+- ``splitIdle``: see Parameters.
+- ``splitPatience``: see Parameters.
+- ``splitMinSeconds``: see Parameters.
+- ``splitInterval``: see Parameters.
+
+parallelApriori (pyspark)
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.frequentPattern.pyspark.parallelApriori.parallelApriori`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``numWorkers``: an int of at least 1 (workers).
+
+parallelECLAT (pyspark)
+~~~~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.frequentPattern.pyspark.parallelECLAT.parallelECLAT`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``numWorkers``: an int of at least 1 (workers).
+- ``distribution``: see Parameters.
+- ``numGroups``: None or an int of at least 1 (item groups; None means numWorkers).
+- ``heavyFactor``: see Parameters.
+- ``maxSubSplits``: see Parameters.
+- ``costSampleFraction``: see Parameters.
+- ``scheduling``: see Parameters.
+- ``numPartitions``: see Parameters.
+- ``seed``: see Parameters.
+- ``aggregatePrefixes``: see Parameters.
+- ``costFeedback``: see Parameters.
+- ``pilotFraction``: see Parameters.
+- ``pilotBudget``: see Parameters.
+- ``graphSample``: see Parameters.
+- ``graphBalance``: see Parameters.
+- ``outputDir``: see Parameters.
+- ``unitVolumeBudget``: see Parameters.
+- ``maxUnitNodes``: see Parameters.
+- ``maxRetries``: see Parameters.
+- ``maxRefinements``: see Parameters.
+- ``stopContext``: see Parameters.
+- ``sparkConf``: see Parameters.
+
+parallelFPGrowth (pyspark)
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.frequentPattern.pyspark.parallelFPGrowth.parallelFPGrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``numWorkers``: an int of at least 1 (workers).
+- ``distribution``: see Parameters.
+- ``numGroups``: None or an int of at least 1 (item groups; None means numWorkers).
+- ``heavyFactor``: see Parameters.
+- ``maxSubSplits``: see Parameters.
+- ``costSampleFraction``: see Parameters.
+- ``scheduling``: see Parameters.
+- ``numPartitions``: see Parameters.
+- ``seed``: see Parameters.
+- ``aggregatePrefixes``: see Parameters.
+- ``costFeedback``: see Parameters.
+- ``pilotFraction``: see Parameters.
+- ``pilotBudget``: see Parameters.
+- ``graphSample``: see Parameters.
+- ``graphBalance``: see Parameters.
+- ``outputDir``: see Parameters.
+- ``unitVolumeBudget``: see Parameters.
+- ``maxUnitNodes``: see Parameters.
+- ``maxRetries``: see Parameters.
+- ``maxRefinements``: see Parameters.
+- ``stopContext``: see Parameters.
+- ``sparkConf``: see Parameters.
+
+FAE (topk)
+~~~~~~~~~~
+
+:class:`PAMI.frequentPattern.topk.FAE.FAE`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``k``: an int of at least 1 (the number of patterns to find).
+
+Correlated patterns
+-------------------
+
+CoMine (basic)
+~~~~~~~~~~~~~~
+
+:class:`PAMI.correlatedPattern.basic.CoMine.CoMine`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``minAllConf``: a number in [0, 1].
+
+CoMinePlus (basic)
+~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.correlatedPattern.basic.CoMinePlus.CoMinePlus`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``minAllConf``: a number in [0, 1].
+
+CorrelatedECLAT (basic)
+~~~~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.correlatedPattern.basic.CorrelatedECLAT.CorrelatedECLAT`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``minAllConf``: a number in [0, 1].
+
+Fault-tolerant frequent patterns
+--------------------------------
+
+FTApriori (basic)
+~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.faultTolerantFrequentPattern.basic.FTApriori.FTApriori`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``itemSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``minLength``: an int of at least 1 (items).
+- ``faultTolerance``: an int of at least 0 (items that a transaction may miss).
+
+FTECLAT (basic)
+~~~~~~~~~~~~~~~
+
+:class:`PAMI.faultTolerantFrequentPattern.basic.FTECLAT.FTECLAT`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``itemSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``minLength``: an int of at least 1 (items).
+- ``faultTolerance``: an int of at least 0 (items that a transaction may miss).
+
+FTFPGrowth (basic)
+~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.faultTolerantFrequentPattern.basic.FTFPGrowth.FTFPGrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``itemSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``minLength``: an int of at least 1 (items).
+- ``faultTolerance``: an int of at least 0 (items that a transaction may miss).
+
+Frequent patterns with multiple minimum supports
+------------------------------------------------
+
+CFPGrowth (basic)
+~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.multipleMinimumSupportBasedFrequentPattern.basic.CFPGrowth.CFPGrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``MIS``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+
+CFPGrowthPlus (basic)
+~~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.multipleMinimumSupportBasedFrequentPattern.basic.CFPGrowthPlus.CFPGrowthPlus`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``MIS``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+
+MSECLAT (basic)
+~~~~~~~~~~~~~~~
+
+:class:`PAMI.multipleMinimumSupportBasedFrequentPattern.basic.MSECLAT.MSECLAT`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``MIS``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+
+Relative frequent patterns
+--------------------------
+
+RSFPGrowth (basic)
+~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.relativeFrequentPattern.basic.RSFPGrowth.RSFPGrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``minRS``: a number in [0, 1].
+
+Coverage patterns
+-----------------
+
+CMine (basic)
+~~~~~~~~~~~~~
+
+:class:`PAMI.coveragePattern.basic.CMine.CMine`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minRF``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``minCS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxOR``: a number in [0, 1].
+
+CPPG (basic)
+~~~~~~~~~~~~
+
+:class:`PAMI.coveragePattern.basic.CPPG.CPPG`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minRF``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``minCS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxOR``: a number in [0, 1].
+
+FuzzyCMine (basic)
+~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.coveragePattern.basic.FuzzyCMine.FuzzyCMine`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries a membership in [0, 1].
+- ``minRF``: a number in [0, 1]; the sum of the memberships of an item is compared with minRF times the transactions.
+- ``minCS``: a number in [0, 1].
+- ``maxOR``: a number in [0, 1].
+
+cuCMine (cuda)
+~~~~~~~~~~~~~~
+
+:class:`PAMI.coveragePattern.cuda.cuCMine.cuCMine`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minRF``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``minCS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxOR``: a number in [0, 1].
+
+Weighted frequent patterns
+--------------------------
+
+WFIM (basic)
+~~~~~~~~~~~~
+
+:class:`PAMI.weightedFrequentPattern.basic.WFIM.WFIM`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``wFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``minWeight``: a number greater than 0.
+
+Periodic-frequent patterns
+--------------------------
+
+PFECLAT (basic)
+~~~~~~~~~~~~~~~
+
+:class:`PAMI.periodicFrequentPattern.basic.PFECLAT.PFECLAT`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+
+PFPGrowth (basic)
+~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.periodicFrequentPattern.basic.PFPGrowth.PFPGrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+
+PFPGrowthPlus (basic)
+~~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.periodicFrequentPattern.basic.PFPGrowthPlus.PFPGrowthPlus`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+
+PFPMC (basic)
+~~~~~~~~~~~~~
+
+:class:`PAMI.periodicFrequentPattern.basic.PFPMC.PFPMC`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+
+PSGrowth (basic)
+~~~~~~~~~~~~~~~~
+
+:class:`PAMI.periodicFrequentPattern.basic.PSGrowth.PSGrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+
+parallelPFPGrowth (basic)
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.periodicFrequentPattern.basic.parallelPFPGrowth.parallelPFPGrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+- ``numWorkers``: an int of at least 1 (workers).
+
+CPFPMiner (closed)
+~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.periodicFrequentPattern.closed.CPFPMiner.CPFPMiner`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+
+cuGPFMiner (cuda)
+~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.periodicFrequentPattern.cuda.cuGPFMiner.cuGPFMiner`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+
+gPFMinerBit (cuda)
+~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.periodicFrequentPattern.cuda.gPFMinerBit.gPFMinerBit`
+
+- ``filePath``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxPeriod``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+
+MaxPFGrowth (maximal)
+~~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.periodicFrequentPattern.maximal.MaxPFGrowth.MaxPFGrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+
+parallelPFPGrowth (pyspark)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.periodicFrequentPattern.pyspark.parallelPFPGrowth.parallelPFPGrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+- ``numWorker``: an int of at least 1 (workers).
+
+TopkPFPGrowth (topk)
+~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.periodicFrequentPattern.topk.TopkPFP.TopkPFP.TopkPFPGrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``k``: an int of at least 1 (the number of patterns to find).
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+
+kPFPMiner (topk)
+~~~~~~~~~~~~~~~~
+
+:class:`PAMI.periodicFrequentPattern.topk.kPFPMiner.kPFPMiner.kPFPMiner`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``k``: an int of at least 1 (the number of patterns to find).
+
+Partial periodic patterns
+-------------------------
+
+GThreePGrowth (basic)
+~~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.partialPeriodicPattern.basic.GThreePGrowth.GThreePGrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``period``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+- ``relativePS``: a number in [0, 1].
+
+PPPGrowth (basic)
+~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.partialPeriodicPattern.basic.PPPGrowth.PPPGrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``period``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+
+PPP_ECLAT (basic)
+~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.partialPeriodicPattern.basic.PPP_ECLAT.PPP_ECLAT`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``period``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+
+PPPClose (closed)
+~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.partialPeriodicPattern.closed.PPPClose.PPPClose`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``periodicSupport``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``period``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+
+cpucuGPPMiner (cuda)
+~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.partialPeriodicPattern.cuda.cpucuGPPMiner.cpucuGPPMiner`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``periodicSupport``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``period``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+
+cuGPPMiner (cuda)
+~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.partialPeriodicPattern.cuda.cuGPPMiner.cuGPPMiner`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``periodicSupport``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``period``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+
+gPPMiner (cuda)
+~~~~~~~~~~~~~~~
+
+:class:`PAMI.partialPeriodicPattern.cuda.gPPMiner.gPPMiner`
+
+- ``filePath``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``periodicSupport``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxPeriod``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+
+gdscuGPPMiner (cuda)
+~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.partialPeriodicPattern.cuda.gdscuGPPMiner.gdscuGPPMiner`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``periodicSupport``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``period``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+
+Max3PGrowth (maximal)
+~~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.partialPeriodicPattern.maximal.Max3PGrowth.Max3PGrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``periodicSupport``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``period``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+
+parallel3PGrowth (pyspark)
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.partialPeriodicPattern.pyspark.parallel3PGrowth.parallel3PGrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``period``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+- ``numWorkers``: an int of at least 1 (workers).
+
+k3PMiner (topk)
+~~~~~~~~~~~~~~~
+
+:class:`PAMI.partialPeriodicPattern.topk.k3PMiner.k3PMiner`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``k``: an int of at least 1 (the number of patterns to find).
+- ``period``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+
+Partial periodic-frequent patterns
+----------------------------------
+
+GPFgrowth (basic)
+~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.partialPeriodicFrequentPattern.basic.GPFgrowth.GPFgrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+- ``minPR``: a number in [0, 1].
+
+GPPF_DFS (basic)
+~~~~~~~~~~~~~~~~
+
+:class:`PAMI.partialPeriodicFrequentPattern.basic.GPPF_DFS.GPPF_DFS`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+- ``minPR``: a number in [0, 1].
+
+PPF_DFS (basic)
+~~~~~~~~~~~~~~~
+
+:class:`PAMI.partialPeriodicFrequentPattern.basic.PPF_DFS.PPF_DFS`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+- ``minPR``: a number in [0, 1].
+
+cuGPPMiner (cuda)
+~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.partialPeriodicFrequentPattern.cuda.cuGPPMiner.cuGPPMiner`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+- ``minPR``: a number in [0, 1].
+
+Local periodic patterns
+-----------------------
+
+LPPGrowth (basic)
+~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.localPeriodicPattern.basic.LPPGrowth.LPPGrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxSoPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+- ``minDur``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+
+LPPMBreadth (basic)
+~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.localPeriodicPattern.basic.LPPMBreadth.LPPMBreadth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxSoPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+- ``minDur``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+
+LPPMDepth (basic)
+~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.localPeriodicPattern.basic.LPPMDepth.LPPMDepth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxSoPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+- ``minDur``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+
+Recurring patterns
+------------------
+
+RPGrowth (basic)
+~~~~~~~~~~~~~~~~
+
+:class:`PAMI.recurringPattern.basic.RPGrowth.RPGrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+- ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``minRec``: a number in [1, inf) (periodic-intervals; it is not a proportion).
+
+Stable periodic-frequent patterns
+---------------------------------
+
+SPPEclat (basic)
+~~~~~~~~~~~~~~~~
+
+:class:`PAMI.stablePeriodicFrequentPattern.basic.SPPEclat.SPPEclat`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxLA``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+
+SPPGrowth (basic)
+~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.stablePeriodicFrequentPattern.basic.SPPGrowth.SPPGrowth`
+
+- ``inputFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxLa``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+
+SPPGrowth (basic)
+~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.stablePeriodicFrequentPattern.basic.SPPGrowthDump.SPPGrowth`
+
+- ``inputFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxLa``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+
+TSPIN (topK)
+~~~~~~~~~~~~
+
+:class:`PAMI.stablePeriodicFrequentPattern.topK.TSPIN.TSPIN`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxLa``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+- ``k``: an int of at least 1 (the number of patterns to find).
+
+Periodic-correlated patterns
+----------------------------
+
+EPCPGrowth (basic)
+~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.periodicCorrelatedPattern.basic.EPCPGrowth.EPCPGrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``minAllConf``: a number in [0, 1].
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxPerAllConf``: a number in [1, inf).
+
+Weighted frequent regular patterns
+----------------------------------
+
+WFRIMiner (basic)
+~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.weightedFrequentRegularPattern.basic.WFRIMiner.WFRIMiner`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``_wFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``WS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``regularity``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+
+Partial periodic patterns in multiple time series
+-------------------------------------------------
+
+PPGrowth (basic)
+~~~~~~~~~~~~~~~~
+
+:class:`PAMI.partialPeriodicPatternInMultipleTimeSeries.PPGrowth.PPGrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``periodicSupport``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``period``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+
+Georeferenced frequent patterns
+-------------------------------
+
+FSPGrowth (basic)
+~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.georeferencedFrequentPattern.basic.FSPGrowth.FSPGrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+GFPBitDFS (basic)
+~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.georeferencedFrequentPattern.basic.GFPBitDFS.GFPBitDFS`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+GFPBitDFSPlus (basic)
+~~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.georeferencedFrequentPattern.basic.GFPBitDFSPlus.GFPBitDFSPlus`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``threads``: None or an int of at least 1 (threads; None reads the environment variable GFP_THREADS).
+
+GFPCBitDFS (basic)
+~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.georeferencedFrequentPattern.basic.GFPCBitDFS.GFPCBitDFS`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+GFPCBitDFSPlus (basic)
+~~~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.georeferencedFrequentPattern.basic.GFPCBitDFSPlus.GFPCBitDFSPlus`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``threads``: None or an int of at least 1 (threads; None reads the environment variable GFP_THREADS).
+
+GFPGrowthLocal (basic)
+~~~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.georeferencedFrequentPattern.basic.GFPGrowthLocal.GFPGrowthLocal`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+GFPTidDFS (basic)
+~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.georeferencedFrequentPattern.basic.GFPTidDFS.GFPTidDFS`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+GFPTidDFSPlus (basic)
+~~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.georeferencedFrequentPattern.basic.GFPTidDFSPlus.GFPTidDFSPlus`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``threads``: None or an int of at least 1 (threads; None reads the environment variable GFP_THREADS).
+
+GeoBitGrowth (basic)
+~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.georeferencedFrequentPattern.basic.GeoBitGrowth.GeoBitGrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+GeoBitGrowthNoMerge (basic)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.georeferencedFrequentPattern.basic.GeoBitGrowth.GeoBitGrowthNoMerge`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+PGeoBitGrowth (basic)
+~~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.georeferencedFrequentPattern.basic.PGeoBitGrowth.PGeoBitGrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``threads``: None or an int of at least 1 (threads; None reads the environment variable GFP_THREADS).
+- ``fastio``: True or False.
+
+PGeoBitGrowth1 (basic)
+~~~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.georeferencedFrequentPattern.basic.PGeoBitGrowth.PGeoBitGrowth1`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+SpatialECLAT (basic)
+~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.georeferencedFrequentPattern.basic.SpatialECLAT.SpatialECLAT`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+SpatialFPGrowth (basic)
+~~~~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.georeferencedFrequentPattern.basic.FSPGrowth.SpatialFPGrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+Georeferenced periodic-frequent patterns
+----------------------------------------
+
+GPFPMiner (basic)
+~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.geoReferencedPeriodicFrequentPattern.basic.GPFPMiner.GPFPMiner`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+
+Georeferenced partial periodic patterns
+---------------------------------------
+
+STEclat (basic)
+~~~~~~~~~~~~~~~
+
+:class:`PAMI.georeferencedPartialPeriodicPattern.basic.STEclat.STEclat`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
+- ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxIAT``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+
+Georeferenced frequent sequential patterns
+------------------------------------------
+
+GFSP_Miner (basic)
+~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.georeferencedFrequentSequencePattern.basic.GFSP_Miner.GFSP_Miner`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+GFSPminer (basic)
+~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.georeferencedFrequentSequencePattern.basic.GFSPminer.GFSPminer`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+Weighted frequent neighbourhood patterns
+----------------------------------------
+
+SWFPGrowth (basic)
+~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.weightedFrequentNeighbourhoodPattern.basic.SWFPGrowth.SWFPGrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
+- ``minWS``: a number greater than 0.
+
+Spatial sequential patterns
+---------------------------
+
+spatialPrefixSpan (basic)
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.sequentialSpatialPattern.basic.spatialPrefixSpan.spatialPrefixSpan`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxlen``: an int of at least 1 (itemsets).
+- ``maxGap``: an int of at least 1 (itemsets; 1 admits no extension by a new itemset).
+
+High-utility patterns
+---------------------
+
+EFIM (basic)
+~~~~~~~~~~~~
+
+:class:`PAMI.highUtilityPattern.basic.EFIM.EFIM`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
+- ``minUtil``: a number greater than 0 (a utility).
+
+HMiner (basic)
+~~~~~~~~~~~~~~
+
+:class:`PAMI.highUtilityPattern.basic.HMiner.HMiner`
+
+- ``iFile1``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
+- ``minUtil``: a number greater than 0 (a utility).
+
+UPGrowth (basic)
+~~~~~~~~~~~~~~~~
+
+:class:`PAMI.highUtilityPattern.basic.UPGrowth.UPGrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
+- ``minUtil``: a number greater than 0 (a utility).
+
+efimParallel (basic)
+~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.highUtilityPattern.basic.efimParallel.efimParallel`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
+- ``minUtil``: a number greater than 0 (a utility).
+- ``threads``: None or an int of at least 1 (threads; None reads the environment variable GFP_THREADS).
+
+GPUEFIM (parallel)
+~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.highUtilityPattern.parallel.GPUEFIM.GPUEFIM`
+
+- ``inputFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
+- ``minUtil``: a number greater than 0 (a utility).
+
+efimParallel (parallel)
+~~~~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.highUtilityPattern.parallel.efimparallel.efimParallel`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
+- ``minUtil``: a number greater than 0 (a utility).
+- ``threads``: None or an int of at least 1 (threads; None reads the environment variable GFP_THREADS).
+
+High-utility frequent patterns
+------------------------------
+
+HUFIM (basic)
+~~~~~~~~~~~~~
+
+:class:`PAMI.highUtilityFrequentPattern.basic.HUFIM.HUFIM`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
+- ``minUtil``: a number greater than 0 (a utility).
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+High-utility spatial patterns
+-----------------------------
+
+HDSHUIM (basic)
+~~~~~~~~~~~~~~~
+
+:class:`PAMI.highUtilitySpatialPattern.basic.HDSHUIM.HDSHUIM`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
+- ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
+- ``minUtil``: a number greater than 0 (a utility).
+
+SHUIM (basic)
+~~~~~~~~~~~~~
+
+:class:`PAMI.highUtilitySpatialPattern.basic.SHUIM.SHUIM`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
+- ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
+- ``minUtil``: a number greater than 0 (a utility).
+
+TKSHUIM (topk)
+~~~~~~~~~~~~~~
+
+:class:`PAMI.highUtilitySpatialPattern.topk.TKSHUIM.TKSHUIM`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
+- ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
+- ``k``: an int of at least 1 (the number of patterns to find).
+
+High-utility georeferenced frequent patterns
+--------------------------------------------
+
+SHUFIM (basic)
+~~~~~~~~~~~~~~
+
+:class:`PAMI.highUtilityGeoreferencedFrequentPattern.basic.SHUFIM.SHUFIM`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
+- ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
+- ``minUtil``: a number greater than 0 (a utility).
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+Relative high-utility patterns
+------------------------------
+
+RHUIM (basic)
+~~~~~~~~~~~~~
+
+:class:`PAMI.relativeHighUtilityPattern.basic.RHUIM.RHUIM`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
+- ``minUtil``: a number greater than 0 (a utility).
+- ``minUR``: a number in (0, 100] (percent).
+
+GPUEFIM (parallel)
+~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.relativeHighUtilityPattern.parallel.cuREFIM.GPUEFIM`
+
+- ``inputFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
+- ``minUtil``: a number greater than 0 (a utility).
+- ``ratio``: a number in [0, 1]; a fraction, unlike the percentage minUR of RHUIM.
+
+efimParallel (parallel)
+~~~~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.relativeHighUtilityPattern.parallel.parallelRHUIM.efimParallel`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
+- ``minUtil``: a number greater than 0 (a utility).
+- ``ratio``: a number in [0, 1]; a fraction, unlike the percentage minUR of RHUIM.
+- ``threads``: None or an int of at least 1 (threads; None reads the environment variable GFP_THREADS).
+
+High-utility patterns in data streams
+-------------------------------------
+
+HUPMS (basic)
+~~~~~~~~~~~~~
+
+:class:`PAMI.highUtilityPatternsInStreams.HUPMS.HUPMS`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
+- ``oFile``: the output file, written by save().
+- ``minUtil``: a number greater than 0 (a utility).
+- ``windowSize``: an int of at least 1 (panes per window).
+- ``paneSize``: an int of at least 1 (transactions per pane).
+
+SHUGrowth (basic)
+~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.highUtilityPatternsInStreams.SHUGrowth.SHUGrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
+- ``oFile``: the output file, written by save().
+- ``minUtil``: a number greater than 0 (a utility).
+- ``windowSize``: an int of at least 1 (panes per window).
+- ``paneSize``: an int of at least 1 (transactions per pane).
+
+Fuzzy frequent patterns
+-----------------------
+
+FFIMiner (basic)
+~~~~~~~~~~~~~~~~
+
+:class:`PAMI.fuzzyFrequentPattern.basic.FFIMiner.FFIMiner`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries a membership in [0, 1].
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``k``: an int of at least 1 (the number of patterns to find).
+
+MFFIMiner (basic)
+~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.fuzzyFrequentPattern.basic.MFFIMiner.MFFIMiner`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries a membership in [0, 1].
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+cuFFIMiner (cuda)
+~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.fuzzyFrequentPattern.cuda.cuFFIMiner.cuFFIMiner`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries a membership in [0, 1].
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+cuMFFIMiner (cuda)
+~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.fuzzyFrequentPattern.cuda.cuMFFIMiner.cuMFFIMiner`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries a membership in [0, 1].
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``batchSize``: an int of at least 1 (candidate patterns per kernel launch).
+
+Fuzzy correlated patterns
+-------------------------
+
+FCPGrowth (basic)
+~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.fuzzyCorrelatedPattern.basic.FCPGrowth.FCPGrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries a membership in [0, 1].
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``minAllConf``: a number in [0, 1].
+- ``k``: an int of at least 1 (the number of patterns to find).
+
+cuFCPGrowth (cuda)
+~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.fuzzyCorrelatedPattern.cuda.cuFCPGrowth.cuFCPGrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries a membership in [0, 1].
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``minAllConf``: a number in [0, 1].
+
+Fuzzy periodic-frequent patterns
+--------------------------------
+
+FPFPMiner (basic)
+~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.fuzzyPeriodicFrequentPattern.basic.FPFPMiner.FPFPMiner`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries a membership in [0, 1]; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``period``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+- ``k``: an int of at least 1 (the number of patterns to find).
+
+cuFPFPMiner (cuda)
+~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.fuzzyPeriodicFrequentPattern.cuda.cuFPFPMiner.cuFPFPMiner`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries a membership in [0, 1]; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+
+Fuzzy partial periodic patterns
+-------------------------------
+
+F3PMiner (basic)
+~~~~~~~~~~~~~~~~
+
+:class:`PAMI.fuzzyPartialPeriodicPatterns.basic.F3PMiner.F3PMiner`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries a membership in [0, 1].
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``k``: an int of at least 1 (the number of patterns to find).
+
+cuF3PMiner (cuda)
+~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.fuzzyPartialPeriodicPatterns.cuda.cuF3PMiner.cuF3PMiner`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries a membership in [0, 1].
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+Fuzzy partial periodic-frequent patterns
+----------------------------------------
+
+FPPFPMiner (basic)
+~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.fuzzyPartialPeriodicFrequentPattern.basic.FPPFPMiner.FPPFPMiner`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries a membership in [0, 1]; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxIAT``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+- ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``termOrder``: a list of linguistic terms from the lowest to the highest.
+
+FPPFPTwoPhase (basic)
+~~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.fuzzyPartialPeriodicFrequentPattern.basic.FPPFPTwoPhase.FPPFPTwoPhase`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries a membership in [0, 1]; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxIAT``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+- ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``termOrder``: a list of linguistic terms from the lowest to the highest.
+
+Fuzzy georeferenced frequent patterns
+-------------------------------------
+
+FFSPMiner (basic)
+~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.fuzzyGeoreferencedFrequentPattern.basic.FFSPMiner.FFSPMiner`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries a membership in [0, 1].
+- ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``k``: an int of at least 1 (the number of patterns to find).
+
+cuFFSPMiner (cuda)
+~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.fuzzyGeoreferencedFrequentPattern.cuda.cuFFSPMiner.cuFFSPMiner`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries a membership in [0, 1].
+- ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+Fuzzy georeferenced periodic-frequent patterns
+----------------------------------------------
+
+FGPFPMiner (basic)
+~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.fuzzyGeoreferencedPeriodicFrequentPattern.basic.FGPFPMiner.FGPFPMiner`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries a membership in [0, 1]; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+- ``k``: an int of at least 1 (fuzzy regions kept per item).
+
+cuFGPFPMiner (cuda)
+~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.fuzzyGeoreferencedPeriodicFrequentPattern.cuda.cuFGPFPMiner.cuFGPFPMiner`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries a membership in [0, 1]; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+- ``k``: an int of at least 1 (fuzzy regions kept per item).
+
+Uncertain frequent patterns
+---------------------------
+
+CUFPTree (basic)
+~~~~~~~~~~~~~~~~
+
+:class:`PAMI.uncertainFrequentPattern.basic.CUFPTree.CUFPTree`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in (0, 1].
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+PUFGrowth (basic)
+~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.uncertainFrequentPattern.basic.PUFGrowth.PUFGrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in (0, 1].
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+TUFP (basic)
+~~~~~~~~~~~~
+
+:class:`PAMI.uncertainFrequentPattern.basic.TUFP.TUFP`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in (0, 1].
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+TubeP (basic)
+~~~~~~~~~~~~~
+
+:class:`PAMI.uncertainFrequentPattern.basic.TubeP.TubeP`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in (0, 1].
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+TubeS (basic)
+~~~~~~~~~~~~~
+
+:class:`PAMI.uncertainFrequentPattern.basic.TubeS.TubeS`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in (0, 1].
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+UFGrowth (basic)
+~~~~~~~~~~~~~~~~
+
+:class:`PAMI.uncertainFrequentPattern.basic.UFGrowth.UFGrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in (0, 1].
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+UVEclat (basic)
+~~~~~~~~~~~~~~~
+
+:class:`PAMI.uncertainFrequentPattern.basic.UVECLAT.UVEclat`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in (0, 1].
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+Uncertain periodic-frequent patterns
+------------------------------------
+
+UPFPGrowth (basic)
+~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.uncertainPeriodicFrequentPattern.basic.UPFPGrowth.UPFPGrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in (0, 1]; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+
+UPFPGrowthPlus (basic)
+~~~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.uncertainPeriodicFrequentPattern.basic.UPFPGrowthPlus.UPFPGrowthPlus`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in (0, 1]; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str is read as a number.
+
+Uncertain georeferenced frequent patterns
+-----------------------------------------
+
+GFPGrowth (basic)
+~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.uncertainGeoreferencedFrequentPattern.basic.GFPGrowth.GFPGrowth`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in (0, 1].
+- ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+Uncertain fault-tolerant frequent patterns
+------------------------------------------
+
+VBFTMine (basic)
+~~~~~~~~~~~~~~~~
+
+:class:`PAMI.uncertainFaultTolerantFrequentPattern.VBFTMine.VBFTMine`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``itemSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``minLength``: an int of at least 1 (items).
+- ``faultTolerance``: an int of at least 0 (items that a transaction may miss).
+
+Weighted uncertain frequent patterns
+------------------------------------
+
+WUFIM (basic)
+~~~~~~~~~~~~~
+
+:class:`PAMI.weightedUncertainFrequentPattern.basic.WUFIM.WUFIM`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in (0, 1].
+- ``wFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``expSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``expWSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+Sequential patterns
+-------------------
+
+GSP (basic)
+~~~~~~~~~~~
+
+:class:`PAMI.sequentialPattern.basic.GSP.GSP`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``sepSeq``: a non-empty str that does not occur inside an item.
+
+PrefixSpan (basic)
+~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.sequentialPattern.basic.PrefixSpan.PrefixSpan`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``sepSeq``: a non-empty str that does not occur inside an item.
+
+PrefixSpanPlus (basic)
+~~~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.sequentialPattern.basic.PrefixSpanPlus.PrefixSpanPlus`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxlen``: an int of at least 1 (itemsets).
+- ``maxGap``: an int of at least 1 (itemsets; 1 admits no extension by a new itemset).
+- ``sepSeq``: a non-empty str that does not occur inside an item.
+
+SPADE (basic)
+~~~~~~~~~~~~~
+
+:class:`PAMI.sequentialPattern.basic.SPADE.SPADE`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``sepSeq``: a non-empty str that does not occur inside an item.
+
+SPADEPlus (basic)
+~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.sequentialPattern.basic.SPADEPlus.SPADEPlus`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxlen``: an int of at least 1 (itemsets).
+- ``maxGap``: an int of at least 1 (itemsets; 1 admits no extension by a new itemset).
+- ``sepSeq``: a non-empty str that does not occur inside an item.
+
+SPAM (basic)
+~~~~~~~~~~~~
+
+:class:`PAMI.sequentialPattern.basic.SPAM.SPAM`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``sepSeq``: a non-empty str that does not occur inside an item.
+
+bitSPADE (basic)
+~~~~~~~~~~~~~~~~
+
+:class:`PAMI.sequentialPattern.basic.bitSPADE.bitSPADE`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``sepSeq``: a non-empty str that does not occur inside an item.
+
+Sequential patterns with multiple minimum supports
+--------------------------------------------------
+
+MMSBprefixSpan (basic)
+~~~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.multipleMinimumSupportBasedSequentialPattern.basic.MMSBPrefixSpan.MMSBprefixSpan`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``X``: a number greater than 0.
+- ``maxlen``: an int of at least 1 (itemsets).
+- ``maxGap``: an int of at least 1 (itemsets; 1 admits no extension by a new itemset).
+
+Contiguous frequent patterns
+----------------------------
+
+PositionMining (basic)
+~~~~~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.contiguousFrequentPattern.basic.PositionMining.PositionMining`
+
+- ``minsup``: an int of at least 1 (start positions; no proportion is accepted).
+- ``datapath``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``maxlength``: an int of at least 1 (items).
+
+Frequent subgraphs
+------------------
+
+GSpan (basic)
+~~~~~~~~~~~~~
+
+:class:`PAMI.subgraphMining.basic.gspan.GSpan`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSupport``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``outputSingleVertices``: True or False.
+- ``maxNumberOfEdges``: an int of at least 0 (edges; 0 reports only single vertices).
+- ``outputGraphIds``: True or False.
+
+TKG (topK)
+~~~~~~~~~~
+
+:class:`PAMI.subgraphMining.topK.tkg.TKG`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``k``: an int of at least 1 (the number of patterns to find).
+- ``maxNumberOfEdges``: an int of at least 0 (edges; 0 reports only single vertices).
+- ``outputSingleVertices``: True or False.
+- ``outputGraphIds``: True or False.
+
+Frequent subgraphs in uncertain graphs
+--------------------------------------
+
+Muse (muse)
+~~~~~~~~~~~
+
+:class:`PAMI.uncertainGraphMining.muse.muse.Muse`
+
+- ``file_path``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in (0, 1].
+
+Graph transactional coverage patterns
+-------------------------------------
+
+GTCP (basic)
+~~~~~~~~~~~~
+
+:class:`PAMI.graphTransactionalCoveragePattern.basic.GTCP.GTCP`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minsup``: an int of at least 1 (a count, graphs) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``minGTC``: a number in [0, 1].
+- ``minGTPC``: a number in [0, 1].
+- ``maxOR``: a number in [0, 1].
+
+Association rules
+-----------------
+
+confidence (basic)
+~~~~~~~~~~~~~~~~~~
+
+:class:`PAMI.AssociationRules.basic.confidence.confidence`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minConf``: a number in [0, 1].
+
+leverage (basic)
+~~~~~~~~~~~~~~~~
+
+:class:`PAMI.AssociationRules.basic.leverage.leverage`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minLev``: a number in [-0.25, 0.25].
+- ``dbLen``: None or an int of at least 1 (transactions; None counts the lines of dbFile).
+- ``dbFile``: a file name or URL, used only when dbLen is None.
+
+lift (basic)
+~~~~~~~~~~~~
+
+:class:`PAMI.AssociationRules.basic.lift.lift`
+
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minLift``: a number in [0, inf).
+- ``dbLen``: None or an int of at least 1 (transactions; None counts the lines of dbFile).
+- ``dbFile``: a file name or URL, used only when dbLen is None.
+
+Every algorithm also accepts ``sep`` (a non-empty str that does not occur inside an item), ``timeout`` and
+``memoryLimitMB`` (None or a number greater than 0), and the flags ``verbose`` and ``keepCandidates``
+where it has them.
