@@ -13,6 +13,7 @@ import importlib
 import io
 import itertools
 import os
+import random
 import runpy
 import sys
 import types
@@ -138,6 +139,21 @@ def test_float_maxPer_is_proportion_of_largest_timestamp(module, name):
     assert _keys(_mine(cls, _frame(GAPS), 0.25, 0.25).getPatterns()) == asCount
     assert _keys(_mine(cls, _frame(GAPS), '0.25', '0.25').getPatterns()) == asCount
     assert _keys(_mine(cls, _frame(GAPS), 0.75, '10').getPatterns()) == _keys(_mine(cls, _frame(GAPS), 3, 10).getPatterns())
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_PFPGrowth_counts_repeated_items_once(seed, tmp_path):
+    from PAMI.periodicFrequentPattern.basic.PFPGrowth import PFPGrowth
+    rng = random.Random(seed)
+    # items are drawn with replacement, so that they repeat within a transaction
+    rows = [(ts, [rng.choice("abcde") for _ in range(rng.randint(1, 7))]) for ts in range(1, 16)]
+    path = tmp_path / "db.txt"
+    path.write_text("".join("\t".join([str(ts)] + items) + "\n" for ts, items in rows))
+    expected = {pattern: [len(ts), _periodicity(ts, 15)] for pattern, ts in _subsets(rows)
+                if len(ts) >= 3 and _periodicity(ts, 15) <= 6}
+    patterns = _mine(PFPGrowth, str(path), 3, 6).getPatterns()
+    assert len(patterns) == len(expected) > 0
+    assert _keys(patterns) == expected
 
 
 def test_float_maxPer_of_topk_miner():

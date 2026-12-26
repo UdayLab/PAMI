@@ -443,6 +443,8 @@ class PFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             raise Exception("Default separator is tab space, please enter the separator if you have different separator in the input file")
 
         self._creatingItemSets()
+        # an item repeated within a transaction counts once
+        self._Database = [line[:1] + list(dict.fromkeys(line[1:])) for line in self._Database]
         # the periodicity of a pattern ends at the last timestamp of the database, not at the number of rows
         _lno = max((int(line[0]) for line in self._Database if line), default=0)
         self._minSup = self._convert(self._minSupInput)
