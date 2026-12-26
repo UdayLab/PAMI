@@ -330,8 +330,10 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
     sup(X)`, which shows that an ancestor below CminSup belongs to no relative frequent extension and that the
     pruning is safe. The code tests the support of :math:`\{y\} \cup S` rather than the tighter support of
     :math:`\{y\} \cup X`, and the measure :math:`sup(X)` rather than :math:`\min_{i \in X} sup(\{i\})`, so that
-    the bound is looser than possible but complete. The code of this class does not record the patterns that it
-    tests with the shared candidate counter, so that :meth:`getNumberOfCandidates` returns 0.
+    the bound is looser than possible but complete. A candidate is a pattern whose support and relative support
+    are computed and tested: every item of the first scan, every item of a conditional pattern base (with the
+    suffix) and every combination of two or more nodes of a single-path conditional tree;
+    :meth:`getNumberOfCandidates` counts them.
 
     *Running example* (the database of the Examples, minSup = 2, minRS = 0.5). The first scan gives the supports
     bread 5, milk 4, butter 3 and jam 1, so that jam is removed. The FP-tree has the path bread:5, milk:4, butter:2
@@ -339,7 +341,9 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
     FP-tree is the single path bread:3, milk:2, which yields (butter, bread) with support 3 and relative support 1,
     and (butter, milk) and (butter, bread, milk), each with support 2 and relative support 2/3. For milk the
     conditional FP-tree is bread:4, which yields (milk, bread) with relative support 1. Together with the three
-    items, seven patterns are found.
+    items, seven patterns are found. The candidates are the four items, (butter, milk) and (butter, bread) of the
+    conditional base of butter, the combination (butter, bread, milk) of its single path and (milk, bread), so
+    :meth:`getNumberOfCandidates` returns 8.
 
     References
     ----------

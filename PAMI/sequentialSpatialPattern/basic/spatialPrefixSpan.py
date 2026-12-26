@@ -125,12 +125,13 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
     contain :math:`P` under the gap constraint, which implies that the support of an extension is the number of
     sequences in which it is counted, and the distinct items of :math:`P` are pairwise neighbours.
 
-    *Running example* (minSup = 2). The supports of the items are a 4, b 3, c 4 and d 3, so all are frequent. In
-    the projected database of (a), the S-extensions by c and d occur in three sequences and the one by b in one,
-    whereas the I-extensions by b and c occur once each; (a)(c) and (a)(d) are kept, and (a)(c) is extended to
-    (a)(c)(d) with support 2. In the projected database of (b), the S-extensions by c and d both occur in two
-    sequences, but (b)(d) is rejected, since b and d are not neighbours. The search outputs the nine patterns of the
-    Examples. The miner does not report its candidates to :meth:`getNumberOfCandidates`, which therefore returns 0.
+    *Running example* (minSup = 2). The supports of the items are a 4, b 3, c 4 and d 3, so all are frequent. In the
+    projected database of (a), the S-extensions by c and d occur in three sequences and the one by b in one, whereas the
+    I-extensions by b and c occur once each; (a)(c) and (a)(d) are kept, and (a)(c) is extended to (a)(c)(d) with
+    support 2. In the projected database of (b), the S-extensions by c and d both occur in two sequences, but (b)(d) is
+    rejected, since b and d are not neighbours. The search outputs the nine patterns of the Examples. Its candidates are
+    the four items and the twelve extensions whose support is counted (five of (a), four of (b) and one each of (a)(c),
+    (b)(c) and (c)), so that :meth:`getNumberOfCandidates` returns 16.
 
     References
     ----------

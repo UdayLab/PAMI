@@ -216,10 +216,10 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
        every item. The items whose TWU is below minUtil are discarded, since no HUI contains them, and the remaining
        items are ordered by ascending TWU (ties by the name of the item, numbers before other names).
     2. *CULs of the items and the EUCS.* A second scan reduces every transaction to its remaining items in that
-       order. The first transaction with a given sequence of items appends one element to the CUL of each of its items,
+       order. The first transaction with a given set of kept items appends one element to the CUL of each of its items,
        holding the utility of the item (nu), the utility of the items after it (nru) and the position of the element of
        the preceding item (ppos), which links the elements of one transaction; a later transaction with the same
-       sequence is added to these elements, which merges the two transactions. The same scan fills the EUCS, a nested
+       kept items, in any input order, is added to these elements, which merges the two transactions. The same scan fills the EUCS, a nested
        dictionary that maps every pair :math:`(x, y)`, :math:`y` after :math:`x`, to the sum of the transaction
        utilities, after the removal of the discarded items, of the transactions that contain both.
     3. *Search.* Every CUL :math:`X` of the extension list of the current prefix (initially the CULs of the items) is a
@@ -241,10 +241,10 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
        ends when the list is empty. The HUIs, with their items in ascending order of TWU joined by a tab, are returned
        by :meth:`getPatterns`.
 
-    *Implementation.* Two details of the code are worth noting: transactions are merged in step 2 only if their kept
-    items appear in the same order in the input, and a third array of the code (``cutil``) holds, for every
-    :math:`y`, the bound of :math:`X` itself, so that its test never discards an item once :math:`X` has passed the
-    test of step 3.
+    *Implementation.* A third array of the code (``cutil``) holds, for every :math:`y`, the closed sums of :math:`X`
+    plus :math:`nu + nru` of every element of :math:`X` that contains at least one kept extension item. It is therefore
+    at least the local bound of condition (ii) for every :math:`y` that survives the merge, so that its final test
+    never discards an item.
 
     *Running example* (the database of the Examples, minUtil = 20). The TWUs are bread 49, milk 43, butter 31 and
     jam 13, so jam is discarded and the order is butter, milk, bread. Transactions 2 and 5, and transactions 1 and 4,
@@ -461,7 +461,6 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
             utilities = self._utilities[line]
             ru = 0
             newTwu = 0
-            tx_key = []
             revisedTrans = []
             for i in range(0, len(items)):
                 pair = _Pair()
@@ -469,10 +468,11 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
                 pair.utility = int(utilities[i])
                 if self._mapOfTWU.get(pair.item) >= self._minUtil:
                     revisedTrans.append(pair)
-                    tx_key.append(pair.item)
                     newTwu += pair.utility
             revisedTrans.sort(key=_ab._functools.cmp_to_key(self._HMiner))
-            tx_key1 = tuple(tx_key)
+            # the key is the sequence of the kept items in the processing order, so that transactions with the same
+            # items are merged whatever the order of their items in the input
+            tx_key1 = tuple(pair.item for pair in revisedTrans)
             if len(revisedTrans) > 0:
                 if tx_key1 not in hashTable.keys():
                     hashTable[tx_key1] = len(mapItemsToCUList[revisedTrans[len(revisedTrans) - 1].item].elements)

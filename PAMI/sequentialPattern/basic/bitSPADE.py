@@ -147,15 +147,16 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
        :meth:`getPatterns`.
 
     *Deviation from [1]_.* SPADE stores (sequence id, itemset id) pairs; the bit-vector id-lists of the code follow
-    the bitmap representation of SPAM. As in :class:`SPADE`, a candidate formed by two different joins is counted
-    once per test by :meth:`getNumberOfCandidates` and listed once by :meth:`getCandidatePatterns`.
+    the bitmap representation of SPAM. As in :class:`SPADE`, a candidate formed by two different joins is tested
+    again, but it is counted once by :meth:`getNumberOfCandidates`, as it is listed once by
+    :meth:`getCandidatePatterns`.
 
     *Running example* (the database of the Examples, minSup = 2, :math:`L = 3`). The bit vectors are a
     {1: 001, 2: 001, 3: 001}, c {1: 010, 2: 010, 3: 010, 4: 010} and d {1: 100, 2: 100, 4: 100} (sequence ids of the
     table, bits written with bit 0 on the right). The S-step of a gives 110 in sequences 1 to 3, and its AND with
     the bits of c gives 010 in these sequences, so that :math:`\langle a c \rangle` has support 3. The S-step of
     :math:`\langle a c \rangle` gives 100, whose AND with :math:`\langle a d \rangle` (100 in sequences 1 and 2)
-    yields :math:`\langle a c d \rangle` with support 2. :meth:`getNumberOfCandidates` returns 54, as for SPADE, and
+    yields :math:`\langle a c d \rangle` with support 2. :meth:`getNumberOfCandidates` returns 42, as for SPADE, and
     13 sequential patterns are found.
 
     References
@@ -443,7 +444,7 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
                         nextSame=self.combSamePatterns(self._xLenDatabase[rowLen][bs][latestWord],self._xLenDatabase[rowLen][bs][latestWord2])
 
                         
-                        self._recordCandidate(self.makeNextRow(bs, latestWord, latestWord2)[0])
+                        self._recordJoin(self.makeNextRow(bs, latestWord, latestWord2)[0])
                         if len(next1)>=self._minSup:
                             nextRow,nextbs= self.makeNextRow(bs,latestWord,latestWord2)
                             if str(nextRow) not in self._finalPatterns.keys():
@@ -452,7 +453,7 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
                                     self._xLenDatabase[rowLen + 1][nextbs]={}
                                 self._xLenDatabase[rowLen+1][nextbs][latestWord2]={i:next1[i] for i in next1}
                                 self.makexLenDatabase(rowLen+1,nextbs,latestWord2)
-                        self._recordCandidate(self.makeNextRow(bs, latestWord2, latestWord)[0])
+                        self._recordJoin(self.makeNextRow(bs, latestWord2, latestWord)[0])
                         if len(next2)>=self._minSup:
                             nextRow,nextbs = self.makeNextRow(bs, latestWord2, latestWord)
                             if str(nextRow) not in self._finalPatterns.keys():
@@ -461,7 +462,7 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
                                 self._finalPatterns[str(nextRow)] = len(next2)
                                 self._xLenDatabase[rowLen+1][nextbs][latestWord] = {i:next2[i] for i in next2 }
                                 self.makexLenDatabase(rowLen+1, nextbs, latestWord)
-                        self._recordCandidate(self.makeNextRowSame3(bs, latestWord, latestWord2)[0])
+                        self._recordJoin(self.makeNextRowSame3(bs, latestWord, latestWord2)[0])
                         if len(nextSame) >= self._minSup:
                             nextRow,nextbs ,nextlste= self.makeNextRowSame3(bs, latestWord, latestWord2)
                             if str(nextRow) not in self._finalPatterns.keys():
@@ -476,7 +477,7 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
                 else:
                     next1= self.combDifPatterns(self._xLenDatabase[rowLen][bs][latestWord], self._xLenDatabase[rowLen][bs][latestWord2])
                     
-                    self._recordCandidate(self.makeNextRow(bs, latestWord, latestWord2)[0])
+                    self._recordJoin(self.makeNextRow(bs, latestWord, latestWord2)[0])
                     if len(next1) >= self._minSup:
                         nextRow, nextbs= self.makeNextRow(bs,latestWord,latestWord2)
                         if str(nextRow) not in self._finalPatterns.keys():
@@ -492,7 +493,7 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
                             next1 = self.combDifPatterns(self._xLenDatabaseSame[rowLen][bs][latestWord2], self._xLenDatabase[rowLen][bs][latestWord])
 
                             
-                            self._recordCandidate(self.makeNextRowSame(bs, latestWord2, latestWord)[0])
+                            self._recordJoin(self.makeNextRowSame(bs, latestWord2, latestWord)[0])
                             if len(next1) >= self._minSup:
 
                                 nextRow ,nextbs= self.makeNextRowSame(bs, latestWord2, latestWord)
@@ -523,7 +524,7 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
         if bs in self._xLenDatabase[rowLen]:
             for latestWord2 in self._xLenDatabase[rowLen][bs]:
                     next1 =self.combDifPatterns(self._xLenDatabaseSame[rowLen][bs][latestWord], self._xLenDatabase[rowLen][bs][latestWord2])
-                    self._recordCandidate(self.makeNextRowSame(bs, latestWord, latestWord2)[0])
+                    self._recordJoin(self.makeNextRowSame(bs, latestWord, latestWord2)[0])
                     if len(next1) >= self._minSup:
                         nextRow ,nextbs= self.makeNextRowSame(bs, latestWord, latestWord2)
                         if str(nextRow) not in self._finalPatterns.keys():
@@ -539,7 +540,7 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
                 if latestWord2!=latestWord:
                         next1= self.combSamePatterns(self._xLenDatabaseSame[rowLen][bs][latestWord], self._xLenDatabaseSame[rowLen][bs][latestWord2])
 
-                        self._recordCandidate(self.makeNextRowSame2(bs, latestWord, latestWord2)[0])
+                        self._recordJoin(self.makeNextRowSame2(bs, latestWord, latestWord2)[0])
                         if len(next1) >= self._minSup:
 
                                 nextRow, nextbs,nextLate= self.makeNextRowSame2(bs, latestWord, latestWord2)
@@ -637,6 +638,18 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
         return  bs2,bs,x2
 
     @deprecated("It is recommended to use mine() instead of startMine() for mining process")
+    def _recordJoin(self, pattern):
+        """Record a joined candidate the first time its support is computed.
+
+        The same candidate can be joined from two pairs of patterns (both orders of a pair, or a pattern reached
+        again), so that its support is computed more than once; it is one candidate and is counted once.
+
+        :param pattern: the candidate, a tuple of items and ``sepSeq`` tokens
+        """
+        if pattern not in self._joinedCandidates:
+            self._joinedCandidates.add(pattern)
+            self._recordCandidate(pattern)
+
     def startMine(self):
         """Mine the complete set of sequential patterns.
 
@@ -661,6 +674,7 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
+        self._joinedCandidates = set()
         self._Database = []
         self._startTime = _ab._time.time()
         self._creatingItemSets()

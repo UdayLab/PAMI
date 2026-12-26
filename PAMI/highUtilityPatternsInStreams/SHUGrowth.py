@@ -331,7 +331,9 @@ class _SHUTree:
                 
                 currentNode = newNode
 
-        currentNode.tail = [False for _ in range(self.batchSize)]
+        # the flags of the other batches are kept: a node can be the last node of transactions of several batches
+        if currentNode.tail is None:
+            currentNode.tail = [False for _ in range(self.batchSize)]
         currentNode.tail[self.batchIndex] = True
 
     def tailUtilities(self, root):
@@ -531,18 +533,21 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
        prefix tree in which every transaction is a path whose items are in lexicographic order. Every node keeps one
        entry per pane and adds to the entry of the pane of :math:`T` the path utility of :math:`T` at the node, that
        is, the sum of :math:`u(i, T)` over the items :math:`i` from the root to the node; the last node of every
-       transaction records its pane in a tail list. The header table stores, for every item :math:`x`, the sum
-       :math:`PU_W(x)` of the path utilities of its nodes and a linked list of these nodes.
+       transaction records its pane in a tail list, which keeps the flags of the other panes. The header table stores,
+       for every item :math:`x`, the sum :math:`PU_W(x)` of the path utilities of its nodes and a linked list of these
+       nodes.
     3. *Generation of the candidates.* The items of a (conditional) tree are visited in reverse lexicographic order, so
        that the conditional tree of :math:`x` contains only items that precede :math:`x`. For an item :math:`x` whose
-       header value is at least minUtil, :math:`\{x\} \cup S` is a candidate for the current suffix :math:`S`. Every
-       prefix path of a node of :math:`x` is inserted into a local tree with the path utility of the node, which is
-       given to every item of the path; the items whose header value in the local tree is below minUtil are removed,
-       and the remaining paths form the conditional tree, which is mined recursively. The pruning is safe, since in a
-       transaction :math:`T` every pattern :math:`Y \supseteq \{x\} \cup S` whose items precede or equal :math:`x`
-       lies on the path up to the node of :math:`x`, which implies that :math:`u(Y, T)` is at most the path utility
-       of that node and hence :math:`u_W(Y) \leq PU_W(\{x\} \cup S)`. Since a path utility never exceeds :math:`tu(T)`, this bound
-       is at most the TWU used by HUPMS.
+       estimate, the sum of the utilities of its nodes, is at least minUtil, :math:`\{x\} \cup S` is a candidate for the
+       current suffix :math:`S`. Every prefix path of a node of :math:`x` is inserted into a local tree with the path
+       utility of the node as the utility of the path. An item :math:`y` of the path receives this utility minus the
+       reduction of the tail information (RLE, see below) of the items between :math:`y` and :math:`x`; the items whose
+       summed path utility in the local tree is below minUtil are removed, and the remaining paths form the
+       conditional tree, whose nodes hold the reduced utilities and which is mined recursively. The pruning is safe,
+       since in a transaction :math:`T` every pattern :math:`Y \supseteq \{x\} \cup S` whose items precede or equal
+       :math:`x` lies on the path up to the node of :math:`x`, which implies that :math:`u(Y, T)` is at most the path
+       utility of that node and hence :math:`u_W(Y) \leq PU_W(\{x\} \cup S)`. Since a path utility never exceeds
+       :math:`tu(T)`, this bound is at most the TWU used by HUPMS.
     4. *Verification.* A scan of the transactions of the window computes the exact utility of every candidate, and the
        candidates with :math:`u_W(X) \geq minUtil` are the HUIs of the window.
     5. *Sliding the window.* The entries of the oldest pane are subtracted from the header table, the pane entries and
@@ -551,20 +556,34 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
     6. *Termination.* Mining stops when the stream has no further complete pane; :meth:`getPatterns` returns the HUIs
        of every window.
 
-    *Deviation from the paper.* SHU-Grow [1]_ further tightens the overestimate of the items above a node by
-    subtracting minimum path utilities derived from the tail information. The method ``minPathUtil`` computes these
-    values, but the code does not subtract them, because a node also accumulates the utilities of transactions that
-    leave the branch below it, so that the subtraction lost patterns; every item of a prefix path therefore receives
-    the whole path utility of the node, which keeps the bound of step 3 valid.
+    *Reduction by the tail information.* SHU-Grow [1]_ tightens the overestimate of the items above a node
+    :math:`N_x` of :math:`x` in the global tree by subtracting minimum utilities derived from the tail information.
+    Let :math:`N_1, \ldots, N_m` be the nodes from the parent of :math:`N_x` up to the root, and let a pane be
+    *closed* at :math:`N_j` if none of :math:`N_1, \ldots, N_j` is the tail of a transaction of the pane and each of
+    them has exactly one child with a non-zero entry for the pane. In such a pane, the transactions that pass through
+    :math:`N_j` are exactly those that pass through :math:`N_x`, and the entry of :math:`N_j` minus that of its
+    parent, which also holds the path utilities of the transactions that leave the branch at the parent, is at most
+    the utility of the item of :math:`N_j` in these transactions. The item of :math:`N_k` receives the path utility
+    of :math:`N_x` minus the sum of these differences over :math:`j < k` and the panes closed at :math:`N_j`
+    (``minPathUtil``). A pattern of the conditional tree whose last item before :math:`x` is that of :math:`N_k`
+    contains none of the items of :math:`N_1, \ldots, N_{k-1}`, so that the reduced value still bounds its utility.
+    The panes must be closed: an earlier version of the code subtracted the differences whenever the parent was not a
+    tail, although a node also accumulates the path utilities of transactions that leave the branch below it, and it
+    lost patterns, for example {a, g} in the window of the transactions (a 1, g 2, d 1), (a 10, e 3, d 4) and
+    (a 6, d 3, e 8) at minUtil = 3. The reduction applies to the global tree, whose node entries are path utilities;
+    in the conditional trees every item of a prefix path receives the utility of the path.
 
     *Running example* (the stream of the Examples, minUtil = 12, windowSize = 2, paneSize = 1). In window (0, 2), the
     transaction bread (3), milk (2) gives the path utilities 3 and 5, and bread (1), butter (8), milk (4) gives 1, 9
     and 13, so that the header values are bread 4, butter 9 and milk 18. Only milk reaches minUtil; its local tree
-    holds the paths (bread) with utility 5 and (bread, butter) with utility 13, in which bread has 18 and butter 13.
-    The candidates of the window are therefore {milk}, {butter, milk}, {bread, butter, milk} and {bread, milk}, of
-    which {butter, milk} (12) and {bread, butter, milk} (13) are HUIs. The four windows give 4, 6, 4 and 6
-    candidates, so that :meth:`getNumberOfCandidates` returns 20, whereas HUPMS tests 32 candidates for the same
-    11 patterns.
+    holds the paths (bread) with utility 5 and (bread, butter) with utility 13, in which bread has the summed path
+    utility 18 and butter 13, so that both are kept. In the second path, the pane of the transaction is closed at
+    the node of butter, whose entry 9 exceeds that of bread by 8, so that bread receives 13 - 8 = 5 instead of 13.
+    The estimates in the conditional tree are therefore butter 13 and bread 5 + 5 = 10, which is below minUtil, so
+    that the candidates of the window are {milk}, {butter, milk} and {bread, butter, milk}, whereas {bread, milk},
+    whose utility is 10, is pruned; {butter, milk} (12) and {bread, butter, milk} (13) are HUIs. The four windows
+    give 3, 5, 3 and 5 candidates, so that :meth:`getNumberOfCandidates` returns 16, whereas HUPMS tests 32
+    candidates for the same 11 patterns.
 
     References
     ----------
@@ -669,62 +688,77 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
                     print("File Not Found")
                     quit()
 
-    def minPathUtil(self, nodeIndex, stack):
+    def minPathUtil(self, nodeIndex, stack, batches):
         """
-        Calculates the minimum utility of the path from the root to the ends of the tree
+        Calculates a lower bound of the utility of the item of a node in the transactions of the chosen node
+
+        The transactions that pass through the chosen node ``stack[0]`` also pass through every node above it. In a
+        batch in which the nodes ``stack[1]``, ..., ``stack[nodeIndex]`` are not tails and each has exactly one child
+        with a non-zero utility in the batch, the transactions of the batch that pass through ``stack[nodeIndex]``
+        are exactly those that pass through the chosen node; the difference of the utility of ``stack[nodeIndex]``
+        and that of its parent is then at most the utility of the item of ``stack[nodeIndex]`` in these
+        transactions, since the parent also holds the path utilities of the transactions that leave the branch at it.
 
         :param nodeIndex: index of the node in the stack
-
         :type nodeIndex: int
-
-        :param stack: list of the nodes in the prefix branch
-
+        :param stack: list of the nodes in the prefix branch, from the chosen node to the root
         :type stack: list
+        :param batches: the batches in which the condition holds for the nodes below ``stack[nodeIndex]``; the
+            batches in which it fails at ``stack[nodeIndex]`` are removed from this set
+        :type batches: set
+        :return: the lower bound, summed over the batches in which the condition holds
+        :rtype: float
         """
-
+        node = stack[nodeIndex]
+        parent = stack[nodeIndex + 1]
         minUtil = 0
-        activeBatch = [i for i, e in enumerate(stack[0].utility) if e != 0]
-
-        for batch in activeBatch:
-            if stack[nodeIndex + 1].tail is None or stack[nodeIndex + 1].tail[batch] is False:
-                minUtil += (stack[nodeIndex].utility[batch] - stack[nodeIndex + 1].utility[batch])
-            
+        for batch in list(batches):
+            if node.tail is not None and node.tail[batch]:
+                batches.discard(batch)
+                continue
+            children = 0
+            for child in node.children.values():
+                if child.utility[batch] != 0:
+                    children += 1
+            if children != 1:
+                batches.discard(batch)
+                continue
+            difference = node.utility[batch] - parent.utility[batch]
+            if difference > 0:
+                minUtil += difference
         return minUtil
-        
 
-    def createPrefixBranch(self, root):
+    def createPrefixBranch(self, root, reduce=True):
         """
         Creates the prefix branch of the node
 
         :param root: pointer to the root node of the sub-tree
-
         :type root: _Node
-
+        :param reduce: whether the node utilities are path utilities of the global tree, so that the utilities of
+            the items between an item of the branch and the chosen node can be subtracted (see :meth:`minPathUtil`)
+        :type reduce: bool
         :return: list of the nodes in prefix branch
-
         :rtype: list
-
         :return: utility of the prefix branch
-
         :rtype: int
         """
         stack = []
-
         while root is not None:
             stack.append(root)
             root = root.parent
-
         chosenItemset = stack[0]
         lastUtil = sum(chosenItemset.utility)
-        curBacthes = [i for i, e in enumerate(chosenItemset.utility) if e != 0]
-
-        # Every item above the chosen node is given the utility of the whole branch. It is an upper bound on
-        # the utility of any pattern made of the chosen item and the items above it, so no high utility
-        # pattern is pruned. The differences of node utilities returned by minPathUtil() were subtracted
-        # here before; they are not lower bounds on the utilities of the items in between, because a node
-        # also holds the utility of the transactions that leave the branch below it, and patterns were lost.
-        otherUtilites = [lastUtil for _ in range(1, len(stack) - 1)]
-
+        # The item of stack[k] is given the utility of the branch minus a lower bound of the utilities, in the
+        # transactions of the chosen node, of the items of stack[1], ..., stack[k - 1], which lie between it and
+        # the chosen item. A pattern of the conditional tree whose last item before the chosen one is that of
+        # stack[k] contains none of these items, so that the value bounds its utility and no pattern is lost.
+        otherUtilites = []
+        batches = set(i for i, e in enumerate(chosenItemset.utility) if e != 0) if reduce else set()
+        reduction = 0
+        for k in range(1, len(stack) - 1):
+            otherUtilites.append(lastUtil - reduction)
+            if batches:
+                reduction += self.minPathUtil(k, stack, batches)
         return stack, lastUtil, otherUtilites
 
     def fixUtility(self, root):
@@ -826,13 +860,23 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
 
 
         for item in reversed(root.headerTable.orderedItems):
-            if root.headerTable.table[item][0] >= netUtil:
+            if root.localTree:
+                # in a local tree the header value is the summed utility of the branches, used to remove items in
+                # createConditionalTree, whereas the nodes hold the reduced utilities of the item
+                estimate = 0
+                tempNode = root.headerTable.table[item][1]
+                while tempNode is not None:
+                    estimate += sum(tempNode.utility)
+                    tempNode = tempNode.next
+            else:
+                estimate = root.headerTable.table[item][0]
+            if estimate >= netUtil:
                 prefixBranches = []
 
                 tempNode = root.headerTable.table[item][1]
 
                 while tempNode is not None:
-                    curPrefixBranch, lastUtil, otherUtilites = self.createPrefixBranch(tempNode)
+                    curPrefixBranch, lastUtil, otherUtilites = self.createPrefixBranch(tempNode, not root.localTree)
                     prefixBranches.append([curPrefixBranch, lastUtil, otherUtilites])
                     tempNode = tempNode.next
                 

@@ -372,14 +372,14 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
        their utilities. The sum of the prefix utilities is :math:`u(P \cup \{e\})`, and the itemset is output if it
        is at least minUtil. Every such itemset is a candidate.
     5. *Pruning of the extensions.* The extensions of :math:`P \cup \{e\}` are the later secondary items that lie in
-       the common neighbourhood :math:`\bigcap_{x \in P \cup \{e\}} N(x)`; for each, a scan of the projected
-       database computes its local utility (the sum of :math:`u(P \cup \{e\}, T)` and of the remaining utility of
-       :math:`T`) and its subtree utility (the prefix utility plus the utilities of the item and of its later
-       neighbours that lie in the common neighbourhood). Both values bound the utility of every spatial itemset of
-       the subtree, so that an item whose local utility is below minUtil is discarded, and an item whose subtree
-       utility is below minUtil is kept only as a secondary item. The program follows the paper here, except that
-       the local utility in the recursion is computed from the remaining transaction utility, as in EFIM, and not
-       from the probable maximum utility.
+       the common neighbourhood :math:`CN = \bigcap_{x \in P \cup \{e\}} N(x)`; for each item :math:`z`, a scan of
+       the projected database computes its local utility, the probable maximum utility of :math:`z` in the projected
+       database (the sum of :math:`u(P \cup \{e\}, T)`, :math:`u(z, T)` and the utilities of the items of the projected
+       transaction that lie in :math:`CN \cap N(z)`), and its subtree utility (the prefix utility plus the utilities of
+       :math:`z` and of its later neighbours that lie in :math:`CN`). Since every other item of a spatial extension of
+       :math:`P \cup \{e, z\}` is a neighbour of :math:`z` in :math:`CN`, both values bound the utility of every
+       such itemset of the subtree, so that an item whose local utility is below minUtil is discarded, and an item
+       whose subtree utility is below minUtil is kept only as a secondary item.
     6. *Termination.* A branch ends when no primary item remains. The patterns, their items written in the order
        of the search and separated by a tab, and their utilities are returned by :meth:`getPatterns`.
 
@@ -664,23 +664,34 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
             item = itemsToKeep[i]
             self._utilityBinArrayLU[item] = 0
             self._utilityBinArraySU[item] = 0
+        commonNeighbours = set(neighbourhoodList)
         for transaction in transactionsPe:
-            length = len(transaction.getItems())
+            items = transaction.getItems()
+            utilities = transaction.getUtilities()
+            length = len(items)
             i = length - 1
             while i >= transaction.offset:
-                item = transaction.getItems()[i]
+                item = items[i]
                 if item in itemsToKeep:
+                    # the other items of a spatial extension of P U {e} that contains item are neighbours of item
+                    # in the common neighbourhood of P U {e}: those after item bound the subtree utility, and those
+                    # of the whole projected transaction bound the local utility, which is the probable maximum
+                    # utility of item in the projected database
                     remainingUtility = 0
+                    neighbourUtility = 0
                     if self._newNamesToOldNames[item] in self._Neighbours:
                         item_neighbours = self._Neighbours[self._newNamesToOldNames[item]]
-                        for k in range(i, length):
-                            transaction_item = transaction.getItems()[k]
-                            if self._newNamesToOldNames[transaction_item] in item_neighbours and transaction_item in neighbourhoodList:
-                                remainingUtility += transaction.getUtilities()[k]
-
-                    remainingUtility += transaction.getUtilities()[i]
+                        for k in range(transaction.offset, length):
+                            transaction_item = items[k]
+                            if transaction_item in commonNeighbours and \
+                                    self._newNamesToOldNames[transaction_item] in item_neighbours:
+                                neighbourUtility += utilities[k]
+                                if k >= i:
+                                    remainingUtility += utilities[k]
+                    remainingUtility += utilities[i]
+                    neighbourUtility += utilities[i]
                     self._utilityBinArraySU[item] += remainingUtility + transaction.prefixUtility
-                    self._utilityBinArrayLU[item] += transaction.transactionUtility + transaction.prefixUtility
+                    self._utilityBinArrayLU[item] += neighbourUtility + transaction.prefixUtility
                 i -= 1
 
     def _calculateNeighbourIntersection(self, prefixLength: int) -> List[int]:

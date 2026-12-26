@@ -408,9 +408,8 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     superset of a pattern below minPS is a partial periodic pattern, which justifies the removal of such items at
     every level.
 
-    *Candidates.* :meth:`getNumberOfCandidates` counts only the items tested in step 1; the extensions whose
-    periodic support is computed in the conditional pattern bases of step 3 are not recorded by the current
-    implementation.
+    *Candidates.* :meth:`getNumberOfCandidates` counts the items tested in step 1 and every extension whose
+    periodic support is computed in a conditional pattern base of step 3.
 
     *Running example* (the database of the Examples, minPS = 2, per = 1). The items are numbered bread 0, milk 1,
     butter 2 and jam 3; their periodic supports are 3, 2, 1 and 0, so butter and jam are removed. The prefix tree
@@ -418,7 +417,7 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     timestamp 3. Milk is processed first: its conditional pattern base {(bread): 1, 2, 5, 6} gives (milk, bread) the
     inter-arrival times 1, 3 and 1, so that its periodic support is 2. After milk is removed, the node bread holds
     all five timestamps, and bread is output with the periodic support 3. Three patterns are found, and
-    :meth:`getNumberOfCandidates` returns 4, the number of items.
+    :meth:`getNumberOfCandidates` returns 5 (the four items and (milk, bread)).
 
     References
     ----------

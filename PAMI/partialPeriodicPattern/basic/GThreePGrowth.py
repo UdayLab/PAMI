@@ -31,14 +31,6 @@ from urllib.request import urlopen as _urlopen
 import sys as _sys
 from PAMI import _databaseIO as _dbIO
 
-_minPS = float()
-_period = float()
-_relativePS = float()
-_frequentList = {}
-_lno = int()
-# the candidate store of the running miner, and the names of the ranked items (set by mine())
-_candidates = None
-_itemNames = {}
 
 class _Node(object):
     """
@@ -102,10 +94,13 @@ class _Tree(object):
 
     """
 
-    def __init__(self) -> None:
+    def __init__(self, miner=None) -> None:
         self.root = _Node(None, {})
         self.summaries = {}
         self.info = {}
+        # the miner that builds the tree: its thresholds, the supports of the items, the names of the ranked items
+        # and its store of candidates (kept per miner, so that two miners can run at the same time)
+        self.miner = miner
 
     def _addTransaction(self, transaction: list, tid: list) -> None:
         """
@@ -187,18 +182,17 @@ class _Tree(object):
         :param timeStamps : timestamps of a pattern
         :type timeStamps : list
         """
-        global _frequentList, _lno
         timeStamps.sort()
         per = 0
         sup = 0
         for i in range(len(timeStamps) - 1):
             j = i + 1
-            if abs(timeStamps[j] - timeStamps[i]) <= _period:
+            if abs(timeStamps[j] - timeStamps[i]) <= self.miner._period:
                 per += 1
             sup += 1
         l = []
         for i in pattern:
-            l.append(_frequentList[i])
+            l.append(self.miner._frequentList[i])
         # a pattern with an item of support 1 has no gap, hence no periodic occurrence
         rs = per / (min(l) - 1) if min(l) > 1 else 0
         return [per, rs]
@@ -213,7 +207,7 @@ class _Tree(object):
         :param conditionalTimeStamps : represents the timestamps of conditional patterns of a node
         :type conditionalTimeStamps : list
         """
-        global _minPS, _period
+        miner = self.miner
         patterns = []
         timeStamps = []
         data1 = {}
@@ -225,16 +219,16 @@ class _Tree(object):
                     data1[j] = conditionalTimeStamps[i]
         # the periodic support of every item of the conditional database is computed and tested: each is a
         # candidate temp + [m]
-        if _candidates is not None:
-            _candidates.count += len(data1)
-            if _candidates.patterns is not None:
-                base = tuple(_itemNames[x] for x in temp)
-                for m in data1:
-                    _candidates.patterns.setdefault(base + (_itemNames[m],), None)
+        candidates = miner._candidatePatterns
+        candidates.count += len(data1)
+        if candidates.patterns is not None:
+            base = tuple(miner._rankdup[x] for x in temp)
+            for m in data1:
+                candidates.patterns.setdefault(base + (miner._rankdup[m],), None)
         updatedDictionary = {}
         for m in data1:
             updatedDictionary[m] = self._getPeriodicSupport(data1[m], temp + [m])
-        updatedDictionary = {k: v for k, v in updatedDictionary.items() if v[0] >= _minPS}
+        updatedDictionary = {k: v for k, v in updatedDictionary.items() if v[0] >= miner._minPS}
         count = 0
         for p in conditionalPatterns:
             p1 = [v for v in p if v in updatedDictionary]
@@ -251,17 +245,17 @@ class _Tree(object):
         :param prefix : forms the combination of items
         :type prefix : list
         """
-        global _minPS, _relativePS
+        minPS, relativePS = self.miner._minPS, self.miner._relativePS
         for i in sorted(self.summaries, key=lambda x: (self.info.get(x), -x)):
             pattern = prefix[:]
             pattern.append(i)
             # only the periodic support is anti-monotone: a pattern below relativePS is not reported, but its
             # supersets can still reach relativePS, so that it is extended whenever it reaches minPS
-            if self.info[i][0] >= _minPS:
-                if self.info[i][1] >= _relativePS:
+            if self.info[i][0] >= minPS:
+                if self.info[i][1] >= relativePS:
                     yield pattern, self.info[i]
                 patterns, timeStamps, info = self._getConditionalPatterns(i, pattern)
-                conditionalTree = _Tree()
+                conditionalTree = _Tree(self.miner)
                 conditionalTree.info = info.copy()
                 for pat in range(len(patterns)):
                     conditionalTree._addTransaction(patterns[pat], timeStamps[pat])
@@ -361,8 +355,9 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
     steps.
 
     1. *Single items.* One scan of the database computes, for every item, its support and its periodic support,
-       the latter incrementally from the difference between the timestamps of two consecutive occurrences, which
-       assumes that the transactions are in ascending order of timestamp. The items whose periodic support is below
+       the latter incrementally from the difference between the timestamps of two consecutive occurrences; the
+       transactions are scanned in ascending order of timestamp, so that the input need not be sorted. The items
+       whose periodic support is below
        minPS are removed, and the others are ranked in descending order of periodic support (ties in descending
        order of support).
     2. *Construction of the tree.* Every transaction, reduced to the ranked items and sorted by rank, is inserted as
@@ -395,8 +390,8 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
     stores the timestamps 1, 2, 4 and 6 and the node of bread stores 3. Milk is processed first and reported as
     ``[3, 1, 4]``; its conditional pattern base {(bread): (1, 2, 4, 6)} gives
     :math:`PS(\{milk, bread\}) = 3` and :math:`RPS = 3 / (4 - 1) = 1.0`, so that {milk, bread} is reported. After
-    the removal of milk the node of bread stores all five timestamps, and bread is reported as ``[4, 1, 5]``. This
-    implementation does not record its candidates, so :meth:`getNumberOfCandidates` returns 0.
+    the removal of milk the node of bread stores all five timestamps, and bread is reported as ``[4, 1, 5]``.
+    :meth:`getNumberOfCandidates` returns 5: the four items of the first scan and {milk, bread}.
 
     References
     ----------
@@ -483,7 +478,6 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         by decreasing support and returns the frequent items list
 
         """
-        global _frequentList
         data = {}
         # convert from the user's inputs, so that a second mine() gives the same result
         if not hasattr(self, '_minPSInput'):
@@ -492,8 +486,10 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         self._period = self._convert(self._periodInput, max((int(line[0]) for line in self._Database if line), default=0))
         self._minPS = self._convert(self._minPSInput)
         self._relativePS = float(self._relativePS)
-        _frequentList.clear()
-        for tr in self._Database:
+        self._frequentList = {}
+        # the periodic support is counted from consecutive occurrences, so the transactions are scanned in
+        # ascending order of timestamp, whatever the order of the input (a stable sort keeps equal timestamps)
+        for tr in sorted(self._Database, key=lambda tr: int(tr[0])):
             for i in range(1, len(tr)):
                 if tr[i] not in data:
                     data[tr[i]] = [0, int(tr[0]), 1]
@@ -509,7 +505,7 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         pfList = [k for k, v in sorted(data.items(), key=lambda x: x[1], reverse=True)]
         self._rank = dict([(index, item) for (item, index) in enumerate(pfList)])
         for x, y in self._rank.items():
-            _frequentList[y] = data[x][2]
+            self._frequentList[y] = data[x][2]
         return data, pfList
 
     def _updateTransactions(self, dict1) -> List[list]:
@@ -542,7 +538,7 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         :param info : it represents the support of each item
         :type info : dictionary
         """
-        rootNode = _Tree()
+        rootNode = _Tree(self)
         rootNode.info = info.copy()
         for i in range(len(data)):
             set1 = [data[i][0]]
@@ -610,7 +606,6 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
-        global _minPS, _period, _relativePS, _lno, _candidates, _itemNames
         self._startTime = float()
         self._startTime = _abstract._time.time()
         if self._iFile is None:
@@ -619,23 +614,17 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
             raise Exception("Please enter the Minimum Support")
         self._creatingItemSets()
         generatedItems, pfList = self._partialPeriodicOneItem()
-        _minPS, _period, _relativePS, _lno = self._minPS, self._period, self._relativePS, len(self._Database)
-        # print(_minPS, _period, _relativePS)
         updatedTransactions = self._updateTransactions(generatedItems)
         self._rankdup = {}
         for x, y in self._rank.items():
             self._rankdup[y] = x
         info = {self._rank[k]: v for k, v in generatedItems.items()}
         Tree = self._buildTree(updatedTransactions, info)
-        _candidates, _itemNames = self._candidatePatterns, self._rankdup
-        try:
-            patterns = Tree._generatePatterns([])
-            self._finalPatterns = {}
-            for i in patterns:
-                s = self._savePeriodic(i[0])
-                self._finalPatterns[s] = i[1]
-        finally:
-            _candidates, _itemNames = None, {}
+        patterns = Tree._generatePatterns([])
+        self._finalPatterns = {}
+        for i in patterns:
+            s = self._savePeriodic(i[0])
+            self._finalPatterns[s] = i[1]
         self._endTime = float()
         self._endTime = _abstract._time.time()
         process = _abstract._psutil.Process(_abstract._os.getpid())

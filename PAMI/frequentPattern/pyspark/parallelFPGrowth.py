@@ -97,6 +97,10 @@ class parallelFPGrowth(_engine._DistributedFrequentPatternMiner, _ab._frequentPa
         Largest number of re-planning rounds.
     maxRefinements : int, default=8
         Largest number of passes of memory-aware planning.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case. The candidates travel from the executors
+        to the driver, so keeping them costs memory and network traffic in large runs.
     stopContext : bool or None, default=None
         Whether :meth:`mine` stops the SparkContext at its end; None stops a context that :meth:`mine` started
         itself and keeps a context of the user.
@@ -118,8 +122,8 @@ class parallelFPGrowth(_engine._DistributedFrequentPatternMiner, _ab._frequentPa
     memoryLimitMB : float or None
         Limit of the resident memory of the driver process during :meth:`mine`, in mebibytes; None means no limit.
     keepCandidates : bool
-        Always False: the class does not record candidates, so that :meth:`getCandidatePatterns` is empty and
-        :meth:`getNumberOfCandidates` returns 0.
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -211,9 +215,18 @@ class parallelFPGrowth(_engine._DistributedFrequentPatternMiner, _ab._frequentPa
     :math:`Z` contains every item of :math:`Z`, which implies that the local support of :math:`Z` equals its support
     in the database and that :math:`Z` is found by exactly one unit, so that no merge step is needed.
 
-    *Candidates.* The class is constructed with ``keepCandidates=False`` and the FP-tree units do not report their
-    support tests to the driver, so that, unlike the CPU miners of PAMI, :meth:`getNumberOfCandidates` returns 0
-    and :meth:`getCandidatePatterns` is empty.
+    *Candidates.* A candidate is a pattern whose support is computed and compared with minSup. Every item of the
+    database is a candidate of the item scan, and every item :math:`y` of the conditional pattern base of a pattern
+    :math:`P` (step 6) is the candidate :math:`P \cup \{y\}`; in a sub-unit of a split item :math:`x`, the pair
+    :math:`\{x, y\}` of every item :math:`y` that the sub-unit owns is a candidate as well. Every unit returns the
+    number of candidates of its completed items with its statistics, so that :meth:`getNumberOfCandidates` is the
+    same with and without ``keepCandidates`` and does not depend on Spark's scheduling, whereas
+    ``keepCandidates=True`` also sends the candidates themselves to the driver. Without split items the count is
+    that of :class:`PAMI.frequentPattern.basic.FPGrowth.FPGrowth` except for the conditional trees that are a single
+    path: FPGrowth outputs the combinations of such a path without computing supports, whereas this class mines
+    the path item by item, so that its count can be larger. A sub-unit of a split item :math:`x` builds the
+    conditional pattern base of :math:`\{x, y\}` from prefixes that are not restricted to the items frequent
+    together with :math:`x`, so that splitting can increase the count, but not change the patterns.
 
     *Running example* (the database of the Examples, minSup = 3, ``numWorkers=1``). The item scan gives bread 5,
     milk 4, butter 3 and jam 1, so jam is removed and bread, milk and butter receive the ranks 0, 1 and 2. Their
@@ -223,7 +236,8 @@ class parallelFPGrowth(_engine._DistributedFrequentPatternMiner, _ab._frequentPa
     base {(bread, milk):2, (bread):1}, in which milk, with local support 2, is removed, which yields (butter, bread)
     with support 3. Pushing the counts of butter upwards gives milk the count 4, so that (milk) has support 4 and
     the base {(bread):4} yields (milk, bread) with support 4; bread then has the count 5. Five frequent patterns are
-    found. These numbers were obtained by running the item scan, the plan and the work unit of this module on the
+    found, and :meth:`getNumberOfCandidates` returns 7: the four items of the item scan, (butter, bread) and
+    (butter, milk) of the base of butter, and (milk, bread). These numbers were obtained by running the item scan, the plan and the work unit of this module on the
     database without Spark.
 
     References

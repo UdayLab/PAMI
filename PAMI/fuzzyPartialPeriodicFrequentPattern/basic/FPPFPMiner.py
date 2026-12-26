@@ -113,8 +113,8 @@ class FPPFPMiner(_fuzzyPartialPeriodicFrequentPatterns):
     of :math:`P` in the processing order (0 if there is none). Hence :math:`sup(P) = \sum ifv`, and
     :math:`\sum rfv` bounds the fuzzy support of every extension of :math:`P`.
 
-    The algorithm was proposed by P. Veena and R. Uday Kiran; this implementation follows Algorithms 1 and 2 of the
-    article and Chapter 4 of the dissertation of P. Veena.
+    The algorithm was proposed by P. Veena, V. Kattumuri, Y. Watanobe and D. Saxena [1]_; this implementation follows
+    Algorithms 1 and 2 of the article and Chapter 4 of the dissertation of P. Veena.
 
     How it works
     ------------

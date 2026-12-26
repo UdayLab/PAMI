@@ -208,8 +208,8 @@ class PPPGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
     bread, milk, whose nodes store (1, 2, 3, 4, 6) and (1, 2, 4, 6). The conditional database of bread is empty,
     and that of milk is {(bread): (1, 2, 4, 6)}, in which bread has the inter-arrival times 1, 2 and 2, which yields
     (milk, bread) with periodic support 3. The conditional tree of milk has no further extension, so that three
-    patterns are found. This implementation does not record its candidates, so :meth:`getNumberOfCandidates`
-    returns 0.
+    patterns are found. :meth:`getNumberOfCandidates` returns 5: the four items of the first scan and
+    (milk, bread).
 
     References
     ----------

@@ -33,6 +33,7 @@ import psutil
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
+from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
 
 
 def _itemOrder(item):
@@ -127,23 +128,28 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
        builds the vertical matrix, which is copied to the GPU with ``pycuda.gpuarray``.
     2. *Support of the items.* The support of every item is the sum of its row, summed in 32-bit integers. Every
        item is a candidate, and the frequent items, each with the index of its row, form the first level.
-    3. *Candidate generation and counting.* For every pair :math:`(P_i, P_j)`, :math:`i < j`, of patterns of a
-       level, the candidate :math:`P_i \cup P_j` is formed with the union of their row indices, the rows are
-       multiplied element-wise on the GPU, and the product is summed. The pairs are processed one after another,
-       each with its own GPU operations, and a union obtained from several pairs is tested once per pair.
+    3. *Candidate generation and counting.* The patterns of a level, each a tuple of its items in the
+       order described in the Notes, are grouped by their first :math:`k - 1` items, and every pair of patterns
+       of a group yields the candidate formed by the first pattern and the last item of the second (the join step
+       of Apriori). A candidate is kept only if each of its subsets with :math:`k` items is a pattern of the level
+       (the prune step). Both steps run on the host, in the function ``aprioriJoin`` of ``PAMI._aprioriJoin``.
+       For every candidate, the rows of its items are multiplied element-wise on the GPU and the product is
+       summed; the candidates are processed one after another, each with its own GPU operations.
     4. *Selection.* The candidates with support at least minSup form the next level, keyed by their items in the
        order described in the Notes.
     5. *Termination.* The search stops when a level is empty, and the frequent patterns are returned by
        :meth:`getPatterns`; :meth:`getGPUMemory` returns the size of the vertical matrix in bytes.
 
-    *Pruning.* Since the support of a union never exceeds that of either part, that is,
-    :math:`sup(P_i \cup P_j) \leq \min(sup(P_i), sup(P_j))`, an infrequent pattern has no frequent superset, and
-    discarding it loses no frequent pattern. Conversely, every frequent pattern with :math:`k + 1` items is the
-    union of two of its subsets with :math:`k` items, which are frequent and are therefore joined, so that the
-    result is complete. Unlike Apriori [1]_, the code does not test, before counting, whether every subset of a
-    candidate with one item less is frequent, and the union of two patterns that differ in more than one item has
-    more than one item more than its parts; such a union is tested like any other candidate, and its support is
-    exact.
+    *Pruning and completeness.* Since the support of a union never exceeds that of either part, that is,
+    :math:`sup(P_i \cup P_j) \leq \min(sup(P_i), sup(P_j))`, an infrequent pattern has no frequent superset
+    (the downward-closure property). The candidate generation of Apriori [1]_ uses this property twice: the join
+    step unites two patterns of level :math:`k` only if they share their first :math:`k - 1` items, and the prune
+    step discards, before its support is counted, every union with a subset of :math:`k` items that is not a
+    pattern of the level, since such a union cannot be frequent. Neither step loses a frequent pattern: a frequent
+    pattern :math:`p_1 \ldots p_{k+1}`, with its items in ascending order, is the join of its subsets
+    :math:`p_1 \ldots p_{k-1} p_k` and :math:`p_1 \ldots p_{k-1} p_{k+1}`, and all its subsets with :math:`k`
+    items are frequent, so that it is generated and survives the prune step; since no other pair of patterns of
+    the level has this union, it is generated exactly once.
 
     *Invariant.* Every pattern of a level is frequent and is stored with the row indices of all its items, so that
     its support can be recomputed exactly from the matrix.
@@ -152,9 +158,10 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
     executing the steps of this code on the CPU, since the example cannot be run without a GPU).
     The database is coded with integers as in the Examples (bread = 1, milk = 2, butter = 3, jam = 4). The rows are 1, 2, 3 and 4, with the supports 5, 4, 3 and 1,
     so that item 4 is removed. The first level gives (1, 2) with support 4, (1, 3) with support 3 and (2, 3) with
-    support 2, which is infrequent. The second level joins (1, 2) with (1, 3), and (1, 2, 3) has support 2, so that
-    the third level is empty. :meth:`getNumberOfCandidates` returns 8 (the four items and four unions), and five
-    frequent patterns are found.
+    support 2, which is infrequent. At the second level, (1, 2) and (1, 3) share the item 1, but their union
+    (1, 2, 3) is pruned without being counted, since its subset (2, 3) is infrequent, so that the third level is
+    empty. :meth:`getNumberOfCandidates` returns 7 (the four items and three unions), and five frequent patterns
+    are found.
 
     References
     ----------
@@ -422,24 +429,18 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
             temp = {}
             keysList = list(basePattern.keys())
             valuesList = list(basePattern.values())
-            for i in range(len(basePattern) - 1):
-                keyI = keysList[i]
-
-                for j in range(i + 1, len(basePattern)):
-                    keyJ = keysList[j]
-                    values = set(valuesList[i])
-                    for val in valuesList[j]:
-                        values.add(val)
-                    values = list(sorted(values))
-                    totalArray = vb_data[values[0]]
-                    for k in range(1, len(values)):
-                        totalArray = totalArray.__mul__(vb_data[values[k]])
-                    union = tuple(sorted(set(keyI) | set(keyJ), key=_itemOrder))
-                    self._recordCandidate(union)
-                    support = int(gpuarray.sum(totalArray, dtype=np.uint32).get())
-                    if support >= self._minSup:
-                        temp[union] = values
-                        final[" ".join(union)] = support
+            # join the patterns that share all items but the last, and prune the unions with an
+            # infrequent subset (the candidate generation of Apriori)
+            for i, j, union in _aprioriJoin(keysList, key=_itemOrder):
+                values = sorted(set(valuesList[i]) | set(valuesList[j]))
+                totalArray = vb_data[values[0]]
+                for k in range(1, len(values)):
+                    totalArray = totalArray.__mul__(vb_data[values[k]])
+                self._recordCandidate(union)
+                support = int(gpuarray.sum(totalArray, dtype=np.uint32).get())
+                if support >= self._minSup:
+                    temp[union] = values
+                    final[" ".join(union)] = support
             basePattern = temp
 
         self.__time = time.time() - startTime

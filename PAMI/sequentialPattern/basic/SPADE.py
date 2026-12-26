@@ -156,8 +156,8 @@ class SPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
     *Deviation from [1]_.* The paper stores (sequence id, itemset id) pairs for the occurrences of the whole
     pattern; the code keeps only the end positions of the last itemset, and an S-step compares them with the first
     end position of the other pattern, which is sufficient for containment without time constraints. Some joins
-    can be formed from two different pairs of patterns, so that :meth:`getNumberOfCandidates` counts such a candidate
-    once per test, whereas :meth:`getCandidatePatterns` lists it once.
+    are formed from two different pairs of patterns (e.g. both orders of a pair); the support of such a candidate is
+    computed again, but :meth:`getNumberOfCandidates` counts it once, as :meth:`getCandidatePatterns` lists it once.
 
     *Running example* (the database of the Examples, minSup = 2). The id-lists are a {1: [0], 2: [0], 3: [0]},
     b {1: [0], 3: [0], 4: [0]}, c {1: [1], 2: [1], 3: [1], 4: [1]} and d {1: [2], 2: [2], 4: [2]} (the sequence ids
@@ -166,8 +166,8 @@ class SPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
     (3), :math:`\langle b d \rangle` (2), :math:`\langle c d \rangle` (3) and the I-step pattern :math:`(a b)` (2) are
     frequent. The join of :math:`\langle a c \rangle` and :math:`\langle a d \rangle` gives :math:`\langle a c d
     \rangle` with the id-list {1: [2], 2: [2]}, hence support 2, whereas :math:`\langle a d c \rangle` has support 0.
-    :meth:`getNumberOfCandidates` returns 54 (4 items, 22 2-candidates and 28 longer joins, of which 42 candidates
-    are distinct), and 13 sequential patterns are found.
+    :meth:`getNumberOfCandidates` returns 42 (4 items, 22 2-candidates and 16 distinct longer joins), and 13
+    sequential patterns are found.
 
     References
     ----------
@@ -415,7 +415,7 @@ class SPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
                                         self._xLenDatabase[rowLen][bs][latestWord2][seq])))
                                     if len(x) != 0:
                                         nextSame[seq] = x
-                        self._recordCandidate(self.makeNextRow(bs, latestWord, latestWord2)[0])
+                        self._recordJoin(self.makeNextRow(bs, latestWord, latestWord2)[0])
                         if len(next1)>=self._minSup:
                             nextRow,nextbs= self.makeNextRow(bs,latestWord,latestWord2)
                             if str(nextRow) not in self._finalPatterns.keys():
@@ -424,7 +424,7 @@ class SPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
                                     self._xLenDatabase[rowLen + 1][nextbs]={}
                                 self._xLenDatabase[rowLen+1][nextbs][latestWord2]={i:next1[i] for i in next1}
                                 self.makexLenDatabase(rowLen+1,nextbs,latestWord2)
-                        self._recordCandidate(self.makeNextRow(bs, latestWord2, latestWord)[0])
+                        self._recordJoin(self.makeNextRow(bs, latestWord2, latestWord)[0])
                         if len(next2)>=self._minSup:
                             nextRow,nextbs = self.makeNextRow(bs, latestWord2, latestWord)
                             if str(nextRow) not in self._finalPatterns.keys():
@@ -433,7 +433,7 @@ class SPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
                                 self._finalPatterns[str(nextRow)] = len(next2)
                                 self._xLenDatabase[rowLen+1][nextbs][latestWord] = {i:next2[i] for i in next2 }
                                 self.makexLenDatabase(rowLen+1, nextbs, latestWord)
-                        self._recordCandidate(self.makeNextRowSame3(bs, latestWord, latestWord2)[0])
+                        self._recordJoin(self.makeNextRowSame3(bs, latestWord, latestWord2)[0])
                         if len(nextSame) >= self._minSup:
                             nextRow,nextbs ,nextlste= self.makeNextRowSame3(bs, latestWord, latestWord2)
                             if str(nextRow) not in self._finalPatterns.keys():
@@ -461,7 +461,7 @@ class SPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
                                             self._xLenDatabase[rowLen][bs][latestWord2][seq])))
                                     if len(x)!=0:
                                         nextSame[seq]=x
-                        self._recordCandidate(self.makeNextRow(bs, latestWord, latestWord2)[0])
+                        self._recordJoin(self.makeNextRow(bs, latestWord, latestWord2)[0])
                         if len(next1) >= self._minSup:
                             nextRow,nextbs = self.makeNextRow(bs, latestWord, latestWord2)
                             if str(nextRow) not in self._finalPatterns.keys():
@@ -470,7 +470,7 @@ class SPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
                                 self._finalPatterns[str(nextRow)] = len(next1)
                                 self._xLenDatabase[rowLen + 1][nextbs][latestWord2] ={i:next1[i] for i in next1}
                                 self.makexLenDatabase(rowLen+1, nextbs, latestWord2)
-                        self._recordCandidate(self.makeNextRow(bs, latestWord2, latestWord)[0])
+                        self._recordJoin(self.makeNextRow(bs, latestWord2, latestWord)[0])
                         if len(next2) >= self._minSup:
                             nextRow,nextbs = self.makeNextRow(bs, latestWord2, latestWord)
                             if str(nextRow) not in self._finalPatterns.keys():
@@ -479,7 +479,7 @@ class SPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
                                 self._finalPatterns[str(nextRow)] = len(next2)
                                 self._xLenDatabase[rowLen+1][nextbs][latestWord] = {i:next2[i] for i in next2 }
                                 self.makexLenDatabase(rowLen+1, nextbs, latestWord)
-                        self._recordCandidate(self.makeNextRowSame3(bs, latestWord, latestWord2)[0])
+                        self._recordJoin(self.makeNextRowSame3(bs, latestWord, latestWord2)[0])
                         if len(nextSame) >= self._minSup:
                             nextRow,nextbs,nextlate = self.makeNextRowSame3(bs,latestWord,latestWord2)
                             if str(nextRow) not in self._finalPatterns.keys():
@@ -494,7 +494,7 @@ class SPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
                     for seq in self._xLenDatabase[rowLen][bs][latestWord2].keys():
                         if len(self._xLenDatabase[rowLen][bs][latestWord][seq])>=2:
                             next1[seq]= self._xLenDatabase[rowLen][bs][latestWord][seq][1:]
-                    self._recordCandidate(self.makeNextRow(bs, latestWord, latestWord2)[0])
+                    self._recordJoin(self.makeNextRow(bs, latestWord, latestWord2)[0])
                     if len(next1) >= self._minSup:
                         nextRow, nextbs= self.makeNextRow(bs,latestWord,latestWord2)
                         if str(nextRow) not in self._finalPatterns.keys():
@@ -517,7 +517,7 @@ class SPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
                                         x= [i for i in self._xLenDatabase[rowLen][bs][latestWord][seq] if i > self._xLenDatabaseSame[rowLen][bs][latestWord2][seq][0]]
                                         if len(x) != 0:
                                             next1[seq] = x
-                            self._recordCandidate(self.makeNextRowSame(bs, latestWord2, latestWord)[0])
+                            self._recordJoin(self.makeNextRowSame(bs, latestWord2, latestWord)[0])
                             if len(next1) >= self._minSup:
 
                                 nextRow ,nextbs= self.makeNextRowSame(bs, latestWord2, latestWord)
@@ -537,7 +537,7 @@ class SPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
                                                          i > self._xLenDatabaseSame[rowLen][bs][latestWord2][seq][0]]
                                         if len(x) != 0:
                                             next1[seq] = x
-                            self._recordCandidate(self.makeNextRowSame(bs, latestWord2, latestWord)[0])
+                            self._recordJoin(self.makeNextRowSame(bs, latestWord2, latestWord)[0])
                             if len(next1) >= self._minSup:
                                 nextRow,nextbs = self.makeNextRowSame(bs, latestWord2, latestWord)
                                 if str(nextRow) not in self._finalPatterns.keys():
@@ -574,7 +574,7 @@ class SPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
                                              i > self._xLenDatabaseSame[rowLen][bs][latestWord][seq][0]]
                                 if len(x) != 0:
                                     next1[seq] = x
-                    self._recordCandidate(self.makeNextRowSame(bs, latestWord, latestWord2)[0])
+                    self._recordJoin(self.makeNextRowSame(bs, latestWord, latestWord2)[0])
                     if len(next1) >= self._minSup:
                         nextRow ,nextbs= self.makeNextRowSame(bs, latestWord, latestWord2)
                         if str(nextRow) not in self._finalPatterns.keys():
@@ -594,7 +594,7 @@ class SPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
                                              i > self._xLenDatabaseSame[rowLen][bs][latestWord][seq][0]]
                                 if len(x) != 0:
                                     next1[seq] = x
-                    self._recordCandidate(self.makeNextRowSame(bs, latestWord, latestWord2)[0])
+                    self._recordJoin(self.makeNextRowSame(bs, latestWord, latestWord2)[0])
                     if len(next1) >= self._minSup:
                         nextRow,nextbs = self.makeNextRowSame(bs, latestWord, latestWord2)
                         if str(nextRow) not in self._finalPatterns.keys():
@@ -616,7 +616,7 @@ class SPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
                                         self._xLenDatabaseSame[rowLen][bs][latestWord2][seq])))
                                 if len(x) != 0:
                                     next1[seq] = x
-                        self._recordCandidate(self.makeNextRowSame2(bs, latestWord, latestWord2)[0])
+                        self._recordJoin(self.makeNextRowSame2(bs, latestWord, latestWord2)[0])
                         if len(next1) >= self._minSup:
 
                                 nextRow, nextbs,nextLate= self.makeNextRowSame2(bs, latestWord, latestWord2)
@@ -636,7 +636,7 @@ class SPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
                                         self._xLenDatabaseSame[rowLen][bs][latestWord2][seq])))
                                 if len(x) != 0:
                                     next1[seq] = x
-                        self._recordCandidate(self.makeNextRowSame2(bs, latestWord, latestWord2)[0])
+                        self._recordJoin(self.makeNextRowSame2(bs, latestWord, latestWord2)[0])
                         if len(next1) >= self._minSup:
 
                                 nextRow, nextbs,nextLate= self.makeNextRowSame2(bs, latestWord, latestWord2)
@@ -733,6 +733,18 @@ class SPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
         bs2 = bs + (x2,)
         return  bs2,bs,x2
 
+    def _recordJoin(self, pattern):
+        """Record a joined candidate the first time its support is computed.
+
+        The same candidate can be joined from two pairs of patterns (both orders of a pair, or a pattern reached
+        again), so that its support is computed more than once; it is one candidate and is counted once.
+
+        :param pattern: the candidate, a tuple of items and ``sepSeq`` tokens
+        """
+        if pattern not in self._joinedCandidates:
+            self._joinedCandidates.add(pattern)
+            self._recordCandidate(pattern)
+
     def startMine(self):
         """Mine the complete set of sequential patterns.
 
@@ -757,6 +769,7 @@ class SPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
+        self._joinedCandidates = set()
         self._Database = []
         self._startTime = _ab._time.time()
         self._creatingItemSets()

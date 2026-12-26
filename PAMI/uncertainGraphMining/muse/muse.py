@@ -3,25 +3,198 @@
 The algorithm is implemented by the class :class:`Muse`.
 """
 
+import math as _math
+import time as _time
+import warnings as _warnings
+
+import numpy as _np
+
 from PAMI.uncertainGraphMining.muse import abstract as _ab
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI.subgraphMining.basic.gspan import GSpan as _GSpan
+from PAMI.subgraphMining.basic.dfsCode import DFSCode as _DFSCode
+from PAMI.subgraphMining.basic.extendedEdge import ExtendedEdge as _ExtendedEdge
+from PAMI.subgraphMining.basic.graph import Graph as _Graph
+from PAMI.subgraphMining.basic.vertex import Vertex as _Vertex
+from PAMI.subgraphMining.basic.edge import Edge as _Edge
+
+# gSpan's minimum-DFS-code test (isCanonical) depends only on its argument, so one instance without mining state
+# serves every Muse object
+_CANONICAL = _GSpan.__new__(_GSpan)
+
+_MODES = ('auto', 'exact', 'approximate')
+
+# rounding allowance of the threshold tests: an expected support that equals minsup in exact arithmetic may be
+# computed a few units in the last place below it (0.3 / 3 < 0.1 in floating point)
+_TOLERANCE = 1e-12
+
+# the Karp-Luby samples are drawn in batches of at most this many truth values
+_BATCH_CELLS = 1 << 22
+
+
+def _minimalClauses(clauses):
+    """Drop every clause that contains another clause (absorption: C or (C and D) = C)."""
+    ordered = sorted(set(clauses), key=len)
+    kept = []
+    for clause in ordered:
+        if not any(other <= clause for other in kept):
+            kept.append(clause)
+    return frozenset(kept)
+
+
+def _components(clauses):
+    """Split a set of clauses into groups that share no variable."""
+    groups = []
+    for clause in clauses:
+        merged = [clause]
+        variables = set(clause)
+        rest = []
+        for group, groupVariables in groups:
+            if groupVariables & variables:
+                merged.extend(group)
+                variables |= groupVariables
+            else:
+                rest.append((group, groupVariables))
+        groups = rest + [(merged, variables)]
+    return [frozenset(group) for group, _ in groups]
+
+
+def dnfProbability(clauses, probabilities):
+    """Return the exact probability that a monotone DNF formula is satisfied.
+
+    Parameters
+    ----------
+    clauses : iterable of iterable of int
+        The clauses; every clause is the set of the variables (edge indices) that must be true.
+    probabilities : sequence of float
+        Probability of every variable being true; the variables are independent.
+
+    Returns
+    -------
+    float
+        The probability of the disjunction of the clauses, 0 if there is no clause.
+    """
+    certain = {x for clause in clauses for x in clause if probabilities[x] >= 1.0}
+    reduced = []
+    for clause in clauses:
+        clause = frozenset(clause) - certain
+        if not clause:
+            return 1.0
+        reduced.append(clause)
+    memo = {}
+
+    def solve(cls):
+        if not cls:
+            return 0.0
+        if len(cls) == 1:
+            value = 1.0
+            for x in next(iter(cls)):
+                value *= probabilities[x]
+            return value
+        if cls in memo:
+            return memo[cls]
+        parts = _components(cls)
+        if len(parts) > 1:
+            # Pr(F1 or ... or Fk) = 1 - prod(1 - Pr(Fi)) for formulas without common variables
+            missing = 1.0
+            for part in parts:
+                missing *= 1.0 - solve(part)
+            value = 1.0 - missing
+        else:
+            counts = {}
+            for clause in cls:
+                for x in clause:
+                    counts[x] = counts.get(x, 0) + 1
+            pivot = min(counts, key=lambda x: (-counts[x], x))
+            # Shannon expansion: Pr(F) = p(x) Pr(F | x true) + (1 - p(x)) Pr(F | x false)
+            ifFalse = frozenset(clause for clause in cls if pivot not in clause)
+            ifTrue = []
+            satisfied = False
+            for clause in cls:
+                rest = clause - {pivot}
+                if not rest:
+                    satisfied = True
+                    break
+                ifTrue.append(rest)
+            whenTrue = 1.0 if satisfied else solve(_minimalClauses(ifTrue))
+            p = probabilities[pivot]
+            value = p * whenTrue + (1.0 - p) * solve(ifFalse)
+        memo[cls] = value
+        return value
+
+    return solve(_minimalClauses(reduced))
+
+
+def karpLubyEstimate(clauses, probabilities, samples, rng):
+    """Estimate the probability of a monotone DNF formula with the Karp-Luby-Madras estimator.
+
+    A clause :math:`C_i` is drawn with probability :math:`Pr(C_i) / Z`, :math:`Z = \\sum_j Pr(C_j)`, and a truth
+    assignment is drawn from the distribution of the variables conditioned on :math:`C_i`; the trial succeeds if
+    no clause before :math:`C_i` is satisfied. The estimate is :math:`Z` times the fraction of successful trials.
+
+    Parameters
+    ----------
+    clauses : list of frozenset of int
+        The clauses of the formula.
+    probabilities : sequence of float
+        Probability of every variable being true.
+    samples : int
+        Number of trials, N.
+    rng : numpy.random.Generator
+        The random number generator.
+
+    Returns
+    -------
+    float
+        The estimate of the probability of the formula.
+    """
+    variables = sorted({x for clause in clauses for x in clause})
+    position = {x: k for k, x in enumerate(variables)}
+    n, m = len(clauses), len(variables)
+    incidence = _np.zeros((n, m), dtype=bool)
+    for i, clause in enumerate(clauses):
+        incidence[i, [position[x] for x in clause]] = True
+    q = _np.array([probabilities[x] for x in variables], dtype=float)
+    clauseProbability = _np.array([_math.prod(probabilities[x] for x in clause) for clause in clauses])
+    z = float(clauseProbability.sum())
+    weights = clauseProbability / z
+    lengths = incidence.sum(axis=1).astype(_np.float32)
+    # a float32 product (BLAS) counts the true variables of every clause exactly, since m < 2^24
+    clauseMatrix = incidence.T.astype(_np.float32)
+    batch = max(1, _BATCH_CELLS // max(m, n))
+    successes = 0
+    remaining = samples
+    while remaining > 0:
+        size = min(batch, remaining)
+        remaining -= size
+        chosen = rng.choice(n, size=size, p=weights)
+        world = (rng.random((size, m)) < q) | incidence[chosen]
+        # clause j is satisfied by a sample if all its variables are true
+        satisfied = (world.astype(_np.float32) @ clauseMatrix) == lengths
+        successes += int(_np.count_nonzero(_np.argmax(satisfied, axis=1) == chosen))
+    return z * successes / samples
 
 
 class Muse(CandidatePatternsMixin, _ab._MUSE):
     r"""Frequent subgraph mining in uncertain graph databases with the MUSE algorithm.
 
-    MUSE [1]_ mines frequent subgraphs from uncertain graphs, whose edges exist only with a probability. Under
-    the possible-world semantics the expected support of a subgraph cannot be computed efficiently, so MUSE
-    computes an interval :math:`[l, u]` around it with a guaranteed relative error :math:`\epsilon` and
-    confidence :math:`1 - \delta`, and reports a subgraph when the interval meets the threshold. Unlike the
-    other PAMI miners, the database is read by the constructor and the thresholds are given to :meth:`mine`.
+    MUSE (Mining Uncertain Subgraph pattErns) [1]_ mines frequent subgraph patterns from a database of uncertain
+    graphs, whose edges exist only with a probability. Under the possible-world semantics a pattern is frequent if its
+    expected support reaches a user-specified threshold minsup; since computing the expected support is #P-complete,
+    MUSE encloses it in an interval of width at most epsilon * minsup, built from exact or Monte-Carlo probabilities of
+    DNF formulas over the embeddings of the pattern, and reports a pattern when the interval passes the test of the
+    paper. Every pattern with expected support at least minsup is reported, none below (1 - epsilon) minsup is, and the
+    decision between the two is arbitrary. Unlike the other PAMI miners, the database is read by the constructor and
+    the thresholds are given to :meth:`mine`.
 
     Parameters
     ----------
     file_path : str or os.PathLike
         Input uncertain graph database, read by the constructor. Every graph starts with a line ``t # <graph id>``,
-        followed by lines ``v <vertex id> <label>`` and ``e <vertex id> <vertex id> <label> <probability>``; labels
-        are integers and the fields are separated by single spaces.
+        followed by lines ``v <vertex id> <label>`` and ``e <vertex id> <vertex id> <label> <probability>``; ids and
+        labels are integers, the fields are separated by white space, and the edges are undirected. Every ``t`` line
+        counts as one graph, even without vertices; an edge of probability 0 is dropped, and self-loops, parallel
+        edges, undeclared vertices and probabilities outside [0, 1] raise ValueError.
     timeout : float or None, default=2700
         Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
@@ -43,369 +216,512 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
     graphDatabase : list of UncertainGraph
         The uncertain graphs read by the constructor.
     graphCount : int
-        Number of uncertain graphs read by the constructor.
-    F : set of frozenset
-        The patterns found by the last call of :meth:`mine`.
+        Number of uncertain graphs read by the constructor, :math:`|D|`.
+    F : set of tuple
+        The patterns found by the last call of :meth:`mine` (see Notes for the format).
+    minsup, epsilon, delta, mode, seed
+        The arguments of the last call of :meth:`mine`.
+    exactComputations, approximateComputations : int
+        Number of occurrence probabilities :math:`P(S \sqsubseteq G)` computed exactly and by the Monte-Carlo
+        estimator in the last call of :meth:`mine` (one per pattern and graph that contains an embedding).
 
     See Also
     --------
-    PAMI.subgraphMining.basic.gspan.GSpan : Frequent subgraphs of certain graphs.
+    PAMI.subgraphMining.basic.gspan.GSpan : Frequent subgraphs of exact graphs, whose DFS codes MUSE uses.
 
     Notes
     -----
-    An uncertain graph assigns every edge :math:`e` an existence probability :math:`p(e)`; it implies
-    :math:`2^{|E|}` possible graphs, each with the product of :math:`p(e)` over its edges and of :math:`1 - p(e)` over the
-    missing edges. The expected support of a subgraph :math:`S` is the average, over the uncertain graphs of the
-    database, of the probability that a possible graph contains :math:`S`. MUSE reports :math:`S` if its approximate
-    interval satisfies :math:`l \geq (1 - \epsilon) \cdot minsup` and :math:`u \geq minsup`; for a graph with many
-    embeddings it estimates the probability with a Monte-Carlo method for DNF formulas, otherwise it uses the
-    embedding probabilities directly.
+    *Model* [1]_. An uncertain graph :math:`G = ((V, E), \Sigma, L, P)` is an undirected graph whose vertices and
+    edges carry labels :math:`L` and whose edges carry existence probabilities :math:`P : E \to (0, 1]`; the edges are
+    independent. It implicates the :math:`2^{|E|}` exact graphs :math:`I` with the vertices :math:`V` and edges
+    :math:`E(I) \subseteq E`, with :math:`P(G \Rightarrow I) = \prod_{e \in E(I)} P(e) \prod_{e \in E \setminus E(I)}
+    (1 - P(e))`. A subgraph pattern :math:`S` is a connected labelled graph with at least one edge; it occurs in an
+    exact graph :math:`I` if there is a label-preserving subgraph isomorphism from :math:`S` to :math:`I`, whose image
+    is an embedding. The occurrence probability of :math:`S` in :math:`G` is :math:`P(S \sqsubseteq G) = \sum_{I :
+    S \text{ occurs in } I} P(G \Rightarrow I)`, and the expected support of :math:`S` in a database :math:`D` (the
+    expected value of its support over the implicated graph databases) is
 
-    A pattern is returned as a frozenset of ``(vertex id, Vertex)`` pairs. The class has no ``getPatterns``,
-    ``getRuntime`` or memory methods; :meth:`mine` returns the set of patterns.
+    .. math:: esup(S) = \frac{1}{|D|} \sum_{G \in D} P(S \sqsubseteq G).
+
+    *DNF formula.* If :math:`S_1, \ldots, S_n` are the embeddings of :math:`S` in the exact graph :math:`(V, E)` of
+    :math:`G`, then :math:`S` occurs in an implicated graph if and only if all edges of some :math:`S_i` exist, so that
+    :math:`P(S \sqsubseteq G) = Pr(F)` for the monotone DNF formula :math:`F = C_1 \lor \cdots \lor C_n`, in which
+    :math:`C_i` is the conjunction of the edges of :math:`S_i`, each true with probability :math:`P(e)`.
+
+    *Approximate set.* With minsup in [0, 1] and a relative error tolerance :math:`\epsilon \in [0, 1]`, every pattern
+    with :math:`esup(S) \geq minsup` is reported and no pattern with :math:`esup(S) < (1 - \epsilon) minsup`; the
+    decision is arbitrary in between. The intervals of the Monte-Carlo estimator hold with probability
+    :math:`1 - \delta` each, so that these guarantees hold with that confidence; in the exact computation they are
+    certain, and ``mode='exact'`` returns exactly the patterns with :math:`esup(S) \geq minsup` (up to a rounding
+    allowance of :math:`10^{-12}`).
+
+    *Output.* A pattern is the tuple of the edges of its minimum DFS code, each a tuple ``(i, j, label of i,
+    label of j, edge label)`` of DFS indices and labels, in the order of PAMI's gSpan, which compares the labels of an
+    edge as (label of i, label of j, edge label). :meth:`mine` returns the set of patterns; :meth:`getPatterns` maps
+    them to the estimated expected supports (exact where computed exactly), :meth:`getSupportIntervals` to the
+    intervals :math:`[l, u]`, and :meth:`getFrequentSubgraphs` and :meth:`save` write one block ``t # <id> *
+    <expected support>`` with its ``v`` and ``e`` lines per pattern.
 
     How it works
     ------------
-    The implementation follows the scheme of MUSE [1]_: candidate patterns are taken from an unordered set, each is
-    tested with an approximate expected support, and only the patterns that pass are extended; it deviates from the
-    paper in the representation of a pattern, as described below. The algorithm has the following steps.
+    MUSE traverses the search tree of the DFS codes depth-first with a stack, approximates the expected support of
+    every pattern it pops and extends only the patterns it reports. The description and the algorithm numbers follow
+    the CIKM 2009 version of [1]_, whose text was available; the journal version was not accessible for checking. The
+    algorithm (Algorithm 3) has the following steps.
 
-    1. *Reading the database.* The constructor reads every uncertain graph into a map from vertex ids to vertices,
-       each with the list of its incident edges and their existence probabilities.
-    2. *Initial candidates.* For every edge of every graph, the pattern formed by the id of an end vertex and the id of
-       the other end vertex is inserted into a set :math:`T` of candidates. Since the vertices are compared by their
-       ids only, the patterns of different graphs that use the same vertex ids coincide, and an edge whose second end
-       is the current vertex yields a pattern with one vertex.
-    3. *Approximate expected support.* A candidate :math:`S` is removed from :math:`T`, and for every graph
-       :math:`G_i` a containment test compares a DFS code of :math:`S`, built from the edges that :math:`S` stores, with
-       the DFS code of :math:`G_i`. If the test succeeds, the vertices of :math:`G_i` form the set :math:`X_i`, and each
-       contributes the product of the existence probabilities of its edges. When
-       :math:`2|X_i| - 5/|X_i| \geq \ln(2/\delta) / (\epsilon \cdot minsup)^2`, the occurrence probability is
-       estimated by the Monte-Carlo approximation scheme for DNF formulas, with
-       :math:`N = \lceil 4 n \ln(2/\delta) / \epsilon'^2 \rceil` samples and :math:`\epsilon' = \epsilon \cdot minsup / 2`,
-       which gives an interval :math:`[\hat{p} - \epsilon', \hat{p} + \epsilon']`; otherwise the mean of the products is
-       used as both bounds. The bounds :math:`l` and :math:`u` are the averages over the graphs.
-    4. *Test and extension.* :math:`S` is reported if :math:`l \geq (1 - \epsilon) \cdot minsup` and
-       :math:`u \geq minsup`, and its superpatterns, obtained by adding an edge at one of its vertices, are inserted
-       into :math:`T`. A candidate that fails is not extended, since the expected support is anti-monotone: every
-       possible graph that contains a superpattern of :math:`S` also contains :math:`S`.
-    5. *Termination.* The search stops when :math:`T` is empty, and :meth:`mine` returns the reported patterns.
+    1. *Reading the database.* The constructor reads the uncertain graphs; :meth:`mine` converts each into an exact
+       graph of PAMI's gSpan with the index and the probability of every edge.
+    2. *One-edge patterns.* Every edge yields the one-edge pattern of its labels, ``(0, 1, a, b, edge label)`` with
+       :math:`a \leq b`, and these patterns are pushed on the stack.
+    3. *Embeddings.* For a popped pattern :math:`S` the subgraph isomorphisms of :math:`S` in every graph are obtained
+       incrementally from those of its parent, by mapping the one new edge (Appendix A of [1]_). The distinct edge
+       sets of the isomorphisms are the embeddings, that is, the clauses of the DNF formula of each graph.
+    4. *Occurrence probabilities* (Algorithms 1 and 2). For every graph :math:`G_i` with :math:`n` embeddings, the
+       Monte-Carlo estimator is used if :math:`2^{n - 5} / n \geq \ln(2 / \delta) / (\epsilon \cdot minsup)^2`, the
+       point at which its cost is lower than that of the exact computation, and otherwise :math:`P(S \sqsubseteq G_i)`
+       is computed exactly, giving :math:`\alpha = \beta`. The estimator is the Karp-Luby FPRAS with
+       :math:`\epsilon' = \epsilon \cdot minsup / 2` and :math:`N = \lceil 4 n \ln(2 / \delta) / \epsilon'^2 \rceil`
+       samples, which returns :math:`[\hat{p} - \epsilon', \hat{p} + \epsilon']` (clipped to [0, 1]). The interval of
+       :math:`esup(S)` is :math:`[l, u]` with :math:`l = \sum_i \alpha_i / |D|` and :math:`u = \sum_i \beta_i / |D|`,
+       of width at most :math:`\epsilon \cdot minsup`.
+    5. *Test.* :math:`S` is reported if :math:`u \geq minsup` and :math:`l \geq (1 - \epsilon) minsup` (condition 1 of
+       the paper). Because the width of :math:`[l, u]` is at most :math:`\epsilon \cdot minsup`, a pattern that fails
+       has :math:`u < minsup` (condition 2), so that :math:`esup(S) < minsup` and no further refinement is needed.
+    6. *Extension and pruning.* The rightmost path extensions of a reported pattern are collected from its
+       isomorphisms, as in gSpan, and a superpattern is pushed only if its code is its minimum DFS code (gSpan's
+       canonical test), that is, if :math:`S` is its parent in the search tree. A pattern that is not reported is not
+       extended: by the apriori property :math:`esup(S') \leq esup(S)` for every superpattern :math:`S'` of
+       :math:`S`, since every implicated graph that contains :math:`S'` contains :math:`S`.
+    7. *Termination.* The search ends when the stack is empty.
 
-    *Deviation from the paper.* A pattern is not a labelled graph but a set of vertex ids, and the vertices of a
-    pattern other than its first one carry no edges, so that its DFS code is often empty and the containment test of
-    step 3 succeeds in every graph. The extension of step 4 looks a vertex up by the pair of its id and its label in a
-    set of ``(id, Vertex)`` pairs, which never matches; hence no pattern with more than two vertices is generated.
+    *Invariant.* Every code on the stack is the minimum DFS code of a pattern that occurs in some exact graph of the
+    database, and its parent was reported; hence every pattern is examined at most once, every pattern whose
+    ancestors are all reported is examined, and :meth:`getNumberOfCandidates` counts the examined patterns (each
+    once, when its expected support is computed). Non-minimal codes are discarded before their expected support is
+    computed and are not counted.
 
-    *Running example* (the database of the Examples, minsup = 0.3, epsilon = 0.1, delta = 0.05). The three edges, which
-    all join the vertex ids 0 and 1, yield two candidates, {0, 1} and {1}, so that :meth:`getNumberOfCandidates`
-    returns 2. For both, the containment test succeeds in the three graphs, the Monte-Carlo condition fails
-    (:math:`2 \cdot 2 - 5/2 = 1.5` is far below :math:`\ln 40 / 0.03^2 \approx 4099`), and the exact branch gives
-    :math:`l = u = (0.9 + 0.8 + 0.5) / 3 \approx 0.733 \geq minsup`, so that both candidates are reported and neither
-    has a superpattern.
+    *Exact computation.* The paper evaluates :math:`Pr(F)` by inclusion-exclusion over the :math:`2^n - 1`
+    conjunctions of clauses, after splitting :math:`F` into subformulas without common variables, for which
+    :math:`Pr(F) = 1 - \prod_k (1 - Pr(F_k))`. The implementation computes the same probability with this split and
+    a Shannon expansion :math:`Pr(F) = P(x) Pr(F|_{x = 1}) + (1 - P(x)) Pr(F|_{x = 0})` on the most frequent edge,
+    with memoisation and absorption of clauses; the value is identical, needs no :math:`2^n` terms and has no
+    cancellation error.
+
+    *Deviation in the estimator.* The pseudocode of Algorithm 1 in the CIKM version of [1]_ draws the clause
+    uniformly and weights every sample with its probability (and its line 10 reads "for all :math:`1 \leq j \leq
+    i`", for which no sample could succeed). The implementation uses the estimator of Karp and Luby [2]_, which the
+    paper cites as its FPRAS; its guarantee :math:`Pr(|\hat{p} - Pr(F)| \leq \epsilon' Pr(F)) \geq 1 - \delta`
+    for the same :math:`N` follows from the zero-one estimator theorem of [3]_, since the success probability of a
+    sample is :math:`Pr(F) / Z \geq 1 / n`. A clause is drawn with probability :math:`Pr(C_i) / Z`, :math:`Z =
+    \sum_j Pr(C_j)`, the other edges are drawn from their probabilities, and :math:`\hat{p} = Z X / N`, where
+    :math:`X` counts the samples in which no clause before :math:`C_i` holds.
+    ``mode='approximate'`` uses the estimator for every graph and ``mode='exact'`` never; ``seed`` makes it
+    reproducible.
+
+    *Running example* (the database of the Examples, minsup = 0.25, epsilon = 0.1, delta = 0.1; vertex labels 1 and
+    2, all edge labels 0). Graph 0 has the vertices 1, 2, 2, 1 and the edges 0-1 (0.5), 1-2 (0.5) and 0-3 (1.0);
+    graph 1 has the vertices 1, 2, 2 and the edges 0-1 (0.8) and 0-2 (0.6). Every graph has at most two embeddings,
+    and :math:`2^{2 - 5} / 2 = 0.0625` is far below :math:`\ln 20 / 0.025^2 \approx 4793`, so that all probabilities
+    are computed exactly (``exactComputations`` is 8). The one-edge patterns are 1-1, 1-2 and 2-2. The pattern 1-2
+    has one embedding in graph 0 (0.5) and two in graph 1, :math:`F = x_{01} \lor x_{02}` with
+    :math:`Pr(F) = 1 - 0.2 \cdot 0.4 = 0.92`, so that :math:`esup = (0.5 + 0.92) / 2 = 0.71`; 1-1 has
+    :math:`esup = (1.0 + 0) / 2 = 0.5` and 2-2 has :math:`0.5 / 2 = 0.25`, and all three are reported. The canonical
+    extensions are the path 2-1-1 (0.5 / 2 = 0.25, reported), its extension 2-2-1-1 (0.125), and the patterns
+    2-1-2 (:math:`0.8 \cdot 0.6 / 2 = 0.24`) and 1-2-2 (0.125) of 1-2, which fail; 2-1-2 lies in
+    [(1 - epsilon) minsup, minsup) = [0.225, 0.25), where the decision is free, and is rejected because its
+    probability is exact. Four patterns are reported, and :meth:`getNumberOfCandidates` returns 7.
 
     References
     ----------
-    .. [1] Z. Zou, J. Li, H. Gao and S. Zhang, "Mining frequent subgraph patterns from uncertain graph data," *IEEE Transactions on Knowledge
-       and Data Engineering*, vol. 22, no. 9, pp. 1203-1218, 2010. https://doi.org/10.1109/TKDE.2010.80
+    .. [1] Z. Zou, J. Li, H. Gao and S. Zhang, "Mining frequent subgraph patterns from uncertain graph data," *IEEE
+       Transactions on Knowledge and Data Engineering*, vol. 22, no. 9, pp. 1203-1218, 2010.
+       https://doi.org/10.1109/TKDE.2010.80. The algorithm first appeared as "Frequent subgraph pattern mining on
+       uncertain graph data," in *Proc. ACM CIKM*, 2009, pp. 583-592, https://doi.org/10.1145/1645953.1646028.
+    .. [2] R. M. Karp and M. Luby, "Monte-Carlo algorithms for enumeration and reliability problems," in *Proc. 24th
+       IEEE Symposium on Foundations of Computer Science (FOCS)*, 1983, pp. 56-64. https://doi.org/10.1109/SFCS.1983.35
+    .. [3] R. M. Karp, M. Luby and N. Madras, "Monte-Carlo approximation algorithms for enumeration problems,"
+       *Journal of Algorithms*, vol. 10, no. 3, pp. 429-448, 1989. https://doi.org/10.1016/0196-6774(89)90038-2
 
     Examples
     --------
     >>> _ = open("uncertainGraphs.txt", "w").write(
-    ...     "t # 0\nv 0 1\nv 1 2\ne 0 1 1 0.9\n"
-    ...     "t # 1\nv 0 1\nv 1 2\ne 0 1 1 0.8\n"
-    ...     "t # 2\nv 0 1\nv 1 3\ne 0 1 1 0.5\n")
+    ...     "t # 0\nv 0 1\nv 1 2\nv 2 2\nv 3 1\ne 0 1 0 0.5\ne 1 2 0 0.5\ne 0 3 0 1.0\n"
+    ...     "t # 1\nv 0 1\nv 1 2\nv 2 2\ne 0 1 0 0.8\ne 0 2 0 0.6\n")
     >>> from PAMI.uncertainGraphMining.muse.muse import Muse
     >>> miner = Muse("uncertainGraphs.txt")
-    >>> patterns = miner.mine(minsup=0.3, epsilon=0.1, delta=0.05)
-    >>> sorted(sorted((vertexId, vertex.getLabel()) for vertexId, vertex in pattern) for pattern in patterns)
-    [[(0, 1), (1, 2)], [(1, 2)]]
+    >>> patterns = miner.mine(minsup=0.25, epsilon=0.1, delta=0.1, seed=0)
+    >>> for pattern, esup in sorted(miner.getPatterns().items()):
+    ...     print(pattern, round(esup, 6))
+    ((0, 1, 1, 1, 0),) 0.5
+    ((0, 1, 1, 1, 0), (1, 2, 1, 2, 0)) 0.25
+    ((0, 1, 1, 2, 0),) 0.71
+    ((0, 1, 2, 2, 0),) 0.25
+    >>> miner.getNumberOfCandidates()
+    7
+
+    Every pattern is its minimum DFS code: ``((0, 1, 1, 1, 0), (1, 2, 1, 2, 0))`` is the path 1-1-2 with edge
+    labels 0. The text form numbers the patterns in the order in which they were found:
+
+    >>> print(miner.getFrequentSubgraphs().split("t # 2")[0])
+    t # 0 * 0.5
+    v 0 1
+    v 1 1
+    e 0 1 0
+    t # 1 * 0.25
+    v 0 1
+    v 1 1
+    v 2 2
+    e 0 1 0
+    e 1 2 0
+    <BLANKLINE>
     >>> miner.save("uncertainSubgraphs.txt")  # doctest: +SKIP
     """
+
     def __init__(self, file_path):
-        self.graphCount = None
+        self.graphCount = 0
         self.graphDatabase = self.readGraph(file_path)
         self.F = set()
-
+        self._patterns = {}
+        self._runtime = 0.0
+        self.minsup = self.epsilon = self.delta = None
+        self.mode = 'auto'
+        self.seed = None
+        self.exactComputations = 0
+        self.approximateComputations = 0
 
     def readGraph(self, path):
-        """Read an uncertain graph database from a file and return its list of uncertain graphs."""
+        """Read an uncertain graph database from a file and return its list of uncertain graphs.
+
+        Every line ``t # <id>`` starts a graph, which counts in the database even if it has no vertex; an edge with
+        probability 0 exists in no possible world and is dropped.
+
+        Raises
+        ------
+        ValueError
+            If an edge joins a vertex to itself, repeats a pair of vertices, uses an undeclared vertex, or has a
+            probability outside [0, 1].
+        """
+        graphDatabase = []
+        vMap = None
+        gId = None
+        pairs = set()
         with open(path, 'r') as f:
-            graphDatabase = []
-            vMap = {}
-            gId = None
-
-            for line in f:
-                line = line.strip()
-
-                if line.startswith("t"):
-                    if vMap:  # If vMap is not empty, it means a graph was read
+            for number, line in enumerate(f, 1):
+                items = line.split()
+                if not items:
+                    continue
+                if items[0] == 't':
+                    if vMap is not None:
                         graphDatabase.append(_ab.UncertainGraph(gId, vMap))
-                        vMap = {}  # Reset for the next graph
-
-                    gId = int(line.split(" ")[2])
-
-                elif line.startswith("v"):
-                    items = line.split(" ")
+                    vMap = {}
+                    pairs = set()
+                    gId = int(items[2]) if len(items) > 2 else len(graphDatabase)
+                elif items[0] == 'v':
+                    if vMap is None:
+                        raise ValueError(f"line {number}: vertex before the first 't' line")
                     vId = int(items[1])
-                    vLabel = int(items[2])
-                    vMap[vId] = _ab.Vertex(vId, vLabel)
-
-                elif line.startswith("e"):
-                    items = line.split(" ")
-                    v1 = int(items[1])
-                    v2 = int(items[2])
-                    eLabel = int(items[3])
-                    eProb = float(items[4])
+                    vMap[vId] = _ab.Vertex(vId, int(items[2]))
+                elif items[0] == 'e':
+                    if vMap is None:
+                        raise ValueError(f"line {number}: edge before the first 't' line")
+                    v1, v2, eLabel, eProb = int(items[1]), int(items[2]), int(items[3]), float(items[4])
+                    if v1 not in vMap or v2 not in vMap:
+                        raise ValueError(f"line {number}: edge between undeclared vertices")
+                    if v1 == v2:
+                        raise ValueError(f"line {number}: self-loops are not supported")
+                    if (min(v1, v2), max(v1, v2)) in pairs:
+                        raise ValueError(f"line {number}: parallel edges are not supported")
+                    if not 0.0 <= eProb <= 1.0:
+                        raise ValueError(f"line {number}: existence probability {eProb} outside [0, 1]")
+                    pairs.add((min(v1, v2), max(v1, v2)))
+                    if eProb == 0.0:
+                        continue
                     e = _ab.Edge(v1, v2, eLabel, eProb)
                     vMap[v1].addEdge(e)
                     vMap[v2].addEdge(e)
-
-            if vMap:
-                graphDatabase.append(_ab.UncertainGraph(gId, vMap))
-
+        if vMap is not None:
+            graphDatabase.append(_ab.UncertainGraph(gId, vMap))
         self.graphCount = len(graphDatabase)
         return graphDatabase
 
-    def _generateImplicatedGraphs(self):
-        implicatedGraphs = []
-        for uncertainGraph in self.graphDatabase:
-            vMap = uncertainGraph.getVertexMap()
-            edges = [(e.v1, e.v2, e.edgeLabel, e.existenceProbability) for v in vMap.values() for e in v.getEdgeList()]
-            edges = list(set(edges))  # Remove duplicates
+    def _skeletons(self):
+        """Return, for every uncertain graph, its exact graph (gSpan's Graph), edge indices and probabilities."""
+        result = []
+        for gid, uncertain in enumerate(self.graphDatabase):
+            vMap = {vId: _Vertex(vId, vertex.getLabel()) for vId, vertex in uncertain.getVertexMap().items()}
+            index, probabilities = {}, []
+            for vertex in uncertain.getVertexMap().values():
+                for e in vertex.getEdgeList():
+                    key = (min(e.v1, e.v2), max(e.v1, e.v2))
+                    if key in index:
+                        continue
+                    index[key] = len(probabilities)
+                    probabilities.append(e.existenceProbability)
+                    edge = _Edge(e.v1, e.v2, e.edgeLabel)
+                    vMap[e.v1].addEdge(edge)
+                    vMap[e.v2].addEdge(edge)
+            result.append((_Graph(gid, vMap), index, probabilities))
+        return result
 
-            edgeCombinations = list(_ab.itertools.product([0, 1], repeat=len(edges)))
-
-            for combination in edgeCombinations:
-                implicatedGraph = {
-                    "uncertain_graph_id": uncertainGraph.id,
-                    "vertices": {vId: vertex.getLabel() for vId, vertex in vMap.items()},
-                    "edges": [],
-                    "implication_probability": 1
-                }
-
-                implicationProbability = 1
-                for i, include_edge in enumerate(combination):
-                    v1, v2, eLabel, eProb = edges[i]
-                    if include_edge:
-                        implicatedGraph["edges"].append((v1, v2, eLabel))
-                        implicationProbability *= eProb
-                    else:
-                        implicationProbability *= (1 - eProb)
-
-                implicatedGraph["implication_probability"] = implicationProbability
-                implicatedGraphs.append(implicatedGraph)
-
-        return implicatedGraphs
-
-    def _generateImplicatedDatabase(self):
-        allImplicatedGraphs = [self._generateImplicatedGraphs() for _ in self.graphDatabase]
-
-        # Combine implicated graphs across all uncertain graphs using Cartesian product
-        implicatedDatabase = {}
-        counter = 0
-
-        for combination in _ab.itertools.product(*allImplicatedGraphs):
-            combinedGraph = {
-                "vertices": {},
-                "edges": [],
-                "implication_probability": 1,
-                "component_implicated_graphs": []
-            }
-
-            for graph in combination:
-                combinedGraph["vertices"].update(graph["vertices"])
-                combinedGraph["edges"].extend(graph["edges"])
-                combinedGraph["implication_probability"] *= graph["implication_probability"]
-                combinedGraph["component_implicated_graphs"].append(graph["uncertain_graph_id"])
-
-            if all(combinedGraph["component_implicated_graphs"][i] < combinedGraph["component_implicated_graphs"][
-                i + 1] for i in range(len(combinedGraph["component_implicated_graphs"]) - 1)):
-                implicatedDatabase[f'X{counter}'] = combinedGraph
-                counter += 1
-
-        return implicatedDatabase
-
-    def _sampleGraph(self, uncertainGraph):
-        sampledGraph = _ab.deepcopy(uncertainGraph)
-        for vertex in sampledGraph.getVertexMap().values():
-            edgesToRemove = []
-            for edge in vertex.getEdgeList():
-                if _ab.random.random() > edge.existenceProbability:
-                    edgesToRemove.append(edge)
-            for edge in edgesToRemove:
-                vertex.edges.remove(edge)
-        return sampledGraph
-
-    def _checkSubgraph(self, graph, subgraph):
-        """ Check if subgraph is present in graph using DFS Code for subgraph isomorphism check """
-        subgraphCode = _ab.DFSCode()
-        subgraphCode.buildCode(subgraph)
-        graphCode = _ab.DFSCode()
-        graphCode.buildCode(graph)
-
-        return subgraphCode.isSubcodeOf(graphCode)
-
-    def _constructDnfFormula(self, embeddings):
-        """ Construct the DNF formula from embeddings """
-        dnfFormula = []
-        for embedding in embeddings:
-            prob = 1
-            for edge in embedding.getEdgeList():
-                prob *= edge.getExistenceProbability()
-            dnfFormula.append(prob)
-        return dnfFormula
-
-    def estimateProbability(self, dnfFormula, epsilon, delta, n, minsup):
-        """ Estimate the probability using FPRAS """
-        epsilonPrime = epsilon * minsup / 2
-        N = _ab.math.ceil((4 * n * _ab.math.log(2 / delta)) / (epsilonPrime ** 2))
-        Z = sum(dnfFormula)
-        X = Y = 0
-
-        for _ in range(N):
-            i = _ab.random.randint(0, n - 1)
-            Ci = dnfFormula[i]
-            Y += Ci
-            if all(_ab.random.random() > dnfFormula[j] for j in range(n) if j != i):
-                X += Ci
-
-        pHat = (X * Z) / Y if Y > 0 else 0
-        return max(0, pHat - epsilonPrime), min(1, pHat + epsilonPrime)
-
-    def _approxOccProb(self, uncertainGraph, subgraph, epsilon, delta, minsup):
-        embeddings = []
-        for node in uncertainGraph.getVertexMap().values():
-            if self._checkSubgraph(uncertainGraph.getVertexMap(), subgraph):
-                embeddings.append(node)  # Collect embeddings as Vertex objects
-
-        n = len(embeddings)
-        if n == 0:
-            return 0, 0
-
-        dnfFormula = self._constructDnfFormula(embeddings)
-        return self.estimateProbability(dnfFormula, epsilon, delta, n, minsup)
-
-    def _computeProbabilityFromDnf(self, dnfFormula):
-        """ Compute the probability of the DNF formula being true """
-        return sum(dnfFormula) / len(dnfFormula) if dnfFormula else 0
-
-    def _approxExpSup(self, subgraph, database, minsup, epsilon, delta):
-        l = u = 0
-        for Gi in database:
-            Xi = [vertex for vertex in Gi.getVertexMap().values() if
-                  self._checkSubgraph(Gi.getVertexMap(), subgraph)]
-            if len(Xi) > 0 and 2 * len(Xi) - 5 / len(Xi) >= _ab.math.log(2 / delta) / (epsilon * minsup) ** 2:
-                alpha, beta = self._approxOccProb(Gi, subgraph, epsilon, delta, minsup)
+    @staticmethod
+    def _extendIsomorphisms(isoms, ee, g):
+        """Extend the subgraph isomorphisms of a DFS code to the code with one more edge ee (Appendix A of [1])."""
+        v1, v2, v2Label, eLabel = ee.getV1(), ee.getV2(), ee.getVLabel2(), ee.getEdgeLabel()
+        extended = []
+        for iso in isoms:
+            m1 = iso[v1]
+            if v1 < v2:
+                mapped = set(iso.values())
+                for x in g.getAllNeighbors(m1):
+                    xId = x.getId()
+                    if x.getLabel() == v2Label and xId not in mapped and g.getEdgeLabel(m1, xId) == eLabel:
+                        new = dict(iso)
+                        new[v2] = xId
+                        extended.append(new)
             else:
-                dnfFormula = self._constructDnfFormula(Xi)
-                alpha = beta = self._computeProbabilityFromDnf(dnfFormula)
-            l += alpha
-            u += beta
-        n = len(database)
-        return l / n, u / n
+                m2 = iso[v2]
+                if g.isNeighboring(m1, m2) and g.getEdgeLabel(m1, m2) == eLabel:
+                    extended.append(iso)
+        return extended
 
-    def _generateInitialPatterns(self):
-        patterns = set()
-        for graph in self.graphDatabase:
-            vertex_map = graph.getVertexMap()
-            for vertex in vertex_map.values():
-                for edge in vertex.getEdgeList():
-                    pattern = {
-                        vertex.getId(): vertex,
-                        edge.v2: _ab.Vertex(edge.v2, vertex_map[edge.v2].getLabel())  # Access the label from vertex_map
-                    }
-                    patterns.add(frozenset(pattern.items()))
-        return patterns
+    @staticmethod
+    def _rightMostExtensions(c, isomsByGraph, graphs):
+        """Collect the rightmost path extensions of a DFS code from its isomorphisms (as gSpan does)."""
+        extensions = {}
+        rightMost = c.getRightMost()
+        for gid, isoms in isomsByGraph.items():
+            g = graphs[gid][0]
+            for iso in isoms:
+                inverse = {gv: cv for cv, gv in iso.items()}
+                mappedRm = iso[rightMost]
+                rmLabel = g.getVLabel(mappedRm)
+                for x in g.getAllNeighbors(mappedRm):
+                    cx = inverse.get(x.getId())
+                    if cx is not None and c.onRightMostPath(cx) and c.notPreOfRm(cx) and \
+                            not c.containEdge(rightMost, cx):
+                        ee = _ExtendedEdge(rightMost, cx, rmLabel, x.getLabel(), g.getEdgeLabel(mappedRm, x.getId()))
+                        extensions[ee] = None
+                mapped = set(iso.values())
+                for v in c.getRightMostPath():
+                    mv = iso[v]
+                    vLabel = g.getVLabel(mv)
+                    for x in g.getAllNeighbors(mv):
+                        if x.getId() not in mapped:
+                            ee = _ExtendedEdge(v, rightMost + 1, vLabel, x.getLabel(), g.getEdgeLabel(mv, x.getId()))
+                            extensions[ee] = None
+        return list(extensions)
 
-    def _generateSuperpatterns(self, pattern):
-        superpatterns = set()
-        for graph in self.graphDatabase:
-            for vertex in graph.getVertexMap().values():
-                for edge in vertex.getEdgeList():
-                    if (vertex.id, vertex.getLabel()) in pattern:
-                        new_pattern = dict(pattern)
-                        if edge not in new_pattern[(vertex.id, vertex.getLabel())]:
-                            new_pattern[(vertex.id, vertex.getLabel())].append(edge)
-                            superpatterns.add(frozenset(new_pattern.items()))
-        return superpatterns
+    @staticmethod
+    def _key(c):
+        return tuple((ee.v1, ee.v2, ee.vLabel1, ee.vLabel2, ee.edgeLabel) for ee in c.getEeList())
 
-    def mine(self, minsup, epsilon, delta):
-        """Mine the complete set of frequent subgraphs from the input database.
+    def _occurrenceProbability(self, clauses, probabilities, rng):
+        """Return (lower, upper, estimate) of the probability that some embedding survives (Algorithm 2, lines 3-7)."""
+        n = len(clauses)
+        if n == 0:
+            return 0.0, 0.0, 0.0
+        width = self.epsilon * self.minsup
+        approximate = False
+        if self.mode != 'exact' and width > 0 and self.delta > 0:
+            if self.mode == 'approximate':
+                approximate = True
+            else:
+                # 2^(n - 5) / n >= ln(2 / delta) / (epsilon minsup)^2, compared in logarithms to avoid overflow
+                bound = _math.log(_math.log(2.0 / self.delta) / width ** 2)
+                approximate = (n - 5) * _math.log(2.0) - _math.log(n) >= bound
+        if approximate:
+            self.approximateComputations += 1
+            half = width / 2.0
+            samples = _math.ceil(4.0 * n * _math.log(2.0 / self.delta) / half ** 2)
+            estimate = karpLubyEstimate(clauses, probabilities, samples, rng)
+            return max(0.0, estimate - half), min(1.0, estimate + half), estimate
+        self.exactComputations += 1
+        value = dnfProbability(clauses, probabilities)
+        return value, value, value
 
-        Returns the set of patterns, a set of frozensets of ``(vertex id, Vertex)`` pairs, which is also written
-        by :meth:`save`. The patterns replace those of any earlier call.
+    def _expectedSupport(self, c, isomsByGraph, graphs, rng):
+        """Return the interval [l, u] and the estimate of the expected support of a DFS code (Algorithm 2)."""
+        lower = upper = estimate = 0.0
+        eeList = c.getEeList()
+        for gid in sorted(isomsByGraph):
+            g, index, probabilities = graphs[gid]
+            clauses = set()
+            for iso in isomsByGraph[gid]:
+                clauses.add(frozenset(index[(min(iso[ee.v1], iso[ee.v2]), max(iso[ee.v1], iso[ee.v2]))]
+                                      for ee in eeList))
+            alpha, beta, gamma = self._occurrenceProbability(sorted(clauses, key=sorted), probabilities, rng)
+            lower += alpha
+            upper += beta
+            estimate += gamma
+        n = self.graphCount
+        return lower / n, upper / n, estimate / n
+
+    def mine(self, minsup, epsilon=0.1, delta=0.1, mode='auto', seed=None):
+        """Mine the approximate set of frequent subgraph patterns from the input database.
+
+        Returns the set of patterns found, each the tuple of the edges of its minimum DFS code; it replaces the
+        patterns of any earlier call (see the class docstring for the format).
 
         Parameters
         ----------
         minsup : float
-            Minimum expected support (minsup), a proportion of the graphs.
-        epsilon : float
-            Relative error (epsilon) of the approximate expected support.
-        delta : float
-            Probability (delta) that the approximation exceeds its error bound.
+            Minimum expected support (minsup), a proportion in [0, 1].
+        epsilon : float, default=0.1
+            Relative error tolerance (epsilon) in [0, 1]: a pattern whose expected support is below
+            (1 - epsilon) minsup is not reported.
+        delta : float, default=0.1
+            Probability (delta) in [0, 1] that one Monte-Carlo interval misses the probability it approximates.
+        mode : {'auto', 'exact', 'approximate'}, default='auto'
+            'auto' chooses, for every pattern and graph, the exact or the Monte-Carlo computation of the occurrence
+            probability by the cost rule of the paper; 'exact' always computes it exactly; 'approximate' always
+            uses the Monte-Carlo estimator (when epsilon, minsup and delta are positive).
+        seed : int or None, default=None
+            Seed of the random number generator of the Monte-Carlo estimator; an int makes the result reproducible.
 
         Raises
         ------
+        ValueError
+            If a threshold is outside [0, 1] or mode is unknown.
         TimeoutError
             If mining runs longer than ``timeout`` seconds.
         MemoryError
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
+        for name, value in (('minsup', minsup), ('epsilon', epsilon), ('delta', delta)):
+            if not 0.0 <= float(value) <= 1.0:
+                raise ValueError(f"{name} must be in [0, 1], got {value}")
+        if mode not in _MODES:
+            raise ValueError(f"mode must be one of {_MODES}, got {mode!r}")
+        start = _time.time()
         self._resetCandidatePatterns()
+        self.minsup, self.epsilon, self.delta = float(minsup), float(epsilon), float(delta)
+        self.mode, self.seed = mode, seed
+        self.exactComputations = self.approximateComputations = 0
         self.F = set()
-        T = self._generateInitialPatterns()
-        while T:
-            S = T.pop()
-            S_dict = dict(S)
-            self._recordCandidate(tuple(sorted((key, vertex.getLabel(),
-                tuple(sorted((edge.v1, edge.v2, edge.edgeLabel, edge.existenceProbability)
-                             for edge in vertex.getEdgeList()))) for key, vertex in S_dict.items())))
-            embeddings = []
-            for Gi in self.graphDatabase:
-                if self._checkSubgraph(Gi.getVertexMap(), S_dict):
-                    embeddings.append(S_dict)
-            l, u = self._approxExpSup(S_dict, self.graphDatabase, minsup, epsilon, delta)
-            if l >= (1 - epsilon) * minsup and u >= minsup:
-                self.F.add(S)
-                superpatterns = self._generateSuperpatterns(S)
-                for sp in superpatterns:
-                    T.add(sp)
+        self._patterns = {}
+        if self.graphCount == 0:
+            self._runtime = _time.time() - start
+            return self.F
+        rng = _np.random.default_rng(seed)
+        graphs = self._skeletons()
 
+        # Step 1: the one-edge patterns, with their isomorphisms in every graph
+        initial = {}
+        for gid, (g, _, _) in enumerate(graphs):
+            for vertex in g.vertices:
+                for e in vertex.getEdgeList():
+                    l1, l2 = g.getVLabel(e.v1), g.getVLabel(e.v2)
+                    initial.setdefault(_ExtendedEdge(0, 1, min(l1, l2), max(l1, l2), e.getEdgeLabel()), set()).add(gid)
+        stack = []
+        for ee in sorted(initial, key=lambda x: (x.vLabel1, x.vLabel2, x.edgeLabel), reverse=True):
+            c = _DFSCode()
+            c.add(ee)
+            seeds = {gid: [{0: v} for v in graphs[gid][0].findAllWithLabel(ee.vLabel1)] for gid in sorted(initial[ee])}
+            stack.append((c, ee, seeds))
+
+        minimum = (1.0 - self.epsilon) * self.minsup - _TOLERANCE
+        threshold = self.minsup - _TOLERANCE
+        while stack:
+            # Step 2: pop a pattern, find its embeddings and approximate its expected support
+            c, ee, parentIsoms = stack.pop()
+            isoms = {}
+            for gid, parent in parentIsoms.items():
+                found = self._extendIsomorphisms(parent, ee, graphs[gid][0])
+                if found:
+                    isoms[gid] = found
+            key = self._key(c)
+            self._recordCandidate(key)
+            lower, upper, estimate = self._expectedSupport(c, isoms, graphs, rng)
+            # Step 3: condition 1 of the paper; otherwise the subtree of c is pruned
+            if not (upper >= threshold and lower >= minimum):
+                continue
+            self.F.add(key)
+            self._patterns[key] = (estimate, lower, upper)
+            children = []
+            for child in self._rightMostExtensions(c, isoms, graphs):
+                newC = _DFSCode()
+                for old in c.getEeList():
+                    newC.add(old)
+                newC.add(child)
+                # Parent(S') = S if and only if the code of S' is its minimum DFS code
+                if _CANONICAL.isCanonical(newC):
+                    children.append((newC, child))
+            children.sort(key=lambda item: self._key(item[0]), reverse=True)
+            for newC, child in children:
+                stack.append((newC, child, isoms))
+        self._runtime = _time.time() - start
         return self.F
 
-    def parseFrozenset(self, fset):
-        """Return the vertices (id to label) and the edges (pairs of ids) of a pattern."""
-        vertices = {}
-        edges = []
+    def getPatterns(self):
+        """Return the patterns of the last call of :meth:`mine` with their estimated expected supports.
 
-        edge_list = list(fset)
-        for eid, vertex in edge_list:
-            if vertex.id not in vertices:
-                vertices[vertex.id] = vertex.vLabel
-            if len(edge_list) > 1:
-                for other_eid, other_vertex in edge_list:
-                    if other_vertex.id != vertex.id:
-                        edges.append((vertex.id, other_vertex.id))
+        Returns
+        -------
+        dict
+            Maps every pattern (the tuple of the edges of its minimum DFS code) to its estimated expected support.
+        """
+        return {key: value[0] for key, value in self._patterns.items()}
 
+    def getSupportIntervals(self):
+        """Return the patterns of the last call of :meth:`mine` with their expected-support intervals.
+
+        Returns
+        -------
+        dict
+            Maps every pattern to the pair (l, u) that encloses its expected support (l = u when computed exactly).
+        """
+        return {key: (value[1], value[2]) for key, value in self._patterns.items()}
+
+    def getFrequentSubgraphs(self):
+        """Return the patterns of the last call of :meth:`mine` as text, one block per pattern.
+
+        Returns
+        -------
+        str
+            Blocks ``t # <id> * <expected support>`` followed by the ``v <vertex> <label>`` and
+            ``e <vertex> <vertex> <label>`` lines of the pattern, in the order in which they were found.
+        """
+        lines = []
+        for number, (key, value) in enumerate(self._patterns.items()):
+            lines.append(f"t # {number} * {value[0]!r}")
+            vertices, edges = self._parse(key)
+            lines.extend(f"v {v} {label}" for v, label in sorted(vertices.items()))
+            lines.extend(f"e {v1} {v2} {label}" for v1, v2, label in edges)
+        return "\n".join(lines)
+
+    @staticmethod
+    def _parse(key):
+        vertices, edges = {}, []
+        for v1, v2, l1, l2, eLabel in key:
+            vertices.setdefault(v1, l1)
+            vertices.setdefault(v2, l2)
+            edges.append((v1, v2, eLabel))
         return vertices, edges
+
+    def parseFrozenset(self, fset):
+        """Return the vertices (DFS index to label) and the edges (index, index, label) of a pattern.
+
+        .. deprecated::
+            Patterns are no longer frozensets; use :meth:`getFrequentSubgraphs` or read the DFS-code tuple.
+        """
+        _warnings.warn("parseFrozenset is deprecated: patterns are DFS-code tuples", DeprecationWarning, stacklevel=2)
+        return self._parse(fset)
+
+    def getRuntime(self):
+        """Return the wall-clock time of the last call of :meth:`mine`, in seconds."""
+        return self._runtime
+
     def save(self, oFile):
-        """Write the frequent subgraphs to a file.
+        """Write the frequent subgraphs to a file, in the format of :meth:`getFrequentSubgraphs`.
 
         Parameters
         ----------
         oFile : str or os.PathLike
             Name of the output file.
         """
+        text = self.getFrequentSubgraphs()
         with open(oFile, 'w') as f:
-            for tid, fset in enumerate(self.F):
-                f.write(f"t # {tid}\n")
-                vertices, edges = self.parseFrozenset(fset)
-                for vid, label in vertices.items():
-                    f.write(f"v {vid} {label}\n")
-
-                for edge in edges:
-                    f.write(f"e {edge[0]} {edge[1]}\n")
-
+            f.write(text + "\n" if text else "")
 
 
 if __name__ == '__main__':

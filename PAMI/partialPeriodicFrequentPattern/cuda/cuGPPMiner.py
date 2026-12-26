@@ -34,15 +34,18 @@ from deprecated import deprecated
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
+from PAMI import _transactionBits as _tb
+from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
 
 
 class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
   r"""Partial periodic-frequent pattern mining on a GPU with the gPPMiner algorithm.
 
   cuGPPMiner discovers partial periodic-frequent patterns of the model of [1]_ in a temporal database on an NVIDIA
-  GPU. The ts-list of every item is stored as a bit vector (bit *t* is set if the item occurs at timestamp *t*),
-  and a CUDA kernel computes, for a whole level of candidates at once, the bitwise AND of the vectors of their
-  items, their support and their number of interesting periods. Candidates are generated level by level, as in
+  GPU. The transactions of every item are stored as a bit vector, one bit per transaction in the order of
+  timestamps, and a CUDA kernel computes, for a whole level of candidates at once, the bitwise AND of the vectors
+  of their items, their support and their number of interesting periods, reading the timestamps of the
+  transactions from an array. Candidates are generated level by level, as in
   Apriori, by joining two patterns that share all but their last item.
 
   Parameters
@@ -50,8 +53,8 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
   iFile : str or pandas.DataFrame
       Input temporal database: the name or URL of a file, or a data frame with the columns ``TS`` (the old name
       ``timeStamps`` is accepted) and ``Transactions``. In a text file every line is one transaction, ``timestamp<sep>item<sep>item...``, with a
-      non-negative integer timestamp. Since the items are stored by timestamp in bit vectors, transactions that
-      share a timestamp are merged. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx) is
+      non-negative integer timestamp; the lines need not be sorted, and several lines may share a timestamp. The
+      format of a file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx) is
       detected from its extension; any other extension is read as text.
   minSup : int, float or str
       Minimum support (minSup), a number of transactions. An int is used as it is, and a float is multiplied by the
@@ -83,8 +86,8 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
       Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
       :meth:`getNumberOfCandidates`).
   arraySize : int
-      Number of 32-bit words of the bit vector of every item, :math:`\lfloor ts_{final} / 32 \rfloor + 1`; set by
-      :meth:`mine`.
+      Number of 32-bit words of the bit vector of every item, :math:`\lceil |TDB| / 32 \rceil` (one bit per
+      transaction, at least one word); set by :meth:`mine`.
   supportAndPeriod : cupy.RawKernel
       The CUDA kernel that computes the support and the number of interesting periods of a level of candidates.
 
@@ -116,9 +119,12 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
   6, whose periods are 2, 1, 3 and 0; with maxPer = 2 three of the four periods are interesting, so that
   :math:`PR(butter) = 3/4 = 0.75`.
 
-  The program needs an NVIDIA GPU with CUDA and the package ``cupy``. Since the ts-lists are bit vectors, the
-  transactions that share a timestamp are merged, so that the support counts timestamps rather than lines; with
-  distinct timestamps the result equals that of :class:`GPFgrowth`. ``Mine`` is an alias of :meth:`mine`.
+  The program needs an NVIDIA GPU with CUDA and the package ``cupy``. The transactions are ordered by timestamp,
+  stably, and bit :math:`31 - r \bmod 32` of word :math:`\lfloor r / 32 \rfloor` of the vector of an item is set if
+  the item occurs in the :math:`r`-th transaction of that order. The bitwise AND of the vectors of the items of a
+  pattern therefore marks exactly the transactions that contain the pattern, so that the support counts
+  transactions, with repetition, and two transactions with one timestamp give a period of 0, as the definition
+  above and :class:`GPFgrowth` require. ``Mine`` is an alias of :meth:`mine`.
 
   How it works
   ------------
@@ -126,39 +132,44 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
   all the candidates of one level are computed in parallel on the GPU, one CUDA thread per candidate, from the bit
   vectors of their items. The algorithm has the following steps.
 
-  1. *Bit vectors of the items.* One scan collects the timestamps of every item, and every item is a candidate.
-     The items are sorted in descending order of support (stably, so that ties keep their order of first
-     occurrence); an item with :math:`sup \geq minSup`, counted over distinct timestamps, receives the next integer
-     code and a bit vector of ``arraySize`` 32-bit words in which bit :math:`t` (the most significant bit of a word
-     first) is set if the item occurs at timestamp :math:`t`. Its periods, from :math:`ts_{initial} = 0` to
-     :math:`ts_{final}`, are counted on the CPU, and it is output if :math:`PR \geq minPR`.
+  1. *Bit vectors of the items.* One scan orders the transactions by timestamp (stably) and collects, for every
+     item, the positions of its transactions in that order; every item is a candidate. The items are sorted in
+     descending order of support (stably, so that ties keep their order of first occurrence); an item with
+     :math:`sup \geq minSup`, counted over its transactions, receives the next integer code and a bit vector of
+     ``arraySize`` 32-bit words in which bit :math:`r` (the most significant bit of a word first) is set if the item
+     occurs in the :math:`r`-th transaction. Its periods, from :math:`ts_{initial} = 0` to :math:`ts_{final}`, are
+     counted on the CPU, and it is output if :math:`PR \geq minPR`. The ordered timestamps are copied to the GPU
+     once.
   2. *Candidate generation.* The patterns of a level, as lists of codes, are joined in pairs that share all but
-     their last code, which gives the candidates of the next level; since every level is produced in order, the
-     patterns with a common prefix are contiguous, and the scan of a group stops at the first pattern with a
-     different prefix.
+     their last code (the join step of Apriori), and a union is discarded before it is counted unless every subset
+     with one code less is a pattern of the level, that is, reaches minSup (the prune step); the remaining unions
+     are the candidates of the next level.
   3. *Evaluation on the GPU.* For every candidate, a thread forms the bitwise AND of the bit vectors of its items
-     word by word and scans the bits from timestamp 0 to :math:`ts_{final}`, counting the set bits (the support)
-     and the gaps between consecutive set bits, and the final gap, that are at most maxPer (the interesting
-     periods).
+     word by word, adds its popcount to the support, and visits the set bits in ascending order; the period of a
+     set bit is the difference between the timestamp of its transaction and that of the previous set bit
+     (timestamp 0 for the first one), the final period runs to :math:`ts_{final}`, and the periods of at most
+     maxPer are counted (the interesting periods).
   4. *Pruning.* A candidate with :math:`sup \geq minSup` is kept for the next level, and it is output if, in
      addition, :math:`PR = |IP| / (sup + 1) \geq minPR`. Since support is anti-monotone, a candidate with
      :math:`sup < minSup` has no frequent superset and is discarded. The periodic-ratio is not anti-monotone and
-     does not prune. Unlike Apriori, the code does not test that every subset of a candidate was kept, so that a
-     candidate is tested whenever its two prefixes were kept.
+     does not prune, so that the prune step of step 2 tests the support only; it loses no pattern, since a union
+     with a subset below minSup is below minSup.
   5. *Termination.* The search stops when a level yields no candidate. The patterns are returned by
      :meth:`getPatterns` with their items joined by a tab, in the order of the codes.
 
   *Invariant.* Every pattern of a level is a sorted list of codes whose support is at least minSup, so that every
-  candidate of the next level is generated exactly once, from its two prefixes of the same length.
+  candidate of the next level is generated exactly once, from its two subsets that omit one of its last two codes.
 
   *Running example* (the database of the Examples, minSup = 3, maxPer = 2, minPR = 0.75; the numbers were obtained
-  with a CPU stand-in for the CUDA kernel, and they agree with :class:`GPPF_DFS`, since the timestamps are
-  distinct). bread, milk and butter receive the codes 0, 1 and 2, with
+  by compiling the CUDA C source of the kernel with g++ and running it on the CPU, and they agree with
+  :class:`GPFgrowth` and :class:`GPPF_DFS`). The five transactions, with the timestamps 1, 2, 3, 5 and 6, take the
+  bit positions 0 to 4 of one word. bread, milk and butter receive the codes 0, 1 and 2, with
   the supports 5, 4 and 3 and the periodic-ratios 1.0, 0.8 and 0.75, whereas jam (support 1) is removed. The second
   level has the candidates (bread, milk), support 4 and :math:`PR = 0.8`; (bread, butter), support 3 and
-  :math:`PR = 0.75`; and (milk, butter), support 2, which is discarded. The third level has the single candidate
-  (bread, milk, butter), support 2, which is discarded, so that the search stops; the four items and these four
-  candidates give :meth:`getNumberOfCandidates` = 8, and five patterns are found.
+  :math:`PR = 0.75`; and (milk, butter), support 2, which is discarded. The join of (bread, milk) and (bread, butter)
+  gives (bread, milk, butter), which fails the prune step, since its subset (milk, butter) is below minSup, and is
+  discarded without being counted, so that the search stops; the four items and the three candidates of the second
+  level give :meth:`getNumberOfCandidates` = 7, and five patterns are found.
 
   References
   ----------
@@ -220,76 +231,44 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         uint32_t *bitValues, uint32_t arraySize,
         uint32_t *candidates, uint32_t numberOfKeys, uint32_t keySize,
         uint32_t *period, uint32_t *support,
-        uint32_t maxPeriod, uint32_t maxTimeStamp
+        uint32_t maxPeriod, uint32_t maxTimeStamp,
+        uint32_t *timeStamps
         )
     {
+        // bit 31 - r % 32 of word r / 32 stands for the r-th transaction in the order of timestamps, and
+        // timeStamps[r] is its timestamp; the AND of the vectors of the items of a candidate marks exactly the
+        // transactions that contain the candidate
         uint32_t tid = threadIdx.x + blockIdx.x * blockDim.x;
         if (tid >= numberOfKeys) return;
 
-        uint32_t intersection = 0;
-
-        uint32_t periodCount = 0;
-        uint32_t traversed = 0;
-
-        uint32_t bitRepr[32];
-        uint32_t bitRepIndex = 31;
-
-
+        uint32_t supportCount = 0;
+        uint32_t periodicCount = 0;     // number of periods of at most maxPeriod
+        uint32_t previous = 0;          // the first period starts at timestamp 0
 
         for (uint32_t i = 0; i < arraySize; i++)
         {
-            intersection = 0xFFFFFFFF;
+            uint32_t intersection = 0xFFFFFFFF;
             for (uint32_t j = tid * keySize; j < (tid + 1) * keySize; j++)
             {
                 intersection = intersection & bitValues[candidates[j] * arraySize + i];
             }
-
-            // reset bitRepr
-            for (uint32_t j = 0; j < 32; j++)
+            if (intersection == 0) continue;
+            supportCount += __popc(intersection);
+            for (uint32_t b = 0; b < 32; b++)
             {
-                bitRepr[j] = 0;
-            }
-
-            // convert intersection to bitRepr
-            bitRepIndex = 31;
-            while (intersection > 0)
-            {
-                bitRepr[bitRepIndex] = intersection % 2;
-                intersection = intersection / 2;
-                bitRepIndex--;
-            }
-
-            for (uint32_t j = 0; j < 32; j++)
-            {
-                // bit j of word i is timestamp 32 * i + j; the first period starts at timestamp 0
-                if (traversed > 0)
+                if ((intersection >> (31 - b)) & 1u)
                 {
-                  periodCount++;
-                }
-                traversed++;
-                if (bitRepr[j] == 1)
-                {
-                  support[tid]++;
-
-                  if (periodCount <= maxPeriod)
-                  {
-                    period[tid]++;
-                  }
-
-                  periodCount = 0;
-
-                }
-                if (traversed == maxTimeStamp + 1)
-                {
-                    if (periodCount <= maxPeriod)
-                    {
-                      period[tid]++;
-                    }
-                    return;
+                    // two transactions with one timestamp give a period of 0
+                    uint32_t ts = timeStamps[i * 32 + b];
+                    if (ts - previous <= maxPeriod) periodicCount++;
+                    previous = ts;
                 }
             }
         }
-
+        // the last period runs to the largest timestamp of the database
+        if (maxTimeStamp - previous <= maxPeriod) periodicCount++;
+        support[tid] = supportCount;
+        period[tid] = periodicCount;
     }
 
     ''', 'supportAndPeriod')
@@ -447,60 +426,39 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         self._partialPeriodicPatterns__maxPer = self.__convert(self._maxPerInput)
         self._partialPeriodicPatterns__minPR = float(self._minPRInput)
 
-        ArraysAndItems = {}
+        # one bit per transaction, in the order of timestamps: transactions with one timestamp stay distinct, and
+        # the support counts transactions, as in GPFgrowth
+        timeStamps, ArraysAndItems, maxTID = _tb.orderTransactions(self.__Database)
 
-        maxTID = 0
-        for i in range(len(self.__Database)):
-            tid = int(self.__Database[i][0])
-            for j in self.__Database[i][1:]:
-                j = tuple([j])
-                if j not in ArraysAndItems:
-                    ArraysAndItems[j] = [tid]
-                else:
-                    ArraysAndItems[j].append(tid)
-                maxTID = max(maxTID, tid)
-
-        # sorted_dict = sorted(my_dict.items(), key=lambda item: len(item[1]))
+        # the items in decreasing order of support (stable, so that ties keep their first occurrence)
         ArraysAndItems = dict(sorted(ArraysAndItems.items(), key = lambda item: len(item[1]), reverse = True))
 
         self._maxTS = maxTID
 
         newArraysAndItems = {}
 
-        # bits 0 .. maxTID are needed, so that a multiple of 32 needs one more word
-        arraySize = maxTID // 32 + 1
+        arraySize = _tb.numberOfWords(len(self.__Database), 32)
         self.arraySize = arraySize
+        self._timeStamps = cp.array(_tb.timestampArray(timeStamps, 32), dtype=np.uint32)
 
         self._rename = {}
         number = 0
 
-        self._recordCandidates(ArraysAndItems)
-        for k,v in ArraysAndItems.items():
-          # transactions that share a timestamp are merged in the bit vectors, so that an item is counted once per
-          # timestamp, as the kernel counts longer patterns
-          v = sorted(set(v))
+        self._recordCandidates((item,) for item in ArraysAndItems)
+        for k, rows in ArraysAndItems.items():
+          # the timestamps of the transactions of the item, in ascending order and with repetitions
+          v = [timeStamps[r] for r in rows]
           if len(v) >= self._partialPeriodicPatterns__minSup:
             # the periods run from 0 to the first timestamp and from the last one to the largest timestamp
             nv = cp.array([0] + v + [maxTID], dtype=np.int64)
             differences = cp.diff(nv)
             perSup = int(cp.count_nonzero(differences <= self._partialPeriodicPatterns__maxPer).get())
-            bitRep = np.zeros(arraySize, dtype=np.uint32)
-            for i in range(len(v)):
-                bitRep[v[i] // 32] |= 1 << 31 - (v[i] % 32)
-            # print(k,v, end = " ")
-            # for i in range(len(bitRep)):
-            #     print(np.binary_repr(bitRep[i], width=32), end = " ")
-            # print()
-            newArraysAndItems[tuple([number])] = bitRep
-            self._rename[number] = str(k[0])
+            newArraysAndItems[tuple([number])] = _tb.packRows(rows, arraySize, 32)
+            self._rename[number] = str(k)
             number += 1
-            #satisfy = self._partialPeriodicPatterns__minPR * (self._partialPeriodicPatterns__minSup + 1)
             ratio = perSup / (len(v) + 1)
             if ratio >= self._partialPeriodicPatterns__minPR:
-                # print(len(v),perSup)
-                # print(k, len(v), v, nv, differences, maxDiff)
-                self._partialPeriodicPatterns__finalPatterns["\t".join(k)] = [len(v),ratio]
-                # newArraysAndItems[k] = np.array(v, dtype=np.uint32)
+                self._partialPeriodicPatterns__finalPatterns[k] = [len(v), ratio]
 
         return newArraysAndItems
 
@@ -548,13 +506,10 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
     values = cp.array(values)
 
     while len(candidates) > 0:
-      newKeys = []
-      for i in range(len(candidates)):
-          for j in range(i+1, len(candidates)):
-                  if candidates[i][:-1] == candidates[j][:-1] and candidates[i][-1] != candidates[j][-1]:
-                      newKeys.append(candidates[i] + candidates[j][-1:])
-                  else:
-                      break
+      # the join and prune steps of Apriori: two patterns of the level that share all items but the last are joined,
+      # and a union with a subset that is not a pattern of the level is discarded before it is counted
+      # (a pattern of the level is one that reaches minSup, and the support is anti-monotone)
+      newKeys = [list(union) for _, _, union in _aprioriJoin([tuple(int(x) for x in c) for c in candidates])]
 
       if len(newKeys) == 0:
           break
@@ -579,7 +534,8 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
                                   values, np.uint32(self.arraySize),
                                   newKeys, np.uint32(numberOfKeys), np.uint32(keySize),
                                   period, support,
-                                  np.uint32(int(self._partialPeriodicPatterns__maxPer)), np.uint32(self._maxTS)
+                                  np.uint32(int(self._partialPeriodicPatterns__maxPer)), np.uint32(self._maxTS),
+                                  self._timeStamps
                               )
       )
 

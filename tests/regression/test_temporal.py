@@ -91,7 +91,7 @@ class _FakeCount(int):
 
 
 def _fakeCupy():
-    """A CPU stand-in for cupy that emulates the supportAndPeriod kernel of cuGPPMiner line by line."""
+    """A CPU stand-in for cupy that emulates the supportAndPeriod kernel of cuGPPMiner (one bit per transaction)."""
     w = lambda x: np.asarray(x).view(_FakeArray)
     cp = types.ModuleType("cupy")
     cp.uint32 = np.uint32
@@ -108,31 +108,24 @@ def _fakeCupy():
             self.code = code
 
         def __call__(self, grid, block, args):
-            bits, size, keys, nKeys, keySize, period, support, maxPer, maxTS = args
+            bits, size, keys, nKeys, keySize, period, support, maxPer, maxTS, stamps = args
             for a in (size, nKeys, keySize, maxPer, maxTS):
                 assert isinstance(a, np.uint32), "the scalar parameters of the kernel are uint32_t"
-            assert "if (traversed > 0)" in self.code, "the first period must start at timestamp 0"
+            assert "timeStamps[i * 32 + b]" in self.code, "a bit stands for a transaction, with its timestamp"
             bits = np.asarray(bits).reshape(-1)
             for tid in range(int(nKeys)):
-                count = traversed = 0
+                previous = 0                        # the first period starts at timestamp 0
                 for i in range(int(size)):
                     word = 0xFFFFFFFF
                     for j in range(tid * int(keySize), (tid + 1) * int(keySize)):
                         word &= int(bits[int(keys[j]) * int(size) + i])
                     for j in range(32):
-                        if traversed > 0:
-                            count += 1
-                        traversed += 1
                         if (word >> (31 - j)) & 1:
+                            ts = int(stamps[32 * i + j])
                             support[tid] += 1
-                            period[tid] += count <= int(maxPer)
-                            count = 0
-                        if traversed == int(maxTS) + 1:
-                            period[tid] += count <= int(maxPer)
-                            break
-                    else:
-                        continue
-                    break
+                            period[tid] += ts - previous <= int(maxPer)
+                            previous = ts
+                period[tid] += int(maxTS) - previous <= int(maxPer)
 
     cp.RawKernel = RawKernel
     return cp

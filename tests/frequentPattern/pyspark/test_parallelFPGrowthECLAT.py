@@ -428,6 +428,7 @@ def test_cost_feedback_of_an_earlier_run(sparkContext, algorithm, tmp_path):
 
 @pytest.mark.parametrize('algorithm', ALGORITHMS)
 def test_streaming_output_keeps_the_patterns_off_the_driver(sparkContext, algorithm, tmp_path):
+    pytest.importorskip("pyarrow")
     transactions = database(15, transactions=150)
     expected = bruteForce(transactions, 4)
     out = str(tmp_path / 'patterns')
@@ -475,6 +476,7 @@ def test_parallelECLAT_keeps_its_candidates(sparkContext):
 @pytest.mark.parametrize('algorithm', ALGORITHMS)
 @pytest.mark.parametrize('extension', ['csv', 'tsv', 'txt', 'parquet', 'feather', 'json', 'jsonl', 'xlsx'])
 def test_input_formats_written_by_PAMI(sparkContext, algorithm, extension, tmp_path):
+    pytest.importorskip({'parquet': 'pyarrow', 'feather': 'pyarrow', 'xlsx': 'openpyxl'}.get(extension, 'pandas'))
     transactions = database(16, transactions=120)
     path = str(tmp_path / ('database.' + extension))
     _dbIO.writeTransactionalDatabase(transactions, path)
@@ -484,6 +486,7 @@ def test_input_formats_written_by_PAMI(sparkContext, algorithm, extension, tmp_p
 
 @pytest.mark.parametrize('algorithm', ALGORITHMS)
 def test_other_inputs(sparkContext, algorithm, tmp_path):
+    pytest.importorskip("pyarrow")
     import gzip
     import pyarrow as pa
     import pyarrow.parquet as pq
@@ -523,6 +526,7 @@ def test_other_inputs(sparkContext, algorithm, tmp_path):
 
 @pytest.mark.parametrize('algorithm', ALGORITHMS)
 def test_output_formats(sparkContext, algorithm, tmp_path):
+    pytest.importorskip("pyarrow")
     transactions = database(18, transactions=120)
     obj = mine(algorithm(frame(transactions), 4, 2))
     expected = asSets(obj.getPatterns())
@@ -599,6 +603,7 @@ def test_only_file_uris_and_plain_paths_are_local():
 
 @pytest.mark.parametrize('algorithm', ALGORITHMS)
 def test_remote_inputs(sparkContext, algorithm, remote, tmp_path):
+    pytest.importorskip("pyarrow")
     transactions = database(21, transactions=120)
     expected = bruteForce(transactions, 4)
     sources = []
@@ -636,6 +641,7 @@ def test_remote_inputs(sparkContext, algorithm, remote, tmp_path):
 
 @pytest.mark.parametrize('algorithm', ALGORITHMS)
 def test_remote_outputs(sparkContext, algorithm, remote, tmp_path):
+    pytest.importorskip("pyarrow")
     transactions = database(22, transactions=120)
     obj = mine(algorithm(frame(transactions), 4, 2))
     expected = asSets(obj.getPatterns())
@@ -686,6 +692,7 @@ def test_remote_outputs(sparkContext, algorithm, remote, tmp_path):
 
 @pytest.mark.parametrize('algorithm', ALGORITHMS)
 def test_remote_streaming_output(sparkContext, algorithm, remote, tmp_path):
+    pytest.importorskip("pyarrow")
     transactions = database(23, transactions=120)
     expected = bruteForce(transactions, 4)
     _dbIO.writeTransactionalDatabase(transactions, str(tmp_path / 'database.csv'))
@@ -727,6 +734,7 @@ def test_cloud_paths_and_settings(sparkContext, algorithm):
 
 @pytest.mark.parametrize('algorithm', ALGORITHMS)
 def test_store_without_connector_is_explained(sparkContext, algorithm):
+    pytest.importorskip("pyarrow")
     """The test context has no connector for S3: the error must say which package Spark has to be started with."""
     if sparkContext._jsc.hadoopConfiguration().getClassByNameOrNull('org.apache.hadoop.fs.s3a.S3AFileSystem'):
         pytest.skip("this Spark has the S3 connector")

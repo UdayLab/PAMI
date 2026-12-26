@@ -54,36 +54,47 @@ CATALOG = {
         "Kosarak": "utilityDatabases/Utility_kosarak.csv",
         "FAA-accidents_merged": "utilityDatabases/Utility_FAA_accidentsMerged.csv"
     },
-    "fuzzy": {
-        "T10I4D100K": "fuzzyDatabases/Fuzzy_T10I4D100K.csv",
-        "T20I6D100K": "fuzzyDatabases/Fuzzy_T20I6D100K.csv",
-        "Retail": "fuzzyDatabases/Fuzzy_retail.csv",
-        "BMS-POS": "fuzzyDatabases/Fuzzy_BMS_POS.csv",
-        "PUMSB": "fuzzyDatabases/Fuzzy_pumsb.csv",
-        "PUMSB-STAR": "fuzzyDatabases/Fuzzy_pumsb_star.csv",
-        "Connect": "fuzzyDatabases/Fuzzy_connect.csv",
-        "Kosarak": "fuzzyDatabases/Fuzzy_kosarak.csv",
-        "FAA-accidents_merged": "fuzzyDatabases/Fuzzy_FAA_accidentsMerged.csv",
-        "FAA-accidents_unmerged": "fuzzyDatabases/Fuzzy_FAA_accidentsUnMerged.csv",
-        "Air pollution Japan": "fuzzyDatabases/Fuzzy_AirPollutionJapan.csv"
+    "fuzzyTransactional": {
+        "japan_minRain1": "fuzzyTransactionalDatabase/FuzzyTransactional_japan_minRain1.csv",
+        "modisEVI": "fuzzyTransactionalDatabase/FuzzyTransactional_modisEVI.csv",
+        "modisNDVI": "fuzzyTransactionalDatabase/FuzzyTransactional_modisNDVI.csv",
+        "modisWildfire": "fuzzyTransactionalDatabase/FuzzyTransactional_modisWildfire.csv",
+        "pollution_15": "fuzzyTransactionalDatabase/FuzzyTransactional_pollution_15.csv"
     },
-    "spatiotemporal": {
-        "T10I4D100K": "spatioTemporalDatabases/spatiotemporal_T10I4D100K.csv",
-        "T20I6D100K": "spatioTemporalDatabases/spatiotemporal_T20I6D100K.csv",
-        "Retail": "spatioTemporalDatabases/spatiotemporal_retail.csv",
-        "BMS-WebView-1": "spatioTemporalDatabases/spatiotemporal_BMS-WebView-1.csv",
-        "BMS-WebView-2": "spatioTemporalDatabases/spatiotemporal_BMS-WebView-2.csv",
-        "BMS-POS": "spatioTemporalDatabases/spatiotemporal_BMS_POS.csv",
-        "PUMSB": "spatioTemporalDatabases/spatiotemporal_pumsb.csv",
-        "PUMSB-STAR": "spatioTemporalDatabases/spatiotemporal_pumsb_star.csv",
-        "Connect": "spatioTemporalDatabases/spatiotemporal_connect.csv",
-        "Kosarak": "spatioTemporalDatabases/spatiotemporal_kosarak.csv",
-        "FAA-accidents_merged": "spatioTemporalDatabases/spatiotemporal_FAA_accidentsMerged.csv",
-        "FAA-accidents_unmerged": "spatioTemporalDatabases/spatiotemporal_FAA_accidents.csv",
-        "Air pollution Japan": "spatioTemporalDatabases/spatiotemporal_pollutionJapan.csv"
+    "fuzzyTemporal": {
+        "japan_minRain1": "fuzzyTemporalDatabase/FuzzyTemporal_japan_minRain1.csv",
+        "modisEVI": "fuzzyTemporalDatabase/FuzzyTemporal_modisEVI.csv",
+        "modisNDVI": "fuzzyTemporalDatabase/FuzzyTemporal_modisNDVI.csv",
+        "modisWildfire": "fuzzyTemporalDatabase/FuzzyTemporal_modisWildfire.csv",
+        "pollution_15": "fuzzyTemporalDatabase/FuzzyTemporal_pollution_15.csv"
+    },
+    # Each georeferenced database is a zip archive of the database with its neighbourhood files (the neighbours of
+    # every location within 40, 60 and 80 km); datasets.load unpacks it and returns the folder.
+    "georeferencedTransactional": {
+        "aerosolOpticalDepth": "georeferencedTransactionalDatabase/georeferencedTransactionalaerosolOpticalDepth.zip",
+        "globalDrought": "georeferencedTransactionalDatabase/georeferencedTransactionalglobalDrought.zip",
+        "japan_minRain1": "georeferencedTransactionalDatabase/georeferencedTransactionaljapan_minRain1.zip",
+        "soramame": "georeferencedTransactionalDatabase/georeferencedTransactionalsoramame.zip",
+        "vegetationIndex": "georeferencedTransactionalDatabase/georeferencedTransactionalvegetationIndex.zip",
+        "wildFire": "georeferencedTransactionalDatabase/georeferencedTransactionalwildFire.zip"
+    },
+    "georeferencedTemporal": {
+        "aerosolOpticalDepth": "georeferencedTemporalDatabase/georeferencedTemporalaerosolOpticalDepth.zip",
+        "globalDrought": "georeferencedTemporalDatabase/georeferencedTemporalglobalDrought.zip",
+        "japan_minRain1": "georeferencedTemporalDatabase/georeferencedTemporaljapan_minRain1.zip",
+        "soramame": "georeferencedTemporalDatabase/georeferencedTemporalsoramame.zip",
+        "vegetationIndex": "georeferencedTemporalDatabase/georeferencedTemporalvegetationIndex.zip",
+        "wildFire": "georeferencedTemporalDatabase/georeferencedTemporalwildFire.zip"
     },
     "uncertain": {
         "T10I4D100K": "uncertainDatabases/uncertainTransaction_T10I4D100K.csv",
         "Retail": "uncertainDatabases/uncertainTransaction_Retail.csv"
     }
+}
+
+# Kind names of earlier releases, kept so that existing code still works: the server folders fuzzyDatabases and
+# spatioTemporalDatabases were replaced by fuzzyTransactionalDatabase and georeferencedTemporalDatabase.
+KIND_ALIASES = {
+    "fuzzy": "fuzzyTransactional",
+    "spatiotemporal": "georeferencedTemporal",
 }

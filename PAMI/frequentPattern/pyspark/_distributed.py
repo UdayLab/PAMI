@@ -102,6 +102,20 @@ def _localItemCounts(iterator):
 # Stage 2: cost model
 # ---------------------------------------------------------------------------------------------------------------------
 
+def _frequentItemsAndCount(iterator, minSup):
+    """
+    The frequent (item, support) pairs of one partition of the reduced item counts, followed by the record
+    (None, number of items of the partition): every item of the database is a candidate of length one, and its
+    number is obtained in the same job as the frequent items, without collecting the infrequent ones.
+    """
+    n = 0
+    for kv in iterator:
+        n += 1
+        if kv[1] >= minSup:
+            yield kv
+    yield None, n
+
+
 def _rankTransaction(items, rank):
     return sorted([rank[i] for i in items if i in rank])
 
@@ -245,15 +259,29 @@ class _FPTree:
                 _charge(self.guard, created)
 
 
-def _mineItem(nodes, item, prefix, minSup, out, deadline=None, guard=None):
-    """Reports pattern prefix + (item,) if it is frequent and mines its conditional tree."""
+def _tested(tally, pattern, items):
+    """
+    Counts the candidates pattern + (y,), y in items, whose supports were computed and compared with minSup. tally is
+    [count, list of the candidates or None (not kept)].
+    """
+    tally[0] += len(items)
+    if tally[1] is not None:
+        tally[1].extend([pattern + (y,) for y in items])
+
+
+def _mineItem(nodes, item, prefix, minSup, out, deadline=None, guard=None, tally=None):
+    """
+    Reports pattern prefix + (item,) if it is frequent and mines its conditional tree. The support of the pattern
+    was counted as a candidate where it was first computed (the item scan, the conditional pattern base of prefix,
+    or the work unit of a split item), so it is not counted again here.
+    """
     sup = 0
     for n in nodes:
         sup += n.count
     if sup >= minSup:
         pattern = prefix + (item,)
         out.append((pattern, sup))
-        _mineConditional(nodes, pattern, minSup, out, deadline, guard)
+        _mineConditional(nodes, pattern, minSup, out, deadline, guard, tally)
 
 
 def _removeItem(tree, item, nodes):
@@ -266,24 +294,29 @@ def _removeItem(tree, item, nodes):
     del tree.header[item]
 
 
-def _mineTree(tree, prefix, minSup, out, deadline=None, guard=None):
+def _mineTree(tree, prefix, minSup, out, deadline=None, guard=None, tally=None):
     """
     Pattern-growth mining of an FP-tree. Items are processed bottom-up (least frequent first). After an item is
     processed, the counts of its nodes are pushed to their parents and the nodes are removed from the tree.
 
     :param deadline: when given (pilot mining), _BudgetExceeded is raised once time.time() passes it
     :param guard: node guard of the work unit (see _FPTree)
+    :param tally: [count, kept candidates or None] of the candidates, or None (not counted, pilot mining)
     """
     for item in sorted(tree.header.keys(), reverse=True):
         nodes = tree.header[item]
         if deadline is not None and _time.time() > deadline:
             raise _BudgetExceeded()
-        _mineItem(nodes, item, prefix, minSup, out, deadline, guard)
+        _mineItem(nodes, item, prefix, minSup, out, deadline, guard, tally)
         _removeItem(tree, item, nodes)
 
 
-def _mineConditional(nodes, pattern, minSup, out, deadline=None, guard=None):
-    """Builds the conditional FP-tree of `pattern` from the prefix paths of its nodes and mines it recursively."""
+def _mineConditional(nodes, pattern, minSup, out, deadline=None, guard=None, tally=None):
+    """
+    Builds the conditional FP-tree of `pattern` from the prefix paths of its nodes and mines it recursively. The
+    local support of every item of the conditional pattern base is computed and compared with minSup: each such item
+    y is the candidate pattern + (y,).
+    """
     base = []
     itemCount = {}
     for n in nodes:
@@ -300,6 +333,8 @@ def _mineConditional(nodes, pattern, minSup, out, deadline=None, guard=None):
         for i in path:
             itemCount[i] = itemCount.get(i, 0) + count
 
+    if tally is not None:
+        _tested(tally, pattern, itemCount)
     good = {i for i, c in itemCount.items() if c >= minSup}
     if not good:
         return
@@ -314,7 +349,7 @@ def _mineConditional(nodes, pattern, minSup, out, deadline=None, guard=None):
                 fpath = [i for i in path if i in good]
                 if fpath:
                     condTree.addTransaction(fpath, count)
-        _mineTree(condTree, pattern, minSup, out, deadline, guard)
+        _mineTree(condTree, pattern, minSup, out, deadline, guard, tally)
     finally:
         if guard is not None:
             guard[0] -= condTree.size
@@ -334,8 +369,8 @@ class _TreeUnit:
         # every item has to be processed, also the ones the unit does not report, to push their counts up
         return list(self.tree.header)
 
-    def mineItem(self, item, prefix, minSup, out, deadline, candidates):
-        _mineItem(self.tree.header[item], item, prefix, minSup, out, deadline, self.guard)
+    def mineItem(self, item, prefix, minSup, out, deadline, tally):
+        _mineItem(self.tree.header[item], item, prefix, minSup, out, deadline, self.guard, tally)
 
     def removeItem(self, item):
         _removeItem(self.tree, item, self.tree.header[item])
@@ -345,7 +380,7 @@ class _TreeUnit:
 # Local mining with tidsets (parallelECLAT)
 # ---------------------------------------------------------------------------------------------------------------------
 
-def _eclat(members, prefix, minSup, size, out, deadline, guard, candidates):
+def _eclat(members, prefix, minSup, size, out, deadline, guard, tally):
     """
     ECLAT on one equivalence class. Every member (item, tidset, support) is frequent together with `prefix`; the
     members are in decreasing order of rank, and a member is extended with the members after it, so the items of a
@@ -353,6 +388,8 @@ def _eclat(members, prefix, minSup, size, out, deadline, guard, candidates):
 
     :param size: gives the support of a tidset (number of ones of a bitset, length of a set, or the total count of
                  the records of a set when the records were aggregated)
+    :param tally: [count, kept candidates or None] of the candidates, or None (not counted, pilot mining); every
+                  join pattern + (other,) is a candidate
     """
     count = len(members)
     for i in range(count):
@@ -361,12 +398,14 @@ def _eclat(members, prefix, minSup, size, out, deadline, guard, candidates):
         item, tids, support = members[i]
         pattern = prefix + (item,)
         out.append((pattern, support))
+        if tally is not None:
+            tally[0] += count - i - 1
+            if tally[1] is not None:
+                tally[1].extend([pattern + (members[j][0],) for j in range(i + 1, count)])
         children = []
         held = 0
         for j in range(i + 1, count):
             other, otherTids, _ = members[j]
-            if candidates is not None:
-                candidates.append(pattern + (other,))
             common = tids & otherTids
             commonSupport = size(common)
             if commonSupport >= minSup:
@@ -376,7 +415,7 @@ def _eclat(members, prefix, minSup, size, out, deadline, guard, candidates):
             if guard is not None:
                 _charge(guard, held)
             try:
-                _eclat(children, pattern, minSup, size, out, deadline, guard, candidates)
+                _eclat(children, pattern, minSup, size, out, deadline, guard, tally)
             finally:
                 if guard is not None:
                     guard[0] -= held
@@ -431,7 +470,7 @@ class _VerticalUnit:
         self.weighted = len(self.counts) != sum(self.counts)
         return list(self.occurrences)
 
-    def mineItem(self, item, prefix, minSup, out, deadline, candidates):
+    def mineItem(self, item, prefix, minSup, out, deadline, tally):
         records = self.occurrences[item]
         paths = self.paths
         weights = None
@@ -463,8 +502,8 @@ class _VerticalUnit:
         if guard is not None:
             _charge(guard, entries)
         try:
-            if candidates is not None:
-                candidates.extend([pattern + (other,) for other in tidLists])
+            if tally is not None:
+                _tested(tally, pattern, tidLists)
             if weights is None:
                 frequent = [(other, tids, len(tids)) for other, tids in tidLists.items() if len(tids) >= minSup]
                 del tidLists
@@ -491,7 +530,7 @@ class _VerticalUnit:
                 if not members:
                     return
             members.sort(key=lambda m: m[0], reverse=True)
-            _eclat(members, pattern, minSup, size, out, deadline, guard, candidates)
+            _eclat(members, pattern, minSup, size, out, deadline, guard, tally)
         finally:
             if guard is not None:
                 guard[0] -= entries
@@ -511,8 +550,11 @@ def _mineWorkUnit(unitRecord, planB, minSup, miner='fpgrowth', budget=None, node
     ('S', key, seconds, numTransactionRecords, numPatterns, numShuffledRecords, itemSeconds, failure).
     itemSeconds maps the rank of every item whose patterns the unit reports to the time spent on them (for a sub-unit
     of a heavy item x, everything is attributed to x). Records are prefixes or, with map-side prefix aggregation,
-    (prefix, count) pairs. With keepCandidates, parallelECLAT also produces a record ('C', itemset) for every itemset
-    whose support it computed.
+    (prefix, count) pairs. Before the statistics record, the unit produces the record ('N', key, numCandidates), the
+    number of candidates of its completed top-level items (every pattern whose support it computed and compared with
+    minSup, except the 1-patterns, which are counted in the item scan; in a sub-unit of a split item x, the patterns
+    {x, y} of its items y are counted); with keepCandidates, a record ('C', itemset) follows the patterns of a
+    top-level item for every candidate of the item.
     With a time budget (pilot mining) no patterns are produced, and mining stops when the budget is used up; the item
     in progress is then reported with the time it used so far (a censored measurement).
     With a node limit, a unit that needs more memory stops with failure = (phase, item, doneItems): phase is 'build'
@@ -523,7 +565,7 @@ def _mineWorkUnit(unitRecord, planB, minSup, miner='fpgrowth', budget=None, node
     key, records = unitRecord
     plan = planB.value
     guard = [0, nodeLimit] if nodeLimit else None
-    numRecords = numShuffled = numPatterns = 0
+    numRecords = numShuffled = numPatterns = numCandidates = 0
     itemTimes = {}
     done = []
     phase, current, failure = 'build', None, None
@@ -563,10 +605,12 @@ def _mineWorkUnit(unitRecord, planB, minSup, miner='fpgrowth', budget=None, node
                     break
                 current = item
                 found = []
-                candidates = [] if keepCandidates and budget is None else None
+                tally = None if budget is not None else [0, [] if keepCandidates else None]
+                if tally is not None and key[0] == 1:
+                    _tested(tally, prefix, (item,))          # the pair {x, item} is tested by this sub-unit
                 t0 = _time.time()
                 try:
-                    unit.mineItem(item, prefix, minSup, found, deadline, candidates)
+                    unit.mineItem(item, prefix, minSup, found, deadline, tally)
                 except _BudgetExceeded:
                     itemTimes[item] = itemTimes.get(item, 0.0) + _time.time() - t0
                     break
@@ -575,18 +619,21 @@ def _mineWorkUnit(unitRecord, planB, minSup, miner='fpgrowth', budget=None, node
                 done.append(item)
                 current = None
                 if budget is None:
+                    numCandidates += tally[0]
                     for p, sup in found:
                         yield ('P', p, sup)
-                    if candidates:
-                        for c in candidates:
+                    if tally[1]:
+                        for c in tally[1]:
                             yield ('C', c)
-                found = candidates = None
+                found = tally = None
             unit.removeItem(item)
     except MemoryError:
         unit = None
         failure = (phase, current, tuple(done))
     if key[0] == 1:
         itemTimes = {key[1]: sum(itemTimes.values())}
+    if budget is None:
+        yield ('N', key, numCandidates)
     yield ('S', key, _time.time() - start, numRecords, numPatterns, numShuffled, itemTimes, failure)
 
 
@@ -1527,12 +1574,18 @@ class _DistributedFrequentPatternMiner(CandidatePatternsMixin):
         self._describe(sc, "stage 1, item scan")
         counts = transactions.mapPartitions(_localItemCounts).reduceByKey(_add)
         if self._keepCandidates:
+            # every item of the database is a candidate: its support is computed and compared with minSup
             allItems = counts.collect()
             for item, _ in allItems:
                 self._recordCandidate((item,))
             oneItems = [kv for kv in allItems if kv[1] >= minSup]
         else:
-            oneItems = counts.filter(lambda kv: kv[1] >= minSup).collect()
+            oneItems = []
+            for item, value in counts.mapPartitions(lambda it: _frequentItemsAndCount(it, minSup)).collect():
+                if item is None:
+                    self._countCandidates(value)
+                else:
+                    oneItems.append((item, value))
         oneItems.sort(key=lambda kv: (-kv[1], kv[0]))
         rank = {item: r for r, (item, _) in enumerate(oneItems)}
         rankToItem = [item for item, _ in oneItems]
@@ -1585,8 +1638,8 @@ class _DistributedFrequentPatternMiner(CandidatePatternsMixin):
                 self._describe(sc, "stage 4, mining (round %d)" % attempt)
                 planB = sc.broadcast(roundPlan)
                 try:
-                    roundStats, patterns, candidates = self._mineRound(sc, transactions, rankB, planB, roundPlan,
-                                                                       minSup, namesB, attempt)
+                    roundStats, patterns, candidates, numbers = self._mineRound(sc, transactions, rankB, planB,
+                                                                                roundPlan, minSup, namesB, attempt)
                 except Exception as e:
                     # a task failed repeatedly, typically because a Python worker was killed for lack of memory: the
                     # round is repeated with the units of the failed partition refined
@@ -1617,8 +1670,14 @@ class _DistributedFrequentPatternMiner(CandidatePatternsMixin):
                         self._itemTimes[name] = self._itemTimes.get(name, 0.0) + sec
                 for rec in patterns:
                     self._finalPatterns[tuple([rankToItem[i] for i in rec[1]])] = rec[2]
-                for rec in candidates:
-                    self._recordCandidate(tuple([rankToItem[i] for i in rec[1]]))
+                # the candidates of the completed top-level items of every unit of this round (the remaining work of
+                # a failed unit is counted in the round that completes it)
+                for rec in numbers:
+                    self._countCandidates(rec[2])
+                store = self._candidatePatterns
+                if store.patterns is not None:
+                    for rec in candidates:
+                        store.patterns.setdefault(tuple([rankToItem[i] for i in rec[1]]), None)
                 failures = [(rec[1], rec[7][1], rec[7][2]) for rec in roundStats if rec[7] is not None]
                 self._roundInfo.append({'round': attempt, 'units': len(roundStats), 'failedUnits': len(failures)})
                 if not failures:
@@ -1674,12 +1733,13 @@ class _DistributedFrequentPatternMiner(CandidatePatternsMixin):
         One mining round. Without outputDir the patterns are collected; with outputDir every executor writes its
         patterns with saveAsTextFile (driver memory does not grow with the output) and the statistics records are
         returned through an accumulator.
-        :return: statistics records, pattern records (empty with outputDir), candidate records
+        :return: statistics records, pattern records (empty with outputDir), candidate records, and the records
+            ('N', key, numCandidates) of the units
         """
         unitPartition = plan['unitPartition']
         nodeLimit = self._maxUnitNodes
         miner = self._miner
-        keep = self._keepCandidates and not self._outputDir
+        keep = self._keepCandidates
         if self._aggregatePrefixes:
             records = transactions.mapPartitions(lambda it: _aggregatedWorkUnitRecords(it, rankB, planB))
         else:
@@ -1690,14 +1750,15 @@ class _DistributedFrequentPatternMiner(CandidatePatternsMixin):
         if not self._outputDir:
             res = mined.collect()
             return ([r for r in res if r[0] == 'S'], [r for r in res if r[0] == 'P'],
-                    [r for r in res if r[0] == 'C'])
+                    [r for r in res if r[0] == 'C'], [r for r in res if r[0] == 'N'])
         acc = sc.accumulator([], _ListAccumulator())
+        keepC = self._keepCandidates
 
         def emit(iterator):
             for rec in iterator:
                 if rec[0] == 'P':
                     yield _formatPattern(rec, namesB)
-                elif rec[0] == 'S':
+                elif rec[0] == 'S' or rec[0] == 'N' or (keepC and rec[0] == 'C'):
                     acc.add([rec])
         path = self._outputDir.rstrip('/') + '/round-%d' % attempt
         _deletePath(sc, path)
@@ -1706,10 +1767,15 @@ class _DistributedFrequentPatternMiner(CandidatePatternsMixin):
         except Exception:
             _deletePath(sc, path)
             raise
-        last = {}
+        last, numbers, candidates = {}, {}, {}
         for rec in acc.value:              # a re-executed task may report a unit twice: keep one record per unit
-            last[rec[1]] = rec
-        return list(last.values()), [], []
+            if rec[0] == 'S':
+                last[rec[1]] = rec
+            elif rec[0] == 'N':
+                numbers[rec[1]] = rec
+            else:
+                candidates[rec[1]] = rec
+        return list(last.values()), [], list(candidates.values()), list(numbers.values())
 
     def _memoryAwarePlan(self, sc, transactions, rankB, plan, costs):
         """

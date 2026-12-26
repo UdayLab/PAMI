@@ -167,8 +167,8 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
     5. *Level-wise search.* Every :math:`\beta` with at least one primary item yields the tasks of the next level.
        With ``threads = 1`` the tasks are evaluated in turn; otherwise they are evaluated by ``joblib.Parallel`` with
        ``threads`` worker processes, each of which receives a copy of the projected database of its prefix, and the
-       results are collected before the next level is formed. The module therefore requires the package ``joblib``,
-       which is not a declared dependency of PAMI.
+       results are collected before the next level is formed. The module imports the package ``joblib``, which is
+       a dependency of PAMI.
     6. *Termination.* The search stops when a level yields no task. Every evaluated :math:`\beta` is a candidate, and
        the HUIs, with their items in the processing order joined by a tab, are returned by :meth:`getPatterns`.
 

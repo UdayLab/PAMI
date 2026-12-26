@@ -138,19 +138,18 @@ class GSP(CandidatePatternsMixin, _ab._sequentialPatterns):
        item of :math:`\beta`, either as a new itemset or within the last itemset, as that item stands in
        :math:`\beta`. Every frequent :math:`(k+1)`-pattern is obtained in this way, since its two
        :math:`k`-subsequences without the first and without the last item are frequent by the Apriori property.
-    4. *Support counting.* The support of every candidate is counted by one pass over the sequences, and a sequence
+    4. *Prune.* A joined candidate is discarded before its support is counted if deleting one of its items gives a
+       :math:`k`-subsequence that is not a sequential pattern of the previous level; by the Apriori property such
+       a candidate cannot be frequent, so that the prune step never loses a pattern.
+    5. *Support counting.* The support of every candidate is counted by one pass over the sequences, and a sequence
        contains the candidate if a greedy left-to-right scan finds its itemsets, in order, as subsets of distinct
        itemsets of the sequence; the earliest match is sufficient, since it leaves the longest suffix for the
        remaining itemsets. The candidates whose support is below minSup are discarded.
-    5. *Termination.* The search stops at the first level that yields no sequential pattern, and the patterns of all
+    6. *Termination.* The search stops at the first level that yields no sequential pattern, and the patterns of all
        levels are returned by :meth:`getPatterns`.
 
-    *Deviation from [1]_.* The code joins the patterns of a level but omits the prune step of GSP, which discards a
-    candidate that has an infrequent :math:`k`-subsequence before its support is counted; such a candidate is
-    therefore counted and rejected by the scan, which changes the number of candidates but not the patterns. The
-    code also has no time constraints (minimum and maximum gap, sliding window) and no taxonomies. At the first
-    level, :meth:`getNumberOfCandidates` counts an item once for every sequence that contains it, rather than once
-    per item.
+    *Deviation from [1]_.* The code has no time constraints (minimum and maximum gap, sliding window) and no
+    taxonomies.
 
     *Running example* (the database of the Examples, minSup = 2). The first scan gives the supports a 3, b 3, c 4
     and d 3, so all four items are frequent. The 22 2-candidates yield six 2-patterns: :math:`(a b)` 2,
@@ -158,9 +157,10 @@ class GSP(CandidatePatternsMixin, _ab._sequentialPatterns):
     :math:`\langle b d \rangle` 2 and :math:`\langle c d \rangle` 3, whereas, e.g., :math:`\langle c\, a \rangle`
     has support 0. The join gives the four 3-candidates :math:`\langle (a b) c \rangle`, :math:`\langle (a b) d \rangle`,
     :math:`\langle a c d \rangle` and :math:`\langle b c d \rangle`, of which :math:`\langle (a b) d \rangle` (support 1)
-    is rejected. The only 4-candidate, :math:`\langle (a b) c d \rangle`, has support 1, which ends the search.
-    :meth:`getNumberOfCandidates` returns 40 (13 at the first level, then 22, 4 and 1), and 13 sequential patterns
-    are found.
+    is rejected by the scan, since all its 2-subsequences are frequent. The only joined 4-candidate,
+    :math:`\langle (a b) c d \rangle`, is discarded by the prune step without a scan, since its subsequence
+    :math:`\langle (a b) d \rangle` is not frequent, which ends the search. :meth:`getNumberOfCandidates` returns
+    30 (4 at the first level, then 22 and 4), and 13 sequential patterns are found.
 
     References
     ----------
@@ -406,13 +406,38 @@ class GSP(CandidatePatternsMixin, _ab._sequentialPatterns):
         :return:  newPatterns:list  the candidate pattern
         """
         before,after=self.makeCandidateDatabase(patterns)
+        frequent = {tuple(pattern) for pattern in patterns}
         newPatterns=[]
         for common in before.keys():
             for b in before[common]:
                 for a in after[common]:
                     newPattern=b+list(common)+a
+                    # prune step of GSP: every k-subsequence of a frequent (k+1)-pattern is frequent
+                    if self._hasInfrequentSubsequence(newPattern, frequent):
+                        continue
                     newPatterns.append(newPattern)
         return newPatterns
+
+    def _hasInfrequentSubsequence(self, pattern, frequent):
+        """Return True if deleting one item of ``pattern`` gives a sequence that is not in ``frequent``.
+
+        :param pattern: list of items and ``sepSeq`` tokens, a candidate with k + 1 items
+        :param frequent: set of the token tuples of the sequential patterns with k items
+        :return: bool
+        """
+        itemsets = self.list_split(pattern)
+        for i, itemset in enumerate(itemsets):
+            for j in range(len(itemset)):
+                shorter = itemsets[:i] + ([itemset[:j] + itemset[j + 1:]] if len(itemset) > 1 else []) \
+                    + itemsets[i + 1:]
+                tokens = []
+                for element in shorter:
+                    if tokens:
+                        tokens.append(self._sepSeq)
+                    tokens.extend(element)
+                if tuple(tokens) not in frequent:
+                    return True
+        return False
                 
         
             

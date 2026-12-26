@@ -23,6 +23,8 @@ Copyright (C)  2021 Rage Uday Kiran
 from deprecated import deprecated
 from PAMI.fuzzyCorrelatedPattern.cuda import abstract as _ab
 from PAMI import _databaseIO as _dbIO
+from PAMI import _fuzzySupport as _fs
+from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
 # import abstract as _ab
 
 
@@ -47,11 +49,12 @@ class _Regions:
         if 0 < quantity <= 1:
             self.low = 1.0
         elif 1 <= quantity < 6:
-            self.low = float(0.2 * (6 - quantity))
-            self.middle = float(0.2 * (quantity - 1))
+            # a division by 5 is correctly rounded, so that a degree is the double nearest to its exact value
+            self.low = float((6 - quantity) / 5)
+            self.middle = float((quantity - 1) / 5)
         elif 6 <= quantity <= 11:
-            self.middle = float(0.2 * (11 - quantity))
-            self.high = float(0.2 * (quantity - 6))
+            self.middle = float((11 - quantity) / 5)
+            self.high = float((quantity - 6) / 5)
         elif quantity > 11:
             self.high = 1.0
 
@@ -161,8 +164,20 @@ class cuFCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
     the algorithm computes and compares with minSup.
 
     The class needs an NVIDIA GPU and the package ``cupy``; it uses device 0. Without ``cupy`` the module cannot be
-    imported, so that the example below is not run by the tests. Its output was produced with a CPU stand-in for the
-    CUDA kernels.
+    imported, so that the example below is not run by the tests. Its output was obtained by compiling the CUDA C
+    source of the kernels with g++ and running it on the CPU, one call per thread of the launch grid.
+
+    The degree vectors and the fuzzy supports are in double precision (float64). Since the GPU adds the degrees in
+    another order than a sequential sum, and minSup is rounded when a proportion is multiplied by the number of
+    transactions, a fuzzy support within the bound of these rounding errors of minSup (a few units in the last place
+    per transaction) is recomputed on the CPU with exact rational arithmetic, from the decimal values of the
+    degrees, and compared with the exact minSup; a support equal to minSup by definition, such as
+    :math:`1.4` at minSup = 0.2 with seven transactions, therefore reaches minSup (see
+    :mod:`PAMI._fuzzySupport`). The vectors take :math:`8 |FDB|` bytes of device memory per fuzzy item, twice as
+    much as in single precision.
+    The degrees of the regions are the correctly rounded quotients :math:`(6 - q) / 5` and so on, and the dominant
+    region of an item and the comparison of the ratio with minAllConf are decided exactly as well when the values
+    are within their rounding error of each other.
 
     The program was written by Mithun Thangaraj under the supervision of Professor Rage Uday Kiran.
 
@@ -179,12 +194,14 @@ class cuFCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
        :math:`|FDB|` transactions (zero where it does not occur). Every fuzzy item is a candidate; those whose fuzzy
        support (the sum of the vector) reaches minSup form the first level, and they are output if their ratio
        reaches minAllConf.
-    3. *Candidate generation.* Two patterns of a level are joined if their union has exactly one fuzzy item more and
-       holds at most one region of each item; a union obtained from several pairs is generated once. Unlike
-       Apriori, the other subsets of the union are not checked.
+    3. *Candidate generation (the join and prune steps of Apriori).* Two patterns of a level, sorted tuples of
+       (item, region) pairs, that share all pairs but the last are joined, unless their last pairs are regions of one
+       item. A union is discarded before its fuzzy support is computed unless every subset with one pair less is a
+       pattern of the level, that is, reaches minSup; the all-confidence ratio is not used in this test.
     4. *Support counting on the GPU.* For all candidates of a level, one launch of a CUDA kernel computes
        :math:`fsup(X \cup Y) = \sum_T \min(\mu_X(T), \mu_Y(T))` with a block of 256 threads per candidate and a
-       reduction in shared memory. The candidates that reach minSup form the next level, and their degree vectors
+       reduction in shared memory, in double precision; a support within its rounding error of minSup is recomputed
+       exactly on the CPU. The candidates that reach minSup form the next level, and their degree vectors
        are the element-wise minimum of the vectors of the two joined patterns.
     5. *Output and termination.* The ratio of a surviving candidate uses as denominator the larger of the
        denominators of the two joined patterns, which equals :math:`\max_{i.R \in X} n(i.R)`; the candidate is
@@ -192,16 +209,20 @@ class cuFCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
        level.
 
     *Pruning.* Since the fuzzy support is anti-monotone, a candidate below minSup cannot be a subset of a desired
-    pattern, which is why only the candidates that reach minSup are joined at the next level. The ratio is not
-    anti-monotone, so it filters the output but never prunes.
+    pattern, which is why only the candidates that reach minSup are joined at the next level. The ratio is
+    anti-monotone as well, since its numerator cannot increase and its denominator cannot decrease when a fuzzy item
+    is added, but the code uses it only as a filter of the output, so that a candidate below minAllConf is still
+    extended; this costs extra candidates but loses no pattern. The prune step of step 3 is sound for the same
+    reason as the minSup test, and every pattern with :math:`k + 1` pairs that reaches minSup is the join of its two
+    subsets that omit one of its last two pairs, so that the search is complete.
 
     *Running example* (the database of the Examples, minSup = 1, minAllConf = 0.4). The dominant regions are a.L
     (2.6), b.M (2.2) and c.L (3.8), with :math:`n` equal to 4, 4 and 5. The second level has the three candidates
     (a.L, b.M), (a.L, c.L) and (b.M, c.L), of fuzzy support 1.2, 2.2 and 2.0; all reach minSup, but (a.L, b.M), of
     ratio 0.3, is not output. The third level has the single candidate (a.L, b.M, c.L), of fuzzy support 1.2 and ratio
     0.24, and the fourth level is empty. Thus :meth:`getNumberOfCandidates` returns 3 + 3 + 1 = 7, and five patterns
-    are output. These numbers were obtained with a CPU stand-in for cupy and the kernel, since no GPU is available
-    to the tests.
+    are output. These numbers were obtained by running the CUDA C source of the kernel on the CPU, since no GPU is
+    available to the tests.
 
     References
     ----------
@@ -245,38 +266,8 @@ class cuFCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
     _fuzzyValues = []
     _dbLen = 0
 
-    _supportKernel = _ab._cp.RawKernel(r'''
-
-    extern "C" __global__
-
-    void supportKernel(const float *matrix, const unsigned int *pairsA, const unsigned int *pairsB,
-                       float *supports, unsigned int numElements, unsigned int numPairs)
-    {
-        __shared__ float partial[256];
-        unsigned int p = blockIdx.x;
-        if (p >= numPairs) return;
-        const float *a = matrix + (unsigned long long)pairsA[p] * numElements;
-        const float *b = matrix + (unsigned long long)pairsB[p] * numElements;
-        float s = 0.0f;
-        for (unsigned int t = threadIdx.x; t < numElements; t += blockDim.x)
-        {
-            float va = a[t];
-            float vb = b[t];
-            s += va < vb ? va : vb;
-        }
-        partial[threadIdx.x] = s;
-        __syncthreads();
-        for (unsigned int stride = blockDim.x / 2; stride > 0; stride >>= 1)
-        {
-            if (threadIdx.x < stride)
-                partial[threadIdx.x] += partial[threadIdx.x + stride];
-            __syncthreads();
-        }
-        if (threadIdx.x == 0)
-            supports[p] = partial[0];
-    }
-
-    ''', 'supportKernel')
+    # double-precision fuzzy supports; see PAMI._fuzzySupport
+    _supportKernel = _ab._cp.RawKernel(_fs.SUPPORT_KERNEL, 'supportKernel')
 
     def _creatingItemSets(self):
         """
@@ -348,6 +339,8 @@ class cuFCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
         """Fuzzify the quantities, keep the dominant region of every item and return the degree vectors of the fuzzy items that reach minSup."""
         if minSup is None:
             minSup = self._convert(self._minSup)
+        # the exact minSup, for the supports that are too close to minSup for a comparison of doubles
+        self._minSupExact = _fs.exactThreshold(self._minSup, minSup, self._dbLen)
         regionSums = {}
         regionCounts = {}
         for i in range(self._dbLen):
@@ -355,17 +348,18 @@ class cuFCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
                 regions = _Regions(quantity)
                 values = {'L': regions.low, 'M': regions.middle, 'H': regions.high}
                 if item not in regionSums:
-                    regionSums[item] = {'L': 0.0, 'M': 0.0, 'H': 0.0}
+                    regionSums[item] = {'L': [], 'M': [], 'H': []}
                     regionCounts[item] = {'L': 0, 'M': 0, 'H': 0}
                 for r, v in values.items():
                     if v > 0:
-                        regionSums[item][r] += v
+                        regionSums[item][r].append(v)
                         regionCounts[item][r] += 1
 
-        # keep only the dominant region per item (ties favour L, then M, then H)
+        # keep only the dominant region per item (ties favour L, then M, then H); the sums of the regions are
+        # compared exactly when they are within their rounding error of each other
         dominantRegion = {}
         for item, sums in regionSums.items():
-            dominantRegion[item] = max(('L', 'M', 'H'), key=lambda r: sums[r])
+            dominantRegion[item] = _fs.dominant(sums)[0]
 
         ratioDenom = {}
         for item, region in dominantRegion.items():
@@ -379,18 +373,23 @@ class cuFCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
                 value = {'L': regions.low, 'M': regions.middle, 'H': regions.high}[region]
                 key = ((item, region),)
                 if key not in ArraysAndItems:
-                    ArraysAndItems[key] = _ab._np.zeros(self._dbLen, dtype=_ab._np.float32)
+                    ArraysAndItems[key] = _ab._np.zeros(self._dbLen, dtype=_ab._np.float64)
                 ArraysAndItems[key][i] = value
 
         self._ratioDenom = {}
+        # the degree vectors on the CPU, for the exact supports of candidates close to minSup
+        self._hostVectors = ArraysAndItems
         newArraysAndItems = {}
         self._recordCandidates(ArraysAndItems)
         for k, v in ArraysAndItems.items():
-            support = float(v.sum())
-            if support >= minSup:
+            # minSup is compared exactly when the support is within its rounding error of minSup
+            supports, reached = _fs.decide(float(v.sum()), self._dbLen, minSup, self._minSupExact, lambda p: v)
+            support = float(supports[0])
+            if reached[0]:
                 denom = ratioDenom[k]
-                ratio = support / denom if denom > 0 else 0.0
-                if ratio >= float(self._minAllConf):
+                ratio, reachedRatio = _fs.reachesRatio(support, denom, self._minAllConf, self._dbLen,
+                                                       lambda: v) if denom > 0 else (0.0, False)
+                if reachedRatio:
                     self._finalPatterns[k] = [support, ratio]
                 self._ratioDenom[k] = denom
                 newArraysAndItems[k] = _ab._cp.array(v)
@@ -428,6 +427,8 @@ class cuFCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
         self._dbLen = len(self._transactions)
         self._finalPatterns = {}
         minSup = self._convert(self._minSup)
+        # the threshold as given, for an exact comparison of the ratios that are too close to it
+        self._minAllConfInput = self._minAllConf
         self._minAllConf = float(self._minAllConf)
 
         ArraysAndItems = self.arraysAndItems(minSup)
@@ -436,37 +437,34 @@ class cuFCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
             newArraysAndItems = {}
             keys = list(ArraysAndItems.keys())
 
-            # every key is a sorted tuple of (item, region) pairs, so keys[i]/keys[j]
-            # union cleanly regardless of level -- guard the union to grow by exactly
-            # one (item, region) pair per step, matching a proper level-wise expansion
             pairsA, pairsB, unions = [], [], []
-            seen = set()
-            for i in range(len(ArraysAndItems)):
-                for j in range(i + 1, len(ArraysAndItems)):
-                    union = tuple(sorted(set(keys[i]) | set(keys[j])))
-                    if len(union) != len(keys[i]) + 1 or union in seen:
-                        continue
-                    if len({pair[0] for pair in union}) < len(union):
-                        # a pattern holds at most one region of an item
-                        continue
-                    seen.add(union)
-                    pairsA.append(i)
-                    pairsB.append(j)
-                    unions.append(union)
-                    self._recordCandidate(union)
+            # the join and prune steps of Apriori: two patterns of a level that share all (item, region) pairs but
+            # the last are joined, and a union with a subset that is not fuzzy frequent is discarded before its fuzzy
+            # support is computed (the fuzzy support is anti-monotone; the all-confidence is not used for pruning)
+            for i, j, union in _aprioriJoin(keys):
+                if union[-1][0] == union[-2][0]:
+                    # a pattern holds at most one region of an item
+                    continue
+                pairsA.append(i)
+                pairsB.append(j)
+                unions.append(union)
+                self._recordCandidate(union)
 
             if len(pairsA) > 0:
                 numPairs = len(pairsA)
                 matrix = _ab._cp.stack(list(ArraysAndItems.values()))
                 pairsA = _ab._np.asarray(pairsA, dtype=_ab._np.uint32)
                 pairsB = _ab._np.asarray(pairsB, dtype=_ab._np.uint32)
-                supports = _ab._cp.zeros(numPairs, dtype=_ab._cp.float32)
+                supports = _ab._cp.zeros(numPairs, dtype=_ab._cp.float64)
                 self._supportKernel((numPairs,), (256,),
                                     (matrix, _ab._cp.array(pairsA), _ab._cp.array(pairsB), supports,
                                      _ab._np.uint32(self._dbLen), _ab._np.uint32(numPairs)))
-                supports = supports.get()
+                # a support within its rounding error of minSup is recomputed exactly on the CPU
+                supports, reached = _fs.decide(supports.get(), self._dbLen, minSup, self._minSupExact,
+                                               lambda p: _fs.degreesOf(
+                                                   self._hostVectors[(label,)] for label in unions[p]))
 
-                survivors = _ab._np.where(supports >= minSup)[0]
+                survivors = _ab._np.flatnonzero(reached)
                 if len(survivors) > 0:
                     survA = _ab._cp.array(pairsA[survivors])
                     survB = _ab._cp.array(pairsB[survivors])
@@ -477,8 +475,11 @@ class cuFCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
                         denom = max(self._ratioDenom[keyA], self._ratioDenom[keyB])
                         self._ratioDenom[union] = denom
                         support = float(supports[idx])
-                        ratio = support / denom if denom > 0 else 0.0
-                        if ratio >= self._minAllConf:
+                        ratio, reachedRatio = _fs.reachesRatio(
+                            support, denom, self._minAllConfInput, self._dbLen,
+                            lambda: _fs.degreesOf(self._hostVectors[(pair,)] for pair in union)) \
+                            if denom > 0 else (0.0, False)
+                        if reachedRatio:
                             self._finalPatterns[union] = [support, ratio]
                         newArraysAndItems[union] = newMatrix[row]
 

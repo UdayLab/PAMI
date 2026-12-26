@@ -1,0 +1,24 @@
+# Only the packages that `pip install pami` installs (install_requires of setup.py) and pytest. The "minimal" job of
+# .github/workflows/ci.yml checks with it that PAMI works without its optional packages: the tests that need them
+# must skip, not fail.
+name: pami-minimal
+channels:
+  - conda-forge
+dependencies:
+  - python>=3.10
+  - pip
+  - setuptools>=64          # pip install -e . --no-build-isolation
+  - psutil
+  - pandas
+  - numpy
+  - validators
+  - deprecated
+  - joblib
+  - bitarray
+  - networkx
+  - matplotlib-base
+  - plotly
+  - tqdm
+  - discord.py
+  - fastparquet
+  - pytest

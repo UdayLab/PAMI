@@ -96,8 +96,9 @@ class TestGSpan(unittest.TestCase):
         gspan.mine()
         num_patterns = gspan.getFrequentSubgraphs()
         self.assertGreater(num_patterns.count('#'), 0)
-        # Expected number of subgraphs is 3 given max uses less than
-        self.assertEqual(num_patterns.count('#'), 3)
+        # minSup = ceil(0.3 * 5) = 2: the vertices 1, 2 and 3 and the edge 1-2 (in graphs 0 and 1); every subgraph
+        # has at most maxNumberOfEdges = 1 edge
+        self.assertEqual(num_patterns.count('#'), 4)
 
 
 

@@ -98,11 +98,9 @@ class parallelECLAT(_engine._DistributedFrequentPatternMiner, _ab._frequentPatte
     maxRefinements : int, default=8
         Largest number of passes of memory-aware planning.
     keepCandidates : bool, default=True
-        Record the itemsets whose support is computed, so that :meth:`getCandidatePatterns` returns them and
-        :meth:`getNumberOfCandidates` counts them. The candidates travel from the executors to the driver, so turn it
-        off for large runs; it is off when ``outputDir`` is used. Unlike the CPU miners, this class counts the
-        candidates only while it records them, so that :meth:`getNumberOfCandidates` returns 0 when
-        ``keepCandidates`` is False.
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case. The candidates travel from the executors
+        to the driver (also with ``outputDir``), so turn it off for large runs.
     stopContext : bool or None, default=None
         Whether :meth:`mine` stops the SparkContext at its end; None stops a context that :meth:`mine` started
         itself and keeps a context of the user.
@@ -124,8 +122,8 @@ class parallelECLAT(_engine._DistributedFrequentPatternMiner, _ab._frequentPatte
     memoryLimitMB : float or None
         Limit of the resident memory of the driver process during :meth:`mine`, in mebibytes; None means no limit.
     keepCandidates : bool
-        Whether :meth:`mine` records the candidates whose support it computes (see :meth:`getCandidatePatterns`
-        and :meth:`getNumberOfCandidates`).
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -215,6 +213,16 @@ class parallelECLAT(_engine._DistributedFrequentPatternMiner, _ab._frequentPatte
     frequent item :math:`x` of a pattern :math:`Z` contains every item of :math:`Z`, since all other items of
     :math:`Z` have a lower rank than :math:`x`; the local support of :math:`Z` therefore equals its support in the
     database, and :math:`Z` is found by exactly one unit, which implies that no merge step is needed.
+
+    *Candidates.* Every item of the database is a candidate of the item scan; every item :math:`y` of the
+    conditional database of an item :math:`x` gives the candidate :math:`\{x, y\}`, and every join of two members
+    of an equivalence class is a candidate. In a sub-unit of a split item :math:`x`, the pair :math:`\{x, y\}` of
+    every item :math:`y` that it owns is a candidate, and the items of the conditional database of
+    :math:`\{x, y\}` are candidates. Every unit returns the number of candidates of its completed items with its
+    statistics, so that :meth:`getNumberOfCandidates` does not depend on ``keepCandidates`` or on Spark's
+    scheduling. Since a conditional database holds only the items that occur together with :math:`x`, the count is
+    that of :class:`PAMI.frequentPattern.basic.ECLAT.ECLAT` minus the pairs of frequent items with support 0, which
+    ECLAT counts; splitting an item can change the count, but not the patterns.
 
     *Running example* (the database of the Examples, minSup = 3, ``numWorkers=1``). The item scan gives bread 5,
     milk 4, butter 3 and jam 1, so jam is removed and bread, milk and butter receive the ranks 0, 1 and 2. Their

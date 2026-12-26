@@ -146,10 +146,10 @@ class FTFPGrowth(CandidatePatternsMixin, _fp._faultTolerantFrequentPatterns):
     :math:`\delta = 1`). After jam (support 1) is removed, the items are ordered bread (5), milk (4), butter (3).
     Each item has fault-tolerant support 5, since a pattern of one item may miss it. The extensions (bread, milk)
     and (bread, butter), the extension (bread, milk, butter) and the extension (milk, butter) all have
-    fault-tolerant support 5, because every transaction contains all but at most one of their items. The three
-    items are counted once when the matrix is built and once more as extensions of the empty prefix, so
-    :meth:`getNumberOfCandidates` returns 10, whereas :meth:`getCandidatePatterns` lists the seven distinct
-    candidates; the four patterns with at least two items are output.
+    fault-tolerant support 5, because every transaction contains all but at most one of their items. The four items
+    of the database, jam included, are counted once, when their supports are tested in the first scan, and the
+    four extensions with two or three items follow, so :meth:`getNumberOfCandidates` returns 8, as
+    :meth:`getCandidatePatterns` lists eight candidates; the four patterns with at least two items are output.
 
     References
     ----------

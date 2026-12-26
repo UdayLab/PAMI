@@ -36,7 +36,7 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
     GPFPMiner discovers the complete set of geo-referenced periodic-frequent patterns in a geo-referenced temporal
     database [1]_: the sets of pairwise neighbouring items that occur in at least minSup transactions and whose
     periodicity, the largest time between two consecutive occurrences, is at most maxPer. It extends ECLAT: the
-    items are stored with their lists of timestamps, and two members of an equivalence class are joined only if
+    items are stored with the lists of the transactions that contain them, and two members of an equivalence class are joined only if
     they are neighbours. Unlike the geo-referenced frequent-pattern miners, it also requires that a pattern
     occurs regularly in time.
 
@@ -47,7 +47,8 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
         a transaction whose first value is an integer timestamp, followed by the items, all separated by ``sep``;
         the format (csv, tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from the extension. A data
         frame has the columns ``TS`` (integer timestamps; a list such as ``[1]`` is read as its first element) and
-        ``Transactions`` (lists of items).
+        ``Transactions`` (lists of items). The lines need not be sorted by timestamp, and several lines may share
+        a timestamp, since the transactions, not their timestamps, are intersected in the joins.
     nFile : str, os.PathLike or pandas.DataFrame
         Neighbourhood file: the name or URL of a file in which every line holds an item followed by its neighbours,
         separated by ``sep``, or a data frame with a column ``Neighbours`` whose rows are lists that start with the
@@ -88,9 +89,10 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
     -----
     Let :math:`I` be a set of items (spatial objects), let a geo-referenced temporal database :math:`TDB` be a list of
     transactions :math:`(ts, Y)` with a timestamp :math:`ts` and an itemset :math:`Y \subseteq I`, and let
-    :math:`N(i)` be the neighbours of item :math:`i`. Let :math:`TS^X = \{ts_1 < ts_2 < \dots < ts_k\}` be the
-    timestamps of the transactions that contain a pattern :math:`X`. The support of :math:`X` is
-    :math:`sup(X) = k`, and its periodicity is
+    :math:`N(i)` be the neighbours of item :math:`i`. Let :math:`TS^X = \langle ts_1 \leq ts_2 \leq \dots \leq
+    ts_k \rangle` be the timestamps of the transactions that contain a pattern :math:`X`, one for each transaction,
+    so that a timestamp shared by two such transactions appears twice. The support of :math:`X` is
+    :math:`sup(X) = k`, the number of transactions that contain it, and its periodicity is
 
     .. math::
 
@@ -101,36 +103,38 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
     neighbours.
 
     Two items are neighbours only if each lists the other in the neighbourhood file (the mutual rule), as the
-    definition requires. Both measures are anti-monotone: for :math:`X \subseteq Y`, :math:`TS^Y \subseteq TS^X`,
-    so that :math:`sup(Y) \leq sup(X)` and :math:`per(Y) \geq per(X)`.
+    definition requires. Both measures are anti-monotone: for :math:`X \subseteq Y`, the transactions that
+    contain :math:`Y` are a subset of those that contain :math:`X`, so that :math:`sup(Y) \leq sup(X)` and :math:`per(Y) \geq per(X)`.
 
     The complete program was written by P.RaviKumar under the supervision of Professor Rage Uday Kiran.
 
     How it works
     ------------
     GPFPMiner searches the itemset lattice depth-first over equivalence classes, as ECLAT does, with the list of
-    timestamps of every pattern, and restricts every join to neighbouring items. The algorithm has the following
+    transactions of every pattern, and restricts every join to neighbouring items. The algorithm has the following
     steps.
 
     1. *Neighbourhood.* The neighbourhood file is read into a dictionary from every item to its neighbours, and a
        neighbour is kept only if it lists the item as well (the mutual rule).
-    2. *Timestamps of the items.* One scan of the database records the timestamps of every item and its largest
-       gap, including the gap from 0 to its first timestamp, and the last timestamp :math:`ts_{max}` of the
-       database. The items whose support is below minSup or whose largest gap exceeds maxPer are removed, since no
-       superset of such an item satisfies the threshold, and the remaining items are sorted in descending order of
-       support (ties in descending order of name).
+    2. *Transactions of the items.* The transactions are numbered in the order of their timestamps (stably, so
+       that the transactions that share a timestamp keep the input order), and one scan records the list of the
+       transactions that contain every item and the last timestamp :math:`ts_{max}` of the database; the support
+       and the periodicity of every item are computed from the timestamps of its transactions. The items whose
+       support is below minSup or whose periodicity exceeds maxPer are removed, since no superset of such an item
+       satisfies the threshold, and the remaining items are sorted in descending order of support (ties in
+       descending order of name).
     3. *First-level classes.* For every item :math:`x`, every later item :math:`y` that is a neighbour of
-       :math:`x` is joined with it: the timestamps of :math:`\{x, y\}` are the intersection of the two lists, and
-       :math:`y` enters the class of :math:`x` only if the intersection holds at least minSup timestamps.
+       :math:`x` is joined with it: the transactions of :math:`\{x, y\}` are the intersection of the two lists, and
+       :math:`y` enters the class of :math:`x` only if the intersection holds at least minSup transactions and the
+       periodicity of :math:`\{x, y\}` is at most maxPer.
     4. *Depth-first growth.* Within the class of a prefix :math:`P`, a member :math:`a` is joined with a later
        member :math:`b` only if :math:`b` is a neighbour of :math:`a`; the join is kept only if the intersection of
-       their timestamp lists reaches minSup, and the class of :math:`P \cup \{a\}` is searched recursively. Since
-       support is anti-monotone, a join that fails minSup is never extended.
+       their transaction lists reaches minSup and its periodicity is at most maxPer, and the class of
+       :math:`P \cup \{a\}` is searched recursively. Since support and periodicity are anti-monotone, a join that
+       fails either threshold is never extended.
     5. *Periodicity test.* When the class of a pattern has been searched, the pattern itself is stored if its
-       support reaches minSup and its periodicity, computed from its sorted timestamps with the gaps to 0 and to
-       :math:`ts_{max}`, is at most maxPer. The computation stops at the first gap that exceeds maxPer. Beyond the
-       first level, maxPer is applied only to decide whether a pattern is stored, not to prune its extensions,
-       although periodicity is also anti-monotone; the result is the same, at the cost of extra joins.
+       support reaches minSup and its periodicity, computed from the timestamps of its transactions with the gaps
+       to 0 and to :math:`ts_{max}`, is at most maxPer. The computation stops at the first gap that exceeds maxPer.
     6. *Termination.* The search ends when every class has been searched, and :meth:`getPatterns` maps every
        pattern to its support and periodicity.
 
@@ -140,12 +144,13 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
 
     *Running example* (the database of the Examples, minSup = 3, maxPer = 3, :math:`ts_{max} = 7`). Point(5 5) has
     support 3 but first occurs at timestamp 4, so it is removed; the order of the other items is Point(0 0) (6),
-    Point(1 0) (5), Point(0 1) (5) and Point(2 0) (4). The class of Point(0 0) holds Point(1 0) with the timestamps
-    {1, 2, 4, 7} and Point(0 1) with {1, 2, 3, 7}. Their join has the timestamps {1, 2, 7} and the periodicity 5, and
-    {Point(0 0), Point(0 1)} has the periodicity 4, so both are rejected by maxPer, whereas
-    {Point(0 0), Point(1 0)} has the periodicity 3 and is stored. In the class of Point(1 0), the
-    join with Point(2 0) has the timestamps {1, 4} and is pruned by minSup, whereas {Point(1 0), Point(0 1)}, with
-    {1, 2, 5, 7}, has periodicity 3 and is stored. Point(2 0) is not a neighbour of Point(0 1). Six patterns are found.
+    Point(1 0) (5), Point(0 1) (5) and Point(2 0) (4). Point(1 0) joins the class of Point(0 0) with the timestamps
+    {1, 2, 4, 7} and the periodicity 3, whereas {Point(0 0), Point(0 1)}, with the timestamps {1, 2, 3, 7}, has the
+    periodicity 4 and is pruned by maxPer, so that the class holds one member and {Point(0 0), Point(1 0)} is
+    stored without a further join. In the class of Point(1 0), the join with Point(2 0) has the timestamps {1, 4} and
+    is pruned by minSup, whereas {Point(1 0), Point(0 1)}, with {1, 2, 5, 7}, has periodicity 3 and is stored.
+    Point(2 0) is not a neighbour of Point(0 1). :meth:`getNumberOfCandidates` returns 9 (the five items and four
+    joins), and six patterns are found.
 
     References
     ----------
@@ -272,28 +277,29 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
         Generating one frequent patterns
         """
 
+        # the transactions are numbered in the order of their timestamps (stably, so that the transactions that share a
+        # timestamp keep the input order); the lists of the patterns hold these numbers, which identify the
+        # transactions even when timestamps repeat, and the timestamps are kept for the periods
+        lines = [i for i in self._Database if i]
+        self._lno = len(lines)
+        lines.sort(key=lambda i: int(i[0]))
+        self._timestamps = [int(i[0]) for i in lines]
+        self._maxTS = max(self._timestamps, default=0)
         candidate = {}
-        self._maxTS = 0
-        for i in self._Database:
-            if not i:
-                continue
-            self._lno += 1
-            n = int(i[0])
-            self._maxTS = max(self._maxTS, n)
-            for j in i[1:]:
-                if j not in candidate:
-                    candidate[j] = [1, abs(0-n), n, [n]]
-                else:
-                    candidate[j][0] += 1
-                    candidate[j][1] = max(candidate[j][1], abs(n - candidate[j][2]))
-                    candidate[j][2] = n
-                    candidate[j][3].append(n)
+        for tid, i in enumerate(lines):
+            for j in dict.fromkeys(i[1:]):
+                candidate.setdefault(j, []).append(tid)
         self._minSup = self._convert(self._minSupInput)
         self._maxPer = self._convert(self._maxPerInput)
         self._recordCandidates((item,) for item in candidate)
-        self._tidList = {k: v[3] for k, v in candidate.items() if v[0] >= self._minSup and v[1] <= self._maxPer}
-        candidate = {k: [v[0], v[1]] for k, v in candidate.items() if v[0] >= self._minSup and v[1] <= self._maxPer}
-        plist = [key for key, value in sorted(candidate.items(), key=lambda x: (x[1][0], x[0]), reverse=True)]
+        # the support and the periodicity of every item, from the timestamps of its transactions with the gaps to 0
+        # and to the last timestamp; since both measures are anti-monotone, an item that fails either threshold is
+        # removed
+        measures = {k: self._getSupportAndPeriod(v) for k, v in candidate.items()}
+        self._tidList = {k: v for k, v in candidate.items()
+                         if measures[k][0] >= self._minSup and measures[k][1] <= self._maxPer}
+        plist = [key for key, value in sorted(((k, measures[k][0]) for k in self._tidList),
+                                              key=lambda x: (x[1], x[0]), reverse=True)]
         return plist
 
     def _convert(self, value):
@@ -322,20 +328,20 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
 
     def _getSupportAndPeriod(self, timeStamps):
         """
-        calculates the support and periodicity with list of timestamps
+        calculates the support and periodicity from the transactions that contain a pattern
 
-        :param timeStamps: timestamps of a pattern
+        :param timeStamps: the numbers of the transactions that contain a pattern, in increasing order
         :type timeStamps: list
         """
-        timeStamps.sort()
         cur = 0
         per = 0
         sup = 0
-        for j in range(len(timeStamps)):
-            per = max(per, timeStamps[j] - cur)
+        for tid in timeStamps:
+            ts = self._timestamps[tid]
+            per = max(per, ts - cur)
             if per > self._maxPer:
                 return [0, 0]
-            cur = timeStamps[j]
+            cur = ts
             sup += 1
         per = max(per, self._maxTS - cur)
         return [sup, per]
@@ -393,8 +399,8 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
                 tidSetJ = tidSets[j]
                 # the pattern that _Generation saves for this pair is newPrefix + [itemJ] (see below)
                 self._recordCandidate((itemX,) + tuple(prefix) + (itemJ,))
-                y = list(set(tidSetX).intersection(tidSetJ))
-                if len(y) >= self._minSup:
+                y = sorted(set(tidSetX).intersection(tidSetJ))
+                if self._getSupportAndPeriod(y)[0] >= self._minSup:
                     classItemSets.append(itemJ)
                     classTidSets.append(y)
             newPrefix = list(set(itemSetX)) + prefix
@@ -521,8 +527,10 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
                 itemJ = plist[j]
                 tidSetJ = self._tidList[itemJ]
                 self._recordCandidate((itemX, itemJ))
-                y1 = list(set(tidSetX).intersection(tidSetJ))
-                if len(y1) >= self._minSup:
+                y1 = sorted(set(tidSetX).intersection(tidSetJ))
+                # the periodicity is anti-monotone, as the support is: a join that fails either threshold is not
+                # extended (_getSupportAndPeriod gives the support 0 when a gap exceeds maxPer)
+                if self._getSupportAndPeriod(y1)[0] >= self._minSup:
                     itemSets.append(itemJ)
                     tidSets.append(y1)
             self._Generation(itemSetX, itemSets, tidSets)

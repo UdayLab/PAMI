@@ -155,8 +155,8 @@ class PrefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
 
     *Deviation from [1]_.* The paper counts the items of each projected database and extends the prefix only by the
     items that are locally frequent; the code tests every globally frequent item against the projection, which
-    yields the same patterns. The tests are not recorded, so that :meth:`getNumberOfCandidates` returns 0 and
-    :meth:`getCandidatePatterns` an empty list.
+    yields the same patterns. Every such test is a candidate, so that :meth:`getNumberOfCandidates` counts the items
+    of the first scan and every extension whose support is computed in a projection.
 
     *Running example* (the database of the Examples, minSup = 2). The first scan gives the supports a 3, b 3, c 4
     and d 3. The projection of :math:`\langle a \rangle` is {1: [0], 2: [0], 3: [0]} (the sequence ids of the
@@ -164,7 +164,8 @@ class PrefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
     2, and its S-extensions by c and d give :math:`\langle a c \rangle` (3) and :math:`\langle a d \rangle` (2).
     The projection of :math:`(a b)` is {1: [0], 3: [0]}; its S-extension by c gives :math:`\langle (a b) c \rangle`
     (2), whereas its S-extension by d occurs only in sequence 1 and is discarded. In all, 13 sequential patterns
-    are found.
+    are found, and :meth:`getNumberOfCandidates` returns 67: the 4 items of the first scan, 11 I-extensions by a
+    greater frequent item and the 52 S-extensions of the 13 patterns by the four frequent items.
 
     References
     ----------

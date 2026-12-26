@@ -26,7 +26,9 @@ from PAMI.fuzzyGeoreferencedPeriodicFrequentPattern.cuda import abstract as _ab
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
 from PAMI import _databaseIO as _dbIO
+from PAMI import _fuzzySupport as _fs
 
 
 class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
@@ -60,6 +62,12 @@ class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         point and as an int otherwise.
     sep : str, default='\t'
         Separator of the labels and of the degrees in a line of a text file.
+    k : int or None, default=0
+        Number of fuzzy regions kept per item, as in FGPFPMiner: the label of a fuzzy item is split at its last
+        ``.`` into the item and the region, and for every item only the k regions with the largest fuzzy support
+        (scalar cardinality) are kept, ties in the order of first occurrence; the other regions are removed before
+        mining. k=1 keeps the representative region of every item (the default of FGPFPMiner); None or a k smaller
+        than 1 keeps every region, which is the default here.
     timeout : float or None, default=2700
         Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
@@ -99,24 +107,38 @@ class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
     Since :math:`\mu_{X \cup Y}(T) \leq \mu_X(T)`, the fuzzy support is anti-monotone: no superset of a pattern whose
     fuzzy support is below minSup can reach minSup.
 
-    Two items are neighbours if one is listed in the neighbourhood of the other. The patterns are grown in the order of
-    the search, and a fuzzy item is appended to a pattern only if its item (the label without the region) is in the
-    neighbourhood of every item already in the pattern; with a symmetric neighbourhood every two items of a pattern are
-    neighbours. Since an item is not its own neighbour, a pattern never contains two regions of one item. Patterns of
-    one fuzzy item need no neighbour.
+    Two items are neighbours if one is listed in the neighbourhood of the other. The fuzzy items of a pattern are kept
+    in ascending order of their labels, and a fuzzy item follows the others only if its item (the label without the
+    region) is in the neighbourhood of the item of every fuzzy item before it; with a symmetric neighbourhood every two
+    items of a pattern are neighbours. Since an item is not its own neighbour, a pattern never contains two regions of
+    one item. Patterns of one fuzzy item need no neighbour.
 
-    Let :math:`ts_1 < ts_2 < \dots < ts_m` be the timestamps at which the degree of a pattern :math:`X` is positive,
-    and let :math:`ts_{max}` be the largest timestamp of the database. As in
+    Let :math:`ts_1 \leq ts_2 \leq \dots \leq ts_m` be the timestamps of the transactions at which the degree of a
+    pattern :math:`X` is positive, and let :math:`ts_{max}` be the largest timestamp of the database. As in
     :class:`~PAMI.fuzzyGeoreferencedPeriodicFrequentPattern.basic.FGPFPMiner.FGPFPMiner`, the periods of :math:`X` are
-    :math:`ts_1 - 0`, the inter-arrival times :math:`ts_{j+1} - ts_j`, and :math:`ts_{max} - ts_m`, and the
-    periodicity is the largest of them, and :math:`X` is a fuzzy geo-referenced periodic-frequent pattern if
-    :math:`fsup(X) \geq minSup`, its periodicity does not exceed maxPer and its items are neighbours. A candidate is a
-    pattern whose fuzzy support the algorithm computes and compares with minSup. The keys of :meth:`getPatterns` are
-    sorted tuples, and the values are fuzzy supports only.
+    :math:`ts_1 - 0`, the inter-arrival times :math:`ts_{j+1} - ts_j`, and :math:`ts_{max} - ts_m`, and the periodicity
+    is the largest of them, and :math:`X` is a fuzzy geo-referenced periodic-frequent pattern if :math:`fsup(X) \geq
+    minSup`, its periodicity does not exceed maxPer and its items are neighbours. A candidate is a pattern whose fuzzy
+    support the algorithm computes and compares with minSup. The keys of :meth:`getPatterns` are sorted tuples, and the
+    values are fuzzy supports only.
+
+    The degree vectors and the fuzzy supports are in double precision (float64). Since the GPU adds the degrees in
+    another order than a sequential sum, and minSup is rounded when a proportion is multiplied by the number of
+    transactions, a fuzzy support within the bound of these rounding errors of minSup (a few units in the last place
+    per transaction) is recomputed on the CPU with exact rational arithmetic, from the decimal values of the
+    degrees, and compared with the exact minSup; a support equal to minSup by definition, such as
+    :math:`0.1 + 0.2 + 0.3` at minSup = 0.2 with three transactions, therefore reaches minSup (see
+    :mod:`PAMI._fuzzySupport`). The vectors take :math:`8 |FDB|` bytes of device memory per fuzzy item, twice as
+    much as in single precision.
+    The periods are computed in double precision as well, so that integer timestamps below :math:`2^{53}` are exact.
+
+    The transactions are ordered by timestamp after reading, stably, so that transactions with one timestamp keep
+    their input order; the degree vectors are indexed in this order. Transactions with one timestamp count
+    separately in the fuzzy support, and the period between them is 0, as in the CPU miner.
 
     The class needs an NVIDIA GPU and the package ``cupy``; it uses device 0. Without ``cupy`` the module cannot be
-    imported, so that the example below is not run by the tests. Its output was produced with a CPU stand-in for the
-    CUDA kernels.
+    imported, so that the example below is not run by the tests. Its output was obtained by compiling the CUDA C
+    source of the kernels with g++ and running it on the CPU, one call per thread of the launch grid.
 
     The program was written by Mithun Thangaraj under the supervision of Professor Rage Uday Kiran.
 
@@ -127,36 +149,45 @@ class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
     computed by CUDA kernels in parallel. The algorithm has the following steps.
 
     1. *Degree vectors of the fuzzy items.* One pass over the transactions builds, for every fuzzy item, a vector of
-       length :math:`|FDB|` that holds its degree in every transaction (0 where it is absent). All regions of every
-       item are used: unlike FGPFPMiner, the class has no parameter k and does not select representative regions.
-       Every fuzzy item is a candidate.
-    2. *Frequent fuzzy items.* The fuzzy support of an item is the sum of its vector. The items that reach minSup are
-       kept on the GPU together with the neighbourhood of their item, and those whose periodicity, computed from the
-       timestamps of their positive entries, does not exceed maxPer are output.
-    3. *Candidate generation.* Two patterns of the current level are joined if they differ in exactly one fuzzy item
-       each and the fuzzy item of the second pattern belongs to an item in the common neighbourhood of the items of
-       the first; a union that is already output or already generated in the level is skipped. Every union is a
-       candidate. Unlike Apriori, the other subsets of the union are not checked.
+       length :math:`|FDB|` that holds its degree in every transaction (0 where it is absent). With ``k >= 1`` only
+       the k regions of every item with the largest fuzzy support are kept, as in FGPFPMiner; by default every
+       region is used. Every fuzzy item kept is a candidate.
+    2. *Periodic-frequent fuzzy items.* The fuzzy support of an item is the sum of its vector, and its periodicity
+       is computed from the timestamps of its positive entries. The items that reach minSup and maxPer are output
+       and kept on the GPU, together with the neighbourhood of their item, as the first level.
+    3. *Candidate generation.* The patterns of a level, sorted tuples of labels, are joined as in Apriori: two
+       patterns that share all but their last fuzzy item are joined if the item of the last fuzzy item of the second
+       is in the common neighbourhood of the items of the first, and the union is discarded before its fuzzy support
+       is computed unless every subset with one fuzzy item less is a pattern of the level (the prune step). Every
+       remaining union is a candidate.
     4. *Support and period kernels.* For every candidate a thread block sums the element-wise minimum of the two
-       vectors, which is the fuzzy support under the minimum t-norm. The candidates below minSup are discarded, since by
+       vectors, which is the fuzzy support under the minimum t-norm, in double precision; a support within its
+       rounding error of minSup is recomputed exactly on the CPU. The candidates below minSup are discarded, since by
        the anti-monotonicity of fuzzy support no superset of them is frequent. For the others the minimum vector is
        materialised, a second kernel computes its periodicity (the largest gap between consecutive positive entries,
        including the gap from 0 to the first and from the last to the largest timestamp of the database), and the
        candidate is output if it does not exceed maxPer.
-    5. *Next level and termination.* Every frequent candidate, periodic or not, forms the next level with the
-       intersection of the neighbourhoods as its common neighbourhood, which deviates from FGPFPMiner, where an
-       aperiodic pattern is not extended; the search ends when a level is empty.
+    5. *Next level and termination.* Every output candidate forms the next level with the intersection of the
+       neighbourhoods as its common neighbourhood; as in FGPFPMiner, a pattern whose periodicity exceeds maxPer is
+       not extended. The search ends when a level is empty.
 
-    *Invariant.* Every pattern of a level :math:`l` has :math:`l` fuzzy items, a fuzzy support of at least minSup and
-    items that are neighbours, in the order of the joins, of the items before them.
+    *Pruning and completeness.* The fuzzy support is anti-monotone and the periodicity is monotone (a superset
+    occurs at a subset of the timestamps, so that each of its periods is a sum of periods of the pattern), and every
+    subset of a pattern satisfies the neighbourhood condition when the pattern does. Hence a pattern below minSup or
+    above maxPer has no reported superset, and the prune step loses no pattern; a reported pattern with
+    :math:`l + 1` fuzzy items is the join of its two subsets that omit one of its last two fuzzy items, which are
+    reported, so that it is generated exactly once.
 
-    *Running example* (minSup = 2, maxPer = 3; computed with a CPU stand-in for the kernels, since no GPU is
-    available here). The six fuzzy items are candidates; a.L (2.6), b.M (2.2) and c.L (3.8) reach minSup and are
-    periodic, with periodicities 3, 3 and 2, whereas a.M (1.4), b.H (1.8) and c.M (1.2) are discarded. The joins
-    produce {a.L, b.M}, whose fuzzy support 0.6 + 0.2 + 0.4 = 1.2 is below minSup, and {b.M, c.L}, whose fuzzy
-    support 0.6 + 0.2 + 0.4 + 0.8 = 2.0 reaches minSup and whose periodicity is 3, whereas {a.L, c.L} is not
-    generated, since a and c are not neighbours. The third level is empty, so that :meth:`getNumberOfCandidates`
-    returns 8 and four patterns are found.
+    *Invariant.* Every pattern of a level :math:`l` has :math:`l` fuzzy items, a fuzzy support of at least minSup, a
+    periodicity of at most maxPer, and items that are neighbours of the items before them.
+
+    *Running example* (minSup = 2, maxPer = 3; computed by running the CUDA C source of the kernels on the CPU, since
+    no GPU is available here). The six fuzzy items are candidates; a.L (2.6), b.M (2.2) and c.L (3.8) reach minSup and
+    are periodic, with periodicities 3, 3 and 2, whereas a.M (1.4), b.H (1.8) and c.M (1.2) are discarded. The joins of
+    the first level produce {a.L, b.M}, whose fuzzy support 0.6 + 0.2 + 0.4 = 1.2 is below minSup, and {b.M, c.L}, whose
+    fuzzy support 0.6 + 0.2 + 0.4 + 0.8 = 2.0 reaches minSup and whose periodicity is 3, whereas {a.L, c.L} is not
+    generated, since a and c are not neighbours. The third level is empty, so that :meth:`getNumberOfCandidates` returns
+    8 and four patterns are found.
 
     References
     ----------
@@ -219,56 +250,30 @@ class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
     _mapItemNeighbours = {}
     _dbLen = 0
 
-    _supportKernel = _ab._cp.RawKernel(r'''
+    def __init__(self, iFile, nFile, minSup, maxPer, sep="\t", k=0):
+        super().__init__(iFile, nFile, minSup, maxPer, sep)
+        self._k = k
 
-    extern "C" __global__
-
-    void supportKernel(const float *matrix, const unsigned int *pairsA, const unsigned int *pairsB,
-                       float *supports, unsigned int numElements, unsigned int numPairs)
-    {
-        __shared__ float partial[256];
-        unsigned int p = blockIdx.x;
-        if (p >= numPairs) return;
-        const float *a = matrix + (unsigned long long)pairsA[p] * numElements;
-        const float *b = matrix + (unsigned long long)pairsB[p] * numElements;
-        float s = 0.0f;
-        for (unsigned int t = threadIdx.x; t < numElements; t += blockDim.x)
-        {
-            float va = a[t];
-            float vb = b[t];
-            s += va < vb ? va : vb;
-        }
-        partial[threadIdx.x] = s;
-        __syncthreads();
-        for (unsigned int stride = blockDim.x / 2; stride > 0; stride >>= 1)
-        {
-            if (threadIdx.x < stride)
-                partial[threadIdx.x] += partial[threadIdx.x + stride];
-            __syncthreads();
-        }
-        if (threadIdx.x == 0)
-            supports[p] = partial[0];
-    }
-
-    ''', 'supportKernel')
+    # double-precision fuzzy supports; see PAMI._fuzzySupport
+    _supportKernel = _ab._cp.RawKernel(_fs.SUPPORT_KERNEL, 'supportKernel')
 
     _periodKernel = _ab._cp.RawKernel(r'''
 
     extern "C" __global__
 
-    void periodKernel(const float *matrix, const float *ts, float *maxPeriods,
-                      unsigned int numElements, unsigned int numRows, float lastTs)
+    void periodKernel(const double *matrix, const double *ts, double *maxPeriods,
+                      unsigned int numElements, unsigned int numRows, double lastTs)
     {
         unsigned int r = blockIdx.x * blockDim.x + threadIdx.x;
         if (r >= numRows) return;
-        const float *row = matrix + (unsigned long long)r * numElements;
-        float prev = 0.0f;
-        float maxGap = 0.0f;
+        const double *row = matrix + (unsigned long long)r * numElements;
+        double prev = 0.0;
+        double maxGap = 0.0;
         for (unsigned int t = 0; t < numElements; t++)
         {
-            if (row[t] > 0.0f)
+            if (row[t] > 0.0)
             {
-                float gap = ts[t] - prev;
+                double gap = ts[t] - prev;
                 if (gap > maxGap) maxGap = gap;
                 prev = ts[t];
             }
@@ -397,25 +402,45 @@ class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         """Build the degree vector of every fuzzy item and return those of the items that reach minSup."""
         if minSup is None:
             minSup = self._convert(self._minSup)
+        # the exact minSup, for the supports that are too close to minSup for a comparison of doubles
+        self._minSupExact = _fs.exactThreshold(self._minSup, minSup, self._dbLen)
         if maxPer is None:
             maxPer = self._convert(self._maxPer)
         ArraysAndItems = {}
+        labelSupport = {}
 
         for i in range(self._dbLen):
             for item, fuzzyValue in zip(self._transactions[i], self._fuzzyValues[i]):
                 j = (item,)
                 if j not in ArraysAndItems:
-                    ArraysAndItems[j] = _ab._np.zeros(self._dbLen, dtype=_ab._np.float32)
+                    ArraysAndItems[j] = _ab._np.zeros(self._dbLen, dtype=_ab._np.float64)
+                    labelSupport[item] = 0
                 ArraysAndItems[j][i] = fuzzyValue
+                labelSupport[item] += fuzzyValue
+
+        if self._k is not None and self._k >= 1:
+            # keep the k regions of every item with the largest fuzzy support (scalar cardinality),
+            # ties in the order of first occurrence, as FGPFPMiner does
+            labelsByBaseItem = {}
+            for label in labelSupport:
+                labelsByBaseItem.setdefault(self._baseItem(label), []).append(label)
+            for labels in labelsByBaseItem.values():
+                ranked = sorted(labels, key=lambda lbl: labelSupport[lbl], reverse=True)
+                for lbl in ranked[self._k:]:
+                    del ArraysAndItems[(lbl,)]
 
         lastTs = max(self._ts, default=0)
+        # the degree vectors on the CPU, for the exact supports of candidates close to minSup
+        self._hostVectors = ArraysAndItems
         self._commonNeighbours = {}
         newArraysAndItems = {}
 
         self._recordCandidates(ArraysAndItems)
         for k, v in ArraysAndItems.items():
-            support = float(v.sum())
-            if support >= minSup:
+            # minSup is compared exactly when the support is within its rounding error of minSup
+            supports, reached = _fs.decide(float(v.sum()), self._dbLen, minSup, self._minSupExact, lambda p: v)
+            support = float(supports[0])
+            if reached[0]:
                 # periods: from 0 to the first occurrence, between occurrences, and to the end of the database
                 maxPeriod = 0
                 prev = 0
@@ -425,10 +450,12 @@ class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                     prev = t
                 maxPeriod = max(maxPeriod, lastTs - prev)
                 if maxPeriod <= maxPer:
+                    # a periodicity above maxPer only grows in a superset, so that only the
+                    # periodic-frequent fuzzy items are extended
                     self._finalPatterns[k] = support
-                baseItem = self._baseItem(k[0])
-                self._commonNeighbours[k] = set(self._mapItemNeighbours.get(baseItem, []))
-                newArraysAndItems[k] = _ab._cp.array(v)
+                    baseItem = self._baseItem(k[0])
+                    self._commonNeighbours[k] = set(self._mapItemNeighbours.get(baseItem, []))
+                    newArraysAndItems[k] = _ab._cp.array(v)
 
         return newArraysAndItems
 
@@ -443,14 +470,14 @@ class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         :return: numpy array with the maximum period of each row
         """
         numRows = matrix.shape[0]
-        tsArr = _ab._cp.asarray(self._ts, dtype=_ab._cp.float32)
-        maxPeriods = _ab._cp.zeros(numRows, dtype=_ab._cp.float32)
+        tsArr = _ab._cp.asarray(self._ts, dtype=_ab._cp.float64)
+        maxPeriods = _ab._cp.zeros(numRows, dtype=_ab._cp.float64)
         threads = 256
         blocks = (numRows + threads - 1) // threads
         self._periodKernel((blocks,), (threads,),
                            (matrix, tsArr, maxPeriods,
                             _ab._np.uint32(self._dbLen), _ab._np.uint32(numRows),
-                            _ab._np.float32(max(self._ts, default=0))))
+                            _ab._np.float64(max(self._ts, default=0))))
         return maxPeriods.get()
 
     @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
@@ -481,6 +508,13 @@ class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         _ab._cp.cuda.Device(0).use()
         self._startTime = _ab._time.time()
         self._creatingItemSets()
+        # the transactions in the order of their timestamps (stable, so that transactions with one timestamp keep
+        # their input order): the degree vectors are indexed by this order, and the periods are the differences of
+        # the timestamps of consecutive non-zero entries, 0 for two transactions with one timestamp
+        order = sorted(range(len(self._ts)), key=lambda line: int(self._ts[line]))
+        self._ts = [int(self._ts[line]) for line in order]
+        self._transactions = [self._transactions[line] for line in order]
+        self._fuzzyValues = [self._fuzzyValues[line] for line in order]
         self._mapNeighbours()
         # an item is never its own neighbour
         self._mapItemNeighbours = {item: set(n) - {item} for item, n in self._mapItemNeighbours.items()}
@@ -496,45 +530,35 @@ class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
             newCommonNeighbours = {}
             keys = list(ArraysAndItems.keys())
 
-            # a candidate join is only attempted when keys[i] and keys[j] share all but one
-            # label each (a proper Apriori-gen join), and the label unique to j is a common
-            # spatial neighbour of every base point already in itemset i
+            # join the patterns that share all fuzzy items but the last (in ascending order) when the
+            # item of the last fuzzy item of keys[j] is a common neighbour of the items of keys[i], and
+            # prune the unions with a subset that is not a pattern of the level (Apriori-gen)
             pairsA, pairsB, unions, newItemOf = [], [], [], {}
-            seen = set()
-            for i in range(len(ArraysAndItems)):
-                setI = set(keys[i])
-                neighboursOfI = self._commonNeighbours[keys[i]]
-                for j in range(i + 1, len(ArraysAndItems)):
-                    setJ = set(keys[j])
-                    onlyInJ = setJ - setI
-                    onlyInI = setI - setJ
-                    if len(onlyInJ) != 1 or len(onlyInI) != 1:
-                        continue
-                    newItem = next(iter(onlyInJ))
-                    if self._baseItem(newItem) not in neighboursOfI:
-                        continue
-                    union = tuple(sorted(setI | setJ))
-                    if union in self._finalPatterns or union in seen:
-                        continue
-                    seen.add(union)
-                    pairsA.append(i)
-                    pairsB.append(j)
-                    unions.append(union)
-                    self._recordCandidate(union)
-                    newItemOf[union] = newItem
+            for i, j, union in _aprioriJoin(keys):
+                newItem = union[-1]
+                if self._baseItem(newItem) not in self._commonNeighbours[keys[i]]:
+                    continue
+                pairsA.append(i)
+                pairsB.append(j)
+                unions.append(union)
+                self._recordCandidate(union)
+                newItemOf[union] = newItem
 
             if len(pairsA) > 0:
                 numPairs = len(pairsA)
                 matrix = _ab._cp.stack(list(ArraysAndItems.values()))
                 pairsA = _ab._np.asarray(pairsA, dtype=_ab._np.uint32)
                 pairsB = _ab._np.asarray(pairsB, dtype=_ab._np.uint32)
-                supports = _ab._cp.zeros(numPairs, dtype=_ab._cp.float32)
+                supports = _ab._cp.zeros(numPairs, dtype=_ab._cp.float64)
                 self._supportKernel((numPairs,), (256,),
                                     (matrix, _ab._cp.array(pairsA), _ab._cp.array(pairsB), supports,
                                      _ab._np.uint32(self._dbLen), _ab._np.uint32(numPairs)))
-                supports = supports.get()
+                # a support within its rounding error of minSup is recomputed exactly on the CPU
+                supports, reached = _fs.decide(supports.get(), self._dbLen, minSup, self._minSupExact,
+                                               lambda p: _fs.degreesOf(
+                                                   self._hostVectors[(label,)] for label in unions[p]))
 
-                survivors = _ab._np.where(supports >= minSup)[0]
+                survivors = _ab._np.flatnonzero(reached)
                 if len(survivors) > 0:
                     survA = _ab._cp.array(pairsA[survivors])
                     survB = _ab._cp.array(pairsB[survivors])
@@ -548,7 +572,7 @@ class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                             self._mapItemNeighbours.get(self._baseItem(newItem), []))
                         if maxPeriods[row] <= maxPer:
                             self._finalPatterns[union] = float(supports[idx])
-                        newArraysAndItems[union] = newMatrix[row]
+                            newArraysAndItems[union] = newMatrix[row]
 
             ArraysAndItems = newArraysAndItems
             self._commonNeighbours = newCommonNeighbours

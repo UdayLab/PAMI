@@ -88,6 +88,19 @@ class GTCP(CandidatePatternsMixin):
     pattern whose coverage or overlap ratio the algorithm computes: every graph of the database and every join of
     two non-overlap patterns.
 
+    A graph that contains no frequent subgraph (which satisfies minGTC only when minGTC is 0) adds nothing to the
+    coverage of a pattern, and its overlap ratio as the last graph, :math:`0 / 0`, is taken as 1, as for a graph
+    whose frequent subgraphs are all covered by the earlier graphs; such a graph thus ends a pattern only when maxOR
+    is at least 1.
+
+    The reported patterns are those of CMine [1]_, which are not every pattern that satisfies the three conditions
+    above. The graphs of minGTC are ranked by descending coverage, ties in the order of the input, and a pattern
+    lists its graphs in this order. Then (i) a pattern whose coverage reaches minGTPC is reported and never
+    extended, so that its supersets are not reported; (ii) only non-overlap patterns whose coverage is below minGTPC
+    are joined, and two of them, of length :math:`k`, are joined only if they share their first :math:`k - 1` graphs,
+    so that a pattern of length :math:`k + 1` is formed only if both of its sub-patterns without one of its last two
+    graphs are such patterns; and (iii) a join with :math:`OR > maxOR` is discarded with all its extensions.
+
     :meth:`getPatterns` returns a list of ``(list of graph ids, coverage)`` pairs, not a dict, and the graph ids are
     the positions of the graphs in the input file (0 for the first). The module needs the ``bitarray`` package.
 
@@ -259,8 +272,12 @@ class GTCP(CandidatePatternsMixin):
         lastcoverage=self.Df[lastitem]
         
         intersection=lastcoverage & lastbutcoverage
-        cs= (lastcoverage | lastbutcoverage).count()/len(self.Sf)
-        return intersection.count() / self.Df[lastitem].count(), cs
+        cs= (lastcoverage | lastbutcoverage).count()/len(self.Sf) if self.Sf else 0.0
+        if lastcoverage.count() == 0:
+            # the last graph contains no frequent subgraph (possible only when minGTC is 0): it adds nothing to the
+            # coverage, so that it counts as wholly overlapping, like a graph whose subgraphs are all covered
+            return 1.0, cs
+        return intersection.count() / lastcoverage.count(), cs
 
 
     def GetFIDBasedFlatTransactions(self):

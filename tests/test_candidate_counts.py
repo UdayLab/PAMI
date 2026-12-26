@@ -1,5 +1,7 @@
 """Regression tests of getNumberOfCandidates() of the miners whose candidate counts were corrected."""
 
+import pytest
+
 
 # --- group D: sequential (PrefixSpan family, GSP), correlated, multiple minimum support, relative and
 # fault-tolerant miners. Each test mines the docstring example with keepCandidates False and True. ---
@@ -67,8 +69,9 @@ def test_count_GSP(tmp_path):
     from PAMI.sequentialPattern.basic.GSP import GSP
     path = _groupDSequences(tmp_path, "a b -1 c -1 d\na -1 c -1 d\na b -1 c\nb -1 c -1 d\n")
     count, _ = _groupDCounts(lambda keep: GSP(path, minSup=2, keepCandidates=keep))
-    # 4 distinct items at the first level (not one per containing sequence) + 27 longer candidates
-    assert count == 31
+    # 4 distinct items at the first level (not one per containing sequence) + 22 + 4 longer candidates; the
+    # 4-candidate <(a b) c d> is removed by the prune step, since <(a b) d> is infrequent
+    assert count == 30
 
 
 def test_count_CoMine():
@@ -215,9 +218,11 @@ def test_count_GPFPMiner(tmp_path):
     db.write_text("".join("\t".join([str(ts)] + items) + "\n" for ts, items in enumerate(transactions, start=1)))
     neighbours = {A: [B, C], B: [A, C], C: [A, B, F], F: [C], D: []}
     nb.write_text("".join("\t".join([item] + near) + "\n" for item, near in neighbours.items()))
-    # 5 items in the first scan (each once, not again when kept) and 5 neighbouring pairs and triples
+    # 5 items in the first scan (each once, not again when kept) and 4 neighbouring pairs; the triple
+    # {Point(1 0), Point(0 0), Point(0 1)} is no longer tested, since maxPer now prunes the joins as well (the
+    # periodicity is anti-monotone) and {Point(0 0), Point(0 1)} has the periodicity 4 > maxPer
     count, miner = _groupBCounts(lambda k: GPFPMiner(str(db), str(nb), minSup=3, maxPer=3, keepCandidates=k))
-    assert count == 10
+    assert count == 9
     _groupBCovered(miner)
 
 
@@ -438,11 +443,13 @@ def test_count_GFPGrowthLocal():
 
 
 def test_count_PGeoBitGrowth():
+    pytest.importorskip("numba")
     assert _groupCGeo("PGeoBitGrowth", "PGeoBitGrowth") == 10
     assert _groupCGeo("PGeoBitGrowth", "PGeoBitGrowth", threads=2) == 10
 
 
 def test_count_PGeoBitGrowth1():
+    pytest.importorskip("numba")
     assert _groupCGeo("PGeoBitGrowth", "PGeoBitGrowth1") == 10
 
 
@@ -460,15 +467,18 @@ def test_count_GFPTidDFS():
 
 
 def test_count_GFPBitDFSPlus():
+    pytest.importorskip("numba")
     assert _groupCGeo("GFPBitDFSPlus", "GFPBitDFSPlus") == 10
     assert _groupCGeo("GFPBitDFSPlus", "GFPBitDFSPlus", threads=2) == 10
 
 
 def test_count_GFPCBitDFSPlus():
+    pytest.importorskip("numba")
     assert _groupCGeo("GFPCBitDFSPlus", "GFPCBitDFSPlus") == 10
 
 
 def test_count_GFPTidDFSPlus():
+    pytest.importorskip("numba")
     assert _groupCGeo("GFPTidDFSPlus", "GFPTidDFSPlus") == 10
 
 

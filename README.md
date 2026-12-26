@@ -14,6 +14,16 @@
 [![pages-build-deployment](https://github.com/UdayLab/PAMI/actions/workflows/pages/pages-build-deployment/badge.svg)](https://github.com/UdayLab/PAMI/actions/workflows/pages/pages-build-deployment)
 [![Dependabot Updates](https://github.com/UdayLab/PAMI/actions/workflows/dependabot/dependabot-updates/badge.svg)](https://github.com/UdayLab/PAMI/actions/workflows/dependabot/dependabot-updates)
 [![CodeQL](https://github.com/UdayLab/PAMI/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/UdayLab/PAMI/actions/workflows/github-code-scanning/codeql)
+[![CI](https://github.com/UdayLab/PAMI/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/UdayLab/PAMI/actions/workflows/ci.yml)
+[![Correctness benchmark](https://github.com/UdayLab/PAMI/actions/workflows/correctness-benchmark.yml/badge.svg?branch=main)](https://github.com/UdayLab/PAMI/actions/workflows/correctness-benchmark.yml)
+[![JMLR](https://img.shields.io/badge/JMLR-25%28209%29%3A1--6%2C%202024-blue)](https://jmlr.org/papers/v25/22-1026.html)
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/UdayLab/PAMI/)
+[![GPU: CUDA](https://img.shields.io/badge/GPU-CUDA-76B900?logo=nvidia&logoColor=white)](#maintenance)
+[![Apache Spark](https://img.shields.io/badge/distributed-Apache%20Spark-E25A1C?logo=apachespark&logoColor=white)](#maintenance)
+[![Tested with pytest](https://img.shields.io/badge/tested%20with-pytest-0A9EDC?logo=pytest&logoColor=white)](https://github.com/UdayLab/PAMI/tree/main/tests)
+[![GitHub last commit](https://img.shields.io/github/last-commit/UdayLab/PAMI)](https://github.com/UdayLab/PAMI/commits/main)
+[![GitHub contributors](https://img.shields.io/github/contributors/UdayLab/PAMI)](https://github.com/UdayLab/PAMI/graphs/contributors)
+[![GitHub pull requests](https://img.shields.io/github/issues-pr/UdayLab/PAMI)](https://github.com/UdayLab/PAMI/pulls)
 
 [Click here for more information](https://pepy.tech/project/pami)
 
@@ -94,6 +104,9 @@ PAttern MIning (PAMI) is a Python library containing several algorithms to disco
 - **Unreleased**
   - Added `getNumberOfCandidates()`, the number of candidates whose support each algorithm tested, and `getEnergyConsumed()` / `getEnergyMethod()`, the energy of a mining run in joules, measured with RAPL counters where readable and estimated from processor time otherwise.
   - Candidates are kept for `getCandidatePatterns()` only with `keepCandidates=True`, which saves memory by default.
+  - Packaging: PAMI now declares Python 3.10 or later (it uses `int.bit_count` and `X | None` annotations); new `rapids` (cuDF for gdscuGPPMiner) and `test` (pytest, pyspark, openpyxl, bitarray) extras; `all` no longer includes the GPU packages, which cannot be installed without CUDA; the unused `urllib3` and `Pillow` were removed from the required packages.
+  - Rewrote **Muse** (uncertain graph mining) to the published MUSE algorithm: patterns are now labelled subgraphs, given as the tuple of the edges `(i, j, label of i, label of j, edge label)` of their minimum DFS code instead of sets of vertex ids; the expected support is the average over all graphs of the probability that some embedding survives; `mine(minsup, epsilon=0.1, delta=0.1, mode='auto', seed=None)` adds an exact mode and a seed for the Monte-Carlo estimator; `getPatterns()`, `getSupportIntervals()`, `getFrequentSubgraphs()` and `getRuntime()` were added, and `save()` writes `t # <id> * <expected support>` blocks with labelled `v` and `e` lines.
+  - `PAMI.datasets` follows the reorganised [dataset server](https://u-aizu.ac.jp/~udayrage/download.html): the kinds `fuzzyTransactional`, `fuzzyTemporal`, `georeferencedTransactional` and `georeferencedTemporal` replace `fuzzy` and `spatiotemporal`, which remain as deprecated aliases of the first and the fourth. A georeferenced database is an archive of the database with its neighbourhood files; `datasets.load` unpacks it and returns its folder.
 
 - **Version 2026.11.30**
   - Added the CPU **FuzzyCMine** coverage pattern miner, a synthetic fuzzy transaction generator, and a [worked notebook](https://github.com/UdayLab/PAMI/blob/main/notebooks/coveragePattern/basic/FuzzyCMine.ipynb).
@@ -158,26 +171,42 @@ Total number of algorithms: 123
 # Maintenance
 
   __Installation__
-  
+
+  PAMI needs Python 3.10 or later.
+
   1. Installing basic pami package (recommended)
 
          pip install pami
 
-  2. Installing pami package in a GPU machine that supports CUDA
+  2. Installing pami package with optional features: add one or more extras in brackets, separated by commas,
+     for example `pip install 'pami[spark,formats]'`.
+
+     | Extra | Installs | Needed for |
+     |---|---|---|
+     | `gpu` | cupy, pycuda | the GPU miners (`*/cuda/`, GPUEFIM, cuREFIM); needs an NVIDIA GPU and the CUDA toolkit. If the generic `cupy` does not build, install the wheel for your CUDA version, e.g. `cupy-cuda12x` |
+     | `rapids` | cudf-cu12 | gdscuGPPMiner, which reads data with RAPIDS cuDF (CUDA 12) |
+     | `spark` | pyspark | the distributed miners (`*/pyspark/`, ADFPGrowth); also needs Java |
+     | `formats` | pyarrow, openpyxl, fastavro | parquet, feather, Excel and Avro input and output files |
+     | `fast` | numba | the compiled, multi-threaded geo-referenced miners (GFP\*DFSPlus, PGeoBitGrowth) |
+     | `maps` | folium, geopy | map plots and geodesic neighbourhoods in `PAMI.extras` |
+     | `notebook` | ipython | display helpers in `PAMI.extras.graph` |
+     | `docs` | sphinx, pydata-sphinx-theme, sphinx-design, sphinx-copybutton | building the documentation |
+     | `test` | pytest, pyspark, openpyxl, bitarray | running the test suite (the Spark tests also need Java) |
+     | `dev` | twine, setuptools, build | building and publishing the package |
+     | `all` | every extra above except `gpu` and `rapids` | a complete installation on a machine without a GPU |
+
+  3. Installing pami package in a GPU machine that supports CUDA
 
          pip install 'pami[gpu]'
 
-  3. Installing pami package in a distributed network environment supporting Spark
+  4. Installing pami package in a distributed network environment supporting Spark
 
          pip install 'pami[spark]'
 
-  4. Installing pami package for developing purpose
-
-         pip install 'pami[dev]'
-
-  5. Installing complete Library of pami
+  5. Installing complete Library of pami (without the GPU packages, which need CUDA; add `gpu` on a GPU machine)
 
          pip install 'pami[all]'
+         pip install 'pami[all,gpu]'
 
   __Upgradation__
 
@@ -333,6 +362,8 @@ In our GitHub repository, the primary platform for discussing development-relate
 # Contribution to PAMI
 
 We invite and encourage all community members to contribute, report bugs, fix bugs, enhance documentation, propose improvements, and share their creative ideas.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to set up a development copy, the checks a pull request must pass, and how to add an algorithm. Everyone who takes part is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ***
 # Tutorials

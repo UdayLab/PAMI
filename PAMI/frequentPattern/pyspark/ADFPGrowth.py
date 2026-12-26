@@ -434,6 +434,19 @@ def _aggregatedWorkUnitRecords(iterator, rankB, planB, maxEntries=200000, nbrB=N
 _TRIU = {}
 
 
+def _frequentItemsAndCount(iterator, minSup):
+    """
+    The frequent (item, support) pairs of one partition of the reduced item counts, followed by the record
+    (None, number of items of the partition): every item of the database is a candidate of length one.
+    """
+    n = 0
+    for kv in iterator:
+        n += 1
+        if kv[1] >= minSup:
+            yield kv
+    yield None, n
+
+
 def _triu(L):
     """Positions (a, b), a < b, of the pairs of a path of length L (cached for short paths)."""
     t = _TRIU.get(L)
@@ -622,7 +635,7 @@ class _FPTree:
         self.size = len(item) - 1
 
 
-def _conditionalArray(recs, sups, arr, minSup, pattern, out):
+def _conditionalArray(recs, sups, arr, minSup, pattern, out, tally=None):
     """
     FP-array of a conditional pattern base, computed before its FP-tree is built. recs are the records (path, count)
     of the base of `pattern`, restricted to the frequent extensions of `pattern`, whose supports are sups. The array
@@ -645,6 +658,9 @@ def _conditionalArray(recs, sups, arr, minSup, pattern, out):
     than keepLimit * itemsIn remain: on such a unit (e.g. dense data, where every pair is part of a longer pattern)
     the arrays remove too little to repay their cost.
 
+    The supports of all pairs of the k items are computed and compared with minSup, so that an array counts
+    k * (k - 1) / 2 candidates in `tally` (see _tested).
+
     :return: None (no array), or (records, order, pairs): the pruned records, the sorted remaining items and their
         array (pairs[a, b] for positions a < b in order); records is empty when no tree is needed.
     """
@@ -664,6 +680,10 @@ def _conditionalArray(recs, sups, arr, minSup, pattern, out):
     pairs = _pairCounts([r[0] for r in recs], [r[1] for r in recs], k, k * k,
                         remap=_np.array(order, dtype=_np.int64)).reshape(k, k)
     frequent = pairs >= minSup
+    if tally is not None:
+        tally[0] += k * (k - 1) // 2
+        if tally[1] is not None:                      # pattern + {z, y}, z before y: y is the less frequent item
+            tally[1].extend([pattern + (order[b], order[a]) for a in range(k) for b in range(a + 1, k)])
     has = frequent.any(axis=0) | frequent.any(axis=1)
     arr[5] += k
     arr[6] += int(has.sum())
@@ -686,18 +706,31 @@ def _conditionalArray(recs, sups, arr, minSup, pattern, out):
     return pruned, [order[g] for g in keepIdx.tolist()], pairs[_np.ix_(keepIdx, keepIdx)]
 
 
+def _tested(tally, pattern, items):
+    """
+    Counts the candidates pattern + (y,), y in items, whose supports were computed and compared with minSup.
+    tally = [count, list of the candidates or None (not kept), pairsTested]; pairsTested is True when the pair scan
+    computed the support of every pair of frequent items exactly, so that a pair is not counted again.
+    """
+    tally[0] += len(items)
+    if tally[1] is not None:
+        tally[1].extend([pattern + (y,) for y in items])
+
+
 class _BudgetExceeded(Exception):
     """Raised inside pilot mining when a work unit exceeds its time budget."""
     pass
 
 
 def _mineItem(tree, nodes, item, prefix, minSup, out, deadline=None, guard=None, arr=None, cand=None, known=None,
-              report=True, split=None):
+              report=True, split=None, tally=None):
     """
     Reports pattern prefix + (item,) if it is frequent and mines its conditional tree. report = False: the pattern
     itself is not reported (1-patterns of a pair-pruned unit, whose support in the pruned tree is a lower bound).
     cand: optional set of the items that may extend the pattern (a superset of its frequent extensions).
     known: optional dict of the frequent extensions of the pattern with their supports.
+    tally: optional candidate counter (see _tested). The support of the pattern itself is not counted here: it was
+    counted where it was first computed (item scan, pair scan, conditional pattern base or FP-array).
     """
     count = tree.count
     sup = 0
@@ -707,7 +740,7 @@ def _mineItem(tree, nodes, item, prefix, minSup, out, deadline=None, guard=None,
         pattern = prefix + (item,)
         if report:
             out.append((pattern, sup))
-        _mineConditional(tree, nodes, pattern, minSup, out, deadline, guard, arr, cand, known, split)
+        _mineConditional(tree, nodes, pattern, minSup, out, deadline, guard, arr, cand, known, split, tally)
 
 
 def _removeItem(tree, item, nodes):
@@ -720,7 +753,7 @@ def _removeItem(tree, item, nodes):
     del tree.header[item]
 
 
-def _mineTree(tree, prefix, minSup, out, deadline=None, guard=None, arr=None, split=None):
+def _mineTree(tree, prefix, minSup, out, deadline=None, guard=None, arr=None, split=None, tally=None):
     """
     Pattern-growth mining of a conditional FP-tree, all of whose items are frequent with `prefix`. Items are processed
     bottom-up (least frequent first). After an item is processed, the counts of its nodes are pushed to their parents
@@ -734,7 +767,7 @@ def _mineTree(tree, prefix, minSup, out, deadline=None, guard=None, arr=None, sp
             nodes = header[item]
             if deadline is not None and _time.time() > deadline:
                 raise _BudgetExceeded()
-            _mineItem(tree, nodes, item, prefix, minSup, out, deadline, guard, arr, split=split)
+            _mineItem(tree, nodes, item, prefix, minSup, out, deadline, guard, arr, split=split, tally=tally)
             _removeItem(tree, item, nodes)
         return
     order, count = tree.order, tree.count
@@ -753,12 +786,12 @@ def _mineTree(tree, prefix, minSup, out, deadline=None, guard=None, arr=None, sp
             good = _np.flatnonzero(col >= minSup)
             if len(good):                          # fewer than two extensions: the tree is not walked
                 known = {order[g]: int(col[g]) for g in good.tolist()}
-                _mineConditional(tree, nodes, pattern, minSup, out, deadline, guard, arr, None, known, split)
+                _mineConditional(tree, nodes, pattern, minSup, out, deadline, guard, arr, None, known, split, tally)
         _removeItem(tree, item, nodes)
 
 
 def _mineConditional(tree, nodes, pattern, minSup, out, deadline=None, guard=None, arr=None, cand=None, known=None,
-                     split=None):
+                     split=None, tally=None):
     """
     Builds the conditional FP-tree of `pattern` from the prefix paths of its nodes and mines it recursively. A
     conditional tree that is a single path is not mined recursively: every subset of the path, joined with `pattern`,
@@ -772,6 +805,10 @@ def _mineConditional(tree, nodes, pattern, minSup, out, deadline=None, guard=Non
     split
         Work splitting at run time (_SplitSignal) or None. Once the driver has asked for a split, a base with more
         than four extensions is handed over instead of being mined here (at most 2^4 patterns are mined at once).
+    tally
+        Candidate counter (see _tested) or None. Without known, the local support of every counted item y is
+        computed and compared with minSup, and pattern + (y,) is a candidate, unless it is a pair whose support the
+        exact pair scan has computed already.
     """
     item, parent, count = tree.item, tree.parent, tree.count
     recs = []
@@ -828,6 +865,8 @@ def _mineConditional(tree, nodes, pattern, minSup, out, deadline=None, guard=Non
                     p = parent[p]
                 if path:
                     base.append((path, c))
+        if tally is not None and not (tally[2] and len(pattern) == 1):
+            _tested(tally, pattern, itemCount)
         good = {i for i, c in itemCount.items() if c >= minSup}
         if not good:
             return
@@ -851,10 +890,10 @@ def _mineConditional(tree, nodes, pattern, minSup, out, deadline=None, guard=Non
     if split is not None and len(sups) > 4 and split.poll():
         split.hand(pattern, recs, sups)
         return
-    _mineBase(recs, sups, pattern, minSup, out, deadline, guard, arr, split)
+    _mineBase(recs, sups, pattern, minSup, out, deadline, guard, arr, split, tally)
 
 
-def _mineBase(recs, sups, pattern, minSup, out, deadline=None, guard=None, arr=None, split=None):
+def _mineBase(recs, sups, pattern, minSup, out, deadline=None, guard=None, arr=None, split=None, tally=None):
     """
     Mines the conditional pattern base of `pattern`, i.e. reports every proper superset of `pattern` that is frequent in
     it. recs are its records (path in rank order, count), restricted to the frequent extensions of `pattern`, whose
@@ -862,7 +901,7 @@ def _mineBase(recs, sups, pattern, minSup, out, deadline=None, guard=None, arr=N
     """
     order = pairs = None
     if arr is not None:
-        res = _conditionalArray(recs, sups, arr, minSup, pattern, out)
+        res = _conditionalArray(recs, sups, arr, minSup, pattern, out, tally)
         if res is not None:
             recs, order, pairs = res
             if not recs:                              # no frequent pattern with two more items: no tree
@@ -896,7 +935,7 @@ def _mineBase(recs, sups, pattern, minSup, out, deadline=None, guard=None, arr=N
                 raise _BudgetExceeded()
         else:
             recs = None
-            _mineTree(cond, pattern, minSup, out, deadline, guard, arr, split)
+            _mineTree(cond, pattern, minSup, out, deadline, guard, arr, split, tally)
     finally:
         if guard is not None:
             guard[0] -= cond.size
@@ -996,17 +1035,23 @@ class _SplitServer:
         self.tcp.server_close()
 
 
-def _mineSplitTask(blob, minSup, arr, split, nodeLimit=None):
+def _mineSplitTask(blob, minSup, arr, split, nodeLimit=None, tally=None):
     """
     Mines one handed-over conditional pattern base: every proper superset of its pattern, exactly once (the supersets in
     the bases that are handed over again are left to these). Returns None when the base does not fit into the memory or
     exceeds nodeLimit; nothing is then reported or handed over, so that the base can be decomposed with _expandBase.
+    The candidates of a base that is mined completely are added to tally (see _tested).
     """
     out = []
+    local = None if tally is None else [0, None if tally[1] is None else [], tally[2]]
     try:
         pattern, recs, sups = _pickle.loads(blob)
         _mineBase(recs, sups, pattern, minSup, out, None, [0, nodeLimit] if nodeLimit else None,
-                  None if arr is None else list(arr) + [0, 0], split)
+                  None if arr is None else list(arr) + [0, 0], split, local)
+        if local is not None:
+            tally[0] += local[0]
+            if tally[1] is not None:
+                tally[1].extend(local[1])
         return out
     except MemoryError:
         pass
@@ -1015,13 +1060,14 @@ def _mineSplitTask(blob, minSup, arr, split, nodeLimit=None):
     return None
 
 
-def _expandBase(blob, minSup):
+def _expandBase(blob, minSup, tally=None):
     """
     Decomposes a conditional pattern base into those of its one-item extensions, as a generator and without a tree. The
     proper supersets of the pattern are divided by their last item i: pattern + {i} is reported as a pattern record, and
     the longer ones are exactly the proper supersets of pattern + {i} in the base of pattern + {i}, which consists of the
     items before i in the records that contain i. Every new base has fewer items than the given one, so that repeating
-    the decomposition ends. Only one new base is held at a time.
+    the decomposition ends. Only one new base is held at a time. The items of the new bases are candidates (see
+    _tested).
     """
     pattern, recs, sups = _pickle.loads(blob)
     for i in sorted(sups):
@@ -1035,6 +1081,8 @@ def _expandBase(blob, minSup):
                 base.append((head, c))
                 for y in head:
                     itemCount[y] = itemCount.get(y, 0) + c
+        if tally is not None:
+            _tested(tally, longer, itemCount)
         sub = {y: c for y, c in itemCount.items() if c >= minSup}
         itemCount = None
         if len(sub) == 1:
@@ -1046,12 +1094,15 @@ def _expandBase(blob, minSup):
 
 
 def _mineWorkUnit(unitRecord, planB, minSup, budget=None, nodeLimit=None, nbrB=None, arr=None, pairsB=None,
-                  split=None):
+                  split=None, keep=False, pairsTested=False):
     """
     Builds the local FP-tree of one work unit and mines it, as a generator. Pattern records ('P', pattern, support)
     are produced after every top-level item, so a unit never holds more output than that of one item; the last record
     is the statistics record ('S', key, seconds, numTransactionRecords, numPatterns, numShuffledRecords,
-    itemSeconds, failure, numShuffledItems, numNodes).
+    itemSeconds, failure, numShuffledItems, numNodes, numCandidates, candidates).
+    numCandidates counts the candidates of the completed top-level items (see _tested), and candidates lists them
+    when keep is True (None otherwise); in a sub-unit of a split item x, the pairs {x, y} of its items y are
+    candidates unless the exact pair scan has tested them (pairsTested). Pilot mining (budget) counts nothing.
     itemSeconds maps the rank of every item whose patterns the unit reports to the time spent on them (for a sub-unit
     of a heavy item x, everything is attributed to x).
     With a time budget (pilot mining) no patterns are produced, and mining stops when the budget is used up; the item
@@ -1080,7 +1131,8 @@ def _mineWorkUnit(unitRecord, planB, minSup, budget=None, nodeLimit=None, nbrB=N
         arr = list(arr) + [0, 0]                      # array state of this unit
     top = pairsB.value if pairsB is not None and key[0] == 0 else None
     guard = [0, nodeLimit] if nodeLimit else None
-    numRecords = numShuffled = numPatterns = numItems = numNodes = 0
+    numRecords = numShuffled = numPatterns = numItems = numNodes = numCandidates = 0
+    kept = [] if keep and budget is None else None
     itemTimes = {}
     done = []
     phase, current, failure, emitting = 'build', None, None, False
@@ -1121,6 +1173,9 @@ def _mineWorkUnit(unitRecord, planB, minSup, budget=None, nodeLimit=None, nbrB=N
                 found = []
                 t0 = _time.time()
                 cand = known = None
+                tally = None if budget is not None else [0, [] if kept is not None else None, pairsTested]
+                if tally is not None and key[0] == 1 and not pairsTested:
+                    _tested(tally, prefix, (item,))
                 if top is not None:
                     col = top[:item, item]
                     known = {g: int(col[g]) for g in _np.flatnonzero(col >= minSup).tolist()}
@@ -1129,7 +1184,7 @@ def _mineWorkUnit(unitRecord, planB, minSup, budget=None, nodeLimit=None, nbrB=N
                     cand = {i for i in tree.header if (mask >> i) & 1} if mask else set()
                 try:
                     _mineItem(tree, nodes, item, prefix, minSup, found, deadline, guard, arr, cand, known, report,
-                              split)
+                              split, tally)
                 except _BudgetExceeded:
                     itemTimes[item] = itemTimes.get(item, 0.0) + _time.time() - t0
                     break
@@ -1137,6 +1192,11 @@ def _mineWorkUnit(unitRecord, planB, minSup, budget=None, nodeLimit=None, nbrB=N
                 numPatterns += len(found)
                 done.append(item)
                 current = None
+                if tally is not None:
+                    numCandidates += tally[0]
+                    if kept is not None:
+                        kept += tally[1]
+                    tally = None
                 if budget is None:
                     emitting = True
                     for p, sup in found:
@@ -1155,7 +1215,8 @@ def _mineWorkUnit(unitRecord, planB, minSup, budget=None, nodeLimit=None, nbrB=N
         failure = (phase, current, tuple(done))
     if key[0] == 1:
         itemTimes = {key[1]: sum(itemTimes.values())}
-    yield ('S', key, _time.time() - start, numRecords, numPatterns, numShuffled, itemTimes, failure, numItems, numNodes)
+    yield ('S', key, _time.time() - start, numRecords, numPatterns, numShuffled, itemTimes, failure, numItems, numNodes,
+           numCandidates, None if kept is None else tuple(kept))
 
 
 # ======================================================================================================================
@@ -1543,12 +1604,13 @@ def _sqlItemsFrame(spark, path, sep):
     return spark.read.text(path).select(items.alias('items')).where(F.size('items') > 0)
 
 
-def _sqlItemScan(txFrame, minSup):
+def _sqlItemScan(txFrame, minSup, allItems=None):
     """
     Stage 1 in Spark SQL. One aggregation job counts every item and, through a sentinel item appended to every
     transaction, the number of transactions m. The hash aggregate is compiled by whole-stage code generation and is
     combined on the map side, so that one (item, count) row per item and input partition is shuffled, as in the
     item scan of the RDD path. minSup may be a function of m (a relative minimum support).
+    :param allItems: optional list to which every item of the database (a candidate) is appended
     :return: m, list of (item, support) of the frequent items
     """
     from pyspark.sql import functions as F
@@ -1562,6 +1624,8 @@ def _sqlItemScan(txFrame, minSup):
         else:
             counts.append((r['item'], int(r['count'])))
     ms = minSup(m) if callable(minSup) else minSup
+    if allItems is not None:
+        allItems.extend(i for i, _ in counts)
     return m, [(i, c) for i, c in counts if c >= ms]
 
 
@@ -2684,13 +2748,18 @@ class ADFPGrowth(_frequentPatterns):
         Maximum resident memory of the driver process during :meth:`mine`, in mebibytes; None disables the limit.
         When it is exceeded, the Spark jobs of the run are cancelled and MemoryError is raised. The memory of the
         workers is bounded with ``maxUnitNodes`` or ``unitVolumeBudget``.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case. The candidates travel from the executors
+        to the driver, so keeping them costs memory and network traffic in large runs.
 
     Attributes
     ----------
-    None
-        ADFPGrowth does not inherit the shared mixins of PAMI, since the module is self-contained so that it can be
-        shipped to the executors without PAMI; it has no public attributes. Its settings are private, the limits of
-        a run can be passed to :meth:`mine`, and the results are read with methods (:meth:`getPatterns`,
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`). ADFPGrowth does not inherit the shared mixins of PAMI, since the module is
+        self-contained so that it can be shipped to the executors without PAMI; its other settings are private, the
+        limits of a run can be passed to :meth:`mine`, and the results are read with methods (:meth:`getPatterns`,
         :meth:`getLoadStatistics`, :meth:`getMemoryStatistics`, :meth:`getNetworkStatistics`,
         :meth:`getEnergyConsumed`, ...).
 
@@ -2789,8 +2858,18 @@ class ADFPGrowth(_frequentPatterns):
     frequent item, no pattern is produced twice and no merge step is needed. The cost model changes the plan only
     and never removes a pattern.
 
-    *Candidates.* The support tests happen on the executors and are not reported to the driver, so that
-    :meth:`getNumberOfCandidates` returns None and :meth:`getCandidatePatterns` an empty list.
+    *Candidates.* A candidate is a pattern whose support is computed and compared with minSup: every item of the
+    item scan; every pair of frequent items of an exact pair scan; every item :math:`y` whose local support is
+    counted in the conditional pattern base of a pattern :math:`P`, giving :math:`P \cup \{y\}`, except the pairs
+    already tested by an exact pair scan; every pair of items of an FP-array, giving :math:`P \cup \{z, y\}`; and,
+    in a sub-unit of a split item :math:`x` without an exact pair scan, the pair :math:`\{x, y\}` of every item
+    :math:`y` that it owns. A conditional tree that is a single path, and a base with one frequent extension, are
+    expanded without computing supports, as in :class:`PAMI.frequentPattern.basic.FPGrowth.FPGrowth`, so that the
+    patterns of three or more items found in this way are not candidates. Every unit (and every handed-over base)
+    returns the number of candidates of its completed work with its statistics, so that
+    :meth:`getNumberOfCandidates` does not depend on ``keepCandidates``; it does depend on the plan (split items),
+    on the FP-array decisions and, with ``splitIdle``, on the timing of work splitting, since a handed-over base
+    is mined with fresh FP-array statistics.
 
     *Running example* (the database of the Examples, minSup = 3, ``numWorkers=1``). The item scan gives bread 5,
     milk 4, butter 3 and jam 1, so jam is removed and bread, milk and butter receive the ranks 0, 1 and 2. The pair
@@ -2799,7 +2878,8 @@ class ADFPGrowth(_frequentPatterns):
     output-aware costs are 1, 13.5 and 10.5, and no item is split. In the single unit, the FP-array gives butter the
     only frequent extension bread with support 3, and milk the extension bread with support 4, so (butter, bread)
     and (milk, bread) are output without building a conditional tree; together with the three frequent items of the
-    first step, five frequent patterns are found. These numbers were obtained by running the scans, the plan and
+    first step, five frequent patterns are found. :meth:`getNumberOfCandidates` returns 7: the four items of the item
+    scan and the three pairs of the pair scan. These numbers were obtained by running the scans, the plan and
     the work unit of this module on the database without Spark.
 
     References
@@ -2851,9 +2931,12 @@ class ADFPGrowth(_frequentPatterns):
                  arrayMaxItems=2048, arrayProbe=256, arrayKeepLimit=0.75, pairPruneGain=0.2, timeout=_UNSET,
                  sqlItemScan=False, arrowScans=False, arrowShuffle=False, adaptiveExecution=None,
                  arrowBatchSize=None, arrowBatchCells=1 << 20, dynamicAllocation=False, retryResources=None,
-                 escalation='stuck', recordPath='auto', bytesPerItem=190.0, arrowVolumeFactor=2.0, splitIdle=None, splitPatience=0.25, splitMinSeconds=1.5, splitInterval=0.2,
-                 memoryLimitMB=None):
+                 escalation='stuck', recordPath='auto', bytesPerItem=190.0, arrowVolumeFactor=2.0, splitIdle=None,
+                 splitPatience=0.25, splitMinSeconds=1.5, splitInterval=0.2, memoryLimitMB=None, keepCandidates=False):
         super().__init__(iFile, minSup, numWorkers, sep)
+        self.keepCandidates = bool(keepCandidates)
+        self._numCandidates = 0
+        self._candidates = None
         self._splitIdle = None if splitIdle is None else float(splitIdle)   # share of finished partitions; None: off
         self._splitPatience = float(splitPatience)
         self._splitMinSeconds = float(splitMinSeconds)
@@ -3276,6 +3359,8 @@ class ADFPGrowth(_frequentPatterns):
     def _mine(self):
         self._startTime = _time.time()
         self._finalPatterns = {}
+        self._numCandidates = 0
+        self._candidates = {} if self.keepCandidates else None
         self._stageTimes = {}
         sc = self._getSparkContext()
         self._featureInfo = self._featureState(sc)
@@ -3297,7 +3382,12 @@ class ADFPGrowth(_frequentPatterns):
                 # read again only by the conversion to an RDD; with the columnar stages the frame is read twice
                 # (item scan and ranking), which is cheaper in the JVM than building a cache of string arrays
                 txFrame = txFrame.persist(_StorageLevel.MEMORY_AND_DISK)
-            self._dbSize, oneItems = _sqlItemScan(txFrame, self._minSupFor)
+            allItems = []
+            self._dbSize, oneItems = _sqlItemScan(txFrame, self._minSupFor, allItems)
+            self._numCandidates += len(allItems)
+            if self._candidates is not None:
+                self._candidates.update(dict.fromkeys((i,) for i in allItems))
+            allItems = None
             if self._dbSize == 0:
                 raise ValueError("The input database is empty")
             minSup = self._convert(self._minSup)
@@ -3316,8 +3406,22 @@ class ADFPGrowth(_frequentPatterns):
 
             # ---- stage 1: support of single items (per-partition counts, one record per item and partition)
             t = _time.time()
-            oneItems = (transactions.mapPartitions(_localItemCounts).reduceByKey(_add)
-                        .filter(lambda kv: kv[1] >= minSup).collect())
+            # every item of the database is a candidate: its support is computed and compared with minSup
+            counts = transactions.mapPartitions(_localItemCounts).reduceByKey(_add)
+            if self._candidates is not None:
+                allItems = counts.collect()
+                self._numCandidates += len(allItems)
+                self._candidates.update(dict.fromkeys((i,) for i, _ in allItems))
+                oneItems = [kv for kv in allItems if kv[1] >= minSup]
+                allItems = None
+            else:
+                oneItems = []
+                for item, value in counts.mapPartitions(lambda it: _frequentItemsAndCount(it, minSup)).collect():
+                    if item is None:
+                        self._numCandidates += value
+                    else:
+                        oneItems.append((item, value))
+            counts = None
             self._stageTimes['itemScan'] = _time.time() - t
         t = _time.time()
         oneItems.sort(key=lambda kv: (-kv[1], kv[0]))
@@ -3362,6 +3466,13 @@ class ADFPGrowth(_frequentPatterns):
             if self._arrowScans:
                 freqCellsB = sc.broadcast(counts >= minSup)
             nbr = _neighbourMasks(counts >= minSup, n, modulus)
+            if exact:
+                # the support of every pair of frequent items is computed and compared with minSup: each pair is a
+                # candidate (a pattern lists its less frequent item first)
+                self._numCandidates += n * (n - 1) // 2
+                if self._candidates is not None:
+                    self._candidates.update(dict.fromkeys((rankToItem[x], rankToItem[y])
+                                                          for x in range(n) for y in range(x)))
             if exact and self._arr is not None:        # the pair supports are the FP-array of the top level
                 self._pairsB = sc.broadcast(_np.minimum(counts, 2 ** 31 - 1).astype(_np.int32).reshape(n, n))
             counts = None
@@ -3517,6 +3628,7 @@ class ADFPGrowth(_frequentPatterns):
             for rec in roundStats:
                 stats.append((attempt, rec, roundPlan['unitPartition'].get(rec[1], -1),
                               roundPlan['unitCost'].get(rec[1], 0.0)))
+                self._addCandidates(rec[10], rec[11], rankToItem)
                 for r, sec in rec[6].items():
                     name = rankToItem[r]
                     self._itemTimes[name] = self._itemTimes.get(name, 0.0) + sec
@@ -3594,6 +3706,12 @@ class ADFPGrowth(_frequentPatterns):
         self._memoryRSS = process.memory_info().rss
         print("Frequent patterns were generated successfully using ADFPGrowth algorithm")
 
+    def _addCandidates(self, number, candidates, rankToItem):
+        """Adds the candidates that an executor reported (rank tuples) to the count and, if kept, to the candidates."""
+        self._numCandidates += number
+        if self._candidates is not None and candidates:
+            self._candidates.update(dict.fromkeys(tuple([rankToItem[i] for i in c]) for c in candidates))
+
     def _mineRound(self, sc, transactions, rankB, planB, plan, minSup, namesB, attempt, profile=None):
         """
         profile: ResourceProfile of the mining stage (stage-level scheduling of the retry rounds), or None.
@@ -3606,6 +3724,7 @@ class ADFPGrowth(_frequentPatterns):
         unitPartition = plan['unitPartition']
         nodeLimit = self._maxUnitNodes
         nbrB, arr, pairsB, genNbrB = self._nbrB, self._arr, self._pairsB, self._genNbrB
+        keep, pairsTested = self.keepCandidates, bool(self._pairStats.get('exact'))
         if self._aggregatePrefixes:
             records = transactions.mapPartitions(lambda it: _aggregatedWorkUnitRecords(it, rankB, planB, nbrB=genNbrB))
         else:
@@ -3628,7 +3747,7 @@ class ADFPGrowth(_frequentPatterns):
         def minePartition(index, iterator):
             split = _SplitSignal(address, index, interval) if address else None
             for u in units(iterator):
-                yield from _mineWorkUnit(u, planB, minSup, None, nodeLimit, nbrB, arr, pairsB, split)
+                yield from _mineWorkUnit(u, planB, minSup, None, nodeLimit, nbrB, arr, pairsB, split, keep, pairsTested)
             if split is not None:
                 split.finish()
         mined = grouped.mapPartitionsWithIndex(minePartition)
@@ -3688,6 +3807,7 @@ class ADFPGrowth(_frequentPatterns):
         decomposed into those of their one-item extensions before they are mined.
         """
         P, arr, nodeLimit, kills, rnd = self._numPartitions, self._arr, self._maxUnitNodes, 0, 0
+        keep, pairsTested = self.keepCandidates, bool(self._pairStats.get('exact'))
         tasks = [(w, blob, False) for _, w, blob in tasks]         # True: decompose the base before it is mined
         while tasks:
             t = _time.time()
@@ -3701,6 +3821,7 @@ class ADFPGrowth(_frequentPatterns):
 
             def mine(index, lists):
                 start, expanded, begun = _time.time(), 0, False
+                tally = [0, [] if keep else None, pairsTested]
                 split = _SplitSignal(address, index, interval)
                 for bases in lists:
                     for weight, blob, expand in bases:
@@ -3708,7 +3829,7 @@ class ADFPGrowth(_frequentPatterns):
                             yield 'T', weight, blob                # a partition is always mined, so the rounds end.
                             continue
                         begun = True
-                        found = None if expand else _mineSplitTask(blob, minSup, arr, split, nodeLimit)
+                        found = None if expand else _mineSplitTask(blob, minSup, arr, split, nodeLimit, tally)
                         if found is not None:
                             for p, sup in found:
                                 yield 'P', p, sup
@@ -3716,9 +3837,10 @@ class ADFPGrowth(_frequentPatterns):
                                 yield from split.take()
                             continue
                         expanded += 1
-                        yield from _expandBase(blob, minSup)
+                        yield from _expandBase(blob, minSup, tally)
                 split.finish()
-                yield 'S', index, _time.time() - start, expanded
+                yield ('S', index, _time.time() - start, expanded, tally[0],
+                       None if tally[1] is None else tuple(tally[1]))
             job = sc.parallelize(parts, P).mapPartitionsWithIndex(mine)
             profile = self._retryProfile(sc) if kills else None     # after a kill: larger executors, if configured
             if profile is not None:
@@ -3769,6 +3891,8 @@ class ADFPGrowth(_frequentPatterns):
                 if r[0] == 'P':
                     self._finalPatterns['\t'.join(rankToItem[i] for i in r[1])] = r[2]
             busy = {r[1]: r for r in res if r[0] == 'S'}.values()
+            for r in busy:
+                self._addCandidates(r[4], r[5], rankToItem)
             info.update(seconds=round(_time.time() - t, 2), busySum=round(sum(r[2] for r in busy), 2),
                         busyMax=round(max([r[2] for r in busy] or [0]), 2), split=bool(tasks),
                         decomposed=sum(r[3] for r in busy))
@@ -3787,6 +3911,7 @@ class ADFPGrowth(_frequentPatterns):
         import pickle as _pickle
         P, tokens, aggregate = self._numPartitions, self._tokens, self._aggregatePrefixes
         nodeLimit, nbrB, arr, pairsB, genNbrB = self._maxUnitNodes, self._nbrB, self._arr, self._pairsB, self._genNbrB
+        keep, pairsTested = self.keepCandidates, bool(self._pairStats.get('exact'))
         cellsCap = self._arrowBatchCells
         records = self._rankedFrame.mapInArrow(lambda it: _arrowRecords(it, planB, genNbrB, tokens, aggregate,
                                                                         maxCells=cellsCap), _RECORD_SCHEMA)
@@ -3799,7 +3924,8 @@ class ADFPGrowth(_frequentPatterns):
             from pyspark import TaskContext
             split = _SplitSignal(address, TaskContext.get().partitionId(), interval) if address else None
             for u in _unitsFromArrow(batches):
-                yield from _mineWorkUnit(u, planB, minSup, None, nodeLimit, nbrB, arr, pairsB, split)
+                yield from _mineWorkUnit(u, planB, minSup, None, nodeLimit, nbrB, arr, pairsB, split, keep,
+                                         pairsTested)
             if split is not None:
                 split.finish()
         if not self._outputDir:
@@ -3902,7 +4028,7 @@ class ADFPGrowth(_frequentPatterns):
 
     def _buildLoadStatistics(self, stats, plan, rankToItem):
         rows = []
-        for rnd, (_, key, sec, nRec, nPat, nShuf, _, failure, nItems, nNodes), part, cost in stats:
+        for rnd, (_, key, sec, nRec, nPat, nShuf, _, failure, nItems, nNodes, _, _), part, cost in stats:
             if key[0] == 0:
                 desc = 'group %d' % key[1]
             else:
@@ -4108,29 +4234,42 @@ class ADFPGrowth(_frequentPatterns):
         return self._energyMethod
 
     def getNumberOfCandidates(self):
-        """Return the number of candidates tested in the latest run; None, as ADFPGrowth does not count them yet.
+        """Return the number of candidates tested in the latest run.
 
-        The support tests happen in the pattern growth on the executors, which does not report them to the driver.
+        A candidate is counted each time the support of a pattern is computed and compared with minSup: every item
+        in the item scan, every pair of frequent items in an exact pair scan, every item of a conditional pattern
+        base whose local support is counted, every pair of the items of an FP-array, and, in a sub-unit of a split
+        item x without an exact pair scan, every pair {x, y} of its items y. The executors report the counts of
+        their completed work with their statistics. The count is 0 before mining.
 
         Returns
         -------
-        None
+        int
+            Number of candidates tested.
         """
-        return None
+        return self._numCandidates
 
     def getCandidatePatterns(self):
-        """Return the candidate patterns of the last run; always empty for ADFPGrowth.
+        """Return the distinct candidates tested in the latest run, including rejected candidates.
 
-        The pattern growth on the executors does not generate explicit candidates, as in the other Spark miners of
-        PAMI (whose ``keepCandidates`` is False). The method is defined here, rather than inherited from PAMI's
-        candidate mixin, because this module is self-contained so that it can be shipped to executors without PAMI.
+        The candidates are kept only when the class was constructed with ``keepCandidates=True``; otherwise a warning
+        is issued and the list is empty (use :meth:`getNumberOfCandidates` for their number). A candidate is a tuple
+        of item names, from the least to the most frequent item. The method is defined here, rather than inherited
+        from PAMI's candidate mixin, because this module is self-contained so that it can be shipped to executors
+        without PAMI.
 
         Returns
         -------
         list
-            An empty list.
+            The candidates of the latest run, in the order in which they reached the driver.
         """
-        return []
+        if self._candidates is None:
+            if self._numCandidates:
+                import warnings as _warnings
+                _warnings.warn('ADFPGrowth counted %d candidates but did not keep them; construct it with '
+                               'keepCandidates=True to keep them.' % self._numCandidates, stacklevel=2)
+            return []
+        return list(self._candidates)
 
     def getPatterns(self):
         """Return the frequent patterns found by the last call of :meth:`mine`.

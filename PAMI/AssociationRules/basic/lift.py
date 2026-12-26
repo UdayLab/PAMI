@@ -37,6 +37,17 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
 
+def _reaches(value, threshold):
+    """Whether a measure reaches its threshold, up to floating-point rounding.
+
+    The measures are ratios or differences of supports, so that a rule whose measure equals the threshold in exact
+    arithmetic may evaluate to a value just below it (e.g. 0.7999999999999999 for 0.8); a tolerance of 1e-12, relative
+    to the threshold, keeps such a rule, while it is far smaller than the difference between two distinct values
+    of a measure computed from supports.
+    """
+    return value >= threshold - 1e-12 * max(1.0, abs(threshold))
+
+
 def _subsetSupport(patterns, subset):
     """Return the support of ``subset``, which must be one of the input patterns."""
     try:
@@ -324,7 +335,7 @@ class lift(CandidatePatternsMixin):
                     pa   = _subsetSupport(self._frequentPatterns, ante)
                     pb   = _subsetSupport(self._frequentPatterns, cons)
                     lift_val = sup_xy / (pa * pb)          # ← correct formula
-                    if lift_val >= self._minLift:
+                    if _reaches(lift_val, self._minLift):
                         self._associationRules.append((ante, cons, sup_xy, lift_val))
 
         self._endTime   = time.time()

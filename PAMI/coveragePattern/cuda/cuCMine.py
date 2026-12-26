@@ -97,9 +97,12 @@ class cuCMine(CandidatePatternsMixin, _ab._coveragePatterns):
        OR(X) = \frac{|CSet(\{i_1, \ldots, i_{k-1}\}) \cap T^{i_k}|}{|T^{i_k}|}.
 
     :math:`X` is a coverage pattern if all its items are coverage items, :math:`CS(X) \geq minCS` and
-    :math:`OR(X) \leq maxOR`. The overlap ratio satisfies the sorted closure property: if a sorted pattern violates
-    maxOR, so does every sorted pattern that extends it, whereas the coverage support only grows with more items.
-    Hence maxOR prunes the search and minCS decides only which visited patterns are reported.
+    :math:`OR(X) \leq maxOR`. The overlap ratio satisfies the sorted closure property: removing from a sorted pattern
+    any item but its last one cannot increase the overlap ratio, whereas the coverage support only grows with more
+    items. Like :class:`CMine`, the search extends a sorted pattern only if it satisfies maxOR, so that a pattern is
+    reported only if each of its sorted prefixes of two or more items satisfies maxOR as well; a pattern whose
+    overlap ratio satisfies maxOR but one of whose prefixes does not (for example {c, e, b} in the transactions
+    {c, e, a} and {b, a}, with maxOR = 0) is not reported. minCS decides only which visited patterns are reported.
 
     A data frame holds one transaction per row, as a list of items or as a string of items joined by ``sep``.
 
@@ -121,7 +124,7 @@ class cuCMine(CandidatePatternsMixin, _ab._coveragePatterns):
     2. *Bit matrix.* The tid-sets are converted into a matrix on the GPU with one row of 64-bit words per coverage item.
        The first frontier consists of the single items.
     3. *Candidate generation.* Every pattern of the frontier is extended by every coverage item ranked after its last
-       item; every such extension is a candidate. The candidates are processed in chunks of :math:`2^{20}`.
+       item; an extension that passes the prune step below is a candidate. The candidates are processed in chunks of :math:`2^{20}`.
     4. *Overlap kernel.* One thread block per candidate computes :math:`|CSet(X) \cap T^{j}|` as the population count of
        the bitwise AND of the row of :math:`X` and the row of :math:`j`, reduced in shared memory. The candidates whose
        overlap exceeds :math:`maxOR \cdot |T^{j}|` are discarded.
@@ -133,12 +136,21 @@ class cuCMine(CandidatePatternsMixin, _ab._coveragePatterns):
     *Pruning.* An extension that violates maxOR is discarded together with its branch, as the sorted closure property
     of the overlap ratio [1]_ prescribes. Consequently, a reported pattern is one in which every sorted prefix of two
     or more items, and the pattern itself, satisfies maxOR; the search visits exactly these patterns. The coverage
-    support, in contrast, does not decrease when items are added,
-    so that a pattern with :math:`CS(X) < minCS` is not reported but is still extended.
+    support, in contrast, does not decrease when items are added, so that a pattern with :math:`CS(X) < minCS` is not
+    reported but is still extended.
+
+    *Prune step.* Before an extension :math:`X \cup \{j\}` of a pattern :math:`X` of :math:`k \geq 2` items is
+    counted, it is discarded unless every subset :math:`(X \setminus \{x\}) \cup \{j\}`, :math:`x \in X`, is in the
+    frontier, as in the prune step of Apriori. Although the overlap ratio is not anti-monotone, the test is sound:
+    every subset :math:`S` of a visited pattern :math:`Y` is visited, since a prefix :math:`P` of :math:`S` that ends
+    with an item :math:`l` is a subset, with the same last item, of the prefix :math:`Q` of :math:`Y` that ends with
+    :math:`l`, so that :math:`OR(P) \leq OR(Q) \leq maxOR` by the sorted closure property. A discarded extension
+    would therefore violate maxOR, and cuCMine still reports the patterns of :class:`CMine`, with fewer candidates.
 
     *Termination.* The search ends when the frontier is empty or no pattern of the frontier has a later item. Since the
-    frontier holds exactly the sorted patterns that satisfy maxOR, cuCMine tests the same candidates and reports the same
-    patterns as :class:`CMine`, whose search is depth-first.
+    frontier holds exactly the sorted patterns that the search visits, cuCMine reports the same patterns as
+    :class:`CMine`, whose search is depth-first; it tests the candidates of CMine except those removed by the prune
+    step.
 
     *Running example* (the database of the Examples, minRF = 0.2, minCS = 0.8, maxOR = 0.5). All four items are
     coverage items, in the order bread (5), milk (4), butter (3) and jam (1). Every extension of bread overlaps too much,
@@ -148,7 +160,8 @@ class cuCMine(CandidatePatternsMixin, _ab._coveragePatterns):
     :math:`CS = 0.8`. The first level examines the six pairs, of which only (butter, jam) survives, and the second level
     is empty, since jam is the last item. The candidates are the four items and the six pairs, so :meth:`getNumberOfCandidates` returns 10,
     and bread (CS = 1.0), milk (0.8) and (butter, jam) (0.8) are reported.
-    These numbers were obtained with :class:`CMine`, which tests the same candidates, since no GPU was available.
+    These numbers were obtained by running the CUDA C source of the kernels on the CPU, since no GPU was available;
+    the prune step removes no candidate here, as no pattern of three items is generated.
 
     References
     ----------
@@ -369,6 +382,22 @@ extern "C" __global__ void unionBits(
             candNodeAll = _ab._np.repeat(_ab._np.arange(prefix.shape[0], dtype=_ab._np.int64), counts)
             offsets = _ab._np.repeat(_ab._np.cumsum(counts) - counts, counts)
             candItemAll = last[candNodeAll] + 1 + (_ab._np.arange(total, dtype=_ab._np.int64) - offsets)
+
+            if prefix.shape[1] > 1:
+                # the prune step of Apriori: the extension of X by j is discarded before it is counted unless every
+                # subset X - {x} + {j} is in the frontier. It is sound, since every subset of a pattern that the
+                # search visits is visited as well (removing an item other than the last one of a sorted pattern
+                # cannot increase its overlap ratio), so that a discarded extension would violate maxOR
+                level = set(map(tuple, prefix.tolist()))
+                keep = _ab._np.fromiter(
+                    (all(node[:m] + node[m + 1:] + (item,) in level for m in range(len(node)))
+                     for node, item in zip(map(tuple, prefix[candNodeAll].tolist()), candItemAll.tolist())),
+                    dtype=bool, count=total)
+                candNodeAll = candNodeAll[keep]
+                candItemAll = candItemAll[keep]
+                total = int(candNodeAll.shape[0])
+                if total == 0:
+                    break
 
             self._recordCandidates(tuple(itemNames[c] for c in prefix[node]) + (itemNames[item],)
                                    for node, item in zip(candNodeAll, candItemAll))

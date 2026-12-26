@@ -306,7 +306,8 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
 
     1. *Support and MaxW.* One scan counts the support of every item and determines :math:`MaxW` over the items of
        the database (an item without a weight has weight 0). An item is kept only if
-       :math:`sup(\{i\}) \cdot MaxW \geq minSup`, and the kept items are ranked in decreasing order of support.
+       :math:`sup(\{i\}) \cdot MaxW \geq minSup`, and the kept items are ranked in decreasing order of support,
+       items of equal support in the order of their first occurrence in the database.
     2. *Construction of the FP-tree.* Every transaction, reduced to its kept items and sorted by rank, is inserted
        as a path of a prefix tree whose nodes store an item and a count, and a header table lists the nodes of
        every item.
@@ -331,8 +332,8 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
     keeps milk, since :math:`2 \cdot 1.0 \geq 2`, so (butter, milk), of weighted support 1.8, and
     (butter, milk, bread), of weighted support 1.6, are tested and rejected, whereas (butter, bread) has weighted
     support 2.4 and is output. In the branch of milk, {milk} (3.2) and (milk, bread) (2.8) are output, and finally
-    {bread} (3.0); five patterns are found. This implementation does not record its candidates, so
-    :meth:`getNumberOfCandidates` returns 0.
+    {bread} (3.0); five patterns are found. :meth:`getNumberOfCandidates`
+    returns 8: the four items, (butter, bread), (butter, milk), (butter, milk, bread) and (milk, bread).
 
     References
     ----------
@@ -497,7 +498,9 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
         _weights = self._weights
         self.__mapSupport = {}
         for tr in self.__Database:
-            for item in set(tr):
+            # dict.fromkeys drops repeated items in the order of the line, so that items of equal support are ranked
+            # in the order of their first occurrence whatever the hash seed (a set would order them by string hash)
+            for item in dict.fromkeys(tr):
                 if item not in self.__mapSupport:
                     self.__mapSupport[item] = 1
                 else:
@@ -524,7 +527,7 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
         list1 = []
         for tr in self.__Database:
             list2 = []
-            for item in set(tr):
+            for item in dict.fromkeys(tr):
                 if item in self.__rank:
                     list2.append(self.__rank[item])
             if len(list2) >= 1:
