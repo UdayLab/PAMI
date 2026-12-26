@@ -32,7 +32,7 @@ entries:
     timeout: 900
   - kind: utility
     name: T10I4D100K
-    params: {minUtil: 1000000, sep: "\t"}
+    params: {minUtil: 100000, sep: "\t"}
     miners:
       - PAMI.highUtilityPattern.basic.EFIM:EFIM
       - PAMI.highUtilityPattern.basic.HMiner:HMiner
@@ -42,5 +42,5 @@ entries:
     params: {minSup: 0.02, sep: "\t"}
     miners:
       - PAMI.uncertainFrequentPattern.basic.PUFGrowth:PUFGrowth
-      - PAMI.uncertainFrequentPattern.basic.UVEclat:UVEclat
+      - PAMI.uncertainFrequentPattern.basic.UVECLAT:UVEclat
     timeout: 900
