@@ -4229,6 +4229,11 @@ class ADFPGrowth(_frequentPatterns):
                   % (s['numUnits'], len(s['heavyItems']), s['replicationFactor'], s['partitionImbalance']))
 
 
+# minSup must be greater than 0 (PAMI._thresholds); the other min.../max... parameters are settings of the
+# distributed engine, such as maxRetries, for which 0 can be meaningful, so they are not checked
+from PAMI._thresholds import checkingThresholds as _checkingThresholds  # noqa: E402
+ADFPGrowth.__init__ = _checkingThresholds(ADFPGrowth.__init__, names=('minSup',))
+
 DFPgrowthSparkFeatures = ADFPGrowth              # name used in the experiments of the paper
 FPGrowthSpark = ADFPGrowth                       # name of the earlier version
 
