@@ -11,12 +11,28 @@ import inspect
 import math
 import re
 
+from PAMI.constraints import InvalidParameterError
 
-class InvalidThresholdError(ValueError):
+
+class InvalidThresholdError(InvalidParameterError):
     """A user-specified threshold is 0, negative, not a number, or a ratio above 1.
 
-    It is a subclass of :class:`ValueError`, so that code catching ``ValueError`` also catches it.
+    It is a subclass of :class:`PAMI.constraints.InvalidParameterError` and so of :class:`ValueError`, so that code
+    catching either also catches it. The constructor checks only these conditions; :func:`PAMI.constraints.check`
+    checks the complete validity constraints of an algorithm (for example, that a float minSup is at most 1).
+
+    Attributes
+    ----------
+    algorithm : str or None
+        The algorithm.
+    problems : list of str
+        The message, as a list of one problem.
     """
+
+    def __init__(self, message, algorithm=None):
+        ValueError.__init__(self, message)
+        self.algorithm = algorithm
+        self.problems = [message]
 
 
 # thresholds that are ratios in [0, 1] in every algorithm that takes them
@@ -43,25 +59,37 @@ def checkThreshold(name, value, algorithm='The algorithm'):
     if value is None:
         return
     if isinstance(value, bool):
-        raise InvalidThresholdError(f"{algorithm}: {name} must be a number, but {value!r} was given.")
+        raise InvalidThresholdError(f"{algorithm}: {name} must be a number, but {value!r} was given.", algorithm)
     try:
         if isinstance(value, str) and value.strip().endswith('%'):       # a percentage, as GThreePGrowth accepts
             number = float(value.strip()[:-1]) / 100
         else:
             number = float(value.strip()) if isinstance(value, str) else float(value)
     except (TypeError, ValueError):
-        raise InvalidThresholdError(f"{algorithm}: {name} must be a number, but {value!r} was given.") from None
+        raise InvalidThresholdError(f"{algorithm}: {name} must be a number, but {value!r} was given.",
+                                    algorithm) from None
     if math.isnan(number):
-        raise InvalidThresholdError(f"{algorithm}: {name} must be a number, but {value!r} was given.")
+        raise InvalidThresholdError(f"{algorithm}: {name} must be a number, but {value!r} was given.", algorithm)
     if name in _RATIOS:
         if not 0 < number <= 1:
             raise InvalidThresholdError(
                 f"{algorithm}: {name} is a ratio and must lie in the range (0, 1], that is, be greater than 0 and at "
-                f"most 1, but {value!r} was given.")
+                f"most 1, but {value!r} was given.", algorithm)
     elif number <= 0:
         raise InvalidThresholdError(
             f"{algorithm}: {name} must be greater than 0, but {value!r} was given. Use a value of at least 1, "
-            f"or, where {algorithm} reads {name} as a proportion of the database, a decimal number between 0 and 1.")
+            f"or, where {algorithm} reads {name} as a proportion of the database, a decimal number between 0 and 1.",
+            algorithm)
+
+
+def _plain(value):
+    """A NumPy number as the Python int or float it stands for, since the algorithms test ``type(value) is int`` or
+    ``isinstance(value, float)`` and would otherwise read ``numpy.float64(0.4)`` as a count; other values unchanged."""
+    if type(value).__module__ == "numpy" and hasattr(value, "item"):
+        plain = value.item()
+        if isinstance(plain, (int, float)) and not isinstance(plain, bool):
+            return plain
+    return value
 
 
 def checkingThresholds(init, names=None):
@@ -94,6 +122,10 @@ def checkingThresholds(init, names=None):
                 for name in names:
                     if name in bound.arguments:
                         checkThreshold(name, bound.arguments[name], algorithm)
+                        plain = _plain(bound.arguments[name])
+                        if plain is not bound.arguments[name]:
+                            bound.arguments[name] = plain
+                            args, kwargs = bound.args[1:], bound.kwargs
                 if keywords:
                     for name, value in kwargs.items():
                         if name not in signature.parameters and isThreshold(name):

@@ -85,14 +85,14 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
     .. important::
 
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("TKG", ...)``, which raises
-       :class:`PAMI.constraints.InvalidParameterError`: not every algorithm of this version rejects a value outside
-       them, and such a value can make a run endless or its result wrong. PAMI.agent and PAMI.assistant check them
-       before every run.
+       :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a threshold that is 0,
+       negative or not a number (:class:`PAMI.InvalidThresholdError`); another value outside these constraints can
+       make the result empty or wrong without an error. PAMI.agent and PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters.
        - ``k``: an int of at least 1 (the number of patterns to find).
-       - ``maxNumberOfEdges``: an int of at least 0 (edges; 0 reports only single vertices).
+       - ``maxNumberOfEdges``: an int of at least 1 (edges).
        - ``outputSingleVertices``: True or False.
        - ``outputGraphIds``: True or False.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).

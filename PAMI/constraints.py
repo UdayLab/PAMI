@@ -2,10 +2,13 @@
 
 Every algorithm takes an input database and thresholds whose valid values follow from the definitions of its
 patterns: a minimum support is a count of at least 1 or a proportion in (0, 1], a fuzzy membership lies in [0, 1], a
-period is a positive duration in the unit of the timestamps, and so on. Not every algorithm of this version rejects a
-value outside these ranges: some run without end (FPGrowth with ``minSup=0``), and some return an empty or a wrong
-result without an error (PFPGrowth with ``maxPer=1.5``, which it reads as 1.5 times the database size). Check the
-values with :func:`check` before calling ``mine()``; PAMI.agent and PAMI.assistant do so before every run.
+period is a positive duration in the unit of the timestamps, and so on. The constructor of every algorithm rejects a
+threshold (a parameter named ``min...`` or ``max...``) that is 0, negative or not a number, with
+:class:`PAMI.InvalidThresholdError`, a subclass of :class:`InvalidParameterError`. It does not reject every value
+outside the ranges below, however: FPGrowth accepts ``minSup=1.5`` and finds no pattern, and PFPGrowth reads
+``maxPer=1.5`` as 1.5 times the database size. Check the values with :func:`check` before calling ``mine()``;
+PAMI.agent and PAMI.assistant do so before every run. Every rule is at least as strict as the constructor, so that
+values that pass :func:`check` are never rejected by it.
 
 This module is the single source of the constraints: the *Validity constraints* section of every algorithm's
 docstring, and the Sphinx page that lists them, are generated from it (``python tools/docs/constraints.py``).
@@ -47,7 +50,8 @@ class InvalidParameterError(ValueError):
 
 
 def _number(value):
-    """The number a PAMI threshold stands for: a str is read as an int or, with a decimal point or exponent, a float.
+    """The number a PAMI threshold stands for: a str is read as the algorithms read it, as a float if it contains a
+    decimal point and as an int otherwise (so that ``"1e-1"``, which they cannot read, is not a number).
 
     Returns None if the value is not a number.
     """
@@ -58,7 +62,7 @@ def _number(value):
     if isinstance(value, str):
         text = value.strip()
         try:
-            return float(text) if any(c in text for c in ".eE") else int(text)
+            return float(text) if "." in text else int(text)
         except ValueError:
             return None
     try:                                              # numpy numbers
@@ -169,7 +173,7 @@ class Rule:
 
 
 _SUPPORT = Rule("countOrFraction")
-_PROPORTION = Rule("proportion", low=0, high=1)
+_PROPORTION = Rule("proportion", low=0, high=1, lowOpen=True)    # as the constructor, which rejects 0
 _FILE = Rule("file")
 
 # parameter name -> rule, for every algorithm that has the parameter (see OVERRIDES for the exceptions)
@@ -194,13 +198,13 @@ RULES = {
     "X": Rule("positive"),
     "minUR": Rule("range", low=0, high=100, lowOpen=True, unit="percent"),
     "minLev": Rule("range", low=-0.25, high=0.25),
-    "minLift": Rule("range", low=0),
+    "minLift": Rule("range", low=0, lowOpen=True),
     "maxPerAllConf": Rule("range", low=1),
     "threads": Rule("optionalPositiveInt", unit="threads; None reads the environment variable GFP_THREADS"),
     "fastio": Rule("flag"), "outputSingleVertices": Rule("flag"), "outputGraphIds": Rule("flag"),
     "maxlen": Rule("positiveInt", unit="itemsets"), "maxlength": Rule("positiveInt", unit="items"),
     "maxGap": Rule("positiveInt", unit="itemsets; 1 admits no extension by a new itemset"),
-    "maxNumberOfEdges": Rule("nonNegativeInt", unit="edges; 0 reports only single vertices"),
+    "maxNumberOfEdges": Rule("positiveInt", unit="edges"),
     "sepSeq": Rule("separator"),
     "dbLen": Rule("optionalPositiveInt", unit="transactions; None counts the lines of dbFile"),
     "dbFile": Rule("free", note="a file name or URL, used only when dbLen is None"),
@@ -214,7 +218,7 @@ RULES = {
     "oFile": Rule("free", note="the output file, written by save()"),
     "windowSize": Rule("positiveInt", unit="panes per window"),
     "paneSize": Rule("positiveInt", unit="transactions per pane"),
-    "ratio": Rule("proportion", low=0, high=1, note="a fraction, unlike the percentage minUR of RHUIM"),
+    "ratio": Rule("proportion", low=0, high=1, lowOpen=True, note="a fraction, unlike the percentage minUR of RHUIM"),
 }
 
 # (algorithm, parameter) -> rule, where an algorithm reads a parameter differently from the others
@@ -222,10 +226,11 @@ OVERRIDES = {
     ("cuFGPFPMiner", "k"): Rule("positiveInt", unit="fuzzy regions kept per item"),
     ("FGPFPMiner", "k"): Rule("positiveInt", unit="fuzzy regions kept per item"),
     ("GTCP", "minsup"): Rule("countOrFraction", unit="graphs"),
-    ("FuzzyCMine", "minRF"): Rule("proportion", low=0, high=1, note="the sum of the memberships of an item is "
-                                                                     "compared with minRF times the transactions"),
-    ("FuzzyCMine", "minCS"): Rule("proportion", low=0, high=1),
-    ("FuzzyCMine", "maxOR"): Rule("proportion", low=0, high=1),
+    ("FuzzyCMine", "minRF"): Rule("proportion", low=0, high=1, lowOpen=True,
+                                  note="the sum of the memberships of an item is compared with minRF times the "
+                                       "transactions"),
+    ("FuzzyCMine", "minCS"): _PROPORTION,
+    ("FuzzyCMine", "maxOR"): _PROPORTION,
 }
 
 # words of the description of the input database in the algorithm's docstring -> invariant of its lines
@@ -398,9 +403,10 @@ def docstringSection(algorithm):
 
     intro = textwrap.fill(
         f"Check these constraints before calling ``mine()``, with ``PAMI.constraints.check(\"{name}\", ...)``, "
-        "which raises :class:`PAMI.constraints.InvalidParameterError`: not every algorithm of this version rejects a "
-        "value outside them, and such a value can make a run endless or its result wrong. PAMI.agent and "
-        "PAMI.assistant check them before every run.", width=108, break_long_words=False, break_on_hyphens=False)
+        "which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a threshold that "
+        "is 0, negative or not a number (:class:`PAMI.InvalidThresholdError`); another value outside these "
+        "constraints can make the result empty or wrong without an error. PAMI.agent and PAMI.assistant check them "
+        "before every run.", width=108, break_long_words=False, break_on_hyphens=False)
     return ("Validity constraints\n"
             "--------------------\n"
             ".. important::\n\n"

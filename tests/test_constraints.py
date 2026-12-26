@@ -48,7 +48,7 @@ def test_valid_parameters_of_the_correctness_benchmark_are_accepted():
     ("FPGrowth", {"sep": ""}, "non-empty"),
     ("PFPGrowth", {"maxPer": 0}, "a duration in the unit of the timestamps"),
     ("PFPGrowth", {"maxPer": 1.5}, "maxPer=1.5 is invalid"),
-    ("CoMine", {"minAllConf": 1.2}, "[0, 1]"),
+    ("CoMine", {"minAllConf": 1.2}, "(0, 1]"),
     ("RHUIM", {"minUR": 150}, "(0, 100]"),
     ("TSPIN", {"k": 2.5}, "an int of at least 1"),
     ("FTApriori", {"faultTolerance": -1}, "an int of at least 0"),
@@ -102,3 +102,47 @@ def test_the_section_is_in_the_class_docstring():
     doc = FPGrowth.__doc__
     assert "Validity constraints\n    --------------------\n    .. important::" in doc
     assert constraints.describe("FPGrowth", ["minSup"]).splitlines()[0][2:] in " ".join(doc.split())
+
+
+def test_rules_are_at_least_as_strict_as_the_constructor():
+    """A value that passes check() is never rejected by the constructor's threshold check (PAMI._thresholds):
+    every catalogued rule of a min.../max... parameter rejects 0 and a negative value."""
+    from PAMI._thresholds import isThreshold
+    from PAMI.agent._registry import registry
+
+    lax = []
+    for entry in registry().values():
+        for parameter in entry["parameters"]:
+            name = parameter["name"]
+            current = constraints.rule(entry["name"], name)
+            if not isThreshold(name) or current.kind == "free":
+                continue
+            if current.problem(0) is None or current.problem(-1) is None:
+                lax.append(f"{entry['name']}.{name}")
+    assert lax == []
+
+
+def test_constructor_error_is_an_invalid_parameter_error():
+    from PAMI import InvalidThresholdError
+    from PAMI.frequentPattern.basic.FPGrowth import FPGrowth
+
+    assert issubclass(InvalidThresholdError, constraints.InvalidParameterError)
+    with pytest.raises(constraints.InvalidParameterError) as caught:
+        FPGrowth("missing.txt", 0)
+    assert caught.value.algorithm == "FPGrowth" and "minSup" in caught.value.problems[0]
+
+
+def test_numpy_thresholds_are_read_as_python_numbers():
+    import numpy
+
+    from PAMI.frequentPattern.basic.FPGrowth import FPGrowth
+
+    miner = FPGrowth("missing.txt", numpy.float32(0.4))
+    assert type(miner._minSupInput) is float and abs(miner._minSupInput - 0.4) < 1e-6
+    assert type(FPGrowth("missing.txt", numpy.int64(3))._minSupInput) is int
+
+
+def test_strings_are_read_as_the_algorithms_read_them():
+    with pytest.raises(constraints.InvalidParameterError):
+        constraints.check("FPGrowth", minSup="1e-1")
+    assert constraints.check("FPGrowth", minSup="0.1") == {"minSup": "0.1"}
