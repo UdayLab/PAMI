@@ -21,6 +21,8 @@ import warnings
 import pandas as pd
 import pytest
 
+from PAMI import InvalidThresholdError
+
 from PAMI.AssociationRules.basic import confidence as confidenceModule
 from PAMI.AssociationRules.basic.confidence import confidence
 from PAMI.AssociationRules.basic.leverage import leverage
@@ -124,7 +126,7 @@ def test_cfmr1_RSFPGrowth_supports_equal_brute_force():
         n = len(db)
         minSup = [rng.randint(1, 4), rng.choice([0.1, 0.2, 0.3]), str(rng.randint(1, 4))][trial % 3]
         count = minSup * n if isinstance(minSup, float) else int(minSup)
-        minRS = rng.choice([0.0, 0.3, 0.5, 0.7, 1.0])
+        minRS = rng.choice([1e-9, 0.3, 0.5, 0.7, 1.0])      # thresholds must be greater than 0
         sup1 = {i: sum(i in t for t in db) for t in db for i in t}
         expected = {frozenset(c): s for c, s in _patterns(db)
                     if s >= count and s / min(sup1[i] for i in c) >= minRS}
@@ -135,7 +137,7 @@ def test_cfmr1_RSFPGrowth_supports_equal_brute_force():
 def test_cfmr1_RSFPGrowth_counts_a_repeated_item_once(tmp_path):
     # found while fixing cfmr 1: an item repeated in a line of a file was counted twice
     path = _writeTransactions(tmp_path / "db.txt", [["a", "a", "b"], ["a", "b"], ["c"]])
-    got = _mined(RSFPGrowth, str(path), 1, 0.0).getPatterns()
+    got = _mined(RSFPGrowth, str(path), 1, 1e-9).getPatterns()
     assert {_norm(k): v for k, v in got.items()} == {frozenset("a"): "2 : 1.0", frozenset("b"): "2 : 1.0",
                                                       frozenset("ab"): "2 : 1.0", frozenset("c"): "1 : 1.0"}
 
@@ -184,15 +186,18 @@ def test_cfmr3_CoMinePlus_equals_brute_force():
     for trial, (rng, db) in enumerate(_randomDatabases(11, 100)):
         minSup = [rng.randint(1, 4), rng.choice([0.1, 0.2, 0.3]), str(rng.randint(1, 4))][trial % 3]
         count = minSup * len(db) if isinstance(minSup, float) else int(minSup)
-        minAllConf = rng.choice([0.0, 0.2, 0.5, 0.7, 1.0])
+        minAllConf = rng.choice([1e-9, 0.2, 0.5, 0.7, 1.0])      # thresholds must be greater than 0
         expected = _correlated(db, count, minAllConf)
         for cls in (CoMine, CoMinePlus, CorrelatedECLAT):
             got = {_norm(k): v[0] for k, v in _mined(cls, _db(db), minSup, minAllConf).getPatterns().items()}
             assert got == expected, (cls.__name__, db, minSup, minAllConf)
 
 
-def test_cfmr4_CoMinePlus_accepts_minAllConf_zero():
-    miner = _mined(CoMinePlus, _db(), 2, 0)
+def test_cfmr4_CoMinePlus_minAllConf_zero_is_invalid_and_a_tiny_ratio_keeps_every_pattern():
+    # a threshold of 0 raises InvalidThresholdError; the smallest positive ratio keeps every frequent pattern
+    with pytest.raises(InvalidThresholdError, match="minAllConf"):
+        CoMinePlus(_db(), 2, 0)
+    miner = _mined(CoMinePlus, _db(), 2, 1e-9)
     assert {_norm(k): v[0] for k, v in miner.getPatterns().items()} == _correlated(EXAMPLE, 2, 0)
 
 
@@ -420,7 +425,7 @@ def test_cwa1_coverage_int_thresholds_are_counts():
         minRF, minCS = [(rng.randint(1, 4), rng.randint(1, n)), (rng.choice([0.1, 0.2, 0.3]), rng.choice([0.3, 0.7])),
                         (str(rng.randint(1, 4)), str(rng.randint(1, n)))][trial % 3]
         proportion = [float(v) / n if not isinstance(v, float) else v for v in (minRF, minCS)]
-        maxOR = rng.choice([0.0, 0.2, 0.5, 1.0])
+        maxOR = rng.choice([1e-9, 0.2, 0.5, 1.0])      # thresholds must be greater than 0
         expected = _coverage(db, proportion[0], proportion[1], maxOR)
         for cls in (CMine, CPPG):
             got = {_norm(k): v for k, v in _mined(cls, _db(db), minRF, minCS, maxOR).getPatterns().items()}
@@ -587,7 +592,7 @@ def test_cwa19_counts_need_the_number_of_transactions(tmp_path):
     rows = [["a", "b"], ["a"], ["b", "c"], ["a", "c"]]
     path = tmp_path / "p.txt"
     path.write_text("".join("\t".join(c) + ":%d\n" % s for c, s in _patterns(rows) if s >= 1))
-    for cls, threshold in ((lift, 0.0), (leverage, -1.0)):
+    for cls, threshold in ((lift, 1e-9), (leverage, -1.0)):      # minLift must be greater than 0; minLev may be negative
         with pytest.raises(ValueError, match="dbLen"):
             _quiet(cls(str(path), threshold).mine)
         rules = _mined(cls, str(path), threshold, dbLen=4).getAssociationRules()
@@ -598,7 +603,7 @@ def test_cwa19_counts_need_the_number_of_transactions(tmp_path):
     # supports written as integers are counts, even if none exceeds 1
     ones = tmp_path / "ones.txt"
     ones.write_text("a:1\nb:1\na\tb:1\n")
-    rule = _mined(lift, str(ones), 0.0, dbLen=2).getAssociationRules()[0]
+    rule = _mined(lift, str(ones), 1e-9, dbLen=2).getAssociationRules()[0]
     assert rule[2] == pytest.approx(0.5) and rule[3] == pytest.approx(0.5 / (0.5 * 0.5))
 
 

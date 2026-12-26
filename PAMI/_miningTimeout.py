@@ -204,6 +204,13 @@ class MiningTimeoutMixin:
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
+        # every constructor, also one inherited from a base class outside the mixin, checks the thresholds it is
+        # given (minSup, maxPer, ...): see PAMI._thresholds. Mixins such as CandidatePatternsMixin, which define
+        # neither, are skipped, so that they do not hide the constructor of a base class that follows them.
+        from PAMI._thresholds import checkingThresholds
+        algorithm = '__init__' in cls.__dict__ or any(name in cls.__dict__ for name in ('mine', 'Mine', 'startMine', 'run'))
+        if algorithm and cls.__init__ is not object.__init__ and not getattr(cls.__init__, '_checksThresholds', False):
+            cls.__init__ = checkingThresholds(cls.__init__)
         entry_points = [name for name in ('mine', 'Mine', 'startMine', 'run') if name in cls.__dict__]
         if not entry_points:
             return

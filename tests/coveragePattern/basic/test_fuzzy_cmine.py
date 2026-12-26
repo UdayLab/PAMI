@@ -38,7 +38,7 @@ def test_fuzzy_full_outputs():
     for _ in range(12):
         rows = [{i: rng.choice([0, .25, .5, .75, 1]) for i in 'CBAD'}
                 for _ in range(5)] + [{}]
-        for thresholds in product((0, .25), (.25, .75), (0, .5, 1)):
+        for thresholds in product((1e-9, .25), (.25, .75), (1e-9, .5, 1)):      # thresholds must be greater than 0
             miner = FuzzyCMine(frame(rows), *thresholds)
             miner.mine()
             assert miner.getPatterns() == exhaustive(rows, *thresholds)
@@ -50,9 +50,10 @@ def test_binary_full_outputs():
         rows = [dict(zip('BAC', bits[:3])), dict(zip('BAC', bits[3:])), {}]
         transactions = [[i for i in row if row[i]] for row in rows]
         # CMine reads an int threshold as a number of transactions, so a proportion of 1 is given as a float
-        for min_cs, max_or in ((.5, 0), (1.0, .5), (0, 1)):
-            fuzzy = FuzzyCMine(frame(rows), 0, min_cs, max_or)
-            crisp = CMine(pd.DataFrame({'Transactions': transactions}), 0, min_cs, max_or)
+        # thresholds must be greater than 0, so 1e-9 stands for "no limit" (minRF, minCS) and "no overlap" (maxOR)
+        for min_cs, max_or in ((.5, 1e-9), (1.0, .5), (1e-9, 1)):
+            fuzzy = FuzzyCMine(frame(rows), 1e-9, min_cs, max_or)
+            crisp = CMine(pd.DataFrame({'Transactions': transactions}), 1e-9, min_cs, max_or)
             fuzzy.mine()
             crisp.mine()
             expected = {tuple(key.split('\t')): count for key, count in crisp.getPatterns().items()
