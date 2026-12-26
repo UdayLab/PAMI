@@ -4,8 +4,8 @@ As ``sklearn.datasets`` and ``tensorflow_datasets`` do for machine learning, thi
 databases of pattern mining (Retail, Mushroom, T10I4D100K, Kosarak, air pollution, ...) by name. A database is
 downloaded once into ``~/.cache/pami/datasets/<kind>/`` and its local path is returned, so that it can be passed as
 ``iFile`` to any miner of the matching family. A georeferenced database comes as an archive of the database and its
-neighbourhood files; it is unpacked, and the path of its folder is returned. :func:`available` lists the names of the databases and
-:func:`load` downloads one and returns the path of its local file.
+neighbourhood files; it is unpacked, and the path of its folder is returned. :func:`available` lists the names
+of the databases and :func:`load` downloads one and returns the path of its local file.
 """
 
 import warnings
@@ -54,10 +54,11 @@ def available(kind=None):
     Parameters
     ----------
     kind : str or None, default=None
-        Kind of database: ``'transactional'``, ``'temporal'``, ``'utility'``, ``'fuzzyTransactional'``,
-        ``'fuzzyTemporal'``, ``'georeferencedTransactional'``, ``'georeferencedTemporal'`` or ``'uncertain'``. The
-        kinds ``'fuzzy'`` and ``'spatiotemporal'`` of earlier releases are deprecated aliases of
-        ``'fuzzyTransactional'`` and ``'georeferencedTemporal'``. None lists the names of all kinds; a name available in several kinds is listed once.
+        Kind of database: ``'transactional'``, ``'temporal'``, ``'utility'``, ``'externalUtility'``,
+        ``'fuzzyTransactional'``, ``'fuzzyTemporal'``, ``'georeferencedTransactional'``, ``'georeferencedTemporal'``
+        or ``'uncertain'``. The kinds ``'fuzzy'`` and ``'spatiotemporal'`` of earlier releases are deprecated aliases
+        of ``'fuzzyTransactional'`` and ``'georeferencedTemporal'``. None lists the names of all kinds; a name
+        available in several kinds is listed once.
 
     Returns
     -------
@@ -83,7 +84,7 @@ def available(kind=None):
     >>> datasets.available("graph")
     Traceback (most recent call last):
         ...
-    ValueError: Unknown dataset kind 'graph'. Choose from transactional, temporal, utility, fuzzyTransactional, fuzzyTemporal, georeferencedTransactional, georeferencedTemporal, uncertain.
+    ValueError: Unknown dataset kind 'graph'. Choose from transactional, temporal, utility, externalUtility, fuzzyTransactional, fuzzyTemporal, georeferencedTransactional, georeferencedTemporal, uncertain.
     """
     if kind is None:
         return sorted({name for variants in CATALOG.values() for name in variants})
@@ -105,10 +106,10 @@ def load(name, kind="transactional"):
     name : str
         Name of the database, as listed by :func:`available`.
     kind : str, default='transactional'
-        Kind of database: ``'transactional'``, ``'temporal'``, ``'utility'``, ``'fuzzyTransactional'``,
-        ``'fuzzyTemporal'``, ``'georeferencedTransactional'``, ``'georeferencedTemporal'`` or ``'uncertain'``. The
-        kinds ``'fuzzy'`` and ``'spatiotemporal'`` of earlier releases are deprecated aliases of
-        ``'fuzzyTransactional'`` and ``'georeferencedTemporal'``.
+        Kind of database: ``'transactional'``, ``'temporal'``, ``'utility'``, ``'externalUtility'``,
+        ``'fuzzyTransactional'``, ``'fuzzyTemporal'``, ``'georeferencedTransactional'``, ``'georeferencedTemporal'``
+        or ``'uncertain'``. The kinds ``'fuzzy'`` and ``'spatiotemporal'`` of earlier releases are deprecated aliases
+        of ``'fuzzyTransactional'`` and ``'georeferencedTemporal'``.
 
     Returns
     -------
