@@ -17,6 +17,9 @@ _extras = {
     'docs': ['sphinx', 'pydata-sphinx-theme', 'sphinx-design', 'sphinx-copybutton'],
     'test': ['pytest', 'pyspark', 'openpyxl', 'bitarray'],   # the Spark tests also need Java
     'dev': ['twine', 'setuptools', 'build'],
+    # PAMI.agent and PAMI.assistant with Claude as the language model (AnthropicProvider); the local open-weight
+    # model needs no Python package, since llama-server is downloaded as a binary on first use.
+    'agent': ['anthropic'],
 }
 # 'all' installs every optional package that does not need a GPU; GPU users add [gpu] (and [rapids]) explicitly,
 # since cupy, pycuda and cuDF cannot be installed without CUDA.
@@ -24,7 +27,7 @@ _extras['all'] = sorted({pkg for name, pkgs in _extras.items() if name not in ('
 
 setuptools.setup(
     name='pami',
-    version='2026.12.25.3',
+    version='2026.12.26.1',
     author='Rage Uday Kiran',
     author_email='uday.rage@gmail.com',
     description='This software is being developed at the University of Aizu, Aizu-Wakamatsu, Fukushima, Japan',
@@ -58,6 +61,9 @@ setuptools.setup(
         'Programming Language :: Python :: 3.10',
         'Programming Language :: Python :: 3.11',
         'Programming Language :: Python :: 3.12',
+        'Programming Language :: Python :: 3.13',
+        'Programming Language :: Python :: 3.14',
+        'Programming Language :: Python :: 3.15',
         'License :: OSI Approved :: GNU General Public License v3 (GPLv3)',
         'Operating System :: OS Independent',
     ],
