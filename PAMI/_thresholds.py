@@ -34,6 +34,9 @@ class InvalidThresholdError(InvalidParameterError):
         self.algorithm = algorithm
         self.problems = [message]
 
+    def __reduce__(self):
+        return type(self), (self.problems[0], self.algorithm)
+
 
 # thresholds that are ratios in [0, 1] in every algorithm that takes them
 _RATIOS = frozenset({'minAllConf', 'minPR', 'minConf', 'minRS', 'maxOR', 'minGTC', 'minGTPC'})

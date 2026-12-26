@@ -51,6 +51,10 @@ class InvalidParameterError(ValueError):
         self.problems = list(problems)
         super().__init__(f"{algorithm}: " + "; ".join(self.problems) + ".")
 
+    def __reduce__(self):
+        # so that the error survives pickling, as when it is raised in a joblib or multiprocessing worker
+        return type(self), (self.algorithm, self.problems)
+
 
 def _number(value):
     """The number a PAMI threshold stands for: a str is read as the algorithms read it, as a float if it contains a

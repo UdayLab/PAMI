@@ -20,5 +20,4 @@ dependencies:
   - plotly
   - tqdm
   - discord.py
-  - fastparquet
   - pytest

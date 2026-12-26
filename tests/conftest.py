@@ -12,6 +12,7 @@
     Run the tests marked ``gpu``, which need a real NVIDIA GPU; they are skipped otherwise.
 """
 
+import os
 import re
 import sys
 from pathlib import Path
@@ -20,6 +21,12 @@ import pytest
 
 _TESTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(_TESTS.parent / "tools" / "ci"))
+
+# The tests that start a subprocess in a temporary folder would read a relative PYTHONPATH (such as ".") against that
+# folder and import another installed PAMI; the absolute path of this repository, first, makes them test this one.
+_paths = [str(Path(path).resolve()) for path in os.environ.get("PYTHONPATH", "").split(os.pathsep) if path]
+os.environ["PYTHONPATH"] = os.pathsep.join(
+    [str(_TESTS.parent)] + [path for path in _paths if path != str(_TESTS.parent)])
 import testgroups  # noqa: E402
 
 

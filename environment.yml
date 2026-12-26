@@ -27,7 +27,6 @@ dependencies:
   - plotly
   - tqdm
   - discord.py
-  - fastparquet
   # extras: formats, fast, maps, notebook
   - pyarrow
   - openpyxl
@@ -36,13 +35,16 @@ dependencies:
   - folium
   - geopy
   - ipython
-  # extra: spark (pinned to the versions the Spark algorithms are verified with), and Java for it
-  - pyspark>=3.5,<4
-  - openjdk=11
+  # extra: spark, and Java for it (the Spark tests pass with PySpark 3.5 on Java 11 and with PySpark 4.3 on Java 21;
+  # PySpark 4 needs Java 17 or later)
+  - pyspark>=3.5
+  - openjdk=21
   # extra: test, and the C++ compiler that runs the CUDA kernels on the CPU in tests/_cudaShim.py
   - pytest
   - pyyaml                 # tools/ci reads the environments and ci/datasets.yml
   - cxx-compiler
+  # extra: agent (Claude as the language model of PAMI.agent)
+  - anthropic
   # extra: docs
   - sphinx
   - pydata-sphinx-theme

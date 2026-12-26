@@ -166,3 +166,14 @@ def test_a_whole_float_is_not_an_int():
     with pytest.raises(constraints.InvalidParameterError, match="k=3.0"):
         constraints.check("FAE", k=3.0)
     assert constraints.check("FAE", k=3) == {"k": 3}
+
+
+def test_errors_survive_pickling():
+    import pickle
+
+    from PAMI import InvalidThresholdError
+
+    for error in (constraints.InvalidParameterError("FPGrowth", ["x", "y"]), InvalidThresholdError("m", "FPGrowth")):
+        copy = pickle.loads(pickle.dumps(error))
+        assert type(copy) is type(error) and copy.algorithm == "FPGrowth" and copy.problems == error.problems
+        assert str(copy) == str(error)

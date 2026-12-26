@@ -46,12 +46,11 @@ setuptools.setup(
         'deprecated',             # deprecated aliases such as startMine
         'joblib',                 # efimParallel and other CPU-parallel miners
         'bitarray',               # GTCP (graph transactional coverage patterns)
-        'networkx',               # graph miners and PAMI.extras.graph
+        'networkx',               # PAMI.extras.graph and the graph utilities
         'matplotlib',             # plots in PAMI.extras
         'plotly',                 # interactive plots in PAMI.extras
         'tqdm',                   # progress bars in PAMI.extras
         'discord.py',             # PAMI.extras.messaging.discord
-        'fastparquet',            # parquet input and output (pandas falls back to it without pyarrow)
     ],
     extras_require=_extras,
     classifiers=[
