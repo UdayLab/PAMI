@@ -221,6 +221,7 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
         """
         self._Database = []
         if isinstance(self._iFile, _ab._pd.DataFrame):
+            _dbIO.checkColumns(self._iFile, 'parallelApriori', 'transactional')
             if self._iFile.empty:
                 print("its empty..")
             i = self._iFile.columns.values.tolist()
@@ -487,6 +488,7 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
         sep = self._sep
         # items are kept as strings (as by the other miners), so that items that are not integers can be mined
         if isinstance(self._iFile, _ab._pd.DataFrame):
+            _dbIO.checkColumns(self._iFile, 'parallelApriori', 'transactional')
             # a column Transactions of lists of items, or of strings of items separated by sep
             rows = self._iFile['Transactions'].tolist() if 'Transactions' in self._iFile.columns else []
             rows = [{str(y) for y in (x if isinstance(x, (list, tuple, set, frozenset)) else str(x).split(sep))

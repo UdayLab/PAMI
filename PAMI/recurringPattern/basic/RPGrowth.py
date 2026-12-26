@@ -539,6 +539,7 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
                 self._Database.append(temp)
         else:
             try:
+                _dbIO.checkColumns(self._iFile, type(self).__name__, 'temporal', cells=True)
                 with _dbIO.openDatabase(self._iFile, self._sep) as f:
                     for line in f:
                         line.strip()

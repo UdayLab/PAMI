@@ -298,6 +298,7 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         #plist = []
         Database = []
         if isinstance(self._iFile, _ab._pd.DataFrame):
+            _dbIO.checkColumns(self._iFile, 'cuGPFMiner', 'temporal', columns=('TS', 'Transactions'))
             ts, data = [], []
             if self._iFile.empty:
                 print("its empty..")

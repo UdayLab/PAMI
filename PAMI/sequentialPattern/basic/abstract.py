@@ -86,7 +86,7 @@ def _frameSequence(value, sep, sepSeq):
     return _parseSequence(' '.join(value) if not sep or sep.isspace() else sep.join(value), sep, sepSeq)
 
 
-def _readSequences(iFile, sep, sepSeq, fallbackSepSeq=None):
+def _readSequences(iFile, sep, sepSeq, fallbackSepSeq=None, algorithm='PAMI'):
     """
     Read a sequence database from a data frame, a URL or a file.
 
@@ -97,14 +97,15 @@ def _readSequences(iFile, sep, sepSeq, fallbackSepSeq=None):
 
     :param fallbackSepSeq: itemset separator used instead of sepSeq for a text file or URL in which sepSeq does
         not occur but fallbackSepSeq does (None for no fallback)
+    :param algorithm: the name of the miner, which begins the message of a missing column
     :return: list of sequences, each a list of itemsets, each a sorted list of distinct items
+    :raises ValueError: if a data frame has neither the column ``Transactions`` nor ``Sequences``
     """
     database = []
     if isinstance(iFile, _pd.DataFrame):
         columns = iFile.columns.values.tolist()
-        column = 'Transactions' if 'Transactions' in columns else 'Sequences' if 'Sequences' in columns else None
-        if column is None:
-            return database
+        _dbIO.checkColumns(iFile, algorithm, 'sequence', columns=(('Transactions', 'Sequences'),))
+        column = 'Transactions' if 'Transactions' in columns else 'Sequences'
         values = iFile[column].tolist()
         if 'tid' in columns:
             previous = object()

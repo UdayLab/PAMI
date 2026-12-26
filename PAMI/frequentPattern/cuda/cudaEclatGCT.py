@@ -237,6 +237,7 @@ class cudaEclatGCT(CandidatePatternsMixin):
         """
         self.__Database = []
         if isinstance(self._iFile, _ab._pd.DataFrame):
+            _dbIO.checkColumns(self._iFile, 'cudaEclatGCT', 'transactional')
             if self._iFile.empty:
                 print("its empty..")
             i = self._iFile.columns.values.tolist()

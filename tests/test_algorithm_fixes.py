@@ -2526,3 +2526,188 @@ def test_fix_SHUIM_utilitiesAreNumbers(tmp_path):
     with contextlib.redirect_stdout(io.StringIO()):
         miner.mine()
     assert miner.getPatterns() and all(type(value) is int for value in miner.getPatterns().values())
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# A DataFrame that lacks a column a miner reads raises ValueError, naming the missing column, the columns found and
+# the columns expected (PAMI._databaseIO.checkColumns); about 45 miners returned no pattern, and others raised
+# IndexError or KeyError. A DataFrame with the documented columns gives the patterns of the equivalent file.
+
+# the sections that follow the items in a line of the example database of a kind, as the columns that the miners read
+_FRAME_SECTIONS = {
+    'transactional': [], 'temporal': [], 'utility': ['UtilitySum', 'Utilities'],
+    'utilityNumbered': ['UtilitySum', 'Utilities'], 'utilityBounded': ['UtilitySum', 'Utilities', 'pmuString'],
+    'uncertain': ['uncertain'], 'uncertainTemporal': ['uncertain'], 'fuzzy': ['fuzzyValues'],
+    'fuzzyMemberships': ['fuzzyValues'], 'fuzzyTemporal': ['fuzzyValues'], 'fuzzyMembershipsTemporal': ['fuzzyValues'],
+    'fuzzyTimeSections': ['fuzzyValues'],
+}
+_FRAME_SECTIONS_OF = {'SWFPGrowth.SWFPGrowth': ['Weights']}
+
+# the miners that read a DataFrame of transactions whatever the name of its column (readTransactionalDatabase)
+_FRAME_ANY_NAME = {
+    'CoMine.CoMine', 'CoMinePlus.CoMinePlus', 'CorrelatedECLAT.CorrelatedECLAT', 'CMine.CMine', 'CPPG.CPPG',
+    'FTApriori.FTApriori', 'FTECLAT.FTECLAT', 'FTFPGrowth.FTFPGrowth', 'Apriori.Apriori', 'Aprioribitset.Aprioribitset',
+    'ECLAT.ECLAT', 'ECLATDiffset.ECLATDiffset', 'ECLATbitset.ECLATbitset', 'FPGrowth.FPGrowth', 'CHARM.CHARM',
+    'GenMax.GenMax', 'MaxFPGrowth.MaxFPGrowth', 'MaxMiner.MaxMiner', 'FAE.FAE', 'CFPGrowth.CFPGrowth',
+    'CFPGrowthPlus.CFPGrowthPlus', 'RSFPGrowth.RSFPGrowth', 'WFIM.WFIM',
+}
+
+# the miners whose patterns from a DataFrame differ from those of the file for another reason: F3PMiner does not read
+# the timestamps of a DataFrame, VBFTMine reads the probabilities of the file as items, and PrefixSpan does not try
+# the itemset separator ':' for a DataFrame as it does for a file
+_FRAME_DIFFERS = {'F3PMiner.F3PMiner', 'VBFTMine.VBFTMine', 'PrefixSpan.PrefixSpan'}
+
+# the miners whose DataFrame may lack the timestamps, which are then 1, 2, ...
+_FRAME_OPTIONAL_TS = {'UPFPGrowth.UPFPGrowth', 'UPFPGrowthPlus.UPFPGrowthPlus'}
+
+
+def _frameNumber(text):
+    try:
+        return int(text)
+    except ValueError:
+        return float(text)
+
+
+def _frameOfExample(kind, path, sections):
+    """The example database in ``path`` as a DataFrame with the columns of the documentation: TS, Transactions (a
+    list of items) and one column of numbers per section of the line."""
+    import pandas as pd
+    lines = [line for line in path.read_text().splitlines() if line.strip()]
+    if kind == 'patterns':
+        return pd.DataFrame({'Patterns': [line.split(':')[0] for line in lines],
+                             'Support': [int(line.split(':')[1]) for line in lines]})
+    if kind in ('sequence', 'sequenceColons'):
+        return pd.DataFrame({'Transactions': lines})
+    if kind == 'uncertainBracketed':
+        return pd.DataFrame({'Transactions': [line.split('\t') for line in lines]})
+    temporal = kind in ('temporal', 'uncertainTemporal', 'fuzzyTemporal', 'fuzzyMembershipsTemporal')
+    columns = {'TS': []} if temporal or kind == 'fuzzyTimeSections' else {}
+    columns['Transactions'] = []
+    columns.update({name: [] for name in sections})
+    for line in lines:
+        parts = line.split(':')
+        if kind == 'fuzzyTimeSections':
+            columns['TS'].append(int(parts[0].split('\t')[0]))
+            parts = parts[1:]
+        items = [item for item in parts[0].split('\t') if item]
+        if temporal:
+            columns['TS'].append(int(items[0]))
+            items = items[1:]
+        columns['Transactions'].append(items)
+        for name, part in zip(sections, parts[1:]):
+            values = [_frameNumber(value) for value in part.split('\t') if value]
+            columns[name].append(values[0] if name == 'UtilitySum' else values)
+    return pd.DataFrame(columns)
+
+
+def _frameRun(algorithm, folder, work, database):
+    """The patterns (or rules) that ``algorithm`` finds in ``database``, a file or a DataFrame, with the arguments of
+    its example; the numbers are compared as numbers, since a DataFrame of ints may give 105 where a file gives
+    105.0."""
+    import contextlib
+    import io
+    import re
+    from PAMI.extras.inputOutputExamples import registry as examples, run
+    key = ".".join(algorithm.split(".")[-2:])
+    entry = _frameEntry(algorithm)
+    companions = {k: str(folder / (k + ".txt")) for k in ("neighbours", "weights", "minimumSupports")}
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        if key in ("leverage.leverage", "lift.lift"):
+            miner = examples.load(entry)(database, entry.arguments[0], sep="\t", dbLen=40)
+        else:
+            miner = run.construct(entry, database, companions, sep="\t", outputFile=str(work / "stream.txt"))
+        run.mine(miner)
+        if key in ("confidence.confidence", "leverage.leverage", "lift.lift"):
+            return sorted(map(str, miner.getAssociationRules()))
+        found = run.patterns(miner, entry)
+    numbers = {}
+    for pattern, value in found.items():
+        try:
+            numbers[pattern] = round(float(value), 9)
+        except ValueError:                      # a list of patterns with their values, as HUPMS gives
+            numbers[pattern] = re.sub(r"\b(\d+)\.0\b", r"\1", value)
+    return numbers
+
+
+def _frameEntry(algorithm):
+    from PAMI.extras.inputOutputExamples import registry as examples
+    known = {a.module + "." + a.className: a for a in examples.ALGORITHMS}
+    if algorithm in known:
+        return known[algorithm]
+    module, cls = algorithm.rsplit(".", 1)
+    kind, arguments = _BLANK_CUSTOM[".".join(algorithm.split(".")[-2:])]
+    return examples.Algorithm(cls, module, cls, kind, tuple(arguments), {}, "", "")
+
+
+def _frameAlgorithms():
+    """The CPU algorithms of the registry that take a DataFrame of named columns: not the graph miners (Muse among
+    them), which take no DataFrame, nor the binary miners and PositionMining, which read a table whatever the names
+    of its columns."""
+    return [algorithm for algorithm in _blankAlgorithms() if not algorithm.endswith("muse.muse.Muse")
+            and _frameEntry(algorithm).kind not in ("graph", "binaryMatrix", "dnaSequences")]
+
+
+@pytest.mark.parametrize("algorithm", _frameAlgorithms())
+def test_fix_dataFrameWithoutColumn_raisesValueError(_blankDatabases, tmp_path, algorithm):
+    key = ".".join(algorithm.split(".")[-2:])
+    entry = _frameEntry(algorithm)
+    path = _blankDatabases / (entry.kind + ".txt")
+    frame = _frameOfExample(entry.kind, path, _FRAME_SECTIONS_OF.get(key, _FRAME_SECTIONS.get(entry.kind, [])))
+    expected = _frameRun(algorithm, _blankDatabases, tmp_path, str(path))
+    if key not in _FRAME_DIFFERS:
+        assert _frameRun(algorithm, _blankDatabases, tmp_path, frame) == expected
+    items = "Patterns" if entry.kind == "patterns" else "Transactions"
+    renamed = frame.rename(columns={items: "Items"})
+    if key in _FRAME_ANY_NAME:
+        assert _frameRun(algorithm, _blankDatabases, tmp_path, renamed) == expected
+    else:
+        with pytest.raises(ValueError, match=r"the DataFrame has no column '%s'.*; it has \[.*'Items'" % items):
+            _frameRun(algorithm, _blankDatabases, tmp_path, renamed)
+    if "TS" in frame.columns and key not in _FRAME_OPTIONAL_TS and key != "F3PMiner.F3PMiner":
+        with pytest.raises(ValueError, match=r"the DataFrame has no column 'TS'.*; it has \['Time'"):
+            _frameRun(algorithm, _blankDatabases, tmp_path, frame.rename(columns={"TS": "Time"}))
+
+
+def test_fix_dataFrameWithoutColumn_message():
+    import pandas as pd
+    from PAMI.fuzzyFrequentPattern.basic.FFIMiner import FFIMiner
+    from PAMI.periodicFrequentPattern.basic.PFPGrowth import PFPGrowth
+    miner = FFIMiner(pd.DataFrame({"Transactions": [["a", "b"]], "FuzzyValues": [[0.5, 0.5]]}), 1)
+    with pytest.raises(ValueError) as error:
+        miner.mine()
+    assert str(error.value) == ("FFIMiner: the DataFrame has no column 'fuzzyValues'; it has ['Transactions', "
+                                "'FuzzyValues']; a fuzzy database needs the columns 'Transactions' and 'fuzzyValues'")
+    miner = PFPGrowth(pd.DataFrame({"Time": [1], "Items": [["a"]]}), 1, 2)
+    with pytest.raises(ValueError, match=r"^PFPGrowth: the DataFrame has no columns 'TS' \(or 'Timestamp'\) and "
+                                         r"'Transactions'; it has \['Time', 'Items'\]; a temporal database needs the "
+                                         r"columns 'TS' \(or 'Timestamp'\) and 'Transactions'$"):
+        miner.mine()
+    # a row of one item per cell, the first one the timestamp, is read as a line of the file
+    miner = PFPGrowth(pd.DataFrame([[1, "a", "b"], [2, "a", None]]), 2, 2)
+    import contextlib
+    import io
+    with contextlib.redirect_stdout(io.StringIO()):
+        miner.mine()
+    assert miner.getPatterns() == {"a": [2, 1]}
+
+
+@pytest.mark.parametrize("name", ["GPFPMiner", "STEclat"])
+def test_fix_dataFrameTimestampColumn_namedAsInTheOtherTemporalMiners(tmp_path, name):
+    """GPFPMiner and STEclat read the timestamps of a column TS only, and raised IndexError for one named Timestamp."""
+    import contextlib
+    import importlib
+    import io
+    import pandas as pd
+    module = {"GPFPMiner": "PAMI.geoReferencedPeriodicFrequentPattern.basic.GPFPMiner",
+              "STEclat": "PAMI.georeferencedPartialPeriodicPattern.basic.STEclat"}[name]
+    cls = getattr(importlib.import_module(module), name)
+    neighbours = tmp_path / "n.txt"
+    neighbours.write_text("a\tb\nb\ta\n")
+    transactions = [["a", "b"], ["a", "b"], ["a"], ["a", "b"]]
+    found = []
+    for column in ("TS", "Timestamp", "timestamp"):
+        miner = cls(pd.DataFrame({column: [1, 2, 3, 4], "Transactions": transactions}), str(neighbours), 2, 2)
+        with contextlib.redirect_stdout(io.StringIO()):
+            miner.mine()
+        found.append(miner.getPatterns())
+    assert found[0] and found[0] == found[1] == found[2]

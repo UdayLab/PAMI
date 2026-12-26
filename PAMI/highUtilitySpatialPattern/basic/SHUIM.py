@@ -192,6 +192,8 @@ class _Dataset:
         self.cnt = 1
         self.sep = sep
         self.transactions = []
+        _dbIO.checkColumns(datasetpath, 'SHUIM', 'utility', columns=(_dbIO.TRANSACTIONS,), cells=True,
+                           note=', followed by the utility sum, the utilities and the probable maximum utilities')
         with _dbIO.openDatabase(datasetpath, sep) as f:
             lines = f.readlines()
             for line in lines:

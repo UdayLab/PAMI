@@ -245,7 +245,8 @@ class PrefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
         self._Database = []
         # a sequence is stored as the list of its itemsets, each a sorted list of items
         # files of earlier versions separate the itemsets by ':', which is used when sepSeq does not occur
-        self._Database = _ab._readSequences(self._iFile, self._sep, self._sepSeq, fallbackSepSeq=":")
+        self._Database = _ab._readSequences(self._iFile, self._sep, self._sepSeq, fallbackSepSeq=":",
+                                            algorithm=type(self).__name__)
 
     def _convert(self, value):
         """

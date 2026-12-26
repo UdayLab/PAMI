@@ -551,6 +551,9 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
         """
         self._Database = []
         if isinstance(self._iFile, _fp._pd.DataFrame):
+            _dbIO.checkColumns(self._iFile, 'SWFPGrowth', 'weighted', columns=('Transactions',),
+                               note=", and a column 'Weights' unless every cell of 'Transactions' is a line "
+                                    "items:weights")
             if self._iFile.empty:
                 print("its empty..")
             i = self._iFile.columns.values.tolist()
@@ -608,6 +611,8 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
         """
         self._neighbourList = {}
         if isinstance(self._nFile, _fp._pd.DataFrame):
+            _dbIO.checkColumns(self._nFile, 'SWFPGrowth', 'neighbourhood',
+                               columns=(('items', 'item', 'Items', 'Item'), 'Neighbours'), argument='nFile')
             data, items = [], []
             if self._nFile.empty:
                 print("its empty..")

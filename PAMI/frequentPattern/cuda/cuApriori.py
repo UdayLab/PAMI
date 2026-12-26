@@ -266,6 +266,7 @@ class cuApriori(CandidatePatternsMixin, _ab._frequentPatterns):
         """
         self._Database = []
         if isinstance(self._iFile, _ab._pd.DataFrame):
+            _dbIO.checkColumns(self._iFile, 'cuApriori', 'transactional')
             temp = []
             if self._iFile.empty:
                 print("its empty..")

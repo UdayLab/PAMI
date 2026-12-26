@@ -673,6 +673,7 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
         """
         self._transactions, self._utilities, self._utilitySum = [], [], []
         if isinstance(self._iFile, _hus._pd.DataFrame):
+            _dbIO.checkColumns(self._iFile, 'SHUGrowth', 'utility')
             if self._iFile.empty:
                 print("its empty..")
             i = self._iFile.columns.values.tolist()

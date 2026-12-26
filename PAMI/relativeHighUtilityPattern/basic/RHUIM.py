@@ -182,6 +182,7 @@ class _Dataset:
         self.transactions = []
         itemsets, utilities, utilityValues = [], [], []
         if isinstance(datasetPath, _ab._pd.DataFrame):
+            _dbIO.checkColumns(datasetPath, 'RHUIM', 'utility')
             utilities, data, utilityValues = [], [], []
             if datasetPath.empty:
                 print("its empty..")

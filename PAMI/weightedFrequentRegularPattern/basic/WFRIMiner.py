@@ -526,6 +526,7 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
         self._Database = []
         self._weight = {}
         if isinstance(self._wFile, _fp._pd.DataFrame):
+            _dbIO.checkColumns(self._wFile, 'WFRIMiner', 'weight', columns=('items', 'weight'), argument='wFile')
             _items, _weights = [], []
             if self._wFile.empty:
                 print("its empty..")
@@ -549,6 +550,7 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
                     self._Database.append(temp)
             else:
                 try:
+                    _dbIO.checkColumns(self._iFile, type(self).__name__, 'temporal', cells=True)
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             line.strip()

@@ -182,6 +182,8 @@ class Dataset:
         self.sep = sep
         self.transactions = []
         self.maxItem = 0
+        _dbIO.checkColumns(datasetpath, 'TKSHUIM', 'utility', columns=(_dbIO.TRANSACTIONS,), cells=True,
+                           note=', followed by the utility sum and the utilities, in this order')
         with _dbIO.openDatabase(datasetpath, sep) as f:
             lines = f.readlines()
             for line in lines:

@@ -563,7 +563,8 @@ class UPFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         """
 
         self._Database = []
-        for stamp, transaction in _ab._readUncertainTemporalDatabase(self._iFile, self._sep):
+        for stamp, transaction in _ab._readUncertainTemporalDatabase(self._iFile, self._sep,
+                                                                     algorithm=type(self).__name__):
             self._Database.append([stamp] + [_Item(item, probability) for item, probability in transaction])
         # the end of the database is its largest timestamp
         self._lno = max((transaction[0] for transaction in self._Database), default=0)

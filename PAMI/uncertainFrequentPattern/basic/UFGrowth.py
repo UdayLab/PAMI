@@ -370,7 +370,8 @@ class UFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         Scans the dataset and stores the transactions into Database variable
         """
         self._Database = [[_Item(item, probability) for item, probability in transaction]
-                          for transaction in _ab._readUncertainDatabase(self._iFile, self._sep)]
+                          for transaction in _ab._readUncertainDatabase(self._iFile, self._sep,
+                                                                        algorithm=type(self).__name__)]
 
     def _frequentOneItem(self):
         """

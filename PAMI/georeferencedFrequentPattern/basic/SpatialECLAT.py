@@ -231,6 +231,7 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
         """
         self._Database = []
         if isinstance(self._iFile, _ab._pd.DataFrame):
+            _dbIO.checkColumns(self._iFile, 'SpatialECLAT', 'transactional', columns=(('Transactions', 'Patterns'),))
             if self._iFile.empty:
                 print("its empty..")
             i = self._iFile.columns.values.tolist()
@@ -294,6 +295,7 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
         """
         self._NeighboursMap = {}
         if isinstance(self._nFile, _ab._pd.DataFrame):
+            _dbIO.checkColumns(self._nFile, 'SpatialECLAT', 'neighbourhood', argument='nFile')
             data, items = [], []
             if self._nFile.empty:
                 print("its empty..")

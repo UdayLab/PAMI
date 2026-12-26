@@ -226,6 +226,7 @@ class cuFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
         """
         self._transactions, self._fuzzyValues = [], []
         if isinstance(self._iFile, _ab._pd.DataFrame):
+            _dbIO.checkColumns(self._iFile, 'cuFFIMiner', 'fuzzy')
             if self._iFile.empty:
                 print("its empty..")
             i = self._iFile.columns.values.tolist()

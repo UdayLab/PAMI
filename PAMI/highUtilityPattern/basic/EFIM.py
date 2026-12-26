@@ -188,6 +188,7 @@ class _Dataset:
         """
 
         if isinstance(datasetPath, _ab._pd.DataFrame):
+            _dbIO.checkColumns(datasetPath, 'EFIM', 'utility')
             utilities, data, transactionUtility = [], [], []
             if datasetPath.empty:
                 print("its empty..")

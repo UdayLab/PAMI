@@ -430,6 +430,7 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
         """
         self._transactions, self._fuzzyValues = [], []
         if isinstance(self._iFile, _ab._pd.DataFrame):
+            _dbIO.checkColumns(self._iFile, 'FCPGrowth', 'fuzzy')
             if self._iFile.empty:
                 print("its empty..")
             i = self._iFile.columns.values.tolist()

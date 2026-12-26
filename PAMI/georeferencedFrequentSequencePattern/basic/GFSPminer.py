@@ -276,6 +276,7 @@ class GFSPminer(CandidatePatternsMixin, _ab._GeorefarencedFequentialPatterns):
         self._Database = []
 
         if isinstance(self._iFile, _ab._pd.DataFrame):
+            _dbIO.checkColumns(self._iFile, type(self).__name__, 'sequence', columns=(('Transactions', 'Patterns'),))
             if self._iFile.empty:
                 print("its empty..")
             columns = self._iFile.columns.values.tolist()
@@ -347,6 +348,8 @@ class GFSPminer(CandidatePatternsMixin, _ab._GeorefarencedFequentialPatterns):
         """
         listed = {}
         if isinstance(self._nFile, _ab._pd.DataFrame):
+            _dbIO.checkColumns(self._nFile, type(self).__name__, 'neighbourhood',
+                               columns=(('items', 'item', 'Items', 'Item'), 'Neighbours'), argument='nFile')
             data, items = [], []
             if self._nFile.empty:
                 print("its empty..")

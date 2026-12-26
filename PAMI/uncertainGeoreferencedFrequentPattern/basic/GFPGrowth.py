@@ -505,7 +505,8 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         Scans the uncertain transactional dataset
         """
         self._Database = [[_Item(item, probability) for item, probability in transaction]
-                          for transaction in _uncertain._readUncertainDatabase(self._iFile, self._sep)]
+                          for transaction in _uncertain._readUncertainDatabase(self._iFile, self._sep,
+                                                                               algorithm=type(self).__name__)]
 
     def _creatingNeighbours(self):
         """
@@ -513,6 +514,7 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         """
         listed = {}
         if isinstance(self._nFile, _ab._pd.DataFrame):
+            _dbIO.checkColumns(self._nFile, 'GFPGrowth', 'neighbourhood', argument='nFile')
             columns = self._nFile.columns.values.tolist()
             if 'items' in columns and 'Neighbours' in columns:
                 for item, neighbours in zip(self._nFile['items'].tolist(), self._nFile['Neighbours'].tolist()):

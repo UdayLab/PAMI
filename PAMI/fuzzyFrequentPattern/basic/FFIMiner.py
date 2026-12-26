@@ -257,6 +257,7 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
         """
         self._transactions, self._fuzzyValues, self._Database = [], [], []
         if isinstance(self._iFile, _ab._pd.DataFrame):
+            _dbIO.checkColumns(self._iFile, 'FFIMiner', 'fuzzy')
             if self._iFile.empty:
                 print("its empty..")
             i = self._iFile.columns.values.tolist()

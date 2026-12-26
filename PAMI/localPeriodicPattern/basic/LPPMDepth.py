@@ -331,6 +331,7 @@ class LPPMDepth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
                 self.__Database.append(temp)
         else:
             try:
+                _dbIO.checkColumns(self._localPeriodicPatterns__iFile, type(self).__name__, 'temporal', cells=True)
                 with _dbIO.openDatabase(self._localPeriodicPatterns__iFile, self._localPeriodicPatterns__sep) as f:
                     for line in f:
                         line.strip()

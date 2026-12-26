@@ -366,6 +366,8 @@ class GPUEFIM(CandidatePatternsMixin):
         file_data = []
         twu = {}
 
+        _dbIO.checkColumns(self.inputFile, 'cuREFIM', 'utility', columns=(_dbIO.TRANSACTIONS,), cells=True,
+                           note=', followed by the utility sum and the utilities, in this order')
         with _dbIO.openDatabase(self.inputFile, self.sep) as f_:
             for line in f_:
                 if not line.strip():

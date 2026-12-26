@@ -301,8 +301,13 @@ class lift(CandidatePatternsMixin):
 
         # ▲ DataFrame ----------------------------------------------------
         if isinstance(self._iFile, pd.DataFrame):
-            pat_col = next(c for c in self._iFile.columns if 'pattern' in c.lower())
-            sup_col = next(c for c in self._iFile.columns if 'support' in c.lower())
+            pat_col = next((c for c in self._iFile.columns if 'pattern' in str(c).lower()), None)
+            sup_col = next((c for c in self._iFile.columns if 'support' in str(c).lower()), None)
+            if pat_col is None or sup_col is None:
+                missing = [text for text, column in (('Patterns', pat_col), ('Support', sup_col)) if column is None]
+                raise ValueError(_dbIO.missingColumnsMessage(
+                    'lift', 'frequent-pattern', list(self._iFile.columns), missing, ['Patterns', 'Support'],
+                    note=' (any names that contain pattern and support)'))
             for pat, sup in zip(self._iFile[pat_col], self._iFile[sup_col]):
                 fp[tuple(sorted(str(pat).split(self._sep)))] = _readSupport(sup)
 

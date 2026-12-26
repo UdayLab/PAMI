@@ -459,6 +459,7 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
         _weights = {}
         self._weights = _weights
         if isinstance(self._wFile, _fp._pd.DataFrame):
+            _dbIO.checkColumns(self._wFile, 'WFIM', 'weight', columns=('items', 'weights'), argument='wFile')
             items, weights = [], []
             i = self._wFile.columns.values.tolist()
             if 'items' in i:

@@ -251,7 +251,7 @@ class SPADEPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
         """
         self._Database = []
         # a sequence is stored as the list of its itemsets, each a sorted list of items
-        for sequence in _ab._readSequences(self._iFile, self._sep, self._sepSeq):
+        for sequence in _ab._readSequences(self._iFile, self._sep, self._sepSeq, algorithm=type(self).__name__):
             self._Database.append(sequence)
 
     def _convert(self, value):

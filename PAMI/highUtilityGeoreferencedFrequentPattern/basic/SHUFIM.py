@@ -200,6 +200,7 @@ class _Dataset:
         """
         pmuString = None
         if isinstance(datasetPath, _ab._pd.DataFrame):
+            _dbIO.checkColumns(datasetPath, 'SHUFIM', 'utility')
             utilities, data, utilitySum, pmuString = [], [], [], []
             if datasetPath.empty:
                 print("its empty..")

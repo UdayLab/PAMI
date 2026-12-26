@@ -67,18 +67,20 @@ def _parseLine(line, sep):
     return int(first[0]), [(item, p) for item, p in zip(first[1:], probabilities) if p > 0]
 
 
-def _readUncertainTemporalDatabase(iFile, sep):
+def _readUncertainTemporalDatabase(iFile, sep, algorithm='PAMI'):
     """
     Read an uncertain temporal database from a data frame (columns ``TS``, ``Transactions`` and ``uncertain``), a URL
     or a file.
 
+    :param algorithm: the name of the miner, which begins the message of a missing column
     :return: list of transactions, each a pair (timestamp, list of (item, probability) pairs)
+    :raises ValueError: if a data frame lacks the column ``Transactions`` or ``uncertain``
     """
     database = []
     if isinstance(iFile, _pd.DataFrame):
         columns = iFile.columns.values.tolist()
-        if 'Transactions' not in columns or 'uncertain' not in columns:
-            return database
+        _dbIO.checkColumns(iFile, algorithm, 'uncertain temporal',
+                           note=", and may have a column 'TS' (without it the timestamps are 1, 2, ...)")
         ts = iFile['TS'].tolist() if 'TS' in columns else list(range(1, len(iFile) + 1))
         for stamp, items, probabilities in zip(ts, iFile['Transactions'].tolist(), iFile['uncertain'].tolist()):
             items = [str(item) for item in _splitValues(items, sep)]

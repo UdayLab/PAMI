@@ -417,6 +417,7 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
                 frame = frame.rename(columns={'timeStamps': 'TS'})
             if 'Patterns' in frame.columns and 'Transactions' not in frame.columns:
                 frame = frame.rename(columns={'Patterns': 'Transactions'})
+            _dbIO.checkColumns(frame, 'cuGPPMiner', 'temporal', cells=True)
             with _dbIO.openDatabase(frame, self._partialPeriodicPatterns__sep) as f:
                 for line in f:
                     if not line.strip():

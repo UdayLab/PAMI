@@ -245,7 +245,8 @@ class TUFP(CandidatePatternsMixin, _ab._frequentPatterns):
         Scans the dataset
         """
         self._Database = [[_Item(item, probability) for item, probability in transaction]
-                          for transaction in _ab._readUncertainDatabase(self._iFile, self._sep, bracketFormat=True)]
+                          for transaction in _ab._readUncertainDatabase(self._iFile, self._sep, bracketFormat=True,
+                                                                        algorithm=type(self).__name__)]
 
     def _frequentOneItem(self) -> List[str]:
         """

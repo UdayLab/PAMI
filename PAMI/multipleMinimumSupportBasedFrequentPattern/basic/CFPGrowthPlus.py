@@ -487,6 +487,7 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
         """
         self._MISValues = {}
         if isinstance(self._MIS, _fp._pd.DataFrame):
+            _dbIO.checkColumns(self._MIS, 'CFPGrowthPlus', 'minimum support', columns=('items', 'MIS'), argument='MIS')
             items, MIS = [], []
             i = self._MIS.columns.values.tolist()
             if 'items' in i:

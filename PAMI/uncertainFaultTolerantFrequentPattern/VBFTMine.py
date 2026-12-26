@@ -225,6 +225,7 @@ class VBFTMine(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
         """
         self._Database = []
         if isinstance(self._iFile, _ab._pd.DataFrame):
+            _dbIO.checkColumns(self._iFile, 'VBFTMine', 'transactional')
             if 'Transactions' in self._iFile.columns.values.tolist():
                 for k in self._iFile['Transactions'].tolist():
                     if isinstance(k, str):

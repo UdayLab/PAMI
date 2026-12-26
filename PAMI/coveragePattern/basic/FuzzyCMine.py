@@ -179,6 +179,7 @@ class FuzzyCMine(CandidatePatternsMixin, _coveragePatterns):
     def _rows(self):
         """Yield the items and the memberships of each transaction of the input database."""
         if isinstance(self._iFile, pd.DataFrame):
+            _dbIO.checkColumns(self._iFile, 'FuzzyCMine', 'fuzzy')
             # a cell holds a list, or a string of labels or memberships joined by sep, as the other miners read it
             for labels, values in self._iFile[['Transactions', 'fuzzyValues']].itertuples(
                 index=False, name=None

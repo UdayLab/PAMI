@@ -255,6 +255,7 @@ class GPPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
             with _dbIO.openUrl(source, sep) as response:
                 self._readLines(line.decode("utf-8") for line in response)
         else:
+            _dbIO.checkColumns(source, type(self).__name__, 'temporal', cells=True)
             with _dbIO.openDatabase(source, sep) as stream:
                 self._readLines(stream)
 

@@ -430,6 +430,8 @@ class HDSHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
                 for i in range(1, len(parts)):
                     neigh1.append(parts[i])
                 self._neighbors[item] = set(neigh1)
+        _dbIO.checkColumns(self._iFile, 'HDSHUIM', 'utility', columns=(_dbIO.TRANSACTIONS,), cells=True,
+                           note=', followed by the utility sum and the utilities, in this order')
         with _dbIO.openDatabase(self._iFile, self._sep) as file:
             for line in file:
                 if not line.strip():
@@ -468,6 +470,8 @@ class HDSHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
                 listOfCUList.append(uList)
         listOfCUList.sort(key=_ab._functools.cmp_to_key(self._compareItems))
         ts = 1
+        _dbIO.checkColumns(self._iFile, 'HDSHUIM', 'utility', columns=(_dbIO.TRANSACTIONS,), cells=True,
+                           note=', followed by the utility sum and the utilities, in this order')
         with _dbIO.openDatabase(self._iFile, self._sep) as file:
             for line in file:
                 if not line.strip():

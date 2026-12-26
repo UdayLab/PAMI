@@ -258,8 +258,7 @@ class cuMFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
         self._transactions = []
         self._fuzzyValues = []
         if isinstance(self._iFile, _ab._pd.DataFrame):
-            if not {'Transactions', 'fuzzyValues'}.issubset(self._iFile.columns):
-                raise ValueError('DataFrame must contain Transactions and fuzzyValues')
+            _dbIO.checkColumns(self._iFile, 'cuMFFIMiner', 'fuzzy')
             rows = zip(self._iFile['Transactions'], self._iFile['fuzzyValues'])
             for row, (items, values) in enumerate(rows, 1):
                 if isinstance(items, str):

@@ -275,6 +275,7 @@ class gPPMiner(CandidatePatternsMixin):
         :return: dict: dictionary of the data
         """
         database = []
+        _dbIO.checkColumns(self.filePath, 'gPPMiner', 'temporal', cells=True)
         with _dbIO.openDatabase(self.filePath, self.sep) as f:
             reader = csv.reader(f, delimiter=self.sep)
             for row in reader:

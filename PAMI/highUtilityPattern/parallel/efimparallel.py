@@ -275,6 +275,8 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
         file_data = []
         twu = {}
 
+        _dbIO.checkColumns(self.inputFile, 'efimParallel', 'utility', columns=(_dbIO.TRANSACTIONS,), cells=True,
+                           note=', followed by the utility sum and the utilities, in this order')
         with _dbIO.openDatabase(self.inputFile, self.sep) as f:
             for line in f:
                 if not line.strip():

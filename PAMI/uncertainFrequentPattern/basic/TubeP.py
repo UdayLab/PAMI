@@ -537,7 +537,8 @@ class TubeP(CandidatePatternsMixin, _fp._frequentPatterns):
         Scans the dataset and stores the transactions into Database variable
         """
         self._Database = [[_Item(item, probability) for item, probability in transaction]
-                          for transaction in _fp._readUncertainDatabase(self._iFile, self._sep)]
+                          for transaction in _fp._readUncertainDatabase(self._iFile, self._sep,
+                                                                        algorithm=type(self).__name__)]
 
     def _frequentOneItem(self) -> Tuple:
         """

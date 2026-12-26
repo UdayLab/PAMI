@@ -333,6 +333,8 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
                     self.__Database.append(temp)
             else:
                 try:
+                    _dbIO.checkColumns(self._partialPeriodicPatterns__iFile, type(self).__name__, 'temporal',
+                                       cells=True)
                     with _dbIO.openDatabase(self._partialPeriodicPatterns__iFile, self._partialPeriodicPatterns__sep) as f:
                         for line in f:
                             if not line.strip():

@@ -493,7 +493,8 @@ class PUFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         Scans the uncertain transactional dataset
         """
         self._Database = [[_Item(item, probability) for item, probability in transaction]
-                          for transaction in _ab._readUncertainDatabase(self._iFile, self._sep)]
+                          for transaction in _ab._readUncertainDatabase(self._iFile, self._sep,
+                                                                        algorithm=type(self).__name__)]
 
     def _frequentOneItem(self) -> Tuple[dict, List]:
         """

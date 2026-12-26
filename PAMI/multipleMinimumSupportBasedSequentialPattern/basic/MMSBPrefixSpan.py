@@ -228,7 +228,7 @@ class MMSBprefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
         """
         Store the sequences of the input as lists of itemsets, each a sorted list of distinct items.
         """
-        self._Database = _sequential._readSequences(self._iFile, self._sep, "-1")
+        self._Database = _sequential._readSequences(self._iFile, self._sep, "-1", algorithm=type(self).__name__)
 
     def _convert(self, value):
         """

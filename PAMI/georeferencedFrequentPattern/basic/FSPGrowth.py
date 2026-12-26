@@ -320,12 +320,12 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
             if self._iFile.empty:
                 print("its empty..")
             columns = self._iFile.columns.values.tolist()
+            _dbIO.checkColumns(self._iFile, type(self).__name__, 'transactional',
+                               columns=(("Transactions", "Patterns"),))
             if "Transactions" in columns:
                 raw = self._iFile["Transactions"].tolist()
-            elif "Patterns" in columns:
-                raw = self._iFile["Patterns"].tolist()
             else:
-                raw = []
+                raw = self._iFile["Patterns"].tolist()
 
             for transaction in raw:
                 if isinstance(transaction, str):
@@ -383,6 +383,9 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
 
             item_col = next((c for c in ("items", "item", "Items", "Item") if c in columns), None)
             neigh_col = next((c for c in ("Neighbours", "neighbors", "NeighboursMap", "neighbours") if c in columns), None)
+            _dbIO.checkColumns(self._nFile, type(self).__name__, 'neighbourhood', argument='nFile',
+                               columns=(("items", "item", "Items", "Item"),
+                                        ("Neighbours", "neighbors", "NeighboursMap", "neighbours")))
 
             if item_col is not None and neigh_col is not None:
                 items = self._nFile[item_col].tolist()

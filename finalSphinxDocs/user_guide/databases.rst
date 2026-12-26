@@ -198,24 +198,31 @@ fuzzy temporal      ``TS``, ``Transactions``, ``FuzzyValues``          ``TS``, `
 
 The miners differ from the table in the following cases, each of which was measured with this release:
 
-* **Transactional.** A DataFrame with a single column of any name, or with one item in every cell of a row, is read as
-  well.
-* **Temporal.** The timestamp column may also be named ``Timestamp``, except for GPFPMiner and STEclat, which raise
-  ``IndexError`` unless it is named ``TS``.
+* **Transactional.** The miners that read a DataFrame with the shared reader of PAMI, such as FPGrowth, ECLAT,
+  CoMine, CMine, CFPGrowth and WFIM, read a DataFrame with a single column of any name, or with one item in every
+  cell of a row, as well. The georeferenced FSPGrowth, SpatialECLAT and their variants (GFPBitDFS, GeoBitGrowth, ...)
+  also accept the name ``Patterns``, whereas MSECLAT, VBFTMine, the Spark miner parallelApriori and the GPU miners
+  cuApriori, cuAprioriBit, cuEclat, cuEclatBit, cudaAprioriGCT, cudaAprioriTID and cudaEclatGCT need the column
+  ``Transactions``.
+* **Temporal.** The timestamp column may also be named ``Timestamp``, or ``ts``, ``timestamp`` and ``timestamps`` in
+  any case; FPFPMiner, FGPFPMiner and the GPU miners cuGPFMiner and cuGPPMiner (of partial periodic patterns),
+  however, need the name ``TS``. A DataFrame without the column ``Transactions`` is read as one item in every cell
+  of a row, the first cell being the timestamp, provided that no cell holds a list.
 * **Utility.** EFIM, HMiner, UPGrowth, HUFIM, SHUFIM, RHUIM, HUPMS and SHUGrowth look up the three names, whereas
-  efimParallel, HDSHUIM and TKSHUIM read the columns that follow ``Transactions`` in their order, as in a file.
-  SHUIM, whose lines have a fourth section, takes no DataFrame.
+  efimParallel, HDSHUIM and TKSHUIM read the columns that follow ``Transactions`` in their order, as in a file. SHUIM,
+  whose lines have a fourth section, reads a fourth column, the probable maximum utilities, in the same way.
 * **Uncertain.** Without a column ``uncertain``, PUFGrowth, CUFPTree, TUFP, TubeP, TubeS, UFGrowth, UVEclat, the
-  georeferenced GFPGrowth and WUFIM read every item of ``Transactions`` as ``item(probability)``, so that a column
-  named ``Probabilities`` makes them raise ``ValueError: substring not found``. UPFPGrowth and UPFPGrowthPlus, in
-  contrast, return no pattern, and raise no error, from a DataFrame that lacks ``uncertain``.
-* **Fuzzy.** FFIMiner returns no pattern, and raises no error, from a DataFrame that lacks ``fuzzyValues``, whereas
-  FCPGrowth, F3PMiner, FFSPMiner, FPFPMiner and FGPFPMiner raise ``IndexError``, MFFIMiner raises ``ValueError`` and
-  FuzzyCMine raises ``KeyError``. FPPFPMiner and FPPFPTwoPhase read the columns in their order, as in a file.
+  georeferenced GFPGrowth and WUFIM read every item of ``Transactions`` as ``item(probability)``. UPFPGrowth and
+  UPFPGrowthPlus need the column ``uncertain`` but not ``TS``, without which the timestamps are 1, 2, and so on.
+* **Fuzzy.** FPPFPMiner and FPPFPTwoPhase read the columns that follow ``TS`` and ``Transactions`` in their order, as
+  in a file.
 
-Since many miners also return no pattern, without an error, from a DataFrame that lacks the column ``Transactions``,
-the names of the columns should be checked before a run. In an Excel file a temporal database holds the timestamp in
-the first cell of a row and one item in every other cell.
+A DataFrame that lacks a column that its miner reads makes ``mine()`` raise :class:`ValueError`, whose message names
+the missing columns, the columns of the DataFrame and the columns that the kind of database needs, as in the second
+example below. The same holds for a DataFrame given as the neighbourhood file, the weights or the minimum item
+supports, whose columns the miners look up by names such as ``items`` and ``Neighbours``, ``items`` and ``weights``,
+and ``items`` and ``MIS``; the message lists the names that the miner reads. In an Excel file a temporal database
+holds the timestamp in the first cell of a row and one item in every other cell.
 
 >>> import pandas as pd
 >>> from PAMI.periodicFrequentPattern.basic.PFPGrowth import PFPGrowth
@@ -227,3 +234,8 @@ the first cell of a row and one item in every other cell.
 Periodic Frequent patterns were generated successfully using PFPGrowth algorithm
 >>> miner.getPatterns()
 {'bread': [5, 1]}
+>>> PFPGrowth(db.rename(columns={"Transactions": "Items"}), minSup=3, maxPer=1).mine()
+Traceback (most recent call last):
+    ...
+ValueError: PFPGrowth: the DataFrame has no column 'Transactions'; it has ['TS', 'Items']; a temporal database
+needs the columns 'TS' (or 'Timestamp') and 'Transactions'

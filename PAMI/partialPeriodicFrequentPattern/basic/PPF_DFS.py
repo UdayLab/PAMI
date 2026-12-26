@@ -257,6 +257,8 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
                     self._Database.append(temp)
             else:
                 try:
+                    _dbIO.checkColumns(self._partialPeriodicPatterns__iFile, type(self).__name__, 'temporal',
+                                       cells=True)
                     with _dbIO.openDatabase(self._partialPeriodicPatterns__iFile, self._partialPeriodicPatterns__sep) as f:
                         for line in f:
                             line.strip()

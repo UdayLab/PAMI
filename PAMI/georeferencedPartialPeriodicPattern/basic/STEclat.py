@@ -255,11 +255,10 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
             data, ts = [], []
             if self._iFile.empty:
                 print("its empty..")
-            i = self._iFile.columns.values.tolist()
-            if 'TS' in i:
-                ts = self._iFile['TS'].tolist()
-            if 'Transactions' in i:
-                data = self._iFile['Transactions'].tolist()
+            # the timestamp may be named as the other temporal miners read it: TS, Timestamp, ...
+            _dbIO.checkColumns(self._iFile, 'STEclat', 'temporal', columns=(_dbIO.TIMESTAMP, 'Transactions'))
+            ts = self._iFile[_dbIO.findColumn(self._iFile, _dbIO.TIMESTAMP)].tolist()
+            data = self._iFile['Transactions'].tolist()
             for i in range(len(data)):
                 stamp = ts[i]
                 if isinstance(stamp, (list, tuple)) or (hasattr(stamp, '__len__') and hasattr(stamp, 'dtype')):
@@ -451,9 +450,9 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
             data = []
             if self._nFile.empty:
                 print("its empty..")
-            i = self._nFile.columns.values.tolist()
-            if 'Neighbours' in i:
-                data = self._nFile['Neighbours'].tolist()
+            _dbIO.checkColumns(self._nFile, 'STEclat', 'neighbourhood', columns=('Neighbours',), argument='nFile',
+                               note=', each cell a list of an item followed by its neighbours')
+            data = self._nFile['Neighbours'].tolist()
             for i in data:
                 i = list(i)
                 if i:

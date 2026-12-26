@@ -224,6 +224,7 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
         """
         self._Database = []
         if isinstance(self._iFile, _fp._pd.DataFrame):
+            _dbIO.checkColumns(self._iFile, 'MSECLAT', 'transactional')
             i = self._iFile.columns.values.tolist()
             if 'Transactions' in i:
                 self._Database = self._iFile['Transactions'].tolist()
@@ -254,6 +255,7 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
         """
         self._MISValues = {}
         if isinstance(self._MIS, _fp._pd.DataFrame):
+            _dbIO.checkColumns(self._MIS, 'MSECLAT', 'minimum support', columns=('items', 'MIS'), argument='MIS')
             items, mis = [], []
             i = self._MIS.columns.values.tolist()
             if 'items' in i:

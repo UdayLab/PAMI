@@ -214,6 +214,7 @@ class _Dataset:
         self.Database = []
         self.transactions = []
         if isinstance(datasetPath, _ab._pd.DataFrame):
+            _dbIO.checkColumns(datasetPath, 'HUFIM', 'utility')
             utilities, data, utilitySum = [], [], []
             if datasetPath.empty:
                 print("its empty..")

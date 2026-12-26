@@ -498,7 +498,8 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
         :return: None
         """
         self._Database = [[_Item(item, probability) for item, probability in transaction]
-                          for transaction in _uncertain._readUncertainDatabase(self._iFile, self._sep)]
+                          for transaction in _uncertain._readUncertainDatabase(self._iFile, self._sep,
+                                                                               algorithm=type(self).__name__)]
 
     def _scanningWeights(self) -> None:
         """
@@ -508,6 +509,7 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
         """
         self._weights = {}
         if isinstance(self._wFile, _ab._pd.DataFrame):
+            _dbIO.checkColumns(self._wFile, 'WUFIM', 'weight', columns=('items', 'weights'), argument='wFile')
             weights, data = [], []
             if self._wFile.empty:
                 print("its empty..")

@@ -77,7 +77,7 @@ def _parseUncertainLine(line, sep, bracketFormat):
     return _occurring(zip(items, probabilities))
 
 
-def _readUncertainDatabase(iFile, sep, bracketFormat=False):
+def _readUncertainDatabase(iFile, sep, bracketFormat=False, algorithm='PAMI'):
     """
     Read an uncertain transactional database from a data frame, a URL or a file.
 
@@ -88,14 +88,19 @@ def _readUncertainDatabase(iFile, sep, bracketFormat=False):
     :param iFile: the data frame, URL or name of the file
     :param sep: separator of the items and of the probabilities
     :param bracketFormat: True if the lines of a file are written ``item(probability)<sep>...``
+    :param algorithm: the name of the miner, which begins the message of a missing column
     :return: list of transactions, each a list of (item, probability) pairs
     :rtype: list
+    :raises ValueError: if a data frame lacks the column ``Transactions``, or lacks ``uncertain`` while an item of
+        ``Transactions`` is not written ``item(probability)``
     """
     database = []
     if isinstance(iFile, _pd.DataFrame):
         columns = iFile.columns.values.tolist()
+        note = ", or a column 'Transactions' whose items are written item(probability)"
         if 'Transactions' not in columns:
-            return database
+            raise ValueError(_dbIO.missingColumnsMessage(algorithm, 'uncertain', columns, ['Transactions'],
+                                                         _dbIO.dataFrameColumns['uncertain'], note=note))
         transactions = iFile['Transactions'].tolist()
         if 'uncertain' in columns:
             uncertain = iFile['uncertain'].tolist()
@@ -107,6 +112,9 @@ def _readUncertainDatabase(iFile, sep, bracketFormat=False):
         else:
             for items in transactions:
                 tokens = _splitValues(items, sep)
+                if any('(' not in str(token) or ')' not in str(token) for token in tokens):
+                    raise ValueError(_dbIO.missingColumnsMessage(algorithm, 'uncertain', columns, ['uncertain'],
+                                                                 _dbIO.dataFrameColumns['uncertain'], note=note))
                 if tokens:
                     database.append(_occurring(_bracketItem(str(token)) for token in tokens))
         return database

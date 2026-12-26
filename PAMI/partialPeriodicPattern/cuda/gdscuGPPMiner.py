@@ -344,6 +344,7 @@ class gdscuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         """
         Database = []
         if isinstance(self._iFile, pd.DataFrame):
+            _dbIO.checkColumns(self._iFile, type(self).__name__, 'temporal', cells=True)
             source = _dbIO.openDatabase(self._iFile, self._sep)
         elif _ab._validators.url(str(self._iFile)):
             source = [line.decode("utf-8") for line in _dbIO.openUrl(str(self._iFile), self._sep)]

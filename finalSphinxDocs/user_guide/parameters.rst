@@ -372,6 +372,14 @@ prints them.
        modules that printed ``File Not Found`` and called ``quit()``, which raised :class:`SystemExit` and ended the
        script or notebook of the user, now raise :class:`FileNotFoundError` likewise
      - rejected
+   * - a DataFrame that lacks a column that the miner reads (:ref:`databases-columns`), here the PFP database
+       with the column ``Transactions`` named ``Items``
+     - ``mine()`` of PFP raises ``ValueError: PFPGrowth: the DataFrame has no column 'Transactions'; it has ['TS',
+       'Items']; a temporal database needs the columns 'TS' (or 'Timestamp') and 'Transactions'``; every miner that
+       reads named columns raises such an error, whereas about 45 miners of the previous release returned no pattern.
+       FPG, which reads a DataFrame of a single column whatever its name, finds the same patterns as from
+       ``Transactions``
+     - accepted
    * - a wrong number of constructor arguments
      - Python raises :class:`TypeError`, for example ``FrequentPatternMiner.__init__() missing 1 required positional
        argument: 'minSup'``, ``FrequentPatternMiner.__init__() takes from 3 to 4 positional arguments but 5 were

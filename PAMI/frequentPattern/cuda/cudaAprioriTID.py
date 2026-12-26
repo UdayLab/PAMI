@@ -273,6 +273,7 @@ class cudaAprioriTID(CandidatePatternsMixin):
         self._lno = 0
         transactions = []
         if isinstance(self._iFile, _ab._pd.DataFrame):
+            _dbIO.checkColumns(self._iFile, 'cudaAprioriTID', 'transactional')
             if self._iFile.empty:
                 print("its empty..")
             i = self._iFile.columns.values.tolist()

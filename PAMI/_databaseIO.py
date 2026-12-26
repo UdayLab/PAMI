@@ -826,6 +826,113 @@ def openDatabase(iFile, sep='\t'):
     return _io.StringIO(''.join([line + '\n' for line in _nativeLines(fileFormat, iFile, sep)]))
 
 
+class _AnyCase(tuple):
+    """Alternative names of a column that match in any case, as :func:`openDatabase` reads them; a message names
+    only the first ``shown`` of them."""
+
+    def __new__(cls, names, shown):
+        self = super().__new__(cls, names)
+        self.shown = shown
+        return self
+
+
+# the columns as openDatabase finds them: the timestamp and the items under these names, in any case
+TIMESTAMP = _AnyCase(('TS', 'Timestamp', 'Timestamps'), 2)
+TRANSACTIONS = _AnyCase(('Transactions', 'Patterns'), 1)
+
+# the columns that a DataFrame given to a miner must have, by the kind of its database; an entry is a name or a
+# tuple of alternative names
+dataFrameColumns = {
+    'transactional': ('Transactions',),
+    'temporal': (TIMESTAMP, TRANSACTIONS),
+    'utility': ('Transactions', 'UtilitySum', 'Utilities'),
+    'uncertain': ('Transactions', 'uncertain'),
+    'uncertain temporal': ('Transactions', 'uncertain'),
+    'fuzzy': ('Transactions', 'fuzzyValues'),
+    'fuzzy temporal': ('TS', 'Transactions', 'fuzzyValues'),
+    'neighbourhood': ('items', 'Neighbours'),
+}
+
+
+def _hasColumn(names, column):
+    if isinstance(column, _AnyCase):
+        wanted = {name.lower() for name in column}
+        return any(str(name).lower() in wanted for name in names)
+    alternatives = column if isinstance(column, tuple) else (column,)
+    return any(name in alternatives for name in names)
+
+
+def findColumn(dataFrame, column):
+    """
+    To find the column of a DataFrame that matches an entry of ``dataFrameColumns``, such as ``TIMESTAMP``.
+
+    :return: the name of the first matching column, or None
+    """
+    for name in dataFrame.columns:
+        if _hasColumn([name], column):
+            return name
+    return None
+
+
+def _columnText(column):
+    if isinstance(column, _AnyCase):
+        column = column[:column.shown]
+    if isinstance(column, tuple):
+        return repr(column[0]) + (' (or %s)' % ' or '.join(map(repr, column[1:])) if len(column) > 1 else '')
+    return repr(column)
+
+
+def _listText(columns):
+    texts = [_columnText(column) for column in columns]
+    return texts[0] if len(texts) == 1 else ', '.join(texts[:-1]) + ' and ' + texts[-1]
+
+
+def checkColumns(dataFrame, algorithm, database, columns=None, argument='iFile', cells=False, note=''):
+    """
+    To check that a DataFrame given to a miner has the columns that the miner reads, so that a missing column
+    raises an error instead of giving no pattern. Any other input, such as the name of a file, is not checked.
+
+    :param dataFrame: the input of the miner
+    :param algorithm: the name of the miner, which begins the message
+    :type algorithm: str
+    :param database: the kind of database, such as 'fuzzy', a key of ``dataFrameColumns`` unless columns is given
+    :type database: str
+    :param columns: the columns needed, each a name or a tuple of alternative names; by default those of database
+    :param argument: the parameter of the miner that holds the DataFrame; only one other than iFile is named
+    :type argument: str
+    :param cells: True if the miner reads a row without the column of the items as one item in every cell, as
+        :func:`openDatabase` does; such a DataFrame is accepted when no cell holds a list
+    :type cells: bool
+    :param note: text appended to the message, such as another accepted layout
+    :type note: str
+    :raises ValueError: if a column is missing, naming the missing columns, those found and those expected
+    """
+    if not isinstance(dataFrame, _pd.DataFrame):
+        return
+    if columns is None:
+        columns = dataFrameColumns[database]
+    names = list(dataFrame.columns)
+    missing = [column for column in columns if not _hasColumn(names, column)]
+    if not missing:
+        return
+    if cells and not _hasColumn(names, TRANSACTIONS) and not any(
+            _isListLike(value) for row in dataFrame.itertuples(index=False, name=None) for value in row):
+        return
+    raise ValueError(missingColumnsMessage(algorithm, database, names, missing, columns, argument, note))
+
+
+def missingColumnsMessage(algorithm, database, names, missing, columns, argument='iFile', note=''):
+    """
+    The message of the error raised when a DataFrame given to a miner lacks a column, as :func:`checkColumns`
+    writes it.
+    """
+    frame = 'the DataFrame' if argument == 'iFile' else 'the DataFrame %s' % argument
+    article = 'an' if database.startswith(('a', 'e', 'i', 'o', 'uncertain')) else 'a'
+    return '%s: %s has no column%s %s; it has %r; %s %s database needs the column%s %s%s' % (
+        algorithm, frame, 's' if len(missing) > 1 else '', _listText(missing), names, article, database,
+        's' if len(columns) > 1 else '', _listText(columns), note)
+
+
 def openUrl(url, sep='\t'):
     """
     To open the database stored at a URL for reading, whatever its file format. It is used in place of
