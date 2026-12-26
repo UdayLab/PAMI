@@ -1535,20 +1535,22 @@ def test_fix_STEclat_sharedTimestamps(tmp_path):
 
 def test_fix_GTCP_zeroMinGTC(tmp_path):
     # with minGTC = 0 a graph that contains no frequent subgraph entered the joins, and its overlap ratio 0 / 0
-    # raised ZeroDivisionError; such a graph now counts as wholly overlapping (ratio 1)
+    # raised ZeroDivisionError; the constructor now rejects minGTC = 0, as the constraint (0, 1] states, and such a
+    # graph, whose coverage 0 is below every positive minGTC, takes part in no pattern
     import pytest
     pytest.importorskip("bitarray")
+    from PAMI import InvalidThresholdError
     from PAMI.graphTransactionalCoveragePattern.basic.GTCP import GTCP
     path = tmp_path / "g.txt"
     graphs = [(1, 2, 1), (1, 2, 1), (3, 3, 2), (3, 3, 2), (4, 4, 2)]
     path.write_text(''.join("t # %d\nv 0 %d\nv 1 %d\ne 0 1 %d\n" % ((g,) + graph) for g, graph in enumerate(graphs)))
-    miner = _mineQuietlyForGroup5(GTCP(str(path), 0.4, 0.0, 1.0, 0.5))
-    covered = {tuple(pattern): coverage for pattern, coverage in miner.getPatterns()}
-    assert len(miner.Sf) == 2 and miner.Coverage(4) == 0.0
-    assert covered == {(0, 2): 1.0, (0, 3): 1.0, (1, 2): 1.0, (1, 3): 1.0}
-    # with maxOR = 1 the empty graph may end a pattern, which then has the coverage of the others
-    miner = _mineQuietlyForGroup5(GTCP(str(path), 0.4, 0.0, 1.0, 1.0))
-    assert all(coverage == 1.0 for _, coverage in miner.getPatterns())
+    with pytest.raises(InvalidThresholdError, match=r"minGTC is a ratio and must lie in the range \(0, 1\]"):
+        GTCP(str(path), 0.4, 0.0, 1.0, 0.5)
+    for maxOR in (0.5, 1.0):                    # with maxOR = 1 as well, the graph 4 ends no pattern
+        miner = _mineQuietlyForGroup5(GTCP(str(path), 0.4, 0.1, 1.0, maxOR))
+        covered = {tuple(pattern): coverage for pattern, coverage in miner.getPatterns()}
+        assert len(miner.Sf) == 2 and miner.Coverage(4) == 0.0
+        assert covered == {(0, 2): 1.0, (0, 3): 1.0, (1, 2): 1.0, (1, 3): 1.0}
 
 
 def test_fix_GPFPMiner_transactionsShareTimestamp(tmp_path):
@@ -2098,7 +2100,7 @@ def test_fix_cuFCPGrowth_float64Boundary(monkeypatch):
     db = pd.DataFrame({"Transactions": [["a", "b"]] * 3, "fuzzyValues": [[1, 1], [1, 1], [4, 4]]})
     miner = _quietForGpuFixes(cls(db, 0.8, 1e-9))
     got = {k: [round(float(x), 12) for x in v] for k, v in miner.getPatterns().items()}
-    assert got == {(("a", "L"),): [2.4, 0.8], (("b", "L"),): [2.4, 0.8], (("a", "L"), ("b", "L")): [2.4, 0.8]}
+    assert got == {"a.L": [2.4, 0.8], "b.L": [2.4, 0.8], "a.L\tb.L": [2.4, 0.8]}
 
 
 @pytest.mark.parametrize("key", ["cuFFIMiner", "cuFFSPMiner", "cuF3PMiner", "cuFCPGrowth"])
@@ -2177,7 +2179,8 @@ def _validValueForFixes(algorithm, name, tmp_path):
     rule = constraints.rule(algorithm, name)
     if name == "oFile":
         return str(tmp_path / "out.txt")
-    values = {"file": _MISSING_INPUT, "countOrFraction": 2, "duration": 2, "positiveInt": 2, "nonNegativeInt": 1,
+    values = {"file": _MISSING_INPUT, "fileOrUrl": _MISSING_INPUT, "localFile": _MISSING_INPUT,
+              "countOrFraction": 2, "duration": 2, "positiveInt": 2, "nonNegativeInt": 1,
               "optionalPositiveInt": 1, "optionalNonNegativeInt": 1, "proportion": 0.5, "positive": 1.0,
               "separator": "\t", "flag": False}
     if rule.kind in values:
@@ -2360,7 +2363,26 @@ def _blankAlgorithms():
     return sorted(key for key, entry in registry().items() if entry["backend"] == "cpu" and entry["available"])
 
 
-@pytest.mark.parametrize("algorithm", _blankAlgorithms())
+def _hasExample(algorithm):
+    """True if the generic tests can run ``algorithm`` on an example database: an entry of
+    PAMI.extras.inputOutputExamples or of _BLANK_CUSTOM, or Muse, which _blankRun runs itself."""
+    from PAMI.extras.inputOutputExamples import registry as examples
+    known = {a.module + "." + a.className for a in examples.ALGORITHMS}
+    return (algorithm in known or ".".join(algorithm.split(".")[-2:]) in _BLANK_CUSTOM
+            or algorithm.endswith("muse.muse.Muse"))
+
+
+def _withExamples(algorithms):
+    """The algorithms as parameters of a test, those without an example database skipped with the reason, so that
+    a class of the registry that has none, such as GTCP (a database of graphs, and a list of patterns), cannot make
+    the collection of the tests fail."""
+    return [algorithm if _hasExample(algorithm) else
+            pytest.param(algorithm, marks=pytest.mark.skip(reason="no example database in "
+                                                                   "PAMI.extras.inputOutputExamples or _BLANK_CUSTOM"))
+            for algorithm in algorithms]
+
+
+@pytest.mark.parametrize("algorithm", _withExamples(_blankAlgorithms()))
 def test_fix_blankLines_skippedOrEmptyTransactions(_blankDatabases, tmp_path, algorithm):
     from PAMI._families import FAMILIES
     from PAMI.agent._profile import blankLinesAreTransactions
@@ -2536,7 +2558,7 @@ def test_fix_SHUIM_utilitiesAreNumbers(tmp_path):
 # the sections that follow the items in a line of the example database of a kind, as the columns that the miners read
 _FRAME_SECTIONS = {
     'transactional': [], 'temporal': [], 'utility': ['UtilitySum', 'Utilities'],
-    'utilityNumbered': ['UtilitySum', 'Utilities'], 'utilityBounded': ['UtilitySum', 'Utilities', 'pmuString'],
+    'utilityNumbered': ['UtilitySum', 'Utilities'], 'utilityBounded': ['UtilitySum', 'Utilities', 'PMUs'],
     'uncertain': ['uncertain'], 'uncertainTemporal': ['uncertain'], 'fuzzy': ['fuzzyValues'],
     'fuzzyMemberships': ['fuzzyValues'], 'fuzzyTemporal': ['fuzzyValues'], 'fuzzyMembershipsTemporal': ['fuzzyValues'],
     'fuzzyTimeSections': ['fuzzyValues'],
@@ -2556,6 +2578,10 @@ _FRAME_ANY_NAME = {
 # the timestamps of a DataFrame, VBFTMine reads the probabilities of the file as items, and PrefixSpan does not try
 # the itemset separator ':' for a DataFrame as it does for a file
 _FRAME_DIFFERS = {'F3PMiner.F3PMiner', 'VBFTMine.VBFTMine', 'PrefixSpan.PrefixSpan'}
+
+# the temporal miners that read a DataFrame by the names of its columns TS and Transactions only, and therefore take
+# no DataFrame of a single column
+_FRAME_NAMED_COLUMNS = {'GPFPMiner.GPFPMiner', 'STEclat.STEclat'}
 
 # the miners whose DataFrame may lack the timestamps, which are then 1, 2, ...
 _FRAME_OPTIONAL_TS = {'UPFPGrowth.UPFPGrowth', 'UPFPGrowthPlus.UPFPGrowthPlus'}
@@ -2643,12 +2669,14 @@ def _frameAlgorithms():
     """The CPU algorithms of the registry that take a DataFrame of named columns: not the graph miners (Muse among
     them), which take no DataFrame, nor the binary miners and PositionMining, which read a table whatever the names
     of its columns."""
-    return [algorithm for algorithm in _blankAlgorithms() if not algorithm.endswith("muse.muse.Muse")
-            and _frameEntry(algorithm).kind not in ("graph", "binaryMatrix", "dnaSequences")]
+    return _withExamples([algorithm for algorithm in _blankAlgorithms() if not algorithm.endswith("muse.muse.Muse")
+                          and (not _hasExample(algorithm)
+                               or _frameEntry(algorithm).kind not in ("graph", "binaryMatrix", "dnaSequences"))])
 
 
 @pytest.mark.parametrize("algorithm", _frameAlgorithms())
 def test_fix_dataFrameWithoutColumn_raisesValueError(_blankDatabases, tmp_path, algorithm):
+    import pandas as pd
     key = ".".join(algorithm.split(".")[-2:])
     entry = _frameEntry(algorithm)
     path = _blankDatabases / (entry.kind + ".txt")
@@ -2666,6 +2694,15 @@ def test_fix_dataFrameWithoutColumn_raisesValueError(_blankDatabases, tmp_path, 
     if "TS" in frame.columns and key not in _FRAME_OPTIONAL_TS and key != "F3PMiner.F3PMiner":
         with pytest.raises(ValueError, match=r"the DataFrame has no column 'TS'.*; it has \['Time'"):
             _frameRun(algorithm, _blankDatabases, tmp_path, frame.rename(columns={"TS": "Time"}))
+    if entry.kind == "temporal" and key not in _FRAME_DIFFERS and key not in _FRAME_NAMED_COLUMNS:
+        # the layouts of a single column that every temporal miner read before the check of the columns: whole lines,
+        # and lists of the timestamp and the items, under the name Transactions or any other name
+        lines = [line for line in path.read_text().splitlines() if line.strip()]
+        values = [[_frameNumber(value) if i == 0 else value for i, value in enumerate(line.split("\t")) if value]
+                  for line in lines]
+        for layout in (pd.DataFrame({"Transactions": lines}), pd.DataFrame({"Transactions": values}),
+                       pd.DataFrame({"Values": values})):
+            assert _frameRun(algorithm, _blankDatabases, tmp_path, layout) == expected
 
 
 def test_fix_dataFrameWithoutColumn_message():
@@ -2711,3 +2748,120 @@ def test_fix_dataFrameTimestampColumn_namedAsInTheOtherTemporalMiners(tmp_path, 
             miner.mine()
         found.append(miner.getPatterns())
     assert found[0] and found[0] == found[1] == found[2]
+
+
+@pytest.mark.parametrize("name", ["UPFPGrowth", "UPFPGrowthPlus"])
+def test_fix_uncertainPeriodicTimestampColumn_namedAsInTheOtherTemporalMiners(name):
+    """UPFPGrowth and UPFPGrowthPlus read the timestamps of a column named TS only, and silently used 1, 2, ... for a
+    column named Timestamp."""
+    import contextlib
+    import importlib
+    import io
+    import pandas as pd
+    cls = getattr(importlib.import_module("PAMI.uncertainPeriodicFrequentPattern.basic." + name), name)
+    columns = {"Transactions": [["a", "b"], ["a"], ["a", "b"], ["b"]],
+               "uncertain": [[0.9, 0.8], [0.9], [0.7, 0.9], [0.9]]}
+    found = []
+    for column in ("TS", "Timestamp", "timestamps", None):
+        frame = pd.DataFrame({column: [2, 4, 6, 8], **columns} if column else columns)
+        miner = cls(frame, 1, 2)
+        with contextlib.redirect_stdout(io.StringIO()):
+            miner.mine()
+        found.append(miner.getPatterns())
+    # with the timestamps 2, 4, 6, 8 only a, whose last occurrence is at 6, is periodic with maxPer = 2
+    assert found[0] == found[1] == found[2] == {"a": [2.5, 2]}
+    assert len(found[3]) == 3                   # the timestamps 1, 2, 3, 4
+
+
+_SECTION_MINERS = [
+    "PAMI.highUtilityPattern.basic.efimParallel.efimParallel", "PAMI.highUtilityPattern.parallel.efimparallel.efimParallel",
+    "PAMI.highUtilitySpatialPattern.basic.HDSHUIM.HDSHUIM", "PAMI.highUtilitySpatialPattern.basic.SHUIM.SHUIM",
+    "PAMI.highUtilitySpatialPattern.topk.TKSHUIM.TKSHUIM",
+    "PAMI.relativeHighUtilityPattern.parallel.parallelRHUIM.efimParallel",
+    "PAMI.fuzzyPartialPeriodicFrequentPattern.basic.FPPFPMiner.FPPFPMiner",
+    "PAMI.fuzzyPartialPeriodicFrequentPattern.basic.FPPFPTwoPhase.FPPFPTwoPhase",
+]
+
+
+@pytest.mark.parametrize("algorithm", _SECTION_MINERS)
+def test_fix_dataFrameColumns_lookedUpByName(_blankDatabases, tmp_path, algorithm):
+    """The utility miners efimParallel, HDSHUIM, SHUIM, TKSHUIM and parallelRHUIM, and the fuzzy FPPFPMiner and
+    FPPFPTwoPhase, read the columns of a DataFrame by position: with the columns Transactions, Utilities and UtilitySum
+    efimParallel returned 2 wrong patterns instead of 7, and SHUIM given the three columns of the table of
+    databases.rst raised IndexError. They now look the columns up by name, as EFIM does, read a DataFrame whose value
+    columns have other names by position, and raise ValueError for a DataFrame that lacks a column."""
+    key = ".".join(algorithm.split(".")[-2:])
+    entry = _frameEntry(algorithm)
+    path = _blankDatabases / (entry.kind + ".txt")
+    frame = _frameOfExample(entry.kind, path, _FRAME_SECTIONS[entry.kind])
+    expected = _frameRun(algorithm, _blankDatabases, tmp_path, str(path))
+    assert expected
+    leading = [name for name in ("TS", "Transactions") if name in frame.columns]
+    values = [name for name in frame.columns if name not in leading]
+    # the value columns in reverse order are found by their names
+    assert _frameRun(algorithm, _blankDatabases, tmp_path, frame[leading + values[::-1]]) == expected
+    # value columns of other names are read by position
+    renamed = frame.rename(columns={name: "column%d" % i for i, name in enumerate(values)})
+    assert _frameRun(algorithm, _blankDatabases, tmp_path, renamed) == expected
+    # a column that is missing is named in the message
+    with pytest.raises(ValueError, match=r"the DataFrame has no column '%s'" % values[0]):
+        _frameRun(algorithm, _blankDatabases, tmp_path, frame.drop(columns=[values[0]]))
+    if key == "SHUIM.SHUIM":                    # the probable maximum utilities are needed
+        with pytest.raises(ValueError, match=r"the DataFrame has no column 'PMUs'"):
+            _frameRun(algorithm, _blankDatabases, tmp_path, frame.drop(columns=["PMUs"]))
+    if key == "TKSHUIM.TKSHUIM":                # the probable maximum utilities may be left out
+        assert _frameRun(algorithm, _blankDatabases, tmp_path, frame.drop(columns=["PMUs"]))
+
+
+@pytest.mark.parametrize("key", ["gPFMinerBit", "gPPMiner"])
+def test_fix_GPUTemporalMiners_whiteSpaceLines(monkeypatch, tmp_path, key):
+    """gPFMinerBit and gPPMiner read a line of white space as the token '   ', which raised ValueError as a timestamp;
+    such lines, and white-space tokens, are now skipped, as by the other temporal miners."""
+    cls, family = _shimForTimestampFixes(monkeypatch, key)
+    db = [(1, ["a", "b"]), (2, ["a"]), (3, ["a", "b"]), (4, ["b"])]
+    a, b = {"pf": (2, 2), "pp": (1, 1)}[family]
+    expected = _runForTimestampFixes(cls, family, db, a, b, None, tmp_path)
+    assert expected
+    path = tmp_path / "spaces.txt"
+    path.write_text("1\ta\tb\n   \n2\ta\t \n\t\n3\ta\tb\n4\tb\n")
+    miner = _quietForGpuFixes(cls(str(path), a, b))
+    got = {frozenset(x for x in k.split("\t") if x) if isinstance(k, str) else frozenset(k): v
+           for k, v in miner.getPatterns().items()}
+    assert set(got) == set(expected)
+
+
+def test_fix_cuFCPGrowth_keysOfFCPGrowth(monkeypatch, tmp_path):
+    """The keys of cuFCPGrowth were tuples of (item, region) pairs, such as (('a', 'M'),), whereas FCPGrowth writes
+    the fuzzy items item.region of a pattern joined by a tab, in ascending order of their fuzzy supports; both now
+    give the same key to a pattern, and save() and getPatternsAsDataFrame() write it."""
+    import random
+    import pandas as pd
+    from PAMI.fuzzyCorrelatedPattern.basic.FCPGrowth import FCPGrowth
+    cls = _fuzzyShimForFixes(monkeypatch, "PAMI.fuzzyCorrelatedPattern.cuda.cuFCPGrowth")
+    rng = random.Random(4)
+    compared = 0
+    for _ in range(60):
+        items = "abcde"[:rng.randint(1, 5)]
+        T = [rng.sample(items, rng.randint(1, len(items))) for _ in range(rng.randint(1, 9))]
+        db = pd.DataFrame({"Transactions": T, "fuzzyValues": [[rng.randint(1, 11) for _ in t] for t in T]})
+        arguments = (rng.choice([1, 2, 0.3]), rng.choice([0.1, 0.4, 0.6]))
+        gpu = _quietForGpuFixes(cls(db, *arguments)).getPatterns()
+        cpu = _quietForGpuFixes(FCPGrowth(db, *arguments)).getPatterns()
+        assert all(isinstance(key, str) for key in gpu)
+        # a pattern found by both has the same key; a ratio equal to minAllConf by definition, which the GPU miner
+        # decides exactly, may be missed by FCPGrowth
+        byItems = {frozenset(key.split("\t")): key for key in cpu}
+        for key in gpu:
+            if frozenset(key.split("\t")) in byItems:
+                assert byItems[frozenset(key.split("\t"))] == key
+                compared += 1
+    assert compared > 100
+    # b.L (fuzzy support 1.2) precedes a.L (2.0)
+    db = pd.DataFrame({"Transactions": [["a", "b"]] * 2, "fuzzyValues": [[1, 3]] * 2})
+    miner = _quietForGpuFixes(cls(db, 1, 1e-9))
+    assert set(miner.getPatterns()) == {"a.L", "b.L", "b.L\ta.L"} == set(_quietForGpuFixes(FCPGrowth(db, 1, 1e-9))
+                                                                         .getPatterns())
+    assert set(miner.getPatternsAsDataFrame()["Patterns"]) == set(miner.getPatterns())
+    miner.save(str(tmp_path / "patterns.txt"))
+    assert {line.split(":")[0] for line in (tmp_path / "patterns.txt").read_text().splitlines()} == \
+        set(miner.getPatterns())

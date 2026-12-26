@@ -94,12 +94,13 @@ class ECLAT(FrequentPatternMiner):
 
        .. rubric:: Arguments of mine()
 
-       ``memorySaver`` is an argument of ``mine()``, not of the constructor, so that the constructor does not
-       examine it; ``check`` examines it only when it is passed as ``mine={...}``, as in
-       ``PAMI.constraints.check("ECLAT", mine={"memorySaver": ...})``.
+       ``memorySaver`` is an argument of ``mine()``, not of the constructor, which therefore does not examine it;
+       ``check`` examines it only when it is passed as ``mine={...}``, as in ``PAMI.constraints.check("ECLAT",
+       mine={"memorySaver": ...})``. The bullet states whether the argument is required or gives its default, as
+       the signature of ``mine()`` does.
 
-       - ``memorySaver``: True or False; True keeps fewer intermediate vectors or tid-sets; both settings give the
-         same patterns.
+       - ``memorySaver`` (default True): True or False; True keeps fewer intermediate vectors or tid-sets; both
+         settings give the same patterns.
 
     See Also
     --------

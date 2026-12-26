@@ -154,7 +154,8 @@ SKIPPED = {
         'they need Apache Spark; they are tested in tests/frequentPattern/pyspark and tests/test_sparkStorage.py',
     'highUtilityPattern.basic.efimParallel, highUtilityPattern.parallel.efimparallel, '
     'relativeHighUtilityPattern.parallel.parallelRHUIM': 'they need the joblib package',
-    'graphTransactionalCoveragePattern.basic.GTCP': 'it needs the bitarray package',
+    'graphTransactionalCoveragePattern.basic.GTCP': 'it reads a database of graphs and returns a list of (graphs, '
+                                                     'coverage) pairs instead of a dictionary of patterns',
     'uncertainGraphMining.muse.Muse': 'it reads uncertain graphs and takes its thresholds in mine(), not in its constructor',
     'files ending in _old, and SPPGrowthDump': 'they are superseded by the algorithm of the same name',
 }

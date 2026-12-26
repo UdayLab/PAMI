@@ -12,8 +12,8 @@ Validity constraints
 --------------------
 
 .. automodule:: PAMI.constraints
-   :members: InvalidParameterError, Rule, RULES, OVERRIDES, rule, durationBase, constraints, check, describe,
-             docstringSection
+   :members: InvalidParameterError, Rule, RULES, OVERRIDES, MINE_ARGUMENTS, rule, durationBase, constraints,
+             mineArguments, check, describe, docstringSection
 
 .. autoexception:: PAMI.InvalidThresholdError
 

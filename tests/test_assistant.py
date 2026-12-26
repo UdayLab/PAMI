@@ -55,6 +55,27 @@ def test_index_finds_the_named_class_and_section():
     assert _knowledge.tokens("minSup") == ["minsup", "min", "sup"]
 
 
+_GRAPHS = ("t # 0\nv 0 1\nv 1 2\nv 2 2\nv 3 1\ne 0 1 0 0.5\ne 1 2 0 0.5\ne 0 3 0 1.0\n"
+           "t # 1\nv 0 1\nv 1 2\nv 2 2\ne 0 1 0 0.8\ne 0 2 0 0.6\n")
+
+
+def test_tools_run_muse_with_the_arguments_of_mine():
+    """describe_algorithm left out the thresholds of Muse, which are arguments of mine(), and run_algorithm called
+    mine() without arguments, so that Muse raised TypeError; the arguments of mine() are now listed and passed."""
+    described = _tools.call("describe_algorithm", {"name": "Muse"})
+    ofMine = {rule["parameter"]: rule for rule in described["constraints"] if rule.get("argumentOf") == "mine()"}
+    assert list(ofMine) == ["minsup", "epsilon", "delta", "mode", "seed"]
+    assert ofMine["minsup"]["default"] is None and ofMine["epsilon"]["default"] == "0.1"
+    result = _tools.call("run_algorithm", {"algorithm": "Muse", "database": _GRAPHS,
+                                           "parameters": {"minsup": 0.25, "seed": 0}})
+    assert result.get("numberOfPatterns") == 4, result
+    assert result["parameters"] == {"minsup": 0.25, "seed": 0}
+    invalid = _tools.call("run_algorithm", {"algorithm": "Muse", "database": _GRAPHS,
+                                            "parameters": {"minsup": 1.5}})
+    assert "mine(minsup=1.5) is invalid" in invalid["error"]
+    assert "(argument of mine(), required)" in invalid["constraints"]
+
+
 def test_tools_run_pami():
     result = _tools.call("run_algorithm", {"algorithm": "FPGrowth", "database": DATABASE,
                                            "parameters": {"minSup": 3}})

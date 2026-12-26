@@ -6,9 +6,9 @@ The pattern model
 Pattern mining is the task of discovering, in a database, every pattern whose value of an interestingness measure
 satisfies a user-specified threshold. Frequent pattern mining, the most studied instance, finds the sets of items
 (or itemsets) that occur together in at least a user-specified number of transactions of a transactional database.
-Its two classical algorithms are Apriori [AS94]_, which generates candidates level by level, and frequent-pattern
-growth (FP-growth) [HPY00]_, which compresses the database into a prefix tree and grows the patterns from it without
-generating candidates level by level. The generalisations of frequent pattern mining attach timestamps, utilities (or profits),
+Its two classical algorithms are Apriori [AS94]_, which generates the candidates of each length from the patterns of
+the preceding length, and frequent-pattern growth (FP-growth) [HPY00]_, which compresses the database into a prefix
+tree and grows the patterns from it without generating candidates. The generalisations of frequent pattern mining attach timestamps, utilities (or profits),
 fuzzy memberships, existential probabilities, spatial neighbourhoods or a sequential order to the data, replacing
 the support by the measure that the application requires. This page defines the terms that the rest of the user
 guide uses, in the notation of frequent pattern mining, and introduces the running example database on which every

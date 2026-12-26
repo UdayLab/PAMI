@@ -56,8 +56,9 @@ extended summary          yes         the problem, the idea of the algorithm, an
 ========================  ==========  ===========================================================================================
 
 The *Validity constraints* section is generated: add or change a rule in ``PAMI/constraints.py`` (``RULES`` for a
-parameter name, ``OVERRIDES`` for one algorithm that reads a parameter differently) and run
-``python tools/docs/constraints.py``. The CI fails when a section is out of date. The same rules are checked by
+parameter name, ``OVERRIDES`` for one algorithm that reads a parameter differently, and ``MINE_ARGUMENTS`` for the
+arguments of ``mine()`` other than ``timeout`` and ``memoryLimitMB``, such as the thresholds of Muse, which a test
+requires to be catalogued) and run ``python tools/docs/constraints.py``. The CI fails when a section is out of date. The same rules are checked by
 ``PAMI.constraints.check`` before every run of PAMI.agent and PAMI.assistant, and PAMI.assistant states them when it
 explains how to run an algorithm, so a rule must say exactly what the algorithm accepts.
 

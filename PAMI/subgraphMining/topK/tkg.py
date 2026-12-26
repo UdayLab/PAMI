@@ -92,8 +92,8 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
        constraints can make the result empty or wrong without an error. PAMI.agent and PAMI.assistant check them
        before every run.
 
-       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
-         Parameters.
+       - ``iFile``: the name of an existing local file (a str or os.PathLike), in the format described under
+         Parameters; a URL or a pandas DataFrame is not accepted.
        - ``k``: an int of at least 1 (the number of patterns to find).
        - ``maxNumberOfEdges``: an int of at least 1, or inf (edges; inf, the default, sets no limit).
        - ``outputSingleVertices``: True or False.

@@ -222,8 +222,9 @@ class _fuzzyPartialPeriodicFrequentPatterns(CandidatePatternsMixin, ABC):
         if isinstance(source, str) and validators.url(source):
             with _dbIO.openUrl(source, self._sep) as response:
                 return self._readLines(line.decode('utf-8') for line in response)
-        _dbIO.checkColumns(source, type(self).__name__, 'fuzzy temporal', columns=(_dbIO.TIMESTAMP, _dbIO.TRANSACTIONS),
-                           cells=True, note=', followed by the fuzzy values')
+        # the columns of a DataFrame are looked up by name, as the other fuzzy miners look them up
+        source = _dbIO.sectionColumns(source, type(self).__name__, 'fuzzy temporal',
+                                      (_dbIO.TIMESTAMP, _dbIO.TRANSACTIONS, 'fuzzyValues'))
         with _dbIO.openDatabase(source, self._sep) as stream:
             return self._readLines(stream)
 

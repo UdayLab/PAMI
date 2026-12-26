@@ -78,13 +78,52 @@ which refers to the last call of ``mine()``.
    * - ``printResults()``
      - prints the number of patterns, the memory and the runtime
 
-The keys and values of ``getPatterns()`` differ between families, because the measures differ: a frequent pattern has
-a support, a periodic-frequent pattern a support and a periodicity, and a high-utility pattern a utility. The miners
-of :doc:`../api/frequentPattern` use tuples of items as keys, as in ``{('a', 'b'): 5}``, whereas several older
-families use a string of tab-separated items as key and a list of measures as value, as PFP-growth does with
-``{'a\tb': [5, 3]}``. The *Returns* section of ``getPatterns`` on the page of each algorithm states the exact types,
-and ``getPatternsAsDataFrame()`` is the representation that is uniform across the library. On the running example the
-interface is exercised as follows.
+The values of ``getPatterns()`` differ between families, because the measures differ: a frequent pattern has a
+support, a periodic-frequent pattern a support and a periodicity, and a high-utility pattern a utility, so that a
+value is either a number or a list of measures, as in ``{'a\tb': [5, 3]}`` of PFP-growth. The keys differ in form as
+well, and not only between families: the basic and binary miners of :doc:`../api/frequentPattern` use tuples of
+items, as in ``{('a', 'b'): 5}``, whereas its closed, maximal and top-k miners, like most other families, use a string
+of items. Such a string joins the items by a tab or by a space, and some miners append the separator after the last
+item as well, which ``key.split()`` removes but ``key.split('\t')`` returns as an empty item. The table below lists
+the five forms, as measured on the example database of every CPU miner of the registry with ``sep='\t'``. The
+*Returns* section of ``getPatterns`` on the page of each algorithm states the exact types, and
+``getPatternsAsDataFrame()`` is the representation that is uniform across the library.
+
+.. _miners-keys:
+
+.. list-table:: Keys of ``getPatterns()``
+   :header-rows: 1
+   :widths: 22 18 60
+
+   * - Form
+     - Example
+     - Miners
+   * - tuple of items
+     - ``('a', 'b')``
+     - Apriori, Aprioribitset, ECLAT, ECLATDiffset, ECLATbitset, FPGrowth, BinaryApriori, BinaryECLAT,
+       BinaryFPGrowth, CoMine, CoMinePlus, CorrelatedECLAT, FTApriori, FTECLAT, FTFPGrowth, FuzzyCMine, FFIMiner,
+       MFFIMiner, GPFPMiner, SpatialECLAT, STEclat, HUPMS, SHUGrowth, LPPGrowth, LPPMBreadth, LPPMDepth, GSP,
+       VBFTMine
+   * - items joined by a tab
+     - ``'a\tb'``
+     - GenMax, MaxMiner and FAE of frequentPattern, and the miners of the other families that this table does not
+       name, such as PFPGrowth, EFIM, UFGrowth and the georeferenced miners, but not PositionMining, whose key
+       is the contiguous subsequence itself, such as ``'CG'``
+   * - items joined by a tab, with a trailing tab
+     - ``'a\tb\t'``, ``'a\t'``
+     - CHARM, MaxFPGrowth, CFPGrowth, CFPGrowthPlus, RSFPGrowth, WFIM, UPGrowth, PFPGrowthPlus, PSGrowth, RPGrowth,
+       EPCPGrowth, PPPClose, Max3PGrowth, PPGrowth, and SPPGrowth of ``stablePeriodicFrequentPattern.basic.SPPGrowth``
+   * - items joined by a space
+     - ``'a b'``
+     - CPPG, TUFP, UPFPGrowthPlus, and the sequential miners PrefixSpan, PrefixSpanPlus, SPADE, SPADEPlus, bitSPADE,
+       spatialPrefixSpan, MMSBprefixSpan, GFSP_Miner and GFSPminer
+   * - items joined by a space, with a trailing space
+     - ``'a b '``, ``'a '``
+     - CPFPMiner, MaxPFGrowth, GThreePGrowth, TSPIN, and SPPGrowth of
+       ``stablePeriodicFrequentPattern.basic.SPPGrowthDump``; TopkPFPGrowth and kPFPMiner append the space to the
+       patterns of two or more items only (``'a b '``, but ``'a'``)
+
+On the running example the interface is exercised as follows.
 
 .. code-block:: python
 

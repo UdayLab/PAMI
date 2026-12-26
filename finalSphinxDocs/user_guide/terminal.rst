@@ -228,7 +228,9 @@ the same source.
    string.
 #. The validity constraints alone, returned by ``PAMI.constraints.describe("FPGrowth")`` or printed by
    ``python -m PAMI.agent --constraints FPGrowth``, which state the values that each parameter accepts without the
-   remainder of the documentation.
+   remainder of the documentation. For an algorithm whose thresholds are arguments of ``mine()``, such as Muse, the
+   list ends with these arguments, each marked "(argument of mine(), required)" or "(argument of mine(), default
+   0.1)", since they are given to ``mine()`` in Python (``miner.mine(minsup=0.25)``) and not to the constructor.
 #. The usage message of the module, printed by ``python -m <module>`` with no arguments, which gives the order of the
    terminal arguments.
 

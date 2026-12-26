@@ -254,8 +254,10 @@ def test_every_default_value_satisfies_its_rule():
             if parameter.default is inspect.Parameter.empty or parameter.kind in (parameter.VAR_POSITIONAL,
                                                                                   parameter.VAR_KEYWORD):
                 continue
-            if constraints.rule(path, parameter.name).kind == "file":
+            if constraints.rule(path, parameter.name).kind in ("file", "fileOrUrl", "localFile"):
                 continue                                # a default output file need not exist
+            if repr(parameter.default) == "instance_setting":
+                continue                                # the limits of the Spark miners: a marker, not a value
             try:
                 constraints.check(path, **{parameter.name: parameter.default})
             except constraints.InvalidParameterError as error:
@@ -331,6 +333,57 @@ def test_the_rules_of_mine_are_those_that_mine_enforces(tmp_path):
 def test_the_section_of_muse_states_the_arguments_of_mine():
     section = constraints.docstringSection("Muse")
     assert ".. rubric:: Arguments of mine()" in section
-    for name in ("minsup", "epsilon", "delta", "mode", "seed"):
-        assert f"- ``{name}``:" in section
+    for name, state in (("minsup", "required"), ("epsilon", "default 0.1"), ("delta", "default 0.1"),
+                        ("mode", "default 'auto'"), ("seed", "default None")):
+        assert f"- ``{name}`` ({state}):" in section
+    assert "not of the constructor, which therefore does not examine them;" in " ".join(section.split())
     assert ".. rubric::" not in constraints.docstringSection("FPGrowth")
+
+
+def test_describe_lists_the_arguments_of_mine():
+    """describe(), and so python -m PAMI.agent --constraints, listed only the constructor parameters, so that the
+    thresholds of Muse, which are arguments of mine(), were invisible."""
+    import subprocess
+    import sys
+    text = constraints.describe("Muse")
+    assert "- ``minsup`` (argument of mine(), required): a number in [0, 1]" in text
+    assert "- ``epsilon`` (argument of mine(), default 0.1)" in text
+    assert "argument of mine()" not in constraints.describe("Muse", mine=False)
+    assert constraints.describe("Muse", parameters=["seed"]).startswith("- ``seed`` (argument of mine(), default None)")
+    assert "argument of mine()" not in constraints.describe("FPGrowth")
+    printed = subprocess.run([sys.executable, "-m", "PAMI.agent", "--constraints", "Muse"], capture_output=True,
+                             text=True, timeout=300).stdout
+    assert "- ``minsup`` (argument of mine(), required)" in printed
+
+
+@pytest.mark.parametrize("algorithm, parameter, accepted", [
+    ("Muse", "file_path", "the name of a local file"), ("GSpan", "iFile", "the name of a local file"),
+    ("TKG", "iFile", "the name of a local file"), ("PositionMining", "datapath", "a file name or a URL")])
+def test_the_graph_miners_and_PositionMining_take_no_DataFrame(tmp_path, algorithm, parameter, accepted):
+    """The rule of the input of Muse, GSpan, TKG and PositionMining said that a URL or a pandas DataFrame is accepted,
+    although the graph miners open the file by its name (a TypeError for a DataFrame and a FileNotFoundError for a
+    URL) and PositionMining reads a table from a file or a URL only."""
+    import pandas as pd
+    with pytest.raises(constraints.InvalidParameterError, match="a pandas DataFrame is not accepted: it must be "
+                                                                + accepted):
+        constraints.check(algorithm, **{parameter: pd.DataFrame({"Transactions": [["a"]]})})
+    url = "https://example.org/database.txt"
+    if algorithm == "PositionMining":
+        assert constraints.check(algorithm, **{parameter: url})
+        assert "a pandas DataFrame is not accepted" in constraints.rule(algorithm, parameter).text()
+    else:
+        with pytest.raises(constraints.InvalidParameterError, match="a URL is not accepted"):
+            constraints.check(algorithm, **{parameter: url})
+        assert "a URL or a pandas DataFrame is not accepted" in constraints.rule(algorithm, parameter).text()
+    path = tmp_path / "database.txt"
+    path.write_text("t # 0\n")
+    assert constraints.check(algorithm, **{parameter: path})
+
+
+def test_the_input_of_muse_is_a_database_of_uncertain_graphs():
+    """The invariant of the input of Muse spoke of items; its probabilities belong to the edges of graphs, and
+    muse.py drops an edge of probability 0."""
+    text = constraints.constraints("Muse")[0]["constraint"]
+    assert text.endswith("every edge carries an existential probability in [0, 1], and an edge of probability 0 is "
+                         "dropped")
+    assert "item" not in text

@@ -91,8 +91,8 @@ class PositionMining(CandidatePatternsMixin):
        without an error. PAMI.agent and PAMI.assistant check them before every run.
 
        - ``minsup``: an int of at least 1 (start positions; no proportion is accepted).
-       - ``datapath``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
-         Parameters.
+       - ``datapath``: the name of an existing file (a str or os.PathLike) or a URL, in the format described under
+         Parameters; a pandas DataFrame is not accepted.
        - ``maxlength``: an int of at least 1 (items).
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).

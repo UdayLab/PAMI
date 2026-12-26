@@ -139,11 +139,12 @@ class Apriori(FrequentPatternMiner):
 
        .. rubric:: Arguments of mine()
 
-       ``memorySaver`` is an argument of ``mine()``, not of the constructor, so that the constructor does not
-       examine it; ``check`` examines it only when it is passed as ``mine={...}``, as in
-       ``PAMI.constraints.check("Apriori", mine={"memorySaver": ...})``.
+       ``memorySaver`` is an argument of ``mine()``, not of the constructor, which therefore does not examine it;
+       ``check`` examines it only when it is passed as ``mine={...}``, as in ``PAMI.constraints.check("Apriori",
+       mine={"memorySaver": ...})``. The bullet states whether the argument is required or gives its default, as
+       the signature of ``mine()`` does.
 
-       - ``memorySaver``: True or False; kept for compatibility; it has no effect.
+       - ``memorySaver`` (default True): True or False; kept for compatibility; it has no effect.
 
     See Also
     --------

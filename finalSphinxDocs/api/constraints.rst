@@ -1645,7 +1645,7 @@ PositionMining (basic)
 :class:`PAMI.contiguousFrequentPattern.basic.PositionMining.PositionMining`
 
 - ``minsup``: an int of at least 1 (start positions; no proportion is accepted).
-- ``datapath``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``datapath``: the name of an existing file (a str or os.PathLike) or a URL, in the format described under Parameters; a pandas DataFrame is not accepted.
 - ``maxlength``: an int of at least 1 (items).
 
 Frequent subgraphs
@@ -1656,7 +1656,7 @@ GSpan (basic)
 
 :class:`PAMI.subgraphMining.basic.gspan.GSpan`
 
-- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``iFile``: the name of an existing local file (a str or os.PathLike), in the format described under Parameters; a URL or a pandas DataFrame is not accepted.
 - ``minSupport``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``outputSingleVertices``: True or False.
 - ``maxNumberOfEdges``: an int of at least 1, or inf (edges; inf, the default, sets no limit).
@@ -1667,7 +1667,7 @@ TKG (topK)
 
 :class:`PAMI.subgraphMining.topK.tkg.TKG`
 
-- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``iFile``: the name of an existing local file (a str or os.PathLike), in the format described under Parameters; a URL or a pandas DataFrame is not accepted.
 - ``k``: an int of at least 1 (the number of patterns to find).
 - ``maxNumberOfEdges``: an int of at least 1, or inf (edges; inf, the default, sets no limit).
 - ``outputSingleVertices``: True or False.
@@ -1681,7 +1681,7 @@ Muse (muse)
 
 :class:`PAMI.uncertainGraphMining.muse.muse.Muse`
 
-- ``file_path``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in [0, 1], and an item of probability 0 does not occur.
+- ``file_path``: the name of an existing local file (a str or os.PathLike), in the format described under Parameters; a URL or a pandas DataFrame is not accepted; every edge carries an existential probability in [0, 1], and an edge of probability 0 is dropped.
 - ``minsup`` *(mine())*: a number in [0, 1] (the minimum expected support, a proportion of the graphs).
 - ``epsilon`` *(mine())*: a number in [0, 1] (the relative error tolerance).
 - ``delta`` *(mine())*: a number in [0, 1] (the probability that a Monte-Carlo interval misses the occurrence probability).

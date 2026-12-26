@@ -181,7 +181,8 @@ class cuFCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
     .. math:: ratio(X) = \frac{fsup(X)}{\max_{i.R \in X} n(i.R)},
 
     and a pattern is reported if :math:`fsup(X) \geq minSup` and :math:`ratio(X) \geq minAllConf`. The keys of
-    :meth:`getPatterns` are sorted tuples of ``(item, region)`` pairs. A candidate is a pattern whose fuzzy support
+    :meth:`getPatterns` are those of FCPGrowth: the fuzzy items ``item.region`` of a pattern joined by a tab, in
+    ascending order of their fuzzy supports and, for equal supports, in the order of their first occurrence. A candidate is a pattern whose fuzzy support
     the algorithm computes and compares with minSup.
 
     The class needs an NVIDIA GPU and the package ``cupy``; it uses device 0. Without ``cupy`` the module cannot be
@@ -259,12 +260,12 @@ class cuFCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
     >>> miner.mine()  # doctest: +SKIP
     Correlated fuzzy frequent patterns were generated successfully using cuFCPGrowth algorithm
     >>> for pattern, (support, ratio) in sorted(miner.getPatterns().items()):  # doctest: +SKIP
-    ...     print(pattern, round(support, 2), round(ratio, 2))
-    (('a', 'L'),) 2.6 0.65
-    (('a', 'L'), ('c', 'L')) 2.2 0.44
-    (('b', 'M'),) 2.2 0.55
-    (('b', 'M'), ('c', 'L')) 2.0 0.4
-    (('c', 'L'),) 3.8 0.76
+    ...     print(pattern.split("\t"), round(support, 2), round(ratio, 2))
+    ['a.L'] 2.6 0.65
+    ['a.L', 'c.L'] 2.2 0.44
+    ['b.M'] 2.2 0.55
+    ['b.M', 'c.L'] 2.0 0.4
+    ['c.L'] 3.8 0.76
 
     From a terminal, the program reads ``inputFile``, mines it and writes the patterns to ``outputFile``:
 
@@ -510,6 +511,7 @@ class cuFCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
 
             ArraysAndItems = newArraysAndItems
 
+        self._finalPatterns = self._asFCPGrowthKeys(self._finalPatterns)
         self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
         self._memoryUSS = float()
@@ -517,6 +519,19 @@ class cuFCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
         print("Correlated fuzzy frequent patterns were generated successfully using cuFCPGrowth algorithm ")
+
+    def _asFCPGrowthKeys(self, patterns):
+        """The patterns under the keys of FCPGrowth: the fuzzy items ``item.region`` of a pattern joined by a tab, in
+        ascending order of their fuzzy supports, summed in the order of the transactions as FCPGrowth sums them, and
+        in the order of their first occurrence when two supports are equal."""
+        rank = {}
+        for position, key in enumerate(self._hostVectors):
+            total = 0.0
+            for value in self._hostVectors[key].tolist():
+                total += value
+            rank[key[0]] = (total, position)
+        return {"\t".join(".".join(pair) for pair in sorted(pattern, key=rank.__getitem__)): value
+                for pattern, value in patterns.items()}
 
     def getMemoryUSS(self):
         """Return the unique set size (USS) memory of the process after the last mining run.
@@ -566,7 +581,7 @@ class cuFCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
         dataFrame = {}
         data = []
         for a, b in self._finalPatterns.items():
-            data.append(["\t".join([".".join(pair) for pair in a]), b[0], b[1]])
+            data.append([a, b[0], b[1]])
         dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Confidence'])
         return dataFrame
 
@@ -586,7 +601,7 @@ class cuFCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
         self._oFile = outFile
         writer = open(self._oFile, 'w+')
         for x, y in self._finalPatterns.items():
-            s1 = "\t".join([".".join(pair) for pair in x]) + ":" + str(y[0]) + ":" + str(y[1])
+            s1 = x + ":" + str(y[0]) + ":" + str(y[1])
             writer.write("%s \n" % s1)
 
     def getPatterns(self):
@@ -595,7 +610,8 @@ class cuFCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
         Returns
         -------
         dict
-            Maps each pattern (tuple of tuple of str, the ``(item, region)`` pairs of the pattern) to the list [fuzzy support, all-confidence ratio] of the pattern (list of float).
+            Maps each pattern (str, its fuzzy items ``item.region`` joined by a tab, as FCPGrowth writes them) to the
+            list [fuzzy support, all-confidence ratio] of the pattern (list of float).
         """
         return self._finalPatterns
 

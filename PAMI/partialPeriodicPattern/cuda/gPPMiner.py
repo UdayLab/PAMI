@@ -279,7 +279,8 @@ class gPPMiner(CandidatePatternsMixin):
         with _dbIO.openDatabase(self.filePath, self.sep) as f:
             reader = csv.reader(f, delimiter=self.sep)
             for row in reader:
-                line = [str(item) for item in row if item != ""]
+                # a white-space line or token is no item
+                line = [str(item).strip() for item in row if str(item).strip()]
                 if line:
                     database.append(line)
         numberOfTransactions = len(database)

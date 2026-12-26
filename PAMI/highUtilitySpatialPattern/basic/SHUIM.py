@@ -192,8 +192,10 @@ class _Dataset:
         self.cnt = 1
         self.sep = sep
         self.transactions = []
-        _dbIO.checkColumns(datasetpath, 'SHUIM', 'utility', columns=(_dbIO.TRANSACTIONS,), cells=True,
-                           note=', followed by the utility sum, the utilities and the probable maximum utilities')
+        # the columns of a DataFrame are looked up by name, as EFIM looks them up
+        datasetpath = _dbIO.sectionColumns(datasetpath, 'SHUIM', 'utility',
+                                           _dbIO.UTILITY + ('PMUs',),
+                                           note=", 'PMUs' holding the probable maximum utilities")
         with _dbIO.openDatabase(datasetpath, sep) as f:
             lines = f.readlines()
             for line in lines:
@@ -267,13 +269,15 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
 
     Parameters
     ----------
-    iFile : str or os.PathLike
-        Input spatiotemporal utility database: the name of a file. Each line of a text file is one transaction of
-        the form ``items:transactionUtility:utilities:pmus``, in which ``items``, ``utilities`` and ``pmus`` are
-        lists separated by ``sep``, ``transactionUtility`` is the sum of the utilities of the transaction and
-        ``pmus`` holds the probable maximum utility of every item (see Notes), e.g. ``bread milk:5:3 2:5 5`` for
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input spatiotemporal utility database: the name of a file, or a pandas DataFrame. Each line of a text file is
+        one transaction of the form ``items:transactionUtility:utilities:pmus``, in which ``items``, ``utilities`` and
+        ``pmus`` are lists separated by ``sep``, ``transactionUtility`` is the sum of the utilities of the transaction
+        and ``pmus`` holds the probable maximum utility of every item (see Notes), e.g. ``bread milk:5:3 2:5 5`` for
         ``sep=' '``. The fourth section is required. Files in the parquet, feather, json, jsonl and xlsx formats are
-        converted to lines of this form, and the format is detected from the extension.
+        converted to lines of this form, and the format is detected from the extension. The columns ``Transactions``,
+        ``UtilitySum``, ``Utilities`` and ``PMUs`` of a DataFrame are looked up by their names, whereas a DataFrame
+        whose value columns have other names is read by position, in the order of the sections of a line.
     nFile : str or os.PathLike
         Neighbourhood file: each line lists an item followed by its neighbours, separated by ``sep``, e.g. ``bread
         milk butter jam``. An item without a line has no neighbours.

@@ -72,6 +72,8 @@ def describeAlgorithm(name):
     sections = [p for p in index().items if p.source == path]
     try:
         rules = constraints.constraints(path)
+        # the thresholds of a few algorithms, such as minsup of Muse, are arguments of mine()
+        rules += [dict(item, argumentOf="mine()") for item in constraints.mineArguments(path)]
     except constraints.InvalidParameterError as error:
         rules = [{"error": str(error)}]
     return {"class": path, "constraints": rules, "checkWith": f'PAMI.constraints.check("{path}", ...)',
@@ -143,8 +145,17 @@ def runAlgorithm(algorithm, database, parameters=None, timeout=RUN_TIMEOUT):
     path = resolve(algorithm)
     module, cls = path.rsplit(".", 1)
     parameters = dict(parameters or {})
+    # the arguments of mine() (MINE_ARGUMENTS), such as minsup of Muse, are passed to mine(), the others to the
+    # constructor; a name of both is a constructor parameter
+    try:
+        ofConstructor = {item["parameter"] for item in constraints.constraints(path)}
+        ofMine = {item["parameter"] for item in constraints.mineArguments(path)} - ofConstructor
+    except constraints.InvalidParameterError:
+        ofMine = set()
+    mineArguments = {name: value for name, value in parameters.items() if name in ofMine}
+    constructorArguments = {name: value for name, value in parameters.items() if name not in ofMine}
     try:                                    # the same check that users are advised to make before mine()
-        constraints.check(path, **parameters)
+        constraints.check(path, mine=mineArguments or None, **constructorArguments)
     except constraints.InvalidParameterError as error:
         return {"algorithm": path, "parameters": parameters, "error": f"InvalidParameterError: {error}",
                 "constraints": constraints.describe(path, parameters=list(parameters))}
@@ -153,17 +164,19 @@ def runAlgorithm(algorithm, database, parameters=None, timeout=RUN_TIMEOUT):
         code = f"""
 import contextlib, io, json, time
 from {module} import {cls} as Miner
-arguments = json.loads({json.dumps(json.dumps(parameters))})
+arguments = json.loads({json.dumps(json.dumps(constructorArguments))})
+mineArguments = json.loads({json.dumps(json.dumps(mineArguments))})
 try:
     with contextlib.redirect_stdout(io.StringIO()):
         miner = Miner({inputFile!r}, **arguments)
         started = time.time()
-        miner.mine()
+        miner.mine(**mineArguments)
     patterns = miner.getPatterns()
     items = list(patterns.items()) if isinstance(patterns, dict) else list(patterns)
     def show(value):
         return value if isinstance(value, (int, float, str)) else str(value)
-    result = {{"algorithm": {path!r}, "parameters": arguments, "numberOfPatterns": len(items),
+    result = {{"algorithm": {path!r}, "parameters": dict(arguments, **mineArguments),
+               "numberOfPatterns": len(items),
                "patterns": [[show(k), show(v)] for k, v in items[:{_MAX_PATTERNS}]],
                "seconds": round(time.time() - started, 4)}}
     for getter in ("getNumberOfCandidates", "getMemoryRSS"):
@@ -173,7 +186,8 @@ try:
             except Exception:
                 pass
 except Exception as error:
-    result = {{"algorithm": {path!r}, "parameters": arguments, "error": type(error).__name__ + ": " + str(error)}}
+    result = {{"algorithm": {path!r}, "parameters": dict(arguments, **mineArguments),
+               "error": type(error).__name__ + ": " + str(error)}}
 print(json.dumps(result, default=str))
 """
         try:
@@ -224,7 +238,9 @@ TOOLS = {
                           "database": {"type": "string", "description": "A file path, or the text of a small "
                                        "database in the input format of the algorithm."},
                           "parameters": {"type": "object", "description": "Keyword arguments after the input file, "
-                                         "such as {\"minSup\": 2}."},
+                                         "such as {\"minSup\": 2}; the arguments of mine() that "
+                                         "describe_algorithm lists (argumentOf: mine()), such as minsup of Muse, "
+                                         "are given here as well and are passed to mine()."},
                       }, ["algorithm", "database"]),
     "terminal_usage": (usage, "The terminal help of an algorithm: what python -m <module> prints.", {
                            "algorithm": {"type": "string", "description": "Class name, such as FPGrowth."},

@@ -14,8 +14,9 @@ exception is the parameters of kind ``free``, such as the tuning options ``maxRe
 Spark miners, which :func:`check` does not examine.
 
 The thresholds of a few algorithms, such as ``minsup`` of Muse, are arguments of ``mine()`` rather than of the
-constructor; :data:`MINE_ARGUMENTS` catalogues them, and :func:`check` examines them when they are passed as
-``mine={...}``.
+constructor; :data:`MINE_ARGUMENTS` catalogues them, :func:`check` examines them when they are passed as
+``mine={...}``, and :func:`describe` lists them after the constructor parameters, each marked as an argument of
+``mine()`` with whether it is required or its default.
 
 A duration given as a float is a proportion of a size of the database that differs between the algorithms: most
 periodic-frequent and partial periodic miners, such as PFPGrowth, multiply it by the largest timestamp, whereas
@@ -92,8 +93,10 @@ class Rule:
     """The validity constraint of one parameter.
 
     ``kind`` is one of countOrFraction, duration, proportion, positiveInt, nonNegativeInt, optionalPositiveInt,
-    optionalNonNegativeInt, positiveIntOrInf, positive, range, choice, file, separator, limit, flag, optionalFlag, or
-    free (not checked). ``low`` and ``high`` bound a range; ``lowOpen`` and ``highOpen`` say whether a bound is
+    optionalNonNegativeInt, positiveIntOrInf, positive, range, choice, file, fileOrUrl, localFile, separator, limit,
+    flag, optionalFlag, or free (not checked). A file is the name of an existing file, a URL or a pandas DataFrame,
+    whereas fileOrUrl excludes the DataFrame and localFile excludes the URL as well, for the algorithms that read
+    only those. ``low`` and ``high`` bound a range; ``lowOpen`` and ``highOpen`` say whether a bound is
     excluded, and ``choices`` lists the values of a choice. ``unit`` names what a count or a
     duration counts. ``base`` applies to a duration only and names the quantity of which a float duration is a
     proportion, since the algorithms differ in it: ``"timestamp"``, the largest timestamp :math:`ts_{max}` of the
@@ -135,6 +138,12 @@ class Rule:
         elif self.kind == "file":
             words = "the name of an existing file, a URL, or a pandas DataFrame, in the format described under " \
                     "Parameters"
+        elif self.kind == "fileOrUrl":
+            words = "the name of an existing file (a str or os.PathLike) or a URL, in the format described under " \
+                    "Parameters; a pandas DataFrame is not accepted"
+        elif self.kind == "localFile":
+            words = "the name of an existing local file (a str or os.PathLike), in the format described under " \
+                    "Parameters; a URL or a pandas DataFrame is not accepted"
         elif self.kind == "separator":
             words = "a non-empty str that does not occur inside an item"
         elif self.kind == "limit":
@@ -178,15 +187,22 @@ class Rule:
             return None if isinstance(value, str) and value != "" else "it must be a non-empty str"
         if kind == "choice":
             return None if value in self.choices else f"it must be {self.text()}"
-        if kind == "file":
+        if kind in ("file", "fileOrUrl", "localFile"):
             if value is None:
                 return "an input is required"
             if isinstance(value, (str, os.PathLike)):
                 text = os.fspath(value)
-                if "://" in text or os.path.exists(text):
+                if "://" in text:
+                    return None if kind != "localFile" else "a URL is not accepted: it must be the name of a local file"
+                if os.path.exists(text):
                     return None
                 return f"the file {text!r} does not exist"
-            return None if hasattr(value, "columns") else "it must be a file name, a URL or a pandas DataFrame"
+            if kind == "file":
+                return None if hasattr(value, "columns") else "it must be a file name, a URL or a pandas DataFrame"
+            accepted = "a file name or a URL" if kind == "fileOrUrl" else "the name of a local file"
+            if hasattr(value, "columns"):
+                return f"a pandas DataFrame is not accepted: it must be {accepted}"
+            return f"it must be {accepted}"
         number = _number(value)
         if number is None and isinstance(value, str):
             return "it must be an int or a number with a decimal point"
@@ -302,6 +318,9 @@ OVERRIDES = {
                                        "transactions"),
     ("FuzzyCMine", "minCS"): _PROPORTION,
     ("FuzzyCMine", "maxOR"): _PROPORTION,
+    # the graph miners open the file by its name, whereas PositionMining reads a table from a file or a URL
+    ("Muse", "file_path"): Rule("localFile"), ("GSpan", "iFile"): Rule("localFile"),
+    ("TKG", "iFile"): Rule("localFile"), ("PositionMining", "datapath"): Rule("fileOrUrl"),
 }
 
 #: The rules of the arguments of ``mine()``, by class name, for the algorithms whose ``mine()`` takes arguments other
@@ -333,8 +352,15 @@ _INPUT = (
 )
 
 
+# the invariant of a database of uncertain graphs, whose edges, not items, carry the probabilities
+_UNCERTAIN_EDGES = ("every edge carries an existential probability in [0, 1], and an edge of probability 0 is "
+                    "dropped")
+
+
 def _inputInvariants(description):
     text = description.lower()
+    if "edge" in text:
+        return [_UNCERTAIN_EDGES] if "probabilit" in text else []
     return [invariant for words, invariant in _INPUT if any(word in text for word in words)]
 
 
@@ -496,8 +522,29 @@ def constraints(algorithm):
     return found
 
 
+def _mineDefaults(source, name):
+    """{argument: default} of the ``mine()`` of class ``name`` of a source file, the default being the text of its
+    value as the source writes it, or None for a required argument."""
+    import ast
+
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return {}
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef) and node.name == name:
+            for method in node.body:
+                if isinstance(method, ast.FunctionDef) and method.name == "mine":
+                    positional = method.args.posonlyargs + method.args.args
+                    defaults = [None] * (len(positional) - len(method.args.defaults)) + method.args.defaults
+                    pairs = list(zip(positional, defaults)) + list(zip(method.args.kwonlyargs,
+                                                                       method.args.kw_defaults))
+                    return {arg.arg: None if default is None else ast.unparse(default) for arg, default in pairs}
+    return {}
+
+
 def mineArguments(algorithm):
-    """[{"parameter", "kind", "constraint"}] for every catalogued argument of ``mine()`` of an algorithm.
+    """[{"parameter", "kind", "constraint", "default"}] for every catalogued argument of ``mine()`` of an algorithm.
 
     Parameters
     ----------
@@ -508,19 +555,37 @@ def mineArguments(algorithm):
     -------
     list of dict
         One entry per argument of :data:`MINE_ARGUMENTS`, empty for an algorithm whose ``mine()`` takes only the
-        limits ``timeout`` and ``memoryLimitMB``.
+        limits ``timeout`` and ``memoryLimitMB``. ``default`` is the default value as the signature of ``mine()``
+        writes it, such as ``'0.1'``, or None for a required argument.
 
     Examples
     --------
     >>> from PAMI import constraints
     >>> [item["parameter"] for item in constraints.mineArguments("Muse")]
     ['minsup', 'epsilon', 'delta', 'mode', 'seed']
+    >>> [(item["parameter"], item["default"]) for item in constraints.mineArguments("Muse")][:3]
+    [('minsup', None), ('epsilon', '0.1'), ('delta', '0.1')]
     >>> constraints.mineArguments("FPGrowth")
     []
     """
-    name = _algorithm(algorithm)[0]
-    return [{"parameter": parameter, "kind": current.kind, "constraint": current.text()}
+    name, _, _, _, source = _algorithm(algorithm)
+    defaults = _mineDefaults(source, name)
+    return [{"parameter": parameter, "kind": current.kind, "constraint": current.text(),
+             "default": defaults.get(parameter)}
             for parameter, current in MINE_ARGUMENTS.get(name, {}).items()]
+
+
+def _mineArgumentText(item):
+    """The bullet of an argument of ``mine()``: its name, whether it is required or its default, and its rule."""
+    state = "required" if item["default"] is None else f"default {item['default']}"
+    return f"- ``{item['parameter']}`` (argument of mine(), {state}): {item['constraint']}."
+
+
+def _shown(value):
+    """The value as a message shows it: a DataFrame by its type and shape rather than by its rows."""
+    if hasattr(value, "columns") and hasattr(value, "shape"):
+        return f"<{type(value).__name__} of {value.shape[0]} rows and {value.shape[1]} columns>"
+    return repr(value)
 
 
 def check(algorithm, *, mine=None, **arguments):
@@ -570,7 +635,7 @@ def check(algorithm, *, mine=None, **arguments):
             continue
         reason = _rule(name, parameter).problem(value)
         if reason:
-            problems.append(f"{parameter}={value!r} is invalid: {reason}")
+            problems.append(f"{parameter}={_shown(value)} is invalid: {reason}")
     for parameter, value in (mine or {}).items():
         if parameter not in ofMine:
             known = f" (its catalogued arguments are {', '.join(ofMine)})" if ofMine else ""
@@ -584,11 +649,20 @@ def check(algorithm, *, mine=None, **arguments):
     return dict(arguments)
 
 
-def describe(algorithm, parameters=None):
+def describe(algorithm, parameters=None, mine=True):
     """The constraints of an algorithm as an RST bullet list (all parameters, or only those named).
 
     The parameters without a catalogued rule, such as the tuning options of the Spark miners, are named together in
-    a last bullet, since their valid values are given only under Parameters and are not checked.
+    a last bullet, since their valid values are given only under Parameters and are not checked. The arguments of
+    ``mine()`` of :data:`MINE_ARGUMENTS`, such as the thresholds of Muse, follow, each marked "(argument of mine()"
+    with whether it is required or its default, unless ``mine`` is False.
+
+    Examples
+    --------
+    >>> from PAMI import constraints
+    >>> print(constraints.describe("Muse", parameters=["minsup", "epsilon"]))
+    - ``minsup`` (argument of mine(), required): a number in [0, 1] (the minimum expected support, a proportion of the graphs).
+    - ``epsilon`` (argument of mine(), default 0.1): a number in [0, 1] (the relative error tolerance).
     """
     lines, unchecked = [], []
     for item in constraints(algorithm):
@@ -601,6 +675,9 @@ def describe(algorithm, parameters=None):
     if unchecked:
         lines.append("- " + ", ".join(f"``{name}``" for name in unchecked)
                      + ": see Parameters; these values are not checked.")
+    if mine:
+        lines += [_mineArgumentText(item) for item in mineArguments(algorithm)
+                  if parameters is None or item["parameter"] in parameters]
     return "\n".join(lines)
 
 
@@ -629,20 +706,24 @@ def docstringSection(algorithm):
                "--------------------\n"
                ".. important::\n\n"
                + "\n".join("   " + line for line in intro.splitlines()) + "\n\n"
-               + "\n".join("   " + line for line in describe(algorithm).splitlines()) + "\n")
+               + "\n".join("   " + line for line in describe(algorithm, mine=False).splitlines()) + "\n")
     ofMine = mineArguments(algorithm)
     if ofMine:
         names = [f"``{item['parameter']}``" for item in ofMine]
         listed = ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else names[0]
         verb = "are arguments" if len(names) > 1 else "is an argument"
         first = ofMine[0]["parameter"]
+        several = len(names) > 1
         note = textwrap.fill(
-            f"{listed} {verb} of ``mine()``, not of the constructor, so that the constructor does not examine "
-            f"{'them' if len(names) > 1 else 'it'}; ``check`` examines {'them' if len(names) > 1 else 'it'} only "
-            f"when {'they are' if len(names) > 1 else 'it is'} passed as ``mine={{...}}``, as in "
-            f"``PAMI.constraints.check(\"{name}\", mine={{\"{first}\": ...}})``.",
+            f"{listed} {verb} of ``mine()``, not of the constructor, which therefore does not examine "
+            f"{'them' if several else 'it'}; ``check`` examines {'them' if several else 'it'} only when "
+            f"{'they are' if several else 'it is'} passed as ``mine={{...}}``, as in "
+            f"``PAMI.constraints.check(\"{name}\", mine={{\"{first}\": ...}})``. "
+            f"{'Each bullet' if several else 'The bullet'} states whether the argument is required or gives its "
+            "default, as the signature of ``mine()`` does.",
             width=108, break_long_words=False, break_on_hyphens=False)
         section += ("\n   .. rubric:: Arguments of mine()\n\n"
                     + "\n".join("   " + line for line in note.splitlines()) + "\n\n"
-                    + "\n".join(f"   - ``{item['parameter']}``: {item['constraint']}." for item in ofMine) + "\n")
+                    + "\n".join("   " + _mineArgumentText(item).replace("(argument of mine(), ", "(")
+                                 for item in ofMine) + "\n")
     return section

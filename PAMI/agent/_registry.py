@@ -11,8 +11,9 @@ algorithm it records:
   variant binary, which reads 0/1 databases. Two algorithms are interchangeable only if they have the same family and
   the same output;
 - ``backend``: ``cpu``, ``cuda`` or ``spark``;
-- ``parameters``: the constructor parameters with their defaults, and ``thresholds``, the required ones apart from
-  the input file;
+- ``parameters``: the constructor parameters with their defaults; ``mineParameters``: the arguments of ``mine()``
+  with their defaults, apart from the limits ``timeout`` and ``memoryLimitMB`` that every ``mine()`` accepts (the
+  thresholds of Muse, for example); and ``thresholds``, the required ones of both apart from the input file;
 - ``available`` and ``error``: whether the module can be imported here;
 - ``benchmarkType`` and ``knownFailure``: the pattern type of the correctness benchmark that covers it, if any, and
   whether the benchmark lists it as a known failure.
@@ -57,6 +58,25 @@ OPTIONAL = tuple(json.loads(sys.argv[2]))
 NAMED = re.compile(r"\b(?:" + "|".join(map(re.escape, OPTIONAL)) + r")\b")
 found, optionalMissing = {}, set()
 
+def mineParameters(cls):
+    # the arguments of mine() other than the limits that every mine() accepts, such as the thresholds of Muse
+    method = getattr(cls, "mine", None)
+    if not callable(method):
+        return []
+    try:
+        signature = inspect.signature(method)
+    except (TypeError, ValueError):
+        return []
+    result = []
+    for p in signature.parameters.values():
+        if p.name in ("self", "timeout", "memoryLimitMB") or p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD):
+            continue
+        default = None if p.default is p.empty else p.default
+        plain = isinstance(default, (int, float, str, bool, type(None)))
+        result.append({"name": p.name, "required": p.default is p.empty, "keywordOnly": p.kind == p.KEYWORD_ONLY,
+                      "default": default if plain else repr(default)})
+    return result
+
 def lacksOptional(error):
     # a missing optional package: a ModuleNotFoundError of it anywhere in the chain of causes, or a message (such as
     # "... needs the package numba ...") that names it
@@ -86,7 +106,8 @@ for module, name in json.loads(sys.argv[1]):
             plain = isinstance(default, (int, float, str, bool, type(None)))
             parameters.append({"name": p.name, "required": p.default is p.empty,
                                "keywordOnly": p.kind == p.KEYWORD_ONLY, "default": default if plain else repr(default)})
-        found[key] = {"module": module, "class": name, "available": True, "parameters": parameters, "error": None}
+        found[key] = {"module": module, "class": name, "available": True, "parameters": parameters,
+                      "mineParameters": mineParameters(cls), "error": None}
     except BaseException as error:
         if lacksOptional(error):
             optionalMissing.add(key)
@@ -137,6 +158,7 @@ if missing:
                                    "keywordOnly": p.kind == p.KEYWORD_ONLY,
                                    "default": default if plain else repr(default)})
             found[key]["parameters"] = parameters
+            found[key]["mineParameters"] = mineParameters(cls)
         except BaseException:
             pass
 print(json.dumps(found))
@@ -256,8 +278,9 @@ def build(timeout=600):
         entries[algorithmId] = {
             "id": algorithmId, "name": name, "family": family, "database": FAMILIES[family][1], "variant": variant,
             "output": OUTPUT.get(variant, variant), "backend": _backend(module),
-            "parameters": found["parameters"],
-            "thresholds": [p["name"] for p in found["parameters"] if p["required"] and p["name"] not in NOT_THRESHOLDS],
+            "parameters": found["parameters"], "mineParameters": found.get("mineParameters", []),
+            "thresholds": [p["name"] for p in found["parameters"] + found.get("mineParameters", [])
+                           if p["required"] and p["name"] not in NOT_THRESHOLDS],
             "available": found["available"], "error": found["error"],
             "benchmarkType": typeName, "knownFailure": algorithmId in failures or name in failures}
     return entries

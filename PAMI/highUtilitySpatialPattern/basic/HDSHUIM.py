@@ -127,12 +127,15 @@ class HDSHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
 
     Parameters
     ----------
-    iFile : str or os.PathLike
-        Input spatiotemporal utility database: the name of a file. Each line of a text file is one transaction of
-        the form ``items:transactionUtility:utilities``, in which ``items`` and ``utilities`` are lists separated by
-        ``sep`` and ``transactionUtility`` is the sum of the utilities of the transaction, e.g. ``bread milk:5:3 2``
-        for ``sep=' '``. A fourth section (``pmus``) is allowed and ignored. Files in the parquet, feather, json,
-        jsonl and xlsx formats are converted to lines of this form, and the format is detected from the extension.
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input spatiotemporal utility database: the name of a file, or a pandas DataFrame. Each line of a text file is
+        one transaction of the form ``items:transactionUtility:utilities``, in which ``items`` and ``utilities`` are
+        lists separated by ``sep`` and ``transactionUtility`` is the sum of the utilities of the transaction, e.g.
+        ``bread milk:5:3 2`` for ``sep=' '``. A fourth section (``pmus``) is allowed and ignored. Files in the parquet,
+        feather, json, jsonl and xlsx formats are converted to lines of this form, and the format is detected from the
+        extension. The columns ``Transactions``, ``UtilitySum`` and ``Utilities`` (and ``PMUs``, which is ignored) of a
+        DataFrame are looked up by their names, whereas a DataFrame whose value columns have other names is read by
+        position, in the order of the sections of a line.
     nFile : str or os.PathLike
         Neighbourhood file: each line lists an item followed by its neighbours, separated by ``sep``, e.g. ``bread
         milk butter jam``. An item without a line has no neighbours.
@@ -430,9 +433,10 @@ class HDSHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
                 for i in range(1, len(parts)):
                     neigh1.append(parts[i])
                 self._neighbors[item] = set(neigh1)
-        _dbIO.checkColumns(self._iFile, 'HDSHUIM', 'utility', columns=(_dbIO.TRANSACTIONS,), cells=True,
-                           note=', followed by the utility sum and the utilities, in this order')
-        with _dbIO.openDatabase(self._iFile, self._sep) as file:
+        # the columns of a DataFrame are looked up by name, as EFIM looks them up
+        with _dbIO.openDatabase(_dbIO.sectionColumns(self._iFile, 'HDSHUIM', 'utility', _dbIO.UTILITY,
+                                                     optional=('PMUs',)),
+                                self._sep) as file:
             for line in file:
                 if not line.strip():
                     continue
@@ -470,9 +474,10 @@ class HDSHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
                 listOfCUList.append(uList)
         listOfCUList.sort(key=_ab._functools.cmp_to_key(self._compareItems))
         ts = 1
-        _dbIO.checkColumns(self._iFile, 'HDSHUIM', 'utility', columns=(_dbIO.TRANSACTIONS,), cells=True,
-                           note=', followed by the utility sum and the utilities, in this order')
-        with _dbIO.openDatabase(self._iFile, self._sep) as file:
+        # the columns of a DataFrame are looked up by name, as EFIM looks them up
+        with _dbIO.openDatabase(_dbIO.sectionColumns(self._iFile, 'HDSHUIM', 'utility', _dbIO.UTILITY,
+                                                     optional=('PMUs',)),
+                                self._sep) as file:
             for line in file:
                 if not line.strip():
                     continue

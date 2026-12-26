@@ -67,7 +67,7 @@ try:
     with contextlib.redirect_stdout(output):
         miner = cls(**spec["arguments"])
         started = time.perf_counter()
-        miner.mine()
+        miner.mine(**spec.get("mine", {}))
         seconds = time.perf_counter() - started
     patterns = miner.getPatterns()
     pairs = patterns.items() if isinstance(patterns, dict) else patterns
@@ -90,30 +90,46 @@ print("@@" + json.dumps(summary, default=str))
 """
 
 
+def mineArguments(entry, parameters):
+    """The arguments of ``mine()`` among ``parameters``: those named by the registry's ``mineParameters`` of the
+    algorithm and not by its constructor, such as ``minsup`` of Muse. :func:`arguments` checks them together with the
+    arguments of the constructor, and :func:`run` passes them to ``mine()``.
+    """
+    names = {p["name"] for p in entry["parameters"]}
+    ofMine = {p["name"] for p in entry.get("mineParameters", [])} - names
+    return {name: _plain(value) for name, value in parameters.items() if name in ofMine}
+
+
 def arguments(entry, database, parameters, sep="\t", timeout=None, memoryLimitMB=None):
     """The keyword arguments of the algorithm's constructor.
 
     The database is given to the first constructor parameter whose name is one of :data:`DATABASE_PARAMETERS`
     (``iFile``, ``inputFile``, ``iFile1``, ...), and the separator to ``sep``; neither may be set by ``parameters``,
     so that a specification cannot make the algorithm read another file than the profiled and validated database.
+    The parameters that are arguments of ``mine()`` (:func:`mineArguments`), such as the thresholds of Muse, are
+    checked here as well but are not returned.
 
     Raises
     ------
     ExecutionError
-        If ``parameters`` sets the database or the separator, a required parameter has no value, a parameter is not
-        one of the algorithm's, or a value violates the algorithm's validity constraints
-        (:func:`PAMI.constraints.check`).
+        If ``parameters`` sets the database or the separator, a required parameter of the constructor or of
+        ``mine()`` has no value, a parameter is not one of the algorithm's, or a value violates the algorithm's
+        validity constraints (:func:`PAMI.constraints.check`).
     """
     names = {p["name"]: p for p in entry["parameters"]}
+    ofMine = mineArguments(entry, parameters)
+    mineNames = {p["name"]: p for p in entry.get("mineParameters", []) if p["name"] not in names}
     # NumPy numbers as Python numbers, as the algorithms read them, so that the run can pass them as JSON
-    given = {name: _plain(value) for name, value in parameters.items()}
+    given = {name: _plain(value) for name, value in parameters.items() if name not in ofMine}
     reserved = sorted(name for name in given if name in DATABASE_PARAMETERS or name == "sep")
     if reserved:
         raise ExecutionError(f"the parameters may not set {reserved}: the database and its separator are those of "
                              "the experiment")
     unknown = sorted(set(given) - set(names))
     if unknown:
-        raise ExecutionError(f"{entry['name']} has no parameter(s) {unknown}; its parameters are {sorted(names)}")
+        known = f" and the arguments of mine() {sorted(mineNames)}" if mineNames else ""
+        raise ExecutionError(f"{entry['name']} has no parameter(s) {unknown}; its parameters are {sorted(names)}"
+                             + known)
     result = {}
     fileParameter = next((name for name in names if name in DATABASE_PARAMETERS), None)
     if fileParameter:
@@ -127,10 +143,11 @@ def arguments(entry, database, parameters, sep="\t", timeout=None, memoryLimitMB
     if memoryLimitMB is not None and "memoryLimitMB" in names:
         result["memoryLimitMB"] = float(memoryLimitMB)
     missing = [name for name, p in names.items() if p["required"] and name not in result]
+    missing += [name for name, p in mineNames.items() if p["required"] and name not in ofMine]
     if missing:
         raise ExecutionError(f"{entry['name']} needs a value for {missing}")
     try:
-        constraints.check(entry["id"], **result)
+        constraints.check(entry["id"], mine=ofMine or None, **result)
     except constraints.InvalidParameterError as error:
         raise ExecutionError(str(error)) from None
     return result
@@ -162,7 +179,8 @@ def run(algorithm, database, parameters, output, sep="\t", timeout=300, memoryLi
     if not entry["available"]:
         raise ExecutionError(f"{entry['name']} cannot run here: {entry['error']}")
     spec = {"algorithm": algorithm, "output": str(output),
-            "arguments": arguments(entry, database, parameters, sep, timeout, memoryLimitMB)}
+            "arguments": arguments(entry, database, parameters, sep, timeout, memoryLimitMB),
+            "mine": mineArguments(entry, parameters)}
     started = time.time()
     folder = Path(output).resolve().parent
     folder.mkdir(parents=True, exist_ok=True)

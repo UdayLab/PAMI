@@ -807,8 +807,12 @@ def openDatabase(iFile, sep='\t'):
     presented as the lines of the text format of PAMI, so that the caller reads every format the same way.
 
     A pandas dataframe is accepted as well and is presented as lines in the same way: a column ``TS`` (or
-    ``ts``, ``timestamp``) is put in front of the items, and the column ``Transactions`` may hold either lists of
-    items or strings of items joined by the separator. Every other column becomes one section of the line.
+    ``Timestamp`` or ``Timestamps``, in any case) is put in front of the items, and the column ``Transactions``
+    (or ``Patterns``, in any case) may hold either lists of items or strings of items joined by the separator.
+    Every other column, ``Transactions`` included, becomes one section of the line in the order of the columns,
+    so that ``Transactions`` must precede the columns of the values. A dataframe without such a column gives one
+    line per row, with one item in every cell, unless it has a single column, whose cells are then whole lines
+    or lists of the values of a line.
 
     :param iFile: name of the input file, or a dataframe
     :type iFile: str or pd.DataFrame
@@ -839,6 +843,8 @@ class _AnyCase(tuple):
 # the columns as openDatabase finds them: the timestamp and the items under these names, in any case
 TIMESTAMP = _AnyCase(('TS', 'Timestamp', 'Timestamps'), 2)
 TRANSACTIONS = _AnyCase(('Transactions', 'Patterns'), 1)
+# the columns of a utility database, in the order of the sections of a line, as the miners look them up
+UTILITY = (TRANSACTIONS, 'UtilitySum', 'Utilities')
 
 # the columns that a DataFrame given to a miner must have, by the kind of its database; an entry is a name or a
 # tuple of alternative names
@@ -898,10 +904,14 @@ def checkColumns(dataFrame, algorithm, database, columns=None, argument='iFile',
     :param database: the kind of database, such as 'fuzzy', a key of ``dataFrameColumns`` unless columns is given
     :type database: str
     :param columns: the columns needed, each a name or a tuple of alternative names; by default those of database
-    :param argument: the parameter of the miner that holds the DataFrame; only one other than iFile is named
+    :param argument: the name of the parameter of the miner that holds the DataFrame, which the message names
+        unless it is iFile
     :type argument: str
-    :param cells: True if the miner reads a row without the column of the items as one item in every cell, as
-        :func:`openDatabase` does; such a DataFrame is accepted when no cell holds a list
+    :param cells: True if the miner reads the DataFrame as :func:`openDatabase` does, which turns a frame of a
+        single column into one line per cell, whatever the cell holds (a whole line such as "1\\ta\\tb" or a list
+        such as [1, 'a', 'b']), and a frame without the column of the items into one line per row, with one item
+        in every cell. Such a frame is then accepted if it has a single column, or if none of its cells holds a
+        list, whereas a frame of several columns that lacks a needed column and holds lists is rejected.
     :type cells: bool
     :param note: text appended to the message, such as another accepted layout
     :type note: str
@@ -915,9 +925,54 @@ def checkColumns(dataFrame, algorithm, database, columns=None, argument='iFile',
     missing = [column for column in columns if not _hasColumn(names, column)]
     if not missing:
         return
-    if cells and not _hasColumn(names, TRANSACTIONS) and not any(
-            _isListLike(value) for row in dataFrame.itertuples(index=False, name=None) for value in row):
+    if cells and (len(names) == 1 or not any(
+            _isListLike(value) for row in dataFrame.itertuples(index=False, name=None) for value in row)):
         return
+    raise ValueError(missingColumnsMessage(algorithm, database, names, missing, columns, argument, note))
+
+
+def sectionColumns(dataFrame, algorithm, database, columns, optional=(), argument='iFile', note=''):
+    """
+    To arrange a DataFrame given to a miner that reads it as the lines of :func:`openDatabase`, so that its columns
+    become the sections of a line in the order that the miner reads them. The columns are looked up by their names,
+    as EFIM looks them up; a DataFrame whose value columns have none of these names is read by position instead,
+    provided that it has as many columns as the miner reads, and a DataFrame of a single column is read as whole
+    lines (or lists of the values of a line). Any other input, such as the name of a file, is returned as it is.
+
+    :param dataFrame: the input of the miner
+    :param algorithm: the name of the miner, which begins the message
+    :type algorithm: str
+    :param database: the kind of database, such as 'utility', which the message names
+    :type database: str
+    :param columns: the columns that the miner reads, each a name or a tuple of alternative names, in the order of
+        the sections of a line, the first name of each being the name given to a column read by position
+    :type columns: tuple
+    :param optional: the columns that may follow those of ``columns``, in the same form
+    :type optional: tuple
+    :param argument: the name of the parameter of the miner that holds the DataFrame, which the message names
+        unless it is iFile
+    :type argument: str
+    :param note: text appended to the message
+    :type note: str
+    :return: the DataFrame with the columns in the order of ``columns`` and ``optional``, or the input itself
+    :raises ValueError: if a column of ``columns`` is missing and the DataFrame cannot be read by position, naming
+        the missing columns, those found and those expected
+    """
+    if not isinstance(dataFrame, _pd.DataFrame):
+        return dataFrame
+    names = list(dataFrame.columns)
+    if len(names) == 1:
+        return dataFrame
+    found = [findColumn(dataFrame, column) for column in columns]
+    if None not in found:
+        extra = [findColumn(dataFrame, column) for column in optional]
+        return dataFrame[found + [name for name in extra if name is not None]]
+    values = [column for column in tuple(columns) + tuple(optional) if column not in (TIMESTAMP, TRANSACTIONS)]
+    if len(columns) <= len(names) <= len(columns) + len(optional) and not any(
+            _hasColumn(names, column) for column in values):
+        canonical = [column[0] if isinstance(column, tuple) else column for column in tuple(columns) + tuple(optional)]
+        return dataFrame.set_axis(canonical[:len(names)], axis=1)
+    missing = [column for column, name in zip(columns, found) if name is None]
     raise ValueError(missingColumnsMessage(algorithm, database, names, missing, columns, argument, note))
 
 

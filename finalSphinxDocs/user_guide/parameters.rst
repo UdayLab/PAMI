@@ -65,7 +65,8 @@ Since the conversion depends on the type of a value, the following consequences 
 
 * ``1`` is a count of one transaction, whereas ``1.0`` is 100% of the transactions (Example 4 of :doc:`model`).
 * A string without a decimal point is read with ``int()``, so that ``"1e-1"`` is rejected, both by
-  :func:`PAMI.constraints.check` and by the constructor, as not a number; write ``"0.1"`` instead.
+  :func:`PAMI.constraints.check` and by the constructor, as neither an int nor a number with a decimal point; write
+  ``"0.1"`` instead.
 * The constructor converts a NumPy number into the Python number it stands for, so that ``numpy.float64(0.4)`` and
   ``numpy.float32(0.4)`` are both the proportion 0.4 and return the seven patterns of Example 3, whereas
   ``numpy.int64(4)`` is the count 4.
@@ -375,10 +376,14 @@ prints them.
    * - a DataFrame that lacks a column that the miner reads (:ref:`databases-columns`), here the PFP database
        with the column ``Transactions`` named ``Items``
      - ``mine()`` of PFP raises ``ValueError: PFPGrowth: the DataFrame has no column 'Transactions'; it has ['TS',
-       'Items']; a temporal database needs the columns 'TS' (or 'Timestamp') and 'Transactions'``; every miner that
-       reads named columns raises such an error, whereas about 45 miners of the previous release returned no pattern.
-       FPG, which reads a DataFrame of a single column whatever its name, finds the same patterns as from
-       ``Transactions``
+       'Items']; a temporal database needs the columns 'TS' (or 'Timestamp') and 'Transactions'``, and every miner
+       raises such an error when a column that it looks up by name is missing and the DataFrame fits none of the
+       other layouts that the miner reads, whereas about 45 miners of the previous release returned no pattern. These
+       layouts are a DataFrame of a single column whatever its name, which FPG reads as the items and PFP as whole
+       lines or lists (so that FPG finds the same patterns as from ``Transactions``), a DataFrame of one item in every
+       cell, which the transactional and temporal miners that read a DataFrame as the lines of a file accept, and a
+       DataFrame whose value columns have other names, which efimParallel, HDSHUIM, SHUIM, TKSHUIM, parallelRHUIM,
+       FPPFPMiner and FPPFPTwoPhase read by position (:ref:`databases-columns`)
      - accepted
    * - a wrong number of constructor arguments
      - Python raises :class:`TypeError`, for example ``FrequentPatternMiner.__init__() missing 1 required positional

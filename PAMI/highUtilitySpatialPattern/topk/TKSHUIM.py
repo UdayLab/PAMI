@@ -182,8 +182,9 @@ class Dataset:
         self.sep = sep
         self.transactions = []
         self.maxItem = 0
-        _dbIO.checkColumns(datasetpath, 'TKSHUIM', 'utility', columns=(_dbIO.TRANSACTIONS,), cells=True,
-                           note=', followed by the utility sum and the utilities, in this order')
+        # the columns of a DataFrame are looked up by name, as EFIM looks them up, and the PMUs may be left out
+        datasetpath = _dbIO.sectionColumns(datasetpath, 'TKSHUIM', 'utility', _dbIO.UTILITY, optional=('PMUs',),
+                                           note=", and may have a column 'PMUs'")
         with _dbIO.openDatabase(datasetpath, sep) as f:
             lines = f.readlines()
             for line in lines:
@@ -255,13 +256,15 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
 
     Parameters
     ----------
-    iFile : str or os.PathLike
-        Input spatiotemporal utility database: the name of a file. Each line of a text file is one transaction of
-        the form ``items:transactionUtility:utilities:pmus``, in which ``items``, ``utilities`` and ``pmus`` are
-        lists separated by ``sep``, ``transactionUtility`` is the sum of the utilities of the transaction and
-        ``pmus`` holds the probable maximum utility of every item (see Notes), e.g. ``bread milk:5:3 2:5 5`` for
-        ``sep=' '``. The fourth section may be left out. Files in the parquet, feather, json, jsonl and xlsx formats
-        are converted to lines of this form, and the format is detected from the extension.
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input spatiotemporal utility database: the name of a file, or a pandas DataFrame. Each line of a text file is
+        one transaction of the form ``items:transactionUtility:utilities:pmus``, in which ``items``, ``utilities`` and
+        ``pmus`` are lists separated by ``sep``, ``transactionUtility`` is the sum of the utilities of the transaction
+        and ``pmus`` holds the probable maximum utility of every item (see Notes), e.g. ``bread milk:5:3 2:5 5`` for
+        ``sep=' '``. The fourth section may be left out. Files in the parquet, feather, json, jsonl and xlsx formats are
+        converted to lines of this form, and the format is detected from the extension. The columns ``Transactions``,
+        ``UtilitySum`` and ``Utilities``, and optionally ``PMUs``, of a DataFrame are looked up by their names, whereas
+        a DataFrame whose value columns have other names is read by position, in the order of the sections of a line.
     nFile : str or os.PathLike
         Neighbourhood file: each line lists an item followed by its neighbours, separated by ``sep``, e.g. ``bread
         milk butter jam``. An item without a line has no neighbours.

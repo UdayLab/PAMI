@@ -89,8 +89,8 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
        ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
        without an error. PAMI.agent and PAMI.assistant check them before every run.
 
-       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
-         Parameters.
+       - ``iFile``: the name of an existing local file (a str or os.PathLike), in the format described under
+         Parameters; a URL or a pandas DataFrame is not accepted.
        - ``minSupport``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``outputSingleVertices``: True or False.
        - ``maxNumberOfEdges``: an int of at least 1, or inf (edges; inf, the default, sets no limit).

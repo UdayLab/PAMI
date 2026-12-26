@@ -334,9 +334,9 @@ class GPUEFIM(CandidatePatternsMixin):
         file_data = []
         twu = {}
 
-        _dbIO.checkColumns(self.inputFile, 'GPUEFIM', 'utility', columns=(_dbIO.TRANSACTIONS,), cells=True,
-                           note=', followed by the utility sum and the utilities, in this order')
-        with _dbIO.openDatabase(self.inputFile, self.sep) as f:
+        # the columns of a DataFrame are looked up by name, as EFIM looks them up
+        with _dbIO.openDatabase(_dbIO.sectionColumns(self.inputFile, 'GPUEFIM', 'utility', _dbIO.UTILITY),
+                                self.sep) as f:
             for line in f:
                 if not line.strip():
                     continue

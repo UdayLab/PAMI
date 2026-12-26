@@ -39,8 +39,8 @@ _READABLE = {
     "transactional": {"transactional", "transactional or temporal"},
     "temporal": {"temporal", "transactional or temporal"},
     "utility": {"utility", "temporalUtility"},
-    "fuzzy": {"fuzzy or uncertain", "temporal fuzzy or uncertain"},
-    "uncertain": {"fuzzy or uncertain", "temporal fuzzy or uncertain"},
+    "fuzzy": {"fuzzy", "temporalFuzzy", "fuzzy or uncertain", "temporal fuzzy or uncertain"},
+    "uncertain": {"uncertain", "temporalUncertain", "fuzzy or uncertain", "temporal fuzzy or uncertain"},
 }
 
 

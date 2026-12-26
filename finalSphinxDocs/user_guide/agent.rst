@@ -33,8 +33,9 @@ following steps.
    minimum, average and maximum transaction length, the density, that is, the average transaction length divided by
    the number of distinct items, the temporal features and the data-quality problems, such as empty transactions or
    timestamps out of order. The transactions are counted as PAMI's miners count them: a blank line is an empty
-   transaction of a transactional database, since the transactional miners count it, whereas the temporal miners
-   skip it; the profile reports the number of blank lines, and the plan and the report state how they were counted.
+   transaction of a transactional database, since the transactional miners count it, except for the binary miners of
+   ``frequentPattern.binary``, which skip it as the miners of every other kind of database do; the profile reports
+   the number of blank lines, and the plan and the report state how they were counted.
 #. **Specification.** The request becomes a mining specification with the keys ``family``, ``output`` (``all``,
    ``closed``, ``maximal`` or ``topk``), ``parameters`` and ``primary`` (``runtime`` or ``memory``). It is given by
    the user (``spec=`` or ``--family``) or derived by a language model, whose answer must satisfy a JSON schema built
@@ -44,7 +45,11 @@ following steps.
    :func:`~PAMI.agent.compatible`) the available algorithms that return exactly the requested patterns on the
    allowed backends, excluding those that the correctness benchmark lists as known failures. The registry is built
    from the code, by importing every algorithm module in a separate process, and it records for each of the 159
-   algorithm classes its family, kind of database, variant, output, backend, constructor parameters and thresholds.
+   algorithm classes its family, kind of database, variant, output, backend, constructor parameters, arguments of
+   ``mine()`` and thresholds. The thresholds are the required parameters of the constructor and of ``mine()``, so
+   that ``minsup`` of Muse, which ``mine()`` takes, is a threshold that the specification must give, whereas its
+   other arguments of ``mine()``, such as ``epsilon`` and ``seed``, may be given among the parameters as well; the
+   Execution agent passes them to ``mine()`` rather than to the constructor.
 #. **Thresholds and constraints.** When ``minSup`` is missing, the Parameter Advisor finds one by bisection on a
    sample, so that the number of patterns lies in a target range (by default 100 to 10,000), since the number of
    frequent patterns does not increase when minSup increases; any other missing threshold stops the experiment. All
@@ -196,8 +201,10 @@ yield an empty or a wrong result. The following procedure avoids these failures,
    #. **Read the validity constraints first.** Before proposing a call, obtain the constraints of the algorithm with
       the tool ``describe_algorithm`` of ``PAMI.assistant``, with ``PAMI.constraints.describe("<Algorithm>")``, with
       ``python -m PAMI.agent --constraints <Algorithm>``, or from the *Validity constraints* section of its page. They
-      list every constructor parameter and its valid range, and only the parameter names that appear there should be
-      used, since the names differ between families (``minSup`` and ``minsup``, ``iFile`` and ``inputFile``).
+      list every constructor parameter and its valid range, followed by the arguments of ``mine()`` that some
+      algorithms take as thresholds, each marked "(argument of mine(), required)" or with its default, as the
+      ``minsup``, ``epsilon`` and ``delta`` of Muse are; only the parameter names that appear there should be used,
+      since the names differ between families (``minSup`` and ``minsup``, ``iFile`` and ``inputFile``).
    #. **State the constraints to the user.** Give the valid range and the unit of every threshold that the code uses,
       that is, whether it is a count, a proportion of the transactions, a number of timestamps or a proportion of the
       largest timestamp.
@@ -206,12 +213,16 @@ yield an empty or a wrong result. The following procedure avoids these failures,
       but ask for it or let ``PAMI.agent`` advise a minSup.
    #. **Then give the code,** with ``PAMI.constraints.check("<Algorithm>", **arguments)`` before the constructor, an
       ``int`` for a count and a ``float`` for a proportion, a string threshold with a decimal point, and the limits
-      ``timeout`` and ``memoryLimitMB``. The code should handle :class:`~PAMI.constraints.InvalidParameterError`,
+      ``timeout`` and ``memoryLimitMB``. The arguments of ``mine()`` are checked with
+      ``PAMI.constraints.check("Muse", mine={"minsup": 0.25})`` and passed to ``mine()``, as in
+      ``miner.mine(minsup=0.25)``; the tool ``run_algorithm`` of ``PAMI.assistant`` and ``PAMI.agent`` take them
+      among the parameters and pass them to ``mine()`` themselves. The code should handle :class:`~PAMI.constraints.InvalidParameterError`,
       :class:`TimeoutError`, :class:`MemoryError` and :class:`FileNotFoundError`.
    #. **Read the results through the methods** ``getPatterns()``, ``getPatternsAsDataFrame()``, ``getRuntime()``,
       ``getMemoryRSS()`` and ``getNumberOfCandidates()`` rather than through protected attributes, noting that the
-      keys of ``getPatterns()`` are tuples in :doc:`../api/frequentPattern` but tab-separated strings in several older
-      families.
+      keys of ``getPatterns()`` are tuples of items in some miners, such as FPGrowth, but strings of items joined by a
+      tab or a space, some with a trailing separator, in others, such as CHARM and PFPGrowth (see
+      :ref:`miners-keys`).
 
 For example, the code that such a procedure yields for the running example is
 

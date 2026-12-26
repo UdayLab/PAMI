@@ -111,10 +111,10 @@ class GTCP(CandidatePatternsMixin):
     pattern whose coverage or overlap ratio the algorithm computes: every graph of the database and every join of
     two non-overlap patterns.
 
-    A graph that contains no frequent subgraph (which satisfies minGTC only when minGTC is 0) adds nothing to the
-    coverage of a pattern, and its overlap ratio as the last graph, :math:`0 / 0`, is taken as 1, as for a graph
-    whose frequent subgraphs are all covered by the earlier graphs; such a graph thus ends a pattern only when maxOR
-    is at least 1.
+    A graph that contains no frequent subgraph has the coverage :math:`GTC(g) = 0`, and since minGTC must be greater
+    than 0 (the constructor raises :class:`PAMI.InvalidThresholdError` for 0), such a graph takes part in no pattern.
+    Its overlap ratio as the last graph of a pattern, :math:`0 / 0`, is nevertheless taken as 1 by the
+    implementation, as for a graph whose frequent subgraphs are all covered by the earlier graphs.
 
     The reported patterns are those of CMine [1]_, which are not every pattern that satisfies the three conditions
     above. The graphs of minGTC are ranked by descending coverage, ties in the order of the input, and a pattern

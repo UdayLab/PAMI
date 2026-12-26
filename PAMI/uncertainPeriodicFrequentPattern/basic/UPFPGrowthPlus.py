@@ -388,9 +388,9 @@ class UPFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         Input uncertain temporal database: the name or URL of a file, or a data frame. In a text file every line is
         one transaction, ``timestamp<sep>item<sep>item...:probability<sep>probability...``, with an integer
         timestamp. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from its
-        extension; any other extension is read as text. A data frame has the columns ``TS``, ``Transactions`` (the
-        items) and ``uncertain`` (their probabilities), each cell of the last two a list or a str of values separated
-        by ``sep``.
+        extension; any other extension is read as text. A data frame has the columns ``Transactions`` (the items)
+        and ``uncertain`` (their probabilities), each cell a list or a str of values separated by ``sep``, and may
+        have a column ``TS`` (or ``Timestamp``, in any case) of the timestamps, which are 1, 2, ... without it.
     minSup : int, float or str
         Minimum expected support (minSup). An int is an expected support, and a float is a proportion of the number of
         transactions. A str is read as a float if it contains a decimal point and as an int otherwise.

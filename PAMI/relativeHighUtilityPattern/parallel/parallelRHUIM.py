@@ -46,12 +46,14 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
 
     Parameters
     ----------
-    iFile : str or os.PathLike
-        Input utility database: the name of a file. Each line of a text file is one transaction of the form
-        ``items:transactionUtility:utilities``, in which ``items`` and ``utilities`` are lists separated by ``sep``
-        and ``transactionUtility`` is the sum of the utilities of the transaction, e.g. ``bread milk:5:3 2`` for
-        ``sep=' '``. Files in the parquet, feather, json, jsonl and xlsx formats are converted to lines of this
-        form, and the format is detected from the extension.
+    iFile : str, os.PathLike or pandas.DataFrame
+        Input utility database: the name of a file, or a pandas DataFrame. Each line of a text file is one transaction
+        of the form ``items:transactionUtility:utilities``, in which ``items`` and ``utilities`` are lists separated by
+        ``sep`` and ``transactionUtility`` is the sum of the utilities of the transaction, e.g. ``bread milk:5:3 2`` for
+        ``sep=' '``. Files in the parquet, feather, json, jsonl and xlsx formats are converted to lines of this form,
+        and the format is detected from the extension. The columns ``Transactions``, ``UtilitySum`` and ``Utilities`` of
+        a DataFrame are looked up by their names, whereas a DataFrame whose value columns have other names is read by
+        position, in the order of the sections of a line.
     minUtil : int or float
         Minimum utility (minUtil), compared with the sum of the utilities of a pattern; it is used as given, so that
         it must be a number.
@@ -298,9 +300,9 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
         file_data = []
         twu = {}
 
-        _dbIO.checkColumns(self.inputFile, 'efimParallel', 'utility', columns=(_dbIO.TRANSACTIONS,), cells=True,
-                           note=', followed by the utility sum and the utilities, in this order')
-        with _dbIO.openDatabase(self.inputFile, self.sep) as f:
+        # the columns of a DataFrame are looked up by name, as EFIM looks them up
+        with _dbIO.openDatabase(_dbIO.sectionColumns(self.inputFile, 'efimParallel', 'utility', _dbIO.UTILITY),
+                                self.sep) as f:
             for line in f:
                 if not line.strip():
                     continue

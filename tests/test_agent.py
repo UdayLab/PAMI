@@ -290,7 +290,7 @@ def test_arguments_set_the_database_parameter_of_every_name(database):
     for name, parameter, extra in (("SPPGrowth", "inputFile", {"minSup": 2, "maxPer": 3, "maxLa": 2}),
                                    ("HMiner", "iFile1", {"minUtil": 10}),
                                    ("PositionMining", "datapath", {"minsup": 2}),
-                                   ("Muse", "file_path", {})):
+                                   ("Muse", "file_path", {"minsup": 0.5})):
         entry = next(e for e in entries.values() if e["name"] == name and e["available"])
         assert _execute.arguments(entry, database, extra)[parameter] == database, name
 
@@ -675,7 +675,7 @@ def test_thresholds_of_the_terminal_override_the_model(tmp_path, database, monke
                  "--folder", str(tmp_path), "--minSup", "0.3"])
     assert code == 0, capsys.readouterr().out
     report = next(tmp_path.glob("*/report.md")).read_text()
-    assert "{'minSup': 0.3}" in report and "0.9" not in report.split("## Result")[0]
+    assert "{'minSup': 0.3}" in report and "'minSup': 0.9" not in report     # a runtime may contain 0.9
 
 
 def test_ranked_candidates_from_an_earlier_sample_are_not_dropped(tmp_path, monkeypatch):
@@ -940,3 +940,48 @@ def test_the_model_option_names_the_default_claude_model(capsys):
         main(["--help"])
     text = " ".join(capsys.readouterr().out.split())
     assert "claude-opus-5-6" in text and "with --url, the model name sent to the server" in text
+
+
+@pytest.mark.parametrize("family, kind", [("fuzzyFrequentPattern", "fuzzy"), ("uncertainFrequentPattern", "uncertain")])
+def test_run_with_the_kind_given_by_the_user(tmp_path, family, kind):
+    """The kinds fuzzy, temporalFuzzy, uncertain and temporalUncertain, which profile() takes and the message of the
+    stop tells the user to give with kind=, were not readable by the fuzzy and uncertain families, so that the agent
+    stopped with "reads fuzzy databases, but the database looks fuzzy"."""
+    from PAMI.agent._agent import _READABLE
+    assert {"fuzzy", "temporalFuzzy"} <= _READABLE["fuzzy"]
+    assert {"uncertain", "temporalUncertain"} <= _READABLE["uncertain"]
+    rng = random.Random(1)
+    path = tmp_path / "values.txt"
+    lines = []
+    for _ in range(60):
+        items = sorted({f"i{rng.randint(1, 5)}" for _ in range(3)})
+        lines.append("\t".join(items) + ":" + "\t".join(str(round(rng.uniform(0.3, 1), 2)) for _ in items))
+    path.write_text("\n".join(lines) + "\n")
+    agent, _ = _agent(tmp_path, autonomy="full")
+    result = agent.run(database=str(path), spec={"family": family, "parameters": {"minSup": 5}}, kind=kind)
+    assert result.state == "COMPLETED", result.reason
+
+
+_GRAPHS = ("t # 0\nv 0 1\nv 1 2\nv 2 2\nv 3 1\ne 0 1 0 0.5\ne 1 2 0 0.5\ne 0 3 0 1.0\n"
+           "t # 1\nv 0 1\nv 1 2\nv 2 2\ne 0 1 0 0.8\ne 0 2 0 0.6\n")
+
+
+def test_run_muse_with_the_arguments_of_mine(tmp_path):
+    """The registry listed no threshold of Muse, whose thresholds are arguments of mine(), and the agent called mine()
+    without arguments; the registry now records the arguments of mine(), which the agent checks and passes."""
+    from PAMI.agent._registry import registry
+    entry = registry()["PAMI.uncertainGraphMining.muse.muse.Muse"]
+    assert entry["thresholds"] == ["minsup"]
+    assert [p["name"] for p in entry["mineParameters"]] == ["minsup", "epsilon", "delta", "mode", "seed"]
+    assert _execute.mineArguments(entry, {"minsup": 0.25, "seed": 0}) == {"minsup": 0.25, "seed": 0}
+    database = tmp_path / "graphs.txt"
+    database.write_text(_GRAPHS)
+    agent, _ = _agent(tmp_path, autonomy="full")
+    result = agent.run(database=str(database), spec={"family": "uncertainGraphMining", "parameters": {}})
+    assert result.state == "REQUIRES_USER_INPUT" and "give a value for minsup" in result.reason
+    result = agent.run(database=str(database), spec={"family": "uncertainGraphMining",
+                                                     "parameters": {"minsup": 0.25, "seed": 0}})
+    assert result.state == "COMPLETED", result.reason
+    assert result.run["patterns"] == 4
+    result = agent.run(database=str(database), spec={"family": "uncertainGraphMining", "parameters": {"minsup": 2}})
+    assert result.state == "REQUIRES_USER_INPUT" and "mine(minsup=2) is invalid" in result.reason
