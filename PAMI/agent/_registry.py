@@ -16,7 +16,11 @@ algorithm it records:
 - ``benchmarkType`` and ``knownFailure``: the pattern type of the correctness benchmark that covers it, if any, and
   whether the benchmark lists it as a known failure.
 
-The registry is cached in ``<cache>/agent/registry-<key>.json``, where the key changes when a file of PAMI changes.
+The registry is cached in ``<cache>/agent/registry-<key>.json``, where the key changes when a file of PAMI, the
+Python interpreter or the installed version of an optional package (cupy, pyspark, numba, ...) changes; a new
+registry file replaces the older ones. A module that cannot be imported because an optional package is missing,
+whether the import fails with ``ModuleNotFoundError`` or the module raises its own ``ImportError`` naming the
+package, is imported again with stand-ins for the optional packages, only to read the constructor's parameters.
 """
 
 import hashlib
@@ -40,13 +44,31 @@ OUTPUT = {"basic": "all", "cuda": "all", "pyspark": "all", "parallel": "all", "c
 _BACKEND_IMPORTS = (("spark", re.compile(r"^\s*(?:import|from)\s+pyspark\b", re.M)),
                     ("cuda", re.compile(r"^\s*(?:import|from)\s+(?:cupy|pycuda|cudf|numba\.cuda)\b", re.M)))
 # parameters that name files or the separator, which are not thresholds of the mining task
-NOT_THRESHOLDS = {"self", "iFile", "inputFile", "iFile1", "datapath", "file_path", "filePath", "nFile", "wFile", "_wFile",
-                  "oFile", "sep", "sepSeq"}
+NOT_THRESHOLDS = {"self", "iFile", "inputFile", "iFile1", "datapath", "file_path", "filePath", "nFile", "wFile",
+                  "_wFile", "oFile", "sep", "sepSeq"}
+
+OPTIONAL = ("cupy", "cupyx", "pycuda", "pyspark", "cudf", "bitarray", "numba")
 
 _CHILD = r"""
-import contextlib, importlib, inspect, io, json, sys, warnings
+import contextlib, importlib, inspect, io, json, re, sys, warnings
 warnings.simplefilter("ignore")
-found = {}
+OPTIONAL = tuple(json.loads(sys.argv[2]))
+NAMED = re.compile(r"\b(?:" + "|".join(map(re.escape, OPTIONAL)) + r")\b")
+found, optionalMissing = {}, set()
+
+def lacksOptional(error):
+    # a missing optional package: a ModuleNotFoundError of it anywhere in the chain of causes, or a message (such as
+    # "... needs the package numba ...") that names it
+    seen = set()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        if isinstance(error, ModuleNotFoundError) and (error.name or "").split(".")[0] in OPTIONAL:
+            return True
+        if isinstance(error, ImportError) and NAMED.search(str(error)):
+            return True
+        error = error.__cause__ or error.__context__
+    return False
+
 for module, name in json.loads(sys.argv[1]):
     key = module + "." + name
     try:
@@ -65,6 +87,8 @@ for module, name in json.loads(sys.argv[1]):
                                "keywordOnly": p.kind == p.KEYWORD_ONLY, "default": default if plain else repr(default)})
         found[key] = {"module": module, "class": name, "available": True, "parameters": parameters, "error": None}
     except BaseException as error:
+        if lacksOptional(error):
+            optionalMissing.add(key)
         found[key] = {"module": module, "class": name, "available": False, "parameters": [],
                       "error": type(error).__name__ + ": " + str(error)[:200]}
 
@@ -73,7 +97,6 @@ for module, name in json.loads(sys.argv[1]):
 # the signature. The stand-ins are removed afterwards and the algorithm stays unavailable.
 import importlib.abc, importlib.machinery, types
 from unittest import mock
-OPTIONAL = ("cupy", "cupyx", "pycuda", "pyspark", "cudf", "bitarray", "numba")
 
 class _Stub(types.ModuleType):
     def __getattr__(self, attribute):
@@ -92,7 +115,8 @@ class _Finder(importlib.abc.MetaPathFinder, importlib.abc.Loader):
     def exec_module(self, module):
         pass
 
-missing = [m for m, f in found.items() if not f["available"] and "No module named" in (f["error"] or "")]
+missing = [m for m, f in found.items()
+           if not f["available"] and (m in optionalMissing or "No module named" in (f["error"] or ""))]
 if missing:
     finder = _Finder()
     sys.meta_path.insert(0, finder)
@@ -159,8 +183,32 @@ def _backend(module):
     return "cpu"
 
 
+def _optionalVersions():
+    """{package: installed version or None} of the optional packages, whose presence decides what is available.
+
+    The version is that of the distribution that provides the module (``cupy-cuda12x`` provides cupy), or None when no
+    distribution provides it."""
+    from importlib import metadata
+
+    providers = metadata.packages_distributions()
+    versions = {}
+    for package in OPTIONAL:
+        found = []
+        for distribution in sorted(set(providers.get(package, ()))):
+            try:
+                found.append(f"{distribution}=={metadata.version(distribution)}")
+            except metadata.PackageNotFoundError:
+                pass
+        versions[package] = ",".join(found) or None
+    return versions
+
+
 def _key():
+    """The cache key of the registry: the version and files of PAMI, the Python interpreter and the versions of the
+    optional packages, so that installing cupy or numba later, or using another environment, rebuilds it."""
     digest = hashlib.sha256(str(getattr(PAMI, "__version__", "")).encode())
+    digest.update(sys.executable.encode())
+    digest.update(json.dumps(_optionalVersions(), sort_keys=True).encode())
     for path in sorted(ROOT.rglob("*.py")):
         stat = path.stat()
         digest.update(f"{path.relative_to(ROOT)}:{stat.st_size}:{stat.st_mtime_ns}".encode())
@@ -186,7 +234,8 @@ def _benchmark():
 def build(timeout=600):
     """Build the registry by importing every algorithm (slow; :func:`registry` caches the result)."""
     candidates = list(_candidates())
-    process = subprocess.run([sys.executable, "-c", _CHILD, json.dumps([[m, n] for m, n, _, _ in candidates])],
+    process = subprocess.run([sys.executable, "-c", _CHILD, json.dumps([[m, n] for m, n, _, _ in candidates]),
+                              json.dumps(OPTIONAL)],
                              capture_output=True, text=True, timeout=timeout, env=samePAMI())
     lines = [line for line in process.stdout.splitlines() if line.startswith("{")]
     if not lines:
@@ -230,6 +279,12 @@ def registry(refresh=False):
         temporary = path.with_suffix(f".{os.getpid()}.tmp")
         temporary.write_text(json.dumps(entries, indent=1))
         temporary.replace(path)
+        for old in path.parent.glob("registry-*.json"):     # registries of earlier versions are never read again
+            if old != path:
+                try:
+                    old.unlink()
+                except OSError:
+                    pass
     _CACHE.clear()
     _CACHE[key] = entries
     return entries

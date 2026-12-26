@@ -4,13 +4,17 @@ Only algorithms of the registry can be run, and their arguments are matched agai
 that no code written by a language model is executed. The child process writes the patterns to an artifact file in a
 normalised form, one JSON object per line ``{"items": [...], "values": [...]}``, with the items sorted, and prints a
 summary. The parent samples the resident memory of the child every 50 ms and stops it when it exceeds the memory
-limit, or when it runs longer than the time limit; the result then says why the run stopped.
+limit, or when it runs longer than the time limit; the result then says why the run stopped. The output of the child
+goes to temporary files in the folder of the artifact, so that a child that prints much is never blocked by a full
+pipe.
 """
 
 import json
 import subprocess
 import sys
+import tempfile
 import time
+from pathlib import Path
 
 from PAMI import constraints
 from PAMI.agent._registry import registry
@@ -19,6 +23,10 @@ from PAMI.assistant._environment import samePAMI
 
 class ExecutionError(ValueError):
     """The run cannot start: the algorithm is unknown or unavailable, or its parameters do not match."""
+
+
+# names of the constructor parameters that take the input database, in PAMI's algorithms
+DATABASE_PARAMETERS = ("iFile", "inputFile", "iFile1", "datapath", "file_path", "filePath")
 
 
 _CHILD = r"""
@@ -84,20 +92,30 @@ print("@@" + json.dumps(summary, default=str))
 def arguments(entry, database, parameters, sep="\t", timeout=None, memoryLimitMB=None):
     """The keyword arguments of the algorithm's constructor.
 
+    The database is given to the first constructor parameter whose name is one of :data:`DATABASE_PARAMETERS`
+    (``iFile``, ``inputFile``, ``iFile1``, ...), and the separator to ``sep``; neither may be set by ``parameters``,
+    so that a specification cannot make the algorithm read another file than the profiled and validated database.
+
     Raises
     ------
     ExecutionError
-        If a required parameter has no value, a parameter is not one of the algorithm's, or a value violates the
-        algorithm's validity constraints (:func:`PAMI.constraints.check`).
+        If ``parameters`` sets the database or the separator, a required parameter has no value, a parameter is not
+        one of the algorithm's, or a value violates the algorithm's validity constraints
+        (:func:`PAMI.constraints.check`).
     """
     names = {p["name"]: p for p in entry["parameters"]}
     given = dict(parameters)
+    reserved = sorted(name for name in given if name in DATABASE_PARAMETERS or name == "sep")
+    if reserved:
+        raise ExecutionError(f"the parameters may not set {reserved}: the database and its separator are those of "
+                             "the experiment")
     unknown = sorted(set(given) - set(names))
     if unknown:
         raise ExecutionError(f"{entry['name']} has no parameter(s) {unknown}; its parameters are {sorted(names)}")
     result = {}
-    if "iFile" in names:
-        result["iFile"] = str(database)
+    fileParameter = next((name for name in names if name in DATABASE_PARAMETERS), None)
+    if fileParameter:
+        result[fileParameter] = str(database)
     if "sep" in names:
         result["sep"] = sep
     result.update(given)
@@ -141,27 +159,37 @@ def run(algorithm, database, parameters, output, sep="\t", timeout=300, memoryLi
     spec = {"algorithm": algorithm, "output": str(output),
             "arguments": arguments(entry, database, parameters, sep, timeout, memoryLimitMB)}
     started = time.time()
-    process = subprocess.Popen([sys.executable, "-c", _CHILD, json.dumps(spec)], stdout=subprocess.PIPE,
-                               stderr=subprocess.PIPE, text=True, env=samePAMI())
-    watched = psutil.Process(process.pid)
-    peak, stopped = 0, None
-    while process.poll() is None:
+    folder = Path(output).resolve().parent
+    folder.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryFile("w+", dir=folder, errors="replace") as out, \
+            tempfile.TemporaryFile("w+", dir=folder, errors="replace") as err:
+        process = subprocess.Popen([sys.executable, "-c", _CHILD, json.dumps(spec)], stdout=out, stderr=err,
+                                   text=True, env=samePAMI())
         try:
-            rss = watched.memory_info().rss + sum(child.memory_info().rss for child in watched.children(True))
-            peak = max(peak, rss)
+            watched = psutil.Process(process.pid)
         except psutil.Error:
-            pass
-        if memoryLimitMB and peak > memoryLimitMB * 2 ** 20:
-            stopped = "memory"
-        elif timeout and time.time() - started > timeout:
-            stopped = "timeout"
-        if stopped:
-            for child in watched.children(True):
-                child.kill()
-            process.kill()
-            break
-        time.sleep(poll)
-    stdout, stderr = process.communicate()
+            watched = None
+        peak, stopped = 0, None
+        while process.poll() is None:
+            try:
+                if watched is not None:
+                    rss = watched.memory_info().rss + sum(child.memory_info().rss
+                                                          for child in watched.children(True))
+                    peak = max(peak, rss)
+            except psutil.Error:
+                pass
+            if memoryLimitMB and peak > memoryLimitMB * 2 ** 20:
+                stopped = "memory"
+            elif timeout and time.time() - started > timeout:
+                stopped = "timeout"
+            if stopped:
+                _kill(process, watched)
+                break
+            time.sleep(poll)
+        process.wait()
+        out.seek(0)
+        err.seek(0)
+        stdout, stderr = out.read(), err.read()
     wall = round(time.time() - started, 3)
     base = {"algorithm": algorithm, "database": str(database), "parameters": dict(parameters),
             "peakMemoryMB": round(peak / 2 ** 20, 1), "wallSeconds": wall, "output": str(output)}
@@ -174,6 +202,25 @@ def run(algorithm, database, parameters, output, sep="\t", timeout=300, memoryLi
         lines = stderr.strip().splitlines()
         return dict(base, status="error", error="crash", message=lines[-1][:500] if lines else "no output")
     return dict(base, **json.loads(marked[-1][2:]))
+
+
+def _kill(process, watched):
+    """Stop the child and its own children; a process that has already ended is ignored."""
+    import psutil
+
+    try:
+        children = watched.children(True) if watched is not None else []
+    except psutil.Error:
+        children = []
+    for child in children:
+        try:
+            child.kill()
+        except psutil.Error:
+            pass
+    try:
+        process.kill()
+    except OSError:
+        pass
 
 
 def readPatterns(path):
@@ -191,4 +238,4 @@ def patternCount(path):
         return sum(1 for _ in file)
 
 
-__all__ = ["ExecutionError", "arguments", "patternCount", "readPatterns", "run"]
+__all__ = ["DATABASE_PARAMETERS", "ExecutionError", "arguments", "patternCount", "readPatterns", "run"]

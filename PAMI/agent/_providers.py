@@ -27,8 +27,14 @@ class ProviderError(RuntimeError):
 
 
 def validate(value, schema, path="$"):
-    """The problems of ``value`` against a small subset of JSON Schema (type, enum, properties, required,
+    """The problems of ``value`` against a small subset of JSON Schema (type, enum, anyOf, properties, required,
     additionalProperties, items, minimum, maximum); an empty list if it is valid."""
+    if "anyOf" in schema:
+        options = [validate(value, option, path) for option in schema["anyOf"]]
+        if all(options):
+            return [f"{path} matches none of the allowed forms: " + " or ".join("; ".join(o) for o in options)]
+        rest = {key: item for key, item in schema.items() if key != "anyOf"}
+        return validate(value, rest, path) if rest else []
     problems = []
     kind = schema.get("type")
     types = {"object": dict, "array": list, "string": str, "boolean": bool, "integer": int, "number": (int, float),
@@ -195,9 +201,14 @@ class AnthropicProvider(ModelProvider):
         ``output_config.effort``: low, medium, high, xhigh or max.
     fallbacks : bool, default=True
         Re-run a request that the model declines on Anthropic's recommended fallback model, server-side.
+
+    A reply cut off at ``max_tokens`` is requested again with twice the limit, up to :attr:`maxTokensCap`. The models
+    that actually answered (which, after a server-side fallback, may differ from ``model``) are recorded and given by
+    :meth:`metadata`.
     """
 
     remote = True
+    maxTokensCap = 64000
 
     def __init__(self, model="claude-opus-5-6", effort="medium", fallbacks=True, client=None):
         if client is None:
@@ -210,22 +221,29 @@ class AnthropicProvider(ModelProvider):
         self.name = model
         self.effort = effort
         self.fallbacks = fallbacks
+        self.answeredBy = []
 
     def _create(self, messages, system, maxTokens, outputFormat=None):
-        request = {"model": self.name, "max_tokens": maxTokens, "messages": list(messages),
-                   "output_config": {"effort": self.effort}}
-        if system:
-            request["system"] = system
-        if outputFormat:
-            request["output_config"]["format"] = outputFormat
-        if self.fallbacks:
-            response = self.client.beta.messages.create(betas=["server-side-fallback-2026-07-01"],
-                                                        fallbacks="default", **request)
-        else:
-            response = self.client.messages.create(**request)
-        if response.stop_reason == "refusal":
-            raise ProviderError(f"{self.name} declined the request")
-        return response
+        while True:
+            request = {"model": self.name, "max_tokens": maxTokens, "messages": list(messages),
+                       "output_config": {"effort": self.effort}}
+            if system:
+                request["system"] = system
+            if outputFormat:
+                request["output_config"]["format"] = outputFormat
+            if self.fallbacks:
+                response = self.client.beta.messages.create(betas=["server-side-fallback-2026-07-01"],
+                                                            fallbacks="default", **request)
+            else:
+                response = self.client.messages.create(**request)
+            answered = getattr(response, "model", None)
+            if answered and answered not in self.answeredBy:
+                self.answeredBy.append(answered)
+            if response.stop_reason == "refusal":
+                raise ProviderError(f"{self.name} declined the request")
+            if response.stop_reason != "max_tokens" or maxTokens >= self.maxTokensCap:
+                return response
+            maxTokens = min(self.maxTokensCap, 2 * maxTokens)        # the reply was cut off: allow a longer one
 
     @staticmethod
     def _text(response):
@@ -247,3 +265,7 @@ class AnthropicProvider(ModelProvider):
             if not validate(value, schema):
                 return value
         raise ProviderError(f"{self.name} gave no valid structured answer")
+
+    def metadata(self):
+        """The provider, the requested model and the models that actually answered (``answeredBy``)."""
+        return dict(super().metadata(), answeredBy=list(self.answeredBy))

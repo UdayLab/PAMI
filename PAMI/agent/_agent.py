@@ -9,11 +9,13 @@ An experiment moves through the states of :mod:`PAMI.agent._state`:
 3. PLANNED: the thresholds are checked against the validity constraints (``PAMI.constraints``), a missing minSup is
    advised from a sample, and the candidate algorithms are measured on samples (successive halving);
 4. AWAITING_APPROVAL: in semi-autonomous mode the user approves the plan (algorithm, parameters, limits) before the
-   full run; a run beyond the policy's budget is never started without approval;
+   full run; in manual mode the trial runs and minSup probes on samples are approved as well, and a GPU or Spark
+   algorithm runs, in every mode, only after the user has approved it;
 5. EXECUTING, EVALUATING and VALIDATING: the chosen algorithm runs on the whole database; the result is summarised
    and checked by the Validation agent, independently of the algorithm and of the language model;
-6. COMPLETED, or VALIDATION_FAILED, FAILED or CANCELLED with the reason; nothing is reported as completed that was
-   not validated or explicitly marked as only partly validated.
+6. COMPLETED, or VALIDATION_FAILED, FAILED or CANCELLED with the reason. A completed experiment states its validation
+   status: validated, partial (only partly validated, with the reason) or, when the policy disables the Validation
+   agent (``Policy(validate=False)``), not validated; any unexpected error moves the experiment to FAILED.
 
 Every tool call is in the ledger of the experiment folder, and every number of the report cites its ledger entry.
 """
@@ -28,7 +30,7 @@ from PAMI import constraints
 from PAMI._families import FAMILIES
 from PAMI.agent import _execute, _profile, _report, _select, _validate
 from PAMI.agent._registry import compatible, registry
-from PAMI.agent._state import Experiment, Message, now
+from PAMI.agent._state import FINAL, Experiment, Message, now
 from PAMI.assistant._download import cacheFolder
 
 # kind of database of a family -> kinds of the profile it can read
@@ -55,11 +57,13 @@ class Policy:
     maxMemoryMB : float
         Memory limit of one run without approval.
     backends : tuple of str
-        Backends that may be used (cpu, cuda, spark); GPU and Spark runs need approval in every mode.
+        Backends that may be used (cpu, cuda, spark); GPU and Spark runs need approval in every mode: the user is asked
+        once before the first such run, and the GPU and Spark algorithms are left out if the user refuses.
     targetPatterns : tuple of int
         The range of the number of patterns that the Parameter Advisor aims at when no minSup is given.
     validate : bool
-        Run the Validation agent (always recommended).
+        Run the Validation agent (always recommended). Without it the experiment still ends COMPLETED, but its
+        reason, :meth:`Result.summary` and the report say that the result was not validated.
     """
 
     autonomy: str = "semi"
@@ -114,20 +118,45 @@ class Result:
         if self.validation:
             lines.append(f"Validation: {self.validation['status']}"
                          + (f" ({self.validation['note']})" if self.validation.get("note") else ""))
+        elif self.run and self.run.get("status") == "ok":
+            lines.append("Validation: not validated (disabled by the policy)")
         if self.report:
             lines.append(f"Report: {self.report}")
         return "\n".join(lines)
 
 
+# constructor parameters that are limits or options of a run, not thresholds of the mining task
+_NOT_TASK = {"timeout", "memoryLimitMB", "keepCandidates", "verbose"}
+
+
+def thresholdNames(entries=None):
+    """The names of the parameters of the registry's algorithms that a specification may set."""
+    from PAMI.agent._registry import NOT_THRESHOLDS
+
+    entries = entries or registry()
+    return sorted({p["name"] for entry in entries.values() for p in entry["parameters"]}
+                  - set(NOT_THRESHOLDS) - set(_execute.DATABASE_PARAMETERS) - _NOT_TASK)
+
+
 def specSchema():
-    """The JSON Schema of a mining specification, with the families and outputs of the registry."""
+    """The JSON Schema of a mining specification, with the families, outputs and threshold names of the registry.
+
+    The thresholds are an array of ``{"name", "value"}`` objects rather than an object with free keys, since the
+    structured outputs of a model API can produce only the properties that a schema declares, and every object must
+    forbid other properties. :func:`specParameters` turns the array into a dict.
+    """
     entries = registry()
     return {
         "type": "object",
         "properties": {
             "family": {"type": "string", "enum": sorted({e["family"] for e in entries.values()})},
             "output": {"type": "string", "enum": sorted({e["output"] for e in entries.values()})},
-            "parameters": {"type": "object"},
+            "parameters": {"type": "array", "items": {
+                "type": "object",
+                "properties": {"name": {"type": "string", "enum": thresholdNames(entries)},
+                               "value": {"anyOf": [{"type": "number"}, {"type": "string"}]}},
+                "required": ["name", "value"],
+                "additionalProperties": False}},
             "primary": {"type": "string", "enum": ["runtime", "memory"]},
             "missing": {"type": "array", "items": {"type": "string"}},
         },
@@ -136,12 +165,37 @@ def specSchema():
     }
 
 
+def specParameters(parameters):
+    """The thresholds of a specification as a dict, from the array of :func:`specSchema` or from a dict.
+
+    Raises
+    ------
+    ValueError
+        If a threshold is given twice.
+    """
+    if isinstance(parameters, dict):
+        return dict(parameters)
+    found = {}
+    for item in parameters:
+        if item["name"] in found:
+            raise ValueError(f"the threshold {item['name']} is given twice")
+        found[item["name"]] = item["value"]
+    return found
+
+
+def _userSpecSchema():
+    """The schema of a specification given by the user, whose thresholds may also be a dict."""
+    schema = specSchema()
+    schema["properties"]["parameters"] = {"anyOf": [{"type": "object"}, schema["properties"]["parameters"]]}
+    return schema
+
+
 _SPEC_SYSTEM = """You turn a pattern-mining request into a mining specification for the PAMI library. Choose the \
 family of patterns and the output (all, closed, maximal, topk) that the request asks for, from the lists given; \
-put only the thresholds that the user states into "parameters", with PAMI's parameter names (minSup, maxPer, minPS, \
-period, minUtil, ...); an int is a count and a float a proportion. Never invent a threshold: list a required \
-threshold that the user did not state in "missing". "primary" is memory if the user asks to save memory, otherwise \
-runtime."""
+put only the thresholds that the user states into "parameters", as a list of {"name", "value"} objects with PAMI's \
+parameter names (minSup, maxPer, minPS, period, minUtil, ...); an int is a count and a float a proportion. Never \
+invent a threshold: list a required threshold that the user did not state in "missing". "primary" is memory if the \
+user asks to save memory, otherwise runtime."""
 
 
 class PAMIAgent:
@@ -200,9 +254,10 @@ class PAMIAgent:
         """The mining specification: the user's, or one the model derives from the request."""
         if spec is not None:
             spec = dict({"output": "all", "parameters": {}, "primary": "runtime", "missing": []}, **spec)
-            problems = _providersValidate(spec)
+            problems = _providersValidate(spec, _userSpecSchema())
             if problems:
                 raise ValueError("invalid specification: " + "; ".join(problems))
+            spec["parameters"] = specParameters(spec["parameters"])
             experiment.ledger.record("user", "specification", {}, spec)
             return spec
         if self.provider is None:
@@ -215,11 +270,14 @@ class PAMIAgent:
                                          specSchema(), system=_SPEC_SYSTEM)
         experiment.ledger.record("planner", "specification", {"request": objective, "provider":
                                  self.provider.metadata()}, found)
-        return found
+        return dict(found, parameters=specParameters(found["parameters"]))
 
     # -- the workflow ----------------------------------------------------------------------------------------------
     def run(self, objective=None, database=None, spec=None, sep=None, kind=None):
         """Run an experiment; returns a :class:`Result` whatever its outcome.
+
+        An unexpected error in any step (from an algorithm, a provider or the approval function) does not propagate:
+        it moves the experiment to FAILED, with the type and message of the error as the reason.
 
         Parameters
         ----------
@@ -229,19 +287,46 @@ class PAMIAgent:
             The database file.
         spec : dict or None
             The mining specification, instead of a request: ``family`` (e.g. ``'frequentPattern'``), ``output``
-            (``'all'`` by default), ``parameters`` (thresholds; a missing minSup is advised), ``primary``
+            (``'all'`` by default), ``parameters`` (thresholds, as a dict; a missing minSup is advised), ``primary``
             (``'runtime'`` or ``'memory'``).
         sep, kind : str or None
             The separator and the kind of the database, if the profiler should not infer them.
         """
-        experiment = self._new(objective or json.dumps(spec))
+        experiment = self._new(objective or json.dumps(spec, default=str))
+        try:
+            return self._run(experiment, objective, database, spec, sep, kind)
+        except Exception as error:                  # noqa: BLE001 - every error ends the experiment with its reason
+            reason = f"unexpected error: {type(error).__name__}: {error}"
+            if experiment.state in FINAL or experiment.state == "REQUIRES_USER_INPUT":
+                experiment.ledger.record("orchestrator", "error", {"state": experiment.state}, {"reason": reason})
+                return Result(experiment, experiment.state, reason=reason)
+            return self._stop(experiment, "FAILED", reason)
+
+    def _usable(self, experiment, candidates, database, parameters, separator):
+        """The candidates whose constructor accepts ``parameters``; the others are recorded in the ledger."""
+        usable, excluded = [], {}
+        for entry in candidates:
+            try:
+                _execute.arguments(entry, database, parameters, separator)
+            except _execute.ExecutionError as error:
+                excluded[entry["id"]] = str(error)
+            else:
+                usable.append(entry)
+        if excluded:
+            experiment.ledger.record("discovery", "excluded", {"parameters": parameters}, excluded)
+        return usable, excluded
+
+    def _run(self, experiment, objective, database, spec, sep, kind):
         experiment.ledger.record("user", "request", {"objective": objective, "database": str(database),
                                                      "spec": spec, "policy": self.policy.__dict__}, None)
         # profile
+        if database is None:
+            return self._stop(experiment, "FAILED", "no database was given")
         try:
             profileOf = _profile.profile(database, sep=sep, kind=kind)
         except _profile.ProfileError as error:
             return self._stop(experiment, "FAILED", str(error))
+        separator = profileOf["separator"]
         profileEntry = experiment.ledger.record("profiler", "profile", {"database": str(database)}, profileOf)
         self._send(experiment, "profiler", "result", {"kind": profileOf["kind"], "transactions":
                    profileOf["transactions"]}, evidence=[profileEntry])
@@ -272,29 +357,52 @@ class PAMIAgent:
         if missing and missing != ["minSup"]:
             return self._stop(experiment, "REQUIRES_USER_INPUT",
                               f"give a value for {', '.join(missing)}; only minSup can be advised", spec=spec)
+        # the candidates that accept the thresholds (a placeholder stands for a minSup still to be advised)
+        probe = dict(parameters, minSup=0.5) if missing else parameters
+        candidates, excluded = self._usable(experiment, candidates, database, probe, separator)
+        if not candidates:
+            return self._stop(experiment, "REQUIRES_USER_INPUT", "no candidate algorithm accepts the parameters: "
+                              + "; ".join(f"{a.rsplit('.', 1)[-1]}: {why}" for a, why in excluded.items()),
+                              spec=spec)
+        # approvals before any run on the user's data
+        if self.policy.autonomy == "manual":
+            what = f"trial runs of {len(candidates)} algorithms" + (" and minSup probes" if missing else "")
+            if not self._gate(experiment, f"Run {what} on samples?", {"candidates": [e["id"] for e in candidates],
+                                                                       "advice": bool(missing)}):
+                return self._stop(experiment, "CANCELLED", f"the {what} were not approved", spec=spec)
+        accelerated = [entry["id"] for entry in candidates if entry["backend"] != "cpu"]
+        if accelerated:
+            summary = (f"Use the GPU or Spark algorithms {', '.join(a.rsplit('.', 1)[-1] for a in accelerated)} in "
+                       "the trial runs on samples and in the validation runs?")
+            if not self._gate(experiment, summary, {"algorithms": accelerated}):
+                candidates = [entry for entry in candidates if entry["backend"] == "cpu"]
+                experiment.ledger.record("discovery", "excluded", {"reason": "GPU and Spark runs not approved"},
+                                         {a: "the GPU or Spark run was not approved" for a in accelerated})
+                if not candidates:
+                    return self._stop(experiment, "CANCELLED", "the GPU and Spark runs were not approved", spec=spec)
         workDir = experiment.folder
         record = lambda action, arguments, result: experiment.ledger.record("optimizer", action, arguments, result)
         if missing == ["minSup"]:
-            advice = _select.adviseMinSup(candidates[0]["id"], database, profileOf, workDir,
+            adviser = next((entry for entry in candidates if entry["backend"] == "cpu"), candidates[0])
+            advice = _select.adviseMinSup(adviser["id"], database, profileOf, workDir,
                                           target=self.policy.targetPatterns, timeout=self.policy.trialSeconds,
                                           memoryLimitMB=self.policy.maxMemoryMB, extra=parameters, record=record)
-            parameters["minSup"] = advice["minSup"]
             experiment.ledger.record("advisor", "minSup", {"target": list(self.policy.targetPatterns)}, advice)
-        try:
-            constraints.check(candidates[0]["id"], **parameters)
-        except constraints.InvalidParameterError as error:
-            return self._stop(experiment, "REQUIRES_USER_INPUT", str(error), spec=spec)
+            if advice.get("error"):
+                return self._stop(experiment, "FAILED", f"minSup could not be advised: {advice['error']}", spec=spec)
+            parameters["minSup"] = advice["minSup"]
+            candidates, excluded = self._usable(experiment, candidates, database, parameters, separator)
+            if not candidates:
+                return self._stop(experiment, "REQUIRES_USER_INPUT", "no candidate algorithm accepts the advised "
+                                  "parameters: " + "; ".join(f"{a.rsplit('.', 1)[-1]}: {why}"
+                                                             for a, why in excluded.items()), spec=spec)
         # plan: trials on samples
-        if self.policy.autonomy == "manual" and not self._gate(
-                experiment, f"Run trial runs of {len(candidates)} algorithms on samples?", {"candidates": len(
-                    candidates)}):
-            return self._stop(experiment, "CANCELLED", "the trial runs were not approved", spec=spec)
         selection = _select.select(database, profileOf, family, parameters, workDir, output, self.policy.backends,
                                    timeout=self.policy.trialSeconds, memoryLimitMB=self.policy.maxMemoryMB,
-                                   record=record)
+                                   record=record, candidates=[entry["id"] for entry in candidates])
         selectionEntry = experiment.ledger.record("optimizer", "selection", {"parameters": parameters},
                                                   {k: selection.get(k) for k in ("ranking", "front", "dropped",
-                                                                                 "consistency")})
+                                                                                 "consistency", "disagreement")})
         if not selection["ranking"]:
             return self._stop(experiment, "FAILED", "no candidate algorithm finished on the samples: "
                               + "; ".join(f"{a.rsplit('.', 1)[-1]}: {why}" for a, why in selection["dropped"].items()),
@@ -317,7 +425,7 @@ class PAMIAgent:
                                   selection=selection, algorithm=chosen)
         experiment.move("EXECUTING")
         output_ = workDir / "patterns.jsonl"
-        result = _execute.run(chosen, database, parameters, output_, profileOf["separator"], self.policy.maxSeconds,
+        result = _execute.run(chosen, database, parameters, output_, separator, self.policy.maxSeconds,
                               self.policy.maxMemoryMB)
         runEntry = experiment.ledger.record("executor", "run", {"algorithm": chosen, "parameters": parameters},
                                             result)
@@ -331,20 +439,31 @@ class PAMIAgent:
         validation = None
         if self.policy.validate:
             others = [row["algorithm"] for row in selection["ranking"] if row["algorithm"] != chosen]
+            if selection.get("disagreement"):
+                # the samples left a disagreement without a majority: compare with an implementation that disagreed
+                own = next((group for group in selection["disagreement"] if chosen in group), [])
+                others.sort(key=lambda algorithm: algorithm in own)
             other = otherName = None
             if others:
-                second = _execute.run(others[0], database, parameters, workDir / "agreement.jsonl",
-                                      profileOf["separator"], self.policy.maxSeconds, self.policy.maxMemoryMB)
+                second = _execute.run(others[0], database, parameters, workDir / "agreement.jsonl", separator,
+                                      self.policy.maxSeconds, self.policy.maxMemoryMB)
                 experiment.ledger.record("validator", "secondRun", {"algorithm": others[0]}, second)
                 if second["status"] == "ok":
                     other, otherName = _execute.readPatterns(second["output"]), others[0]
-            execute = lambda a, d, p, o: _execute.run(a, d, p, o, profileOf["separator"], self.policy.trialSeconds,
+            execute = lambda a, d, p, o: _execute.run(a, d, p, o, separator, self.policy.trialSeconds,
                                                       self.policy.maxMemoryMB)
-            validation = _validate.validate(entry, result, database, parameters, workDir, execute, other, otherName)
+            validation = _validate.validate(entry, result, database, parameters, workDir, execute, other, otherName,
+                                            sep=separator)
             validationEntry = experiment.ledger.record("validator", "validate", {"algorithm": chosen}, validation)
         else:
             validationEntry = experiment.ledger.record("validator", "skipped", {}, {"status": "not validated"})
         state = "VALIDATION_FAILED" if validation and validation["status"] == "failed" else "COMPLETED"
+        if state == "VALIDATION_FAILED":
+            reason = "a validation check failed"
+        elif validation is None:
+            reason = "not validated: the Validation agent is disabled by the policy"
+        else:
+            reason = ""
         values = dict(spec=spec, selection=selection, algorithm=chosen, run=result, validation=validation,
                       patterns=str(output_))
         reportPath = _report.write(experiment, profileOf, spec, parameters, selection, chosen, result, evaluation,
@@ -352,11 +471,12 @@ class PAMIAgent:
                                                 "run": runEntry, "evaluation": evaluationEntry,
                                                 "validation": validationEntry},
                                    provider=self.provider.metadata() if self.provider else None)
-        experiment.move(state, "" if state == "COMPLETED" else "a validation check failed")
-        return Result(experiment, state, report=str(reportPath), extra={"evaluation": evaluation}, **values)
+        experiment.move(state, reason)
+        return Result(experiment, state, report=str(reportPath), reason=reason, extra={"evaluation": evaluation},
+                      **values)
 
 
-def _providersValidate(spec):
+def _providersValidate(spec, schema=None):
     from PAMI.agent._providers import validate
 
-    return validate(spec, specSchema())
+    return validate(spec, schema or specSchema())

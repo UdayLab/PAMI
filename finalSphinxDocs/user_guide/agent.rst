@@ -45,19 +45,29 @@ following steps.
 #. **Thresholds and constraints.** When ``minSup`` is missing, the Parameter Advisor finds one by bisection on a
    sample, so that the number of patterns lies in a target range (by default 100 to 10,000), since the number of
    frequent patterns does not increase when minSup increases; any other missing threshold stops the experiment. All
-   thresholds are then checked with :func:`PAMI.constraints.check` (see :ref:`parameters-constraints`), and an
-   invalid one stops the experiment in ``REQUIRES_USER_INPUT`` with the message of the check.
-#. **Trials on samples.** The Optimization agent runs every candidate algorithm on a small sample, drops a candidate
-   whose patterns differ from those of the majority, and applies successive halving, in which the faster half moves
-   on to a sample twice as large until the whole database is reached or one candidate is left. The algorithm is
+   thresholds are then checked with :func:`PAMI.constraints.check` (see :ref:`parameters-constraints`) against every
+   candidate, before any run: a candidate whose constructor lacks a given parameter, needs one that is not given, or
+   rejects a value is excluded and the reason recorded in the ledger, and when no candidate remains the experiment
+   stops in ``REQUIRES_USER_INPUT`` with these reasons. A probe of the advice that ends in an error, rather than a
+   time or memory limit, stops the experiment in ``FAILED``, since it says nothing about the number of patterns.
+#. **Trials on samples.** The Optimization agent runs every candidate algorithm on a small sample and applies
+   successive halving, in which the faster half moves on to a sample twice as large until the largest sample, which
+   is smaller than the database (a database of at most 500 transactions is its own only sample), is reached or one
+   candidate is left; when every candidate fails at a level, the ranking of the last level at which one finished is
+   kept. A candidate whose patterns differ from those of a strict majority of the candidates is dropped, whereas
+   without a strict majority none is dropped and the disagreement is recorded in the ledger and the report, so that
+   the validation, which then compares the chosen algorithm with an implementation of another group, decides. The
+   algorithm is
    chosen from the Pareto front of runtime and peak memory, that is, the candidates that no other candidate
    dominates by being at least as fast and at most as large in peak memory and strictly better in one of the two;
    among them, the agent chooses the one with the smallest value of the measure named by ``primary``.
 #. **Approval.** In the default semi-autonomous mode of the policy (:class:`~PAMI.agent.Policy`),
    ``Policy(autonomy="semi")``, the plan (the algorithm, the parameters and the limits) is shown and must be
    approved before the full run. In the mode ``full``, runs within the budget start without approval, whereas in the
-   mode ``manual`` the trial runs need approval too; GPU and Spark runs need approval in every mode, and without an
-   interactive terminal every gated step is refused.
+   mode ``manual`` the trial runs and the probes of the minSup advice need approval too, in one request made before
+   either. GPU and Spark algorithms need approval in every mode: when a candidate runs on such a backend, the agent
+   asks once before any run, and drops these candidates if the request is refused. Without an interactive terminal
+   every gated step is refused.
 #. **Execution with limits.** The Execution agent runs only registered algorithms, with arguments matched against the
    constructor, so that no code written by a language model is executed. The run takes place in a separate Python
    process whose resident memory is sampled every 50 ms, and the process is stopped when it exceeds
@@ -71,12 +81,15 @@ following steps.
    periodic-frequent patterns. The validation status is ``validated`` if every check passed, ``partial`` if no
    check failed but a check was skipped, either because the family has no reference definition or because the
    brute-force reference miner did not finish on any of the sub-databases of 300, 100 and 40 transactions, and
-   ``failed`` if a check failed, in which case the experiment ends in ``VALIDATION_FAILED``.
+   ``failed`` if a check failed, in which case the experiment ends in ``VALIDATION_FAILED``. With
+   ``Policy(validate=False)`` the experiment ends ``COMPLETED`` with the reason "not validated", which the summary
+   and the report repeat.
 #. **Report.** The Reporting agent writes ``report.md``, in which every number cites the ledger entry from which it
    comes (``[L14]``), and ``manifest.json``, which records the versions of PAMI, Python and the main packages, the
    machine, the SHA-256 of the database and the seeds of the samples. The ledger ``ledger.jsonl`` holds one entry per
-   tool call or decision, each with the SHA-256 of the previous entry, so that an entry that is changed or removed
-   afterwards is detected.
+   tool call or decision, each with the SHA-256 of the previous entry, and ``ledger.head.json`` holds the number of
+   entries and the hash of the last one, so that an entry that is changed or removed afterwards, also at the end, is
+   detected; a rewrite of both files is not, since the ledger is a record of the run, not a signature.
 
 A language model is used only through a provider: :class:`~PAMI.agent.LocalProvider`, the open-weight model of
 ``PAMI.assistant`` on this machine; :class:`~PAMI.agent.OpenAICompatibleProvider`, any server with the OpenAI chat

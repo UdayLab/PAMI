@@ -5,8 +5,8 @@ reader can find the call that produced it. The report contains no text written b
 interpretation of the patterns, if added later, must be marked as such.
 
 ``manifest.json`` records what is needed to repeat the experiment: the versions of PAMI (and its git commit when it
-runs from a checkout), Python and the main packages, the machine, the SHA-256 of the database, the parameters, the
-seeds of the samples, and the language model if one was used.
+runs from a git checkout, None in an installed layout), Python and the main packages, the machine, the SHA-256 of the
+database, the parameters, the seeds of the samples, and the language model if one was used.
 """
 
 import json
@@ -38,21 +38,46 @@ def _version(package):
         return None
 
 
+def _distribution():
+    """The version of the installed ``pami`` distribution, and whether its files contain the PAMI that is running
+    (they do not when PAMI runs from a checkout on the path while another version is installed)."""
+    from importlib import metadata
+
+    try:
+        distribution = metadata.distribution("pami")
+    except metadata.PackageNotFoundError:
+        return None, False
+    here = Path(PAMI.__file__).resolve()
+    try:
+        running = any(Path(distribution.locate_file(file)).resolve() == here for file in distribution.files or ())
+    except Exception:          # noqa: BLE001 - an unreadable record of files says nothing about the running PAMI
+        running = False
+    return distribution.version, running
+
+
 def manifest(experiment, profile, parameters, algorithm, provider):
+    """The reproducibility manifest: versions, machine, database checksum, parameters, samples and provider.
+
+    The git commit is recorded only when PAMI runs from a git checkout, and None in an installed layout. The version
+    is ``PAMI.__version__``; the version of the installed ``pami`` distribution is recorded besides it, with whether
+    that distribution is the PAMI that ran.
+    """
     root = Path(PAMI.__file__).resolve().parents[1]
     commit = None
-    try:
-        commit = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True,
-                                timeout=10).stdout.strip() or None
-    except (OSError, subprocess.SubprocessError):
-        pass
+    if (root / ".git").exists():
+        try:
+            commit = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True,
+                                    timeout=10).stdout.strip() or None
+        except (OSError, subprocess.SubprocessError):
+            pass
+    distributionVersion, installed = _distribution()
     import psutil
 
     return {
         "experiment": experiment.id, "algorithm": algorithm, "parameters": parameters,
         "database": {"file": profile["file"], "sha256": profile["sha256"], "bytes": profile["bytes"]},
-        "pami": {"version": getattr(PAMI, "__version__", None) or _version("pami"), "path": str(root),
-                 "commit": commit},
+        "pami": {"version": getattr(PAMI, "__version__", None) or distributionVersion, "path": str(root),
+                 "commit": commit, "distribution": distributionVersion, "distributionIsRunning": installed},
         "python": sys.version.split()[0],
         "packages": {name: _version(name) for name in ("numpy", "pandas", "psutil", "pyspark", "cupy")},
         "machine": {"system": platform.platform(), "processor": platform.processor(),
@@ -89,6 +114,10 @@ def write(experiment, profile, spec, parameters, selection, algorithm, run, eval
                      f"| {row['patterns']} | {row['fraction']:.0%} |")
     for name, why in selection.get("dropped", {}).items():
         lines.append(f"\n- Dropped {name.rsplit('.', 1)[-1]}: {why}")
+    for disagreement in selection.get("disagreements") or []:
+        groups = " / ".join(", ".join(a.rsplit(".", 1)[-1] for a in group) for group in disagreement["groups"])
+        lines.append(f"\n- On {disagreement['fraction']:.0%} of the database the candidates disagreed ({groups}): "
+                     f"{disagreement['resolution']}")
     if selection.get("consistency") is not None:
         lines.append(f"\n- Kendall's tau between the last two sample sizes: {selection['consistency']:.2f}")
     lines += ["", "## Result " + cite("run") + " " + cite("evaluation"), "",

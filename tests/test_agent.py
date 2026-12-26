@@ -168,8 +168,8 @@ def test_periodic_frequent(tmp_path, temporal):
 
 
 def test_request_in_natural_language(tmp_path, database):
-    reply = json.dumps({"family": "frequentPattern", "output": "all", "parameters": {"minSup": 0.25},
-                        "primary": "memory", "missing": []})
+    reply = json.dumps({"family": "frequentPattern", "output": "all",
+                        "parameters": [{"name": "minSup", "value": 0.25}], "primary": "memory", "missing": []})
     provider = Scripted("Sure: " + reply)
     agent = PAMIAgent(provider, Policy(autonomy="full"), folder=tmp_path)
     result = agent.run("frequent itemsets with support 25%, little memory please", database)
@@ -179,7 +179,7 @@ def test_request_in_natural_language(tmp_path, database):
 
 
 def test_invented_family_is_rejected(tmp_path, database):
-    provider = Scripted(*[json.dumps({"family": "magicPattern", "output": "all", "parameters": {},
+    provider = Scripted(*[json.dumps({"family": "magicPattern", "output": "all", "parameters": [],
                                       "primary": "runtime", "missing": []})] * 3)
     result = PAMIAgent(provider, folder=tmp_path).run("find magic", database)
     assert result.state == "REQUIRES_USER_INPUT" and "no valid specification" in result.reason
@@ -197,7 +197,8 @@ def test_validation_detects_wrong_result(tmp_path, database):
     execute = lambda a, d, p, o: _execute.run(a, d, p, o, "\t", 60, 4096)
     check = _validate.validate(entry, bad, database, {"minSup": 0.2}, tmp_path, execute)
     assert check["status"] == "failed"
-    assert {c["check"] for c in check["checks"] if not c["passed"]} >= {"measures", "closure"}   # completeness reruns the algorithm
+    # completeness reruns the algorithm, which is correct, so only the checks of the reported patterns fail
+    assert {c["check"] for c in check["checks"] if not c["passed"]} >= {"measures", "closure"}
 
 
 def test_terminal(tmp_path, database, capsys):
@@ -208,3 +209,301 @@ def test_terminal(tmp_path, database, capsys):
     assert code == 0 and "COMPLETED" in capsys.readouterr().out
     with pytest.raises(SystemExit):
         main(["--database", database, "find patterns"])           # a request needs a model
+
+
+# -- regression tests of the review findings -----------------------------------------------------------------------
+
+
+def test_space_separated_database_is_validated(tmp_path, database):
+    spaced = tmp_path / "spaced.txt"
+    spaced.write_text(open(database).read().replace("\t", " "))
+    agent, _ = _agent(tmp_path, autonomy="full")
+    result = agent.run(database=str(spaced), spec={"family": "frequentPattern", "parameters": {"minSup": 0.3}})
+    assert result.state == "COMPLETED", result.reason
+    assert result.validation["status"] == "validated", result.validation["checks"]
+
+
+def test_float_maxper_is_a_proportion_of_the_largest_timestamp(tmp_path):
+    rng = random.Random(11)
+    path = tmp_path / "temporal10.txt"
+    path.write_text("".join(f"{10 * ts}\t" + "\t".join(sorted({f"i{rng.randint(1, 6)}" for _ in range(3)})) + "\n"
+                            for ts in range(1, 201)))
+    agent, _ = _agent(tmp_path, autonomy="full")
+    result = agent.run(database=str(path), spec={"family": "periodicFrequentPattern",
+                                                 "parameters": {"minSup": 0.2, "maxPer": 0.05}})
+    assert result.state == "COMPLETED", result.reason
+    assert result.validation["status"] in ("validated", "partial")
+    assert not [c for c in result.validation["checks"] if not c["passed"]]
+    rows = _validate.readDatabase(path, True)
+    covering = {ts for ts, items in rows if "i1" in items}
+    patterns = {("i1",): [len(covering), _validate.periodicity(covering, 2000)]}
+    checks = _validate.measures(patterns, rows, "periodicFrequent", {"minSup": 1, "maxPer": 0.5})
+    assert checks[0]["passed"], checks[0]                  # maxPer 0.5 is 1000 time units, not 100
+
+
+def test_ledger_with_int_keys_verifies_after_reload(tmp_path):
+    ledger = Ledger(tmp_path / "ledger.jsonl")
+    ledger.record("a", "x", {"counts": {2: 1, 10: 3}}, {1: "one"})
+    assert ledger.verify()
+    assert Ledger(tmp_path / "ledger.jsonl").verify()
+
+
+def test_ledger_detects_removed_last_entries(tmp_path):
+    ledger = Ledger(tmp_path / "ledger.jsonl")
+    for index in range(3):
+        ledger.record("a", "x", {"i": index})
+    lines = (tmp_path / "ledger.jsonl").read_text().splitlines()
+    (tmp_path / "ledger.jsonl").write_text("\n".join(lines[:2]) + "\n")
+    assert not Ledger(tmp_path / "ledger.jsonl").verify()
+    (tmp_path / "ledger.jsonl").write_text("\n".join(lines) + "\n")
+    assert Ledger(tmp_path / "ledger.jsonl").verify()
+
+
+def test_arguments_set_the_database_parameter_of_every_name(database):
+    from PAMI.agent._registry import registry
+
+    entries = registry()
+    for name, parameter, extra in (("SPPGrowth", "inputFile", {"minSup": 2, "maxPer": 3, "maxLa": 2}),
+                                   ("HMiner", "iFile1", {"minUtil": 10}),
+                                   ("PositionMining", "datapath", {"minsup": 2}),
+                                   ("Muse", "file_path", {})):
+        entry = next(e for e in entries.values() if e["name"] == name and e["available"])
+        assert _execute.arguments(entry, database, extra)[parameter] == database, name
+
+
+def test_parameters_cannot_set_the_database_or_the_separator():
+    from PAMI.agent._registry import registry
+
+    entry = registry()["PAMI.frequentPattern.basic.FPGrowth.FPGrowth"]
+    for given in ({"minSup": 0.5, "iFile": "/other.txt"}, {"minSup": 0.5, "sep": ","}):
+        with pytest.raises(_execute.ExecutionError, match="may not set"):
+            _execute.arguments(entry, "db.txt", given)
+
+
+def test_a_child_with_much_output_does_not_block(tmp_path, monkeypatch, database):
+    child = ("import json, sys\nsys.stdout.write('x' * 300000 + '\\n')\nsys.stderr.write('y' * 300000 + '\\n')\n"
+             "open(json.loads(sys.argv[1])['output'], 'w').close()\n"
+             "print('@@' + json.dumps({'status': 'ok', 'patterns': 0, 'seconds': 0.0}))\n")
+    monkeypatch.setattr(_execute, "_CHILD", child)
+    result = _execute.run("PAMI.frequentPattern.basic.FPGrowth.FPGrowth", database, {"minSup": 0.5},
+                          tmp_path / "out.jsonl", timeout=60)
+    assert result["status"] == "ok", result
+    assert [p.name for p in tmp_path.iterdir()] == ["out.jsonl"]   # the temporary output files are removed
+
+
+def test_kill_ignores_an_ended_process():
+    import subprocess
+    import sys
+
+    import psutil
+
+    process = subprocess.Popen([sys.executable, "-c", "pass"])
+    watched = psutil.Process(process.pid)
+    process.wait()
+    _execute._kill(process, watched)
+
+
+def test_candidates_that_reject_the_parameters_are_left_out(tmp_path, temporal):
+    agent, _ = _agent(tmp_path, autonomy="full")
+    # SPPEclat names the threshold maxLA, the two SPPGrowth classes maxLa: no candidate accepts both
+    result = agent.run(database=temporal, spec={"family": "stablePeriodicFrequentPattern",
+                                                "parameters": {"minSup": 10, "maxPer": 20, "maxLA": 5, "maxLa": 5}})
+    assert result.state == "REQUIRES_USER_INPUT" and "no candidate algorithm accepts" in result.reason
+    assert "SPPEclat" in result.reason and "SPPGrowth" in result.reason
+    result = agent.run(database=temporal, spec={"family": "stablePeriodicFrequentPattern",
+                                                "parameters": {"minSup": 10, "maxPer": 20, "maxLA": 5}})
+    assert result.state in ("COMPLETED", "VALIDATION_FAILED", "FAILED"), result.reason
+    excluded = [e for e in result.experiment.ledger.entries if e["action"] == "excluded"]
+    assert excluded and sorted(a.rsplit(".", 1)[-1] for a in excluded[0]["result"]) == ["SPPGrowth", "SPPGrowth"]
+    assert all("maxLA" in why for why in excluded[0]["result"].values())
+    assert result.experiment.ledger.verify()
+
+
+def test_unexpected_errors_end_in_failed(tmp_path, database):
+    agent, _ = _agent(tmp_path)
+    result = agent.run(database=None, spec={"family": "frequentPattern", "parameters": {"minSup": 0.5}})
+    assert result.state == "FAILED" and "no database" in result.reason
+
+    def broken(request):
+        raise RuntimeError("no one answers")
+
+    agent = PAMIAgent(policy=Policy(trialSeconds=60), folder=tmp_path, approve=broken)
+    result = agent.run(database=database, spec={"family": "frequentPattern", "parameters": {"minSup": 0.3}})
+    assert result.state == "FAILED" and "no one answers" in result.reason
+    assert json.loads((result.folder / "state.json").read_text())["state"] == "FAILED"
+
+
+def test_manual_mode_asks_before_the_minsup_probes(tmp_path, database):
+    agent, asked = _agent(tmp_path, approve=False, autonomy="manual")
+    result = agent.run(database=database, spec={"family": "frequentPattern", "parameters": {}})
+    assert result.state == "CANCELLED" and len(asked) == 1 and "minSup probes" in asked[0]["summary"]
+    assert not [e for e in result.experiment.ledger.entries if e["action"] in ("thresholdProbe", "trial")]
+
+
+def test_gpu_candidates_need_approval_in_every_mode(tmp_path, database, monkeypatch):
+    from PAMI.agent import _agent as agentModule
+    from PAMI.agent._registry import registry
+
+    entries = registry()
+    gpu = dict(entries["PAMI.frequentPattern.basic.FPGrowth.FPGrowth"], backend="cuda")
+    cpu = entries["PAMI.frequentPattern.basic.ECLAT.ECLAT"]
+    monkeypatch.setattr(agentModule, "compatible", lambda family, output, backends: [gpu, cpu])
+    agent, asked = _agent(tmp_path, approve=False, autonomy="full", backends=("cpu", "cuda"))
+    result = agent.run(database=database, spec={"family": "frequentPattern", "parameters": {}})
+    assert asked and "GPU or Spark" in asked[0]["summary"]
+    runs = [e for e in result.experiment.ledger.entries if e["action"] in ("thresholdProbe", "trial")]
+    assert runs and all(e["arguments"]["algorithm"] == cpu["id"] for e in runs)
+
+
+def _fakeRun(outcome):
+    """A replacement of _select.run that writes one pattern per run; ``outcome(algorithm, database)``."""
+    def run(algorithm, database, parameters, output, *args):
+        status, items = outcome(algorithm, database)
+        with open(output, "w") as file:
+            file.write(json.dumps({"items": items, "values": [1]}) + "\n")
+        return {"algorithm": algorithm, "status": status, "patterns": 1, "seconds": 0.1, "peakMemoryMB": 10,
+                "output": str(output), "message": status}
+    return run
+
+
+def test_selection_keeps_the_last_level_with_a_result(tmp_path, database, monkeypatch):
+    from PAMI.agent import _select
+
+    monkeypatch.setattr(_select, "run", _fakeRun(lambda a, d: ("timeout" if d == database else "ok", ["a"])))
+    found = _select.select(database, profile(database), "frequentPattern", {"minSup": 0.5}, tmp_path,
+                           fractions=[0.5, 1.0], candidates=["A.x", "B.y", "C.z"])
+    assert [row["fraction"] for row in found["ranking"]] == [0.5] * 3
+
+
+def test_selection_without_a_majority_drops_none(tmp_path, database, monkeypatch):
+    from PAMI.agent import _select
+
+    monkeypatch.setattr(_select, "run", _fakeRun(lambda a, d: ("ok", [a])))
+    found = _select.select(database, profile(database), "frequentPattern", {"minSup": 0.5}, tmp_path,
+                           fractions=[1.0], candidates=["A.x", "B.y"])
+    assert len(found["ranking"]) == 2 and not found["dropped"]
+    assert sorted(map(sorted, found["disagreement"])) == [["A.x"], ["B.y"]]
+    monkeypatch.setattr(_select, "run", _fakeRun(lambda a, d: ("ok", ["c" if a == "C.z" else "a"])))
+    found = _select.select(database, profile(database), "frequentPattern", {"minSup": 0.5}, tmp_path,
+                           fractions=[1.0], candidates=["A.x", "B.y", "C.z"])
+    assert list(found["dropped"]) == ["C.z"] and found["disagreement"] is None
+
+
+def test_a_failed_minsup_probe_stops_the_advice(tmp_path, database, monkeypatch):
+    from PAMI.agent import _select
+
+    monkeypatch.setattr(_select, "run", _fakeRun(lambda a, d: ("error", ["a"])))
+    advice = _select.adviseMinSup("A.x", database, profile(database), tmp_path)
+    assert advice["minSup"] is None and "failed" in advice["error"] and len(advice["probes"]) == 1
+    agent, _ = _agent(tmp_path, autonomy="full")
+    result = agent.run(database=database, spec={"family": "frequentPattern", "parameters": {}})
+    assert result.state == "FAILED" and "minSup could not be advised" in result.reason
+
+
+def test_spec_schema_suits_structured_outputs(tmp_path, database):
+    from PAMI.agent._agent import specSchema
+
+    def objects(schema):
+        if isinstance(schema, dict):
+            if schema.get("type") == "object":
+                yield schema
+            for value in schema.values():
+                yield from objects(value)
+        elif isinstance(schema, list):
+            for value in schema:
+                yield from objects(value)
+
+    schema = specSchema()
+    assert all(o.get("additionalProperties") is False and o.get("properties") for o in objects(schema))
+    names = schema["properties"]["parameters"]["items"]["properties"]["name"]["enum"]
+    assert "minSup" in names and "maxPer" in names and "iFile" not in names and "sep" not in names
+    twice = json.dumps({"family": "frequentPattern", "output": "all", "primary": "runtime", "missing": [],
+                        "parameters": [{"name": "minSup", "value": 0.2}, {"name": "minSup", "value": 0.3}]})
+    result = PAMIAgent(Scripted(twice), Policy(autonomy="full"), folder=tmp_path).run("twice", database)
+    assert result.state == "REQUIRES_USER_INPUT" and "twice" in result.reason
+
+
+def test_anthropic_provider_retries_cut_off_replies():
+    from types import SimpleNamespace
+
+    from PAMI.agent import AnthropicProvider
+
+    class Messages:
+        def __init__(self):
+            self.limits = []
+
+        def create(self, **request):
+            self.limits.append(request["max_tokens"])
+            if len(self.limits) == 1:
+                return SimpleNamespace(stop_reason="max_tokens", model="claude-a", content=[])
+            return SimpleNamespace(stop_reason="end_turn", model="claude-b",
+                                   content=[SimpleNamespace(type="text", text='{"n": 1}')])
+
+    client = SimpleNamespace(messages=Messages())
+    provider = AnthropicProvider(model="claude-a", fallbacks=False, client=client)
+    schema = {"type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"],
+              "additionalProperties": False}
+    assert provider.structured([{"role": "user", "content": "n"}], schema, maxTokens=1000) == {"n": 1}
+    assert client.messages.limits == [1000, 2000]
+    assert provider.metadata()["answeredBy"] == ["claude-a", "claude-b"]
+
+
+def test_without_validation_the_result_says_not_validated(tmp_path, database):
+    agent, _ = _agent(tmp_path, autonomy="full", validate=False)
+    result = agent.run(database=database, spec={"family": "frequentPattern", "parameters": {"minSup": 0.3}})
+    assert result.state == "COMPLETED" and "not validated" in result.reason
+    assert "not validated" in result.summary() and "Not validated" in open(result.report).read()
+
+
+def test_registry_reads_parameters_of_modules_that_name_a_missing_optional_package():
+    import subprocess
+    import sys
+
+    from PAMI.agent import _registry
+    from PAMI.assistant._environment import samePAMI
+
+    targets = [[m, n] for m, n, _, _ in _registry._candidates() if n in ("GFPBitDFSPlus", "PGeoBitGrowth")]
+    assert len(targets) == 2
+    blocker = ("import importlib.abc, sys\n"
+               "class Block(importlib.abc.MetaPathFinder):\n"
+               "    def find_spec(self, name, path, target=None):\n"
+               "        if name.split('.')[0] == 'numba':\n"
+               "            raise ModuleNotFoundError(f'No module named {name!r}', name=name)\n"
+               "sys.meta_path.insert(0, Block())\n"
+               "exec(CHILD)\n")
+    script = "CHILD = " + repr(_registry._CHILD) + "\n" + blocker
+    process = subprocess.run([sys.executable, "-c", script, json.dumps(targets), json.dumps(_registry.OPTIONAL)],
+                             capture_output=True, text=True, timeout=300, env=samePAMI())
+    found = json.loads([line for line in process.stdout.splitlines() if line.startswith("{")][-1])
+    for entry in found.values():
+        assert not entry["available"] and "numba" in entry["error"]
+        assert "minSup" in [p["name"] for p in entry["parameters"]], entry
+
+
+def test_registry_key_depends_on_the_optional_packages(monkeypatch):
+    from PAMI.agent import _registry
+
+    key = _registry._key()
+    monkeypatch.setattr(_registry, "_optionalVersions", lambda: {"numba": "numba==0.0"})
+    assert _registry._key() != key
+
+
+def test_manifest_has_no_commit_outside_a_checkout(tmp_path, monkeypatch, database):
+    import PAMI
+    from PAMI.agent import _report
+
+    installed = tmp_path / "site-packages" / "PAMI"
+    installed.mkdir(parents=True)
+    (installed / "__init__.py").write_text("")
+    monkeypatch.setattr(PAMI, "__file__", str(installed / "__init__.py"))
+    calls, original = [], _report.subprocess.run
+
+    def run(command, *args, **keywords):
+        if command and command[0] == "git":
+            calls.append(command)
+        return original(command, *args, **keywords)
+
+    monkeypatch.setattr(_report.subprocess, "run", run)
+    found = _report.manifest(Experiment(tmp_path / "e", "test"), profile(database), {"minSup": 0.5}, "x", None)
+    assert found["pami"]["commit"] is None and not calls
+    assert "distribution" in found["pami"] and found["pami"]["distributionIsRunning"] is False

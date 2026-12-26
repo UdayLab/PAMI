@@ -3,7 +3,9 @@
 An experiment lives in a folder that holds everything needed to audit and repeat it:
 
 - ``ledger.jsonl``: one entry per tool call or decision, each with the SHA-256 of the previous entry, so that an entry
-  that is changed or removed afterwards is detected by :meth:`Ledger.verify`;
+  that is changed, removed or reordered afterwards is detected by :meth:`Ledger.verify`;
+- ``ledger.head.json``: the number of entries and the hash of the last one, rewritten after every entry, so that
+  entries removed from the end of the ledger are detected as well;
 - ``messages.jsonl``: the messages that the agents exchanged;
 - ``state.json``: the current state and its history;
 - the artifacts (samples of the database, pattern files, the report), referred to by the messages by name.
@@ -26,7 +28,7 @@ TRANSITIONS = {
     "REQUIRES_USER_INPUT": {"CREATED", "CANCELLED"},
     "PROFILED": {"PLANNED", "REQUIRES_USER_INPUT", "FAILED", "CANCELLED"},
     "PLANNED": {"AWAITING_APPROVAL", "EXECUTING", "FAILED", "CANCELLED"},
-    "AWAITING_APPROVAL": {"EXECUTING", "PLANNED", "CANCELLED"},
+    "AWAITING_APPROVAL": {"EXECUTING", "PLANNED", "FAILED", "CANCELLED"},
     "EXECUTING": {"EVALUATING", "FAILED", "CANCELLED"},
     "EVALUATING": {"VALIDATING", "FAILED"},
     "VALIDATING": {"COMPLETED", "VALIDATION_FAILED", "FAILED"},
@@ -87,15 +89,28 @@ class Ledger:
         content = {key: value for key, value in entry.items() if key != "hash"}
         return hashlib.sha256(json.dumps(content, sort_keys=True, default=str).encode()).hexdigest()
 
+    @property
+    def headPath(self):
+        """The file that holds the number of entries and the hash of the last entry."""
+        return self.path.with_name(self.path.stem + ".head.json")
+
     def record(self, agent, action, arguments=None, result=None):
-        """Append an entry and return its id (L1, L2, ...)."""
+        """Append an entry and return its id (L1, L2, ...).
+
+        The entry is converted to its JSON form before it is hashed, so that the hash computed when the ledger is
+        read again (where, for example, the int keys of a dict have become strings) is the same.
+        """
         entry = {"id": f"L{len(self.entries) + 1}", "time": now(), "agent": agent, "action": action,
                  "arguments": arguments or {}, "result": result,
                  "previous": self.entries[-1]["hash"] if self.entries else None}
+        entry = json.loads(json.dumps(entry, default=str))
         entry["hash"] = self._digest(entry)
         with open(self.path, "a") as file:
-            file.write(json.dumps(entry, default=str) + "\n")
-        self.entries.append(json.loads(json.dumps(entry, default=str)))
+            file.write(json.dumps(entry) + "\n")
+        self.entries.append(entry)
+        temporary = self.headPath.with_name(self.headPath.name + ".tmp")
+        temporary.write_text(json.dumps({"count": len(self.entries), "head": entry["hash"]}))
+        temporary.replace(self.headPath)
         return entry["id"]
 
     def get(self, entryId):
@@ -112,13 +127,25 @@ class Ledger:
         raise KeyError(f"the ledger has no entry {entryId!r}")
 
     def verify(self):
-        """True if no entry was changed, removed or reordered since it was written."""
+        """True if no entry was changed, removed or reordered since it was written.
+
+        The chain of hashes detects an entry that is changed, removed or reordered before the last one; the head file
+        (:attr:`headPath`), which records the number of entries and the hash of the last one, detects entries removed
+        from the end. A ledger with entries but without its head file is therefore not verified. Since both files
+        lie in the experiment folder, the check detects accidental or partial changes, not a rewrite of both files.
+        """
         previous = None
         for number, entry in enumerate(self.entries, 1):
             if entry["id"] != f"L{number}" or entry["previous"] != previous or entry["hash"] != self._digest(entry):
                 return False
             previous = entry["hash"]
-        return True
+        if not self.headPath.exists():
+            return not self.entries
+        try:
+            head = json.loads(self.headPath.read_text())
+        except (OSError, ValueError):
+            return False
+        return head.get("count") == len(self.entries) and head.get("head") == previous
 
 
 class Experiment:
