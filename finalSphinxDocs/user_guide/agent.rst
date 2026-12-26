@@ -5,14 +5,14 @@ PAMI.agent and PAMI.assistant
 
 Choosing an algorithm, setting its thresholds and checking its result require knowledge of the pattern model, of the
 algorithms and of the data, and an error in any of the three steps yields a result that looks plausible but answers
-another question. PAMI therefore contains two packages that support these steps: ``PAMI.agent``, which turns a
-request into a validated and reproducible mining result, and ``PAMI.assistant``, a local language model that explains
-pattern mining and the use of PAMI. In both packages the decisions that affect a result, namely the validity of the
-thresholds, the choice of an algorithm and the validation of its patterns, are made by deterministic code, whereas a
-language model, when one is used, only reads a request in natural language. This page describes the workflow of
-``PAMI.agent``, a run on the running example of :doc:`model`, the use of the validity constraints by
-``PAMI.assistant``, and the procedure that a language model or a software agent should follow before it gives PAMI
-code to a user.
+a question other than the one asked. PAMI therefore contains two packages that support these steps: ``PAMI.agent``,
+which turns a request into a validated and reproducible mining result, and ``PAMI.assistant``, a local language
+model that explains pattern mining and the use of PAMI. In both packages the decisions that affect a result, namely
+the validity of the thresholds, the choice of an algorithm and the validation of its patterns, are made by
+deterministic code, whereas a language model, when one is used, only reads a request in natural language. This page
+describes the workflow of ``PAMI.agent``, a run on the running example of :doc:`model`, the use of the validity
+constraints by ``PAMI.assistant``, and the procedure that a language model or a software agent should follow before
+it gives PAMI code to a user; the classes and functions named here are documented in :doc:`../api/agent`.
 
 .. contents:: On this page
    :local:
@@ -50,11 +50,14 @@ following steps.
 #. **Trials on samples.** The Optimization agent runs every candidate algorithm on a small sample, drops a candidate
    whose patterns differ from those of the majority, and applies successive halving, in which the faster half moves
    on to a sample twice as large until the whole database is reached or one candidate is left. The algorithm is
-   chosen from the Pareto front of runtime and peak memory according to ``primary``.
-#. **Approval.** In the default semi-autonomous mode, ``Policy(autonomy="semi")``, the plan (the algorithm, the
-   parameters and the limits) is shown and must be approved before the full run. In the mode ``full``, runs within
-   the budget start without approval, whereas in the mode ``manual`` the trial runs need approval too; GPU and Spark
-   runs need approval in every mode, and without an interactive terminal every gated step is refused.
+   chosen from the Pareto front of runtime and peak memory, that is, the candidates that no other candidate
+   dominates by being at least as fast and at most as large in peak memory and strictly better in one of the two;
+   among them, the agent chooses the one with the smallest value of the measure named by ``primary``.
+#. **Approval.** In the default semi-autonomous mode of the policy (:class:`~PAMI.agent.Policy`),
+   ``Policy(autonomy="semi")``, the plan (the algorithm, the parameters and the limits) is shown and must be
+   approved before the full run. In the mode ``full``, runs within the budget start without approval, whereas in the
+   mode ``manual`` the trial runs need approval too; GPU and Spark runs need approval in every mode, and without an
+   interactive terminal every gated step is refused.
 #. **Execution with limits.** The Execution agent runs only registered algorithms, with arguments matched against the
    constructor, so that no code written by a language model is executed. The run takes place in a separate Python
    process whose resident memory is sampled every 50 ms, and the process is stopped when it exceeds
@@ -63,8 +66,12 @@ following steps.
 #. **Validation.** The Validation agent checks the result independently of the algorithm and of the language model,
    by (i) the schema of the patterns; (ii) the measures, recomputed from the database with tid-sets; (iii) the
    closure under subsets; (iv) the completeness on a sub-database against the brute-force reference miner of the
-   correctness benchmark; and (v) the agreement with a second implementation on the full database. Checks (ii) to
-   (iv) exist for the families with a reference definition, that is, frequent and periodic-frequent patterns.
+   correctness benchmark; and (v) the agreement, on the full database, with the best-ranked other candidate of the
+   trials. Checks (ii) to (iv) exist for the families with a reference definition, that is, frequent and
+   periodic-frequent patterns. The validation status is ``validated`` if every check passed, ``partial`` if no
+   check failed but a check was skipped, either because the family has no reference definition or because the
+   brute-force reference miner did not finish on any of the sub-databases of 300, 100 and 40 transactions, and
+   ``failed`` if a check failed, in which case the experiment ends in ``VALIDATION_FAILED``.
 #. **Report.** The Reporting agent writes ``report.md``, in which every number cites the ledger entry from which it
    comes (``[L14]``), and ``manifest.json``, which records the versions of PAMI, Python and the main packages, the
    machine, the SHA-256 of the database and the seeds of the samples. The ledger ``ledger.jsonl`` holds one entry per
@@ -88,27 +95,31 @@ A run on the running example
 
 .. code-block:: console
 
-   $ python -m PAMI.agent --database sample.txt --family frequentPattern --minSup 4 --yes
+   $ python -m PAMI.agent --database sample.txt --family frequentPattern --minSup 4 --yes --folder exp
 
 profiles the file (10 transactions, 6 distinct items, transaction lengths from 2 to 4 with an average of 2.9, and a
 density of 0.48), measures the six algorithms of the variant ``basic`` of :doc:`../api/frequentPattern` (Apriori,
 Aprioribitset, ECLAT, ECLATbitset, ECLATDiffset and FPGrowth), each of which returns the 7 patterns of Example 3,
-and ends with
+and ends with the following lines, in which the experiment folder ``exp/<id>`` lies under the folder given by
+``--folder``; without ``--folder`` the experiment is stored in ``~/.cache/pami/experiments``, or in the subfolder
+``experiments`` of the folder named by the environment variable ``PAMI_CACHE`` if that variable is set.
 
 .. code-block:: text
 
-   Plan: run PAMI.frequentPattern.basic.Apriori.Apriori on sample.txt (10 transactions) with {'minSup': 4}, at most 300 s and 4096 MB.
+   Plan: run PAMI.frequentPattern.basic.ECLATDiffset.ECLATDiffset on sample.txt (10 transactions) with {'minSup': 4}, at most 300 s and 4096 MB.
    Approved by --yes.
-   Experiment 20261226T190555-3f5597: COMPLETED
-   Algorithm: PAMI.frequentPattern.basic.Apriori.Apriori
-   Patterns: 7 in 0.021 s, peak memory 102.7 MB
+   Experiment 20261226T192948-e699b4: COMPLETED
+   Algorithm: PAMI.frequentPattern.basic.ECLATDiffset.ECLATDiffset
+   Patterns: 7 in 0.021 s, peak memory 102.8 MB
    Validation: validated
-   Report: exp/20261226T190555-3f5597/report.md
+   Report: exp/20261226T192948-e699b4/report.md
 
-The runtimes of the six candidates on this database lie between 0.020 s and 0.030 s, so that the choice among them is
-not significant here, and the agent may choose another of them in another run. The report records that Apriori tested
-13 candidates, that all five validation checks passed, and that FPGrowth, the second implementation, returned the same
-patterns. With ``--minSup 1.5`` the experiment stops before any run with
+In this run the trial runtimes of the six candidates lay between 0.0207 s and 0.0231 s, and in a second run of the
+same command between 0.0215 s and 0.0234 s, with the other five candidates in a different order; since these
+differences are at most 2.4 ms, another run may choose another algorithm. The report records that ECLATDiffset
+tested 13 candidates, that all five validation checks passed, and that ECLAT, the best-ranked other candidate,
+returned the same patterns, whereas in the second run the agreement partner was Apriori. With ``--minSup 1.5`` the
+experiment stops before any run with
 
 .. code-block:: text
 

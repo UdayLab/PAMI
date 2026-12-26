@@ -26,11 +26,13 @@ PAMI.agent
 ----------
 
 .. automodule:: PAMI.agent
+   :no-members:
 
 .. autoclass:: PAMI.agent.PAMIAgent
    :members: run
 
 .. autoclass:: PAMI.agent.Policy
+   :no-inherited-members:
 
 .. autoclass:: PAMI.agent.Result
    :members: getPatterns, summary

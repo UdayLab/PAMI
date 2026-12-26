@@ -40,8 +40,9 @@ extended summary          yes         the problem, the idea of the algorithm, an
                                       of the family; cite the original paper as ``[1]_``
 ``Parameters``            yes         every argument of the constructor, including ``timeout`` and ``memoryLimitMB``; the format
                                       of the input database
-``Attributes``            yes         the public attributes of an instance: ``timeout``, ``memoryLimitMB``, ``keepCandidates``
-                                      and any attribute of the algorithm itself
+``Attributes``            yes         the public attributes of an instance: ``timeout``, ``memoryLimitMB``, ``keepCandidates``,
+                                      ``verbose`` where the constructor takes it (the miners of ``frequentPattern``), and
+                                      any attribute of the algorithm itself
 ``Validity constraints``  yes         the valid values of every parameter, in an ``important`` box; generated from
                                       ``PAMI/constraints.py`` by ``python tools/docs/constraints.py``, never written by hand
 ``See Also``              yes         the closest algorithms of the family, one line each
@@ -65,7 +66,7 @@ Template of a class
 
 .. code-block:: python
 
-   class FPGrowth(_ab._frequentPatterns):
+   class FPGrowth(FrequentPatternMiner):
        r"""Frequent pattern mining with the frequent-pattern growth (FP-growth) algorithm.
 
        FP-growth [1]_ discovers the complete set of frequent patterns in a transactional database
@@ -76,7 +77,7 @@ Template of a class
        iFile : str, os.PathLike or pandas.DataFrame
            Input transactional database: the name or URL of a file, or a data frame. ...
        minSup : int, float or str
-           Minimum support (minSup). An int is a number of transactions, and a float in (0, 1) is
+           Minimum support (minSup). An int is a number of transactions, and a float in (0, 1] is
            a proportion of the number of transactions. ...
        sep : str, default='\t'
            Separator of the items in a line of a text file, and of the items of a pattern in the output.
@@ -162,7 +163,7 @@ of support:
      - Input {db}: the name or URL of a file, or a data frame. The format of a file is detected from its extension.
    * - ``minSup``
      - int, float or str
-     - Minimum support (minSup). An int is a number of {unit}, and a float in (0, 1) is a proportion of the number
+     - Minimum support (minSup). An int is a number of {unit}, and a float in (0, 1] is a proportion of the number
        of {unit}.
    * - ``sep``
      - str, default='\\t'

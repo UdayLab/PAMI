@@ -5,13 +5,15 @@ The pattern model
 
 Pattern mining is the task of discovering, in a database, every pattern whose value of an interestingness measure
 satisfies a user-specified threshold. Frequent pattern mining, the most studied instance, finds the sets of items
-(or itemsets) that occur together in at least a user-specified number of transactions of a transactional database
-[AS94]_ [HPY00]_, and its generalisations attach timestamps, utilities (or profits), fuzzy memberships, existential
-probabilities, spatial neighbourhoods or a sequential order to the data, replacing the support by the measure that
-the application requires. This page defines the terms that the rest of the user guide uses, in the notation of
-frequent pattern mining, and introduces the running example database on which every definition is illustrated. The
-pages :doc:`parameters`, :doc:`miners` and :doc:`terminal` reuse the same example, so that the numbers they report
-can be checked by hand against the definitions below.
+(or itemsets) that occur together in at least a user-specified number of transactions of a transactional database.
+Its two classical algorithms are Apriori [AS94]_, which generates candidates level by level, and frequent-pattern
+growth (FP-growth) [HPY00]_, which compresses the database into a prefix tree and grows the patterns from it without
+generating candidates. The generalisations of frequent pattern mining attach timestamps, utilities (or profits),
+fuzzy memberships, existential probabilities, spatial neighbourhoods or a sequential order to the data, replacing
+the support by the measure that the application requires. This page defines the terms that the rest of the user
+guide uses, in the notation of frequent pattern mining, and introduces the running example database on which every
+definition is illustrated. The pages :doc:`parameters`, :doc:`miners` and :doc:`terminal` reuse the same example, so
+that the numbers they report can be checked by hand against the definitions below.
 
 .. contents:: On this page
    :local:
@@ -126,7 +128,7 @@ The threshold convention
 ------------------------
 
 The thresholds of PAMI are given in the units in which a user thinks of them, which are not always counts, so that a
-threshold is converted into a count when :meth:`mine` starts, after the database has been read. The following
+threshold is converted into a count when ``mine()`` starts, after the database has been read. The following
 definition states this convention, which every algorithm follows for its support thresholds; :doc:`parameters`
 states it for every other kind of parameter.
 
@@ -157,21 +159,23 @@ Temporal databases and durations
 
 **Definition 5 (Temporal database and periodicity).** A temporal database is a transactional database in which every
 transaction :math:`(tid, ts, Y)` also carries a timestamp :math:`ts`, and the timestamps do not decrease from one
-transaction to the next. Let :math:`ts_1 < ts_2 < \cdots < ts_k` be the timestamps of the transactions that contain a
-pattern :math:`X`, and let :math:`ts_{max}` be the largest timestamp of the database. The periods of :math:`X` are
-:math:`ts_1 - 0`, :math:`ts_{j+1} - ts_j` for :math:`1 \leq j < k`, and :math:`ts_{max} - ts_k`, and its periodicity
-:math:`per(X)` is the largest of its periods. Given a user-specified maximum periodicity (*maxPer*), a frequent pattern
+transaction to the next. Let :math:`ts_1 \leq ts_2 \leq \cdots \leq ts_k` be the timestamps of the
+:math:`k = sup(X)` transactions that contain a pattern :math:`X`, listed with repetition, so that two transactions
+with one timestamp contribute that timestamp twice, and let :math:`ts_{max}` be the largest timestamp of the database.
+The periods of :math:`X` are :math:`ts_1 - 0`, :math:`ts_{j+1} - ts_j` for :math:`1 \leq j < k`, and
+:math:`ts_{max} - ts_k`, so that a repeated timestamp yields a period of 0, and its periodicity :math:`per(X)` is the
+largest of its periods. Given a user-specified maximum periodicity (*maxPer*), a frequent pattern
 :math:`X` is a periodic-frequent pattern if :math:`per(X) \leq maxPer` [TAJL09]_. A duration threshold such as
 *maxPer* is converted as in Definition 4, except that a ``float`` is a proportion of :math:`ts_{max}` rather than of
 :math:`|TDB|`.
 
 **Example 5.** With the timestamps of the running example, the item :math:`e` occurs at the timestamps 4, 5, 9 and
 10, so that its periods are 4, 1, 4, 1 and 0 and :math:`per(\{e\}) = 4`. At :math:`minSup = 4` and
-:math:`maxPer = 3`, or equivalently :math:`maxPer = 0.3`, which is :math:`0.3 \times ts_{max} = 3`, PFP-growth (the
-class :class:`~PAMI.periodicFrequentPattern.basic.PFPGrowth.PFPGrowth`) returns six periodic-frequent patterns,
-namely :math:`\{a\}`, :math:`\{b\}` and :math:`\{c\}` with periodicity 2 and :math:`\{a, b\}`, :math:`\{a, c\}` and
-:math:`\{b, c\}` with periodicity 3, and it excludes :math:`\{e\}`. In a file, the timestamp is the first value of a
-line (``1<tab>a<tab>b<tab>c``).
+:math:`maxPer = 3`, or equivalently :math:`maxPer = 0.3`, which is :math:`0.3 \times ts_{max} = 3`, periodic-frequent
+pattern growth (PFP-growth) [TAJL09]_, implemented by the class :class:`~PAMI.periodicFrequentPattern.basic.PFPGrowth.PFPGrowth`,
+returns six periodic-frequent patterns, namely :math:`\{a\}`, :math:`\{b\}` and :math:`\{c\}` with periodicity 2 and
+:math:`\{a, b\}`, :math:`\{a, c\}` and :math:`\{b, c\}` with periodicity 3, and it excludes :math:`\{e\}`. In a
+file, the timestamp is the first value of a line (``1<tab>a<tab>b<tab>c``).
 
 Candidates
 ----------
@@ -186,10 +190,10 @@ of the speed of the machine.
 **Example 6.** On the running example at :math:`minSup = 4`, FP-growth counts the support of the six items and, in
 the conditional pattern bases of the frequent items, computes the local supports of the six 2-patterns of the four
 frequent items and of the 3-pattern :math:`\{a, b, c\}`, so that ``getNumberOfCandidates()`` returns 13 for a result
-of seven frequent patterns. Apriori tests the same 13 candidates on this database, since it generates
-:math:`\{a, b, c\}` from the frequent 2-patterns :math:`\{a, b\}`, :math:`\{a, c\}` and :math:`\{b, c\}`, which
-shows that the number of candidates of two algorithms coincides on a small database although their search strategies
-differ. Constructed with ``keepCandidates=True``, a miner returns the candidates themselves through
+of seven frequent patterns. Apriori also tests 13 candidates on this database, since it generates
+:math:`\{a, b, c\}` from the frequent 2-patterns :math:`\{a, b\}`, :math:`\{a, c\}` and :math:`\{b, c\}`, so
+that, on this database, the two algorithms test the same candidates, although they traverse the search space
+differently. Constructed with ``keepCandidates=True``, a miner returns the candidates themselves through
 ``getCandidatePatterns()``.
 
 Problem definition

@@ -4,7 +4,7 @@ Input parameters, validity constraints and errors
 =================================================
 
 The thresholds of an algorithm determine which patterns it returns, so that a threshold outside its valid range
-yields a result that answers another question than the one asked, or no result at all. This page therefore describes,
+yields a result that answers a question other than the one asked, or no result at all. This page therefore describes,
 in this order, (i) the input parameters of the algorithms and the convention by which their values are read, (ii) the
 validity constraints that state the valid values of every parameter and the module :mod:`PAMI.constraints` that
 checks them, and (iii) the errors that an algorithm class raises, or does not raise, when it receives an invalid
@@ -25,7 +25,7 @@ The thresholds of PAMI are user-specified values whose names follow the measures
 ``minUtil`` (minimum utility), ``minAllConf`` (minimum all-confidence), ``maxOR`` (maximum overlap ratio), ``k``
 (the number of top patterns), and so on. Each threshold belongs to one of the following kinds, and the conversion of
 Definition 4 of :doc:`model` is made by a private method of the class (``_convert`` in the older families,
-``_convertThreshold`` and ``convertMinSup`` in :doc:`../api/frequentPattern`) when :meth:`mine` starts, after the
+``_convertThreshold`` and ``convertMinSup`` in :doc:`../api/frequentPattern`) when ``mine()`` starts, after the
 database has been read.
 
 #. **Counts** (``minSup``, ``minPS``, ``minSupport``, ``expSup``, ...). An ``int`` is a number of transactions (or of
@@ -74,11 +74,11 @@ algorithm's page, and the page :doc:`../api/constraints` that lists them for all
 
 .. important::
 
-   The constructor of every algorithm rejects a threshold that is 0, negative or not a number (see
-   :ref:`parameters-errors`), but it does not reject every value outside the valid range: FP-growth accepts
-   ``minSup=1.5`` and returns no pattern, and PFP-growth reads ``maxPer=1.5`` as 1.5 times the duration of the
-   database and returns a pattern whose periodicity exceeds the one intended. Check the values with
-   :func:`PAMI.constraints.check` before calling :meth:`mine`, as :doc:`agent` does before every run:
+   The constructor of every algorithm rejects a threshold that is 0, negative, not a number, or, for a ratio such as
+   ``minAllConf``, above 1 (see :ref:`parameters-errors`), but it does not reject every value outside the valid
+   range: FP-growth accepts ``minSup=1.5`` and returns no pattern, and PFP-growth reads ``maxPer=1.5`` as 1.5 times
+   the largest timestamp of the database and returns a pattern whose periodicity exceeds the one intended. Check the
+   values with :func:`PAMI.constraints.check` before calling ``mine()``, as :doc:`agent` does before every run:
 
    .. code-block:: python
 
@@ -88,7 +88,7 @@ algorithm's page, and the page :doc:`../api/constraints` that lists them for all
       constraints.check("FPGrowth", minSup=1.5)      # raises InvalidParameterError:
       # FPGrowth: minSup=1.5 is invalid: it must be an int of at least 1 (a count) or a float in (0, 1] (a proportion).
 
-The module defines the following names.
+The module defines the following names, which :doc:`../api/agent` documents together with :mod:`PAMI.agent`.
 
 * :class:`~PAMI.constraints.InvalidParameterError`, a subclass of :class:`ValueError`, is raised when an argument
   violates its constraint or when the algorithm has no parameter of the given name. Its attribute ``algorithm`` holds
@@ -129,7 +129,8 @@ Every rule has one of the following kinds.
    * - ``proportion``, ``range``
      - a number in the interval given by ``low``, ``high``, ``lowOpen`` and ``highOpen``
    * - ``positiveInt``, ``nonNegativeInt``
-     - an integer of at least 1, respectively of at least 0
+     - an ``int`` of at least 1, respectively of at least 0; a ``float`` is rejected even when it is whole, since the
+       top-*k* miners read ``k=3.0`` as a proportion of the database
    * - ``optionalPositiveInt``
      - ``None`` or an integer of at least 1
    * - ``positive``
@@ -161,32 +162,39 @@ every algorithm.
    * - ``minSup``, ``minSupport``, ``minPS``, ``periodicSupport``, ``itemSup``, ``expSup``, ``expWSup``, ``WS``,
        ``minRF``, ``minCS``
      - an ``int`` of at least 1 (a count) or a ``float`` in (0, 1] (a proportion)
-   * - ``maxPer``, ``period``, ``maxIAT``, ``maxSoPer``, ``minDur``, ``maxLa``, ``regularity``, ``maxPeriod``
+   * - ``maxPer``, ``period``, ``maxIAT``, ``maxSoPer``, ``minDur``, ``maxLa``, ``maxLA``, ``regularity``,
+       ``maxPeriod``
      - an ``int`` of at least 1 (timestamps) or a ``float`` in (0, 1] (a proportion of :math:`ts_{max}`)
-   * - ``minAllConf``, ``minRS``, ``minPR``, ``maxOR``, ``relativePS``, ``minConf``, ``minGTC``, ``minGTPC``
-     - a number in [0, 1]
-   * - ``minUtil``, ``minWeight``, ``minWS``, ``X``
+   * - ``minAllConf``, ``minRS``, ``minPR``, ``maxOR``, ``relativePS``, ``minConf``, ``minGTC``, ``minGTPC``,
+       ``ratio`` (efimParallel, GPUEFIM); ``minRF`` and ``minCS`` of FuzzyCMine
+     - a number in (0, 1]
+   * - ``minUtil``, ``minWeight``, ``minWS``, ``X``, ``minLift``
      - a number greater than 0
    * - ``minUR``
      - a number in (0, 100] (a percentage)
    * - ``minLev``
      - a number in [-0.25, 0.25]
-   * - ``minLift``
-     - a number of at least 0
    * - ``minRec``
      - a number of at least 1 (periodic intervals; not a proportion)
-   * - ``k``, ``minLength``, ``maxlen``, ``maxlength``, ``maxGap``, ``numWorkers``, ``batchSize``
+   * - ``maxPerAllConf``
+     - a number of at least 1
+   * - ``k``, ``minLength``, ``maxlen``, ``maxlength``, ``maxGap``, ``maxNumberOfEdges``, ``numWorkers``,
+       ``numWorker``, ``batchSize``, ``windowSize`` and ``paneSize`` (HUPMS, SHUGrowth)
      - an integer of at least 1
    * - ``minsup`` of the sequence miners
      - an integer of at least 1 (start positions; no proportion is accepted)
-   * - ``faultTolerance``, ``maxNumberOfEdges``
+   * - ``minsup`` of GTCP
+     - an ``int`` of at least 1 (a count of graphs) or a ``float`` in (0, 1] (a proportion)
+   * - ``faultTolerance``
      - an integer of at least 0
    * - ``threads``, ``dbLen``, ``numGroups``
      - ``None`` or an integer of at least 1
    * - ``timeout``, ``memoryLimitMB``
      - ``None`` or a number greater than 0 (seconds, mebibytes)
-   * - ``verbose``, ``keepCandidates``, ``fastio``, ...
+   * - ``verbose``, ``keepCandidates``, ``fastio``, ``outputSingleVertices``, ``outputGraphIds``
      - ``True`` or ``False``
+   * - ``oFile``, ``dbFile``, ``termOrder`` and the tuning options of the Spark miners
+     - not checked (kind ``free``)
 
 **Example 7.** For the running example, ``check("FPGrowth", iFile="sample.txt", minSup=4)`` and
 ``check("FPGrowth", minSup="0.4")`` return their arguments, whereas each of the following calls raises
@@ -218,6 +226,13 @@ does not exceed :math:`|TDB|`, since the database is not read; (ii) the format o
 its existence; and (iii) the parameters of kind ``free``, such as the tuning options of the Spark miners. A value
 that passes the check can therefore still return no pattern, as ``minSup=100`` does on the running example.
 
+Every rule is at least as strict as the check of the constructor described in :ref:`parameters-errors`, so that a
+value that passes :func:`~PAMI.constraints.check` is not rejected by the constructor, with one exception: the
+parameters of kind ``free`` are not examined by :func:`~PAMI.constraints.check`, whereas the constructor rejects a
+value of 0 or less for those among them whose names start with ``min`` or ``max``, namely the Spark tuning options
+``maxRetries``, ``maxSubSplits``, ``maxUnitNodes`` and ``maxRefinements`` of ADFPGrowth, parallelECLAT and
+parallelFPGrowth and ``maxPairItems`` of ADFPGrowth.
+
 .. _parameters-errors:
 
 Errors raised on invalid input
@@ -226,21 +241,25 @@ Errors raised on invalid input
 Since the constraints are checked only when :func:`~PAMI.constraints.check` is called, a user who calls the
 constructor directly relies on the checks of the algorithm class. The constructor wrapper of ``MiningTimeoutMixin``
 (:ref:`miners-anatomy`) calls ``PAMI._thresholds.checkingThresholds``, which examines every parameter whose name
-starts with ``min`` or ``max`` before any data is read, and raises :class:`PAMI.InvalidThresholdError`, a subclass of
+starts with ``min`` or ``max`` before any data is read, and raises :class:`~PAMI.InvalidThresholdError`, a subclass of
 :class:`~PAMI.constraints.InvalidParameterError` and therefore of :class:`ValueError`, when the value is
 
-#. not a number, including a ``bool``, a NaN and a string that :func:`float` cannot read;
+#. not a number, including a ``bool`` and a NaN; a string is read as a :class:`float` if it contains a decimal point
+   and with :class:`int` otherwise, as the algorithms read it, so that ``"1e-1"`` is rejected;
 #. 0 or negative; or
 #. for a ratio (``minAllConf``, ``minPR``, ``minConf``, ``minRS``, ``maxOR``, ``minGTC``, ``minGTPC``), outside the
    range (0, 1].
 
-The parameter ``minLev`` is exempt, since a leverage lies in [-0.25, 0.25] and 0 means independence, and ``None`` is
-accepted only for a threshold that has a default value, so that an algorithm may leave such a threshold optional,
-whereas ``None`` for a required threshold raises ``InvalidThresholdError: FPGrowth: minSup is required, but None was
-given.`` The wrapper does not compare a value
-with the size of the database, which it has not read, and it therefore accepts a proportion above 1. The table below
-lists what FP-growth and PFP-growth do for each kind of invalid input; every entry was measured on the running
-example with the library of this version, and the messages are quoted as Python prints them.
+A percentage string such as ``"40%"`` passes this check, which reads it as 0.4, although
+:func:`~PAMI.constraints.check` rejects it as not a number and most algorithms then fail in ``mine()``; FP-growth,
+for example, raises ``ValueError: invalid literal for int() with base 10: '40%'``. The parameter ``minLev`` is
+exempt, since a leverage lies in [-0.25, 0.25] and 0 means independence, and ``None`` is accepted only for a
+threshold that has a default value, so that an algorithm may leave such a threshold optional, whereas ``None`` for a
+required threshold raises ``InvalidThresholdError: FPGrowth: minSup is required, but None was given.`` The wrapper
+does not compare a value with the size of the database, which it has not read, and it therefore accepts a support given as
+a proportion above 1. The table below lists what FP-growth and PFP-growth do for each kind of invalid input; every
+entry was measured on the running example with the library of this version, and the messages are quoted as Python
+prints them.
 
 .. list-table:: Behaviour of FP-growth (FPG) and PFP-growth (PFP) on invalid input, and of ``constraints.check``
    :header-rows: 1
@@ -275,7 +294,9 @@ example with the library of this version, and the messages are quoted as Python 
        (``PFPGrowth: maxPer is required, but None was given.``)
      - rejected
    * - a missing input file
-     - ``mine()`` of FPG and of PFP raises ``FileNotFoundError: File Not Found: nofile.txt``
+     - ``mine()`` of FPG and of PFP raises ``FileNotFoundError: File Not Found: nofile.txt``; the 102 algorithm
+       modules that printed ``File Not Found`` and called ``quit()``, which raised :class:`SystemExit` and ended the
+       script or notebook of the user, now raise :class:`FileNotFoundError` likewise
      - rejected
    * - a wrong number of constructor arguments
      - Python raises :class:`TypeError`, for example ``FrequentPatternMiner.__init__() missing 1 required positional

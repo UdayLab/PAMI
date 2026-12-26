@@ -47,8 +47,10 @@ Required packages
      - progress bars in ``PAMI.extras``
    * - ``discord.py``
      - ``PAMI.extras.messaging.discord``
-   * - ``fastparquet``
-     - parquet input and output (pandas falls back to it without ``pyarrow``)
+
+Since none of these packages reads parquet or feather files, a database or a result in either format requires
+``pyarrow``, which the extra ``formats`` installs; without it, PAMI raises an :class:`ImportError` that names the
+package to install.
 
 Optional packages (extras)
 --------------------------
@@ -70,7 +72,8 @@ Optional dependencies are installed with *extras*, several of which can be combi
    * - ``pip install 'pami[rapids]'``
      - RAPIDS cuDF for gdscuGPPMiner (``cudf-cu12``, CUDA 12)
    * - ``pip install 'pami[spark]'``
-     - the PySpark algorithms (``*/pyspark/``) and ADFPGrowth (``pyspark``); needs Java
+     - the PySpark algorithms (``*/pyspark/``) and ADFPGrowth (``pyspark``); needs a Java runtime, version 17 or later
+       for PySpark 4
    * - ``pip install 'pami[fast]'``
      - the compiled, multi-threaded georeferenced algorithms GFP*DFSPlus and PGeoBitGrowth (``numba``)
    * - ``pip install 'pami[maps]'``
@@ -82,7 +85,7 @@ Optional dependencies are installed with *extras*, several of which can be combi
        ``sphinx-copybutton``)
    * - ``pip install 'pami[test]'``
      - the packages that the test suite needs (``pytest``, ``pyspark``, ``openpyxl``, ``bitarray``); the Spark tests
-       also need Java
+       also need a Java runtime
    * - ``pip install 'pami[dev]'``
      - building and publishing the package (``twine``, ``setuptools``, ``build``)
    * - ``pip install 'pami[agent]'``
@@ -96,6 +99,19 @@ Tested configurations
 
 The test suite of the repository has been run on Python 3.10.12 and on Python 3.15.3 with pandas 3.1.2, NumPy 2.5.5
 and PySpark 4.3.0 on OpenJDK 21. The classifiers of ``setup.py`` list the Python versions 3.10 to 3.15.
+
+The conda environment ``environment.yml`` of the repository is the development environment and the environment of
+the full jobs of the continuous integration. It contains the required packages, the packages of the CPU extras
+(among them ``pyarrow`` and ``anthropic``), the test and documentation tools, and ``pyspark>=3.5`` with
+``openjdk=21``, since PySpark 4 needs Java 17 or later; the GPU packages are listed separately in
+``ci/conda/gpu.yml``, and ``ci/conda/minimal.yml`` holds only the packages that ``pip install pami`` installs. The
+environment is created, and PAMI installed into it, by
+
+.. code-block:: console
+
+   $ conda env create -f environment.yml
+   $ conda activate pami
+   $ pip install -e . --no-deps
 
 Checking the installation
 -------------------------

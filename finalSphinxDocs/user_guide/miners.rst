@@ -4,9 +4,10 @@ The miner interface
 ===================
 
 Every algorithm of PAMI is a class with the same interface, much as every estimator of scikit-learn has ``fit`` and
-``predict``: the constructor takes the database and the user-specified thresholds, :meth:`mine` discovers the
+``predict``: the constructor takes the database and the user-specified thresholds, ``mine()`` discovers the
 complete set of patterns, and the patterns and the cost of mining are then read from the miner. Since the interface is
-shared, replacing one algorithm by another, for example FP-growth by ECLAT, changes only the import. This page first
+shared, replacing one algorithm by another, for example frequent-pattern growth (FP-growth) by equivalence class
+transformation (ECLAT), changes only the import and the name of the class. This page first
 describes the use of a miner and then the anatomy of the file that defines it, that is, the layout of the package, the
 base classes from which an algorithm class derives, and the members of the class and of its module. The examples use
 the running example of :doc:`model`, a database of ten transactions stored in the file ``sample.txt``.
@@ -41,8 +42,8 @@ every parameter in :doc:`parameters`.
 Mining and reading the results
 ------------------------------
 
-After :meth:`mine` has returned, the patterns and the statistics of the run are read with the methods below, each of
-which refers to the last call of :meth:`mine`.
+After ``mine()`` has returned, the patterns and the statistics of the run are read with the methods below, each of
+which refers to the last call of ``mine()``.
 
 .. list-table::
    :header-rows: 1
@@ -56,7 +57,7 @@ which refers to the last call of :meth:`mine`.
      - ``dict`` mapping each pattern to its measures
    * - ``getPatternsAsDataFrame()``
      - :class:`pandas.DataFrame` with a column ``Patterns`` and one column per measure, such as ``Support``
-   * - ``save(oFile)``
+   * - ``save(outFile)``
      - writes the patterns to csv, tsv, txt, parquet, feather, json, jsonl or xlsx
    * - ``getRuntime()``
      - wall-clock runtime of the last call of ``mine()``, in seconds
@@ -72,7 +73,8 @@ which refers to the last call of :meth:`mine`.
    * - ``getEnergyConsumed()``
      - energy of the last run in joules, or ``None`` before mining
    * - ``getEnergyMethod()``
-     - ``'measured'`` (from the RAPL counters of the processor), ``'estimated'`` (from the processor time) or ``None``
+     - ``'measured'`` (from the Running Average Power Limit (RAPL) energy counters of the
+       processor), ``'estimated'`` (from the processor time) or ``None``
    * - ``printResults()``
      - prints the number of patterns, the memory and the runtime
 
@@ -127,8 +129,10 @@ bears the name of its file, so that FP-growth is the class ``FPGrowth`` of the m
 or ``highUtilityPattern``) names the kind of pattern, whereas the *variant* names either the subset of the patterns
 that is returned or the platform on which the algorithm runs: ``basic`` (the complete set), ``closed``, ``maximal``,
 ``topk`` or ``topK`` (the *k* patterns with the largest measure), ``cuda`` (GPUs), ``pyspark`` (Apache Spark
-clusters), ``parallel``, ``binary`` and ``muse``. Every variant folder holds a module ``abstract.py`` with the abstract
-base class of that folder.
+clusters), ``parallel``, ``binary`` and ``muse``. A variant folder usually holds a module ``abstract.py`` with the
+abstract base class of that folder, although ``frequentPattern/binary``, ``partialPeriodicFrequentPattern/cuda`` and
+``relativeHighUtilityPattern/parallel`` have none, since their algorithms derive from ``FrequentPatternMiner`` or
+from the abstract base class of the variant ``basic`` of their family, or implement the interface themselves.
 
 The module ``PAMI/_families.py`` is the registry of the families, from which the API reference, the test groups of
 the continuous integration, the validity constraints and the registry of :doc:`agent` are built. Its variable
