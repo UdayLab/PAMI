@@ -165,7 +165,7 @@ class SequentialDatabase:
                 try:
                     with open(self.inputFile, 'r', encoding='utf-8') as f:
                         lines = f.readlines()
-                except IOError as error:
+                except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
             for line in lines:
                 numberOfTransaction += 1

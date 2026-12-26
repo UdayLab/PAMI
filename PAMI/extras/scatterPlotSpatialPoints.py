@@ -88,7 +88,7 @@ class scatterPlotSpatialPoints:
                 try:
                     with open(self._iFile, 'r', encoding='utf-8') as f:
                         lines = f.readlines()
-                except IOError as error:
+                except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
             for line in lines:
                 temp = [i.strip() for i in line.strip().split(self._sep)]

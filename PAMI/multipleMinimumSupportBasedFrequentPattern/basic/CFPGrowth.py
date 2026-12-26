@@ -287,8 +287,9 @@ class CFPGrowth(CandidatePatternsMixin, _fp._frequentPatterns):
 
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("CFPGrowth", ...)``, which
        raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a threshold that is 0,
-       negative or not a number (:class:`PAMI.InvalidThresholdError`); another value outside these constraints can
-       make the result empty or wrong without an error. PAMI.agent and PAMI.assistant check them before every run.
+       negative, not a number or a ratio above 1 (:class:`PAMI.InvalidThresholdError`); another value outside these
+       constraints can make the result empty or wrong without an error. PAMI.agent and PAMI.assistant check them
+       before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters.
@@ -451,7 +452,7 @@ class CFPGrowth(CandidatePatternsMixin, _fp._frequentPatterns):
                             temp = [x for x in temp if x]
                             # print(temp)
                             self.__Database.append(temp)
-                except IOError as error:
+                except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _getMISValues(self) -> None:
@@ -487,7 +488,7 @@ class CFPGrowth(CandidatePatternsMixin, _fp._frequentPatterns):
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
                             self._MISValues[temp[0]] = temp[1]
-                except IOError as error:
+                except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def __convert(self, value) -> float:

@@ -170,8 +170,9 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
 
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("FCPGrowth", ...)``, which
        raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a threshold that is 0,
-       negative or not a number (:class:`PAMI.InvalidThresholdError`); another value outside these constraints can
-       make the result empty or wrong without an error. PAMI.agent and PAMI.assistant check them before every run.
+       negative, not a number or a ratio above 1 (:class:`PAMI.InvalidThresholdError`); another value outside these
+       constraints can make the result empty or wrong without an error. PAMI.agent and PAMI.assistant check them
+       before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every item carries a membership in [0, 1].
@@ -458,7 +459,7 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
                             quantities = parts[1].strip().split(self._sep)
                             self._transactions.append([x for x in items])
                             self._fuzzyValues.append([x for x in quantities])
-                except IOError as error:
+                except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")

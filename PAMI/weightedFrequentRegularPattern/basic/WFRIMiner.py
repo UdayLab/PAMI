@@ -363,8 +363,9 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
 
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("WFRIMiner", ...)``, which
        raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a threshold that is 0,
-       negative or not a number (:class:`PAMI.InvalidThresholdError`); another value outside these constraints can
-       make the result empty or wrong without an error. PAMI.agent and PAMI.assistant check them before every run.
+       negative, not a number or a ratio above 1 (:class:`PAMI.InvalidThresholdError`); another value outside these
+       constraints can make the result empty or wrong without an error. PAMI.agent and PAMI.assistant check them
+       before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
@@ -372,8 +373,8 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
        - ``_wFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters.
        - ``WS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-       - ``regularity``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a
-         str is read as a number.
+       - ``regularity``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of
+         the largest timestamp); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
@@ -552,7 +553,7 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
                             self._Database.append(temp)
-                except IOError as error:
+                except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
         # every line is one transaction: drop the empty lines and the repeated items of a line, and order the
         # transactions by timestamp (a stable sort keeps the order of the lines that share a timestamp)
@@ -576,7 +577,7 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
                             self._weight[temp[0]] = float(temp[1])
-                except IOError as error:
+                except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _convert(self, value) -> float:

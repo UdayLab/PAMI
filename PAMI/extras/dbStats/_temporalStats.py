@@ -64,7 +64,7 @@ def readTemporalDatabase(inputFile, sep: str = '\t', uncertain: bool = False):
                 if temp:
                     database[k] = temp[1:]
                     timeStamps[k] = int(temp[0])
-    except IOError as error:
+    except FileNotFoundError as error:
         raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
     return database, timeStamps
 

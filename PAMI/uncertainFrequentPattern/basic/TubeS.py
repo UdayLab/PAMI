@@ -377,8 +377,9 @@ class TubeS(CandidatePatternsMixin, _fp._frequentPatterns):
 
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("TubeS", ...)``, which
        raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a threshold that is 0,
-       negative or not a number (:class:`PAMI.InvalidThresholdError`); another value outside these constraints can
-       make the result empty or wrong without an error. PAMI.agent and PAMI.assistant check them before every run.
+       negative, not a number or a ratio above 1 (:class:`PAMI.InvalidThresholdError`); another value outside these
+       constraints can make the result empty or wrong without an error. PAMI.agent and PAMI.assistant check them
+       before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every item carries an existential probability in (0, 1].

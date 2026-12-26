@@ -199,6 +199,8 @@ Datasets and utilities
      - ``PAMI.extras``
    * - :doc:`Parameter constraints of every algorithm <constraints>`
      - ``PAMI.constraints``
+   * - :doc:`Validity constraints and PAMI.agent: the programming interface <agent>`
+     - ``PAMI.constraints``, ``PAMI.agent``
 
 .. toctree::
    :hidden:
@@ -253,3 +255,4 @@ Datasets and utilities
    datasets
    extras
    constraints
+   agent

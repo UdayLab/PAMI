@@ -3,12 +3,15 @@
 Every algorithm takes an input database and thresholds whose valid values follow from the definitions of its
 patterns: a minimum support is a count of at least 1 or a proportion in (0, 1], a fuzzy membership lies in [0, 1], a
 period is a positive duration in the unit of the timestamps, and so on. The constructor of every algorithm rejects a
-threshold (a parameter named ``min...`` or ``max...``) that is 0, negative or not a number, with
+threshold (a parameter named ``min...`` or ``max...``) that is 0, negative, not a number or, for a ratio such as
+``minAllConf``, above 1, with
 :class:`PAMI.InvalidThresholdError`, a subclass of :class:`InvalidParameterError`. It does not reject every value
 outside the ranges below, however: FPGrowth accepts ``minSup=1.5`` and finds no pattern, and PFPGrowth reads
 ``maxPer=1.5`` as 1.5 times the largest timestamp. Check the values with :func:`check` before calling ``mine()``;
-PAMI.agent and PAMI.assistant do so before every run. Every rule is at least as strict as the constructor, so that
-values that pass :func:`check` are never rejected by it.
+PAMI.agent and PAMI.assistant do so before every run. Every catalogued rule is at least as strict as the
+constructor, so that values that pass :func:`check` are not rejected by it; the exception is the parameters of kind
+``free``, such as the tuning options ``maxRetries`` and ``maxSubSplits`` of the Spark miners, which :func:`check`
+does not examine.
 
 This module is the single source of the constraints: the *Validity constraints* section of every algorithm's
 docstring, and the Sphinx page that lists them, are generated from it (``python tools/docs/constraints.py``).
@@ -95,8 +98,8 @@ class Rule:
             count = f"a count, {self.unit}" if self.unit else "a count"
             words = f"an int of at least 1 ({count}) or a float in (0, 1] (a proportion); a str is read as a number"
         elif self.kind == "duration":
-            words = (f"an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion{unit}); "
-                     "a str is read as a number")
+            words = (f"an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the "
+                     f"largest timestamp{unit}); a str is read as a number")
         elif self.kind == "proportion":
             words = f"a number in {self._interval()}"
         elif self.kind == "positiveInt":
@@ -157,8 +160,9 @@ class Rule:
             valid = number >= 1 if isinstance(number, int) else 0 < number <= 1
             return None if valid else f"it must be an int of at least 1 ({whole}) or a float in (0, 1] (a proportion)"
         if kind in ("positiveInt", "nonNegativeInt", "optionalPositiveInt"):
+            # a float is rejected even when it is whole: the top-k miners read k=3.0 as a proportion of the database
             least = 0 if kind == "nonNegativeInt" else 1
-            if not (isinstance(number, int) or float(number).is_integer()) or number < least:
+            if not isinstance(number, int) or number < least:
                 return f"it must be an int of at least {least}"
             return None
         if kind in ("positive", "limit"):
@@ -404,7 +408,8 @@ def docstringSection(algorithm):
     intro = textwrap.fill(
         f"Check these constraints before calling ``mine()``, with ``PAMI.constraints.check(\"{name}\", ...)``, "
         "which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a threshold that "
-        "is 0, negative or not a number (:class:`PAMI.InvalidThresholdError`); another value outside these "
+        "is 0, negative, not a number or a ratio above 1 (:class:`PAMI.InvalidThresholdError`); another value outside "
+        "these "
         "constraints can make the result empty or wrong without an error. PAMI.agent and PAMI.assistant check them "
         "before every run.", width=108, break_long_words=False, break_on_hyphens=False)
     return ("Validity constraints\n"

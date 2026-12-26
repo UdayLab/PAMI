@@ -294,7 +294,7 @@ class ARWithLeverage(CandidatePatternsMixin):
                                     k.append(j)
                             s = '\t'.join(s)
                             self._frequentPatterns[s.strip()] = int(line[1])
-                except IOError as error:
+                except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
         return k
 

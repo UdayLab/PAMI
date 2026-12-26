@@ -77,8 +77,11 @@ def main():
               ".. list-table::", "   :widths: 60 40", "", "   * - :doc:`Benchmark datasets <datasets>`",
               "     - ``PAMI.datasets``", "   * - :doc:`Utilities: conversion, statistics, generation, plots <extras>`",
               "     - ``PAMI.extras``", "   * - :doc:`Parameter constraints of every algorithm <constraints>`",
-              "     - ``PAMI.constraints``", "",
-              ".. toctree::", "   :hidden:", ""] + [f"   {n}" for n in FAMILIES] + ["   datasets", "   extras", "   constraints", ""]
+              "     - ``PAMI.constraints``",
+              "   * - :doc:`Validity constraints and PAMI.agent: the programming interface <agent>`",
+              "     - ``PAMI.constraints``, ``PAMI.agent``", "",
+              ".. toctree::", "   :hidden:", ""] + [f"   {n}" for n in FAMILIES] + ["   datasets", "   extras", "   constraints",
+                                                                    "   agent", ""]
     (OUT / "index.rst").write_text("\n".join(index), encoding="utf-8")
     (OUT / "datasets.rst").write_text(title("Benchmark datasets") + """
 ``PAMI.datasets`` downloads named benchmark databases once and returns the path of the local copy, so that an example

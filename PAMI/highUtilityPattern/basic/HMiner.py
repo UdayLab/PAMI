@@ -164,8 +164,9 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
 
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("HMiner", ...)``, which
        raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a threshold that is 0,
-       negative or not a number (:class:`PAMI.InvalidThresholdError`); another value outside these constraints can
-       make the result empty or wrong without an error. PAMI.agent and PAMI.assistant check them before every run.
+       negative, not a number or a ratio above 1 (:class:`PAMI.InvalidThresholdError`); another value outside these
+       constraints can make the result empty or wrong without an error. PAMI.agent and PAMI.assistant check them
+       before every run.
 
        - ``iFile1``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
@@ -414,7 +415,7 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
                             utilities = parts[2].split(self._sep)
                             self._utilities.append(utilities)
                             self._utilitySum.append(int(parts[1]))
-                except IOError as error:
+                except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")

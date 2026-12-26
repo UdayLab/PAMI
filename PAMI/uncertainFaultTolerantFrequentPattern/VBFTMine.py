@@ -46,7 +46,7 @@ class VBFTMine(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
         ``item<sep>item...``.
     minSup : int, float or str
         Minimum fault-tolerant support of a pattern (minSup). An int is a number of transactions, and a float is
-        multiplied by the number of transactions, so that a float in (0, 1) is a proportion. A str is read as a
+        multiplied by the number of transactions, so that a float in (0, 1] is a proportion. A str is read as a
         float if it contains a decimal point and as an int otherwise.
     itemSup : int, float or str
         Minimum support of an item (itemSup); only items that occur in at least itemSup transactions are extended.
@@ -83,8 +83,9 @@ class VBFTMine(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
 
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("VBFTMine", ...)``, which
        raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a threshold that is 0,
-       negative or not a number (:class:`PAMI.InvalidThresholdError`); another value outside these constraints can
-       make the result empty or wrong without an error. PAMI.agent and PAMI.assistant check them before every run.
+       negative, not a number or a ratio above 1 (:class:`PAMI.InvalidThresholdError`); another value outside these
+       constraints can make the result empty or wrong without an error. PAMI.agent and PAMI.assistant check them
+       before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters.

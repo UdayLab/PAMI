@@ -159,3 +159,10 @@ def test_constructor_rejects_what_mine_cannot_read(tmp_path):
         FPGrowth("missing.txt", None)
     with pytest.raises(FileNotFoundError, match="missing.txt"):
         PFPGrowth(str(tmp_path / "missing.txt"), 2, 3).mine()
+
+
+def test_a_whole_float_is_not_an_int():
+    # FAE reads k=3.0 as 3.0 times the number of transactions
+    with pytest.raises(constraints.InvalidParameterError, match="k=3.0"):
+        constraints.check("FAE", k=3.0)
+    assert constraints.check("FAE", k=3) == {"k": 3}

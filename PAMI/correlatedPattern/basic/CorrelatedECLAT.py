@@ -51,7 +51,7 @@ class CorrelatedECLAT(CandidatePatternsMixin, _ab._correlatedPatterns):
         as a string of items joined by ``sep``. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl
         or xlsx) is detected from its extension.
     minSup : int, float or str
-        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1) is a proportion of the
+        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1] is a proportion of the
         number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
     minAllConf : float
         Minimum all-confidence (minAllConf), a proportion in [0, 1]. A pattern is reported only if its all-
@@ -83,9 +83,9 @@ class CorrelatedECLAT(CandidatePatternsMixin, _ab._correlatedPatterns):
 
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("CorrelatedECLAT", ...)``,
        which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a threshold that
-       is 0, negative or not a number (:class:`PAMI.InvalidThresholdError`); another value outside these
-       constraints can make the result empty or wrong without an error. PAMI.agent and PAMI.assistant check them
-       before every run.
+       is 0, negative, not a number or a ratio above 1 (:class:`PAMI.InvalidThresholdError`); another value outside
+       these constraints can make the result empty or wrong without an error. PAMI.agent and PAMI.assistant check
+       them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters.
@@ -244,7 +244,7 @@ class CorrelatedECLAT(CandidatePatternsMixin, _ab._correlatedPatterns):
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
                             self._Database.append(temp)
-                except IOError as error:
+                except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _convert(self, value: Union[int, float, str]):

@@ -54,11 +54,11 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
         separated by ``sep``, or a data frame with a column ``Neighbours`` whose rows are lists that start with the
         item and continue with its neighbours.
     minPS : int, float or str
-        Minimum periodic support (minPS). An int is a number of periodic occurrences, and a float in (0, 1) is a
+        Minimum periodic support (minPS). An int is a number of periodic occurrences, and a float in (0, 1] is a
         proportion of the number of transactions. A str is read as a float if it contains a decimal point and as an
         int otherwise.
     maxIAT : int, float or str
-        Maximum inter-arrival time (maxIAT), in units of the timestamps. A float in (0, 1) is a proportion of the
+        Maximum inter-arrival time (maxIAT), in units of the timestamps. A float in (0, 1] is a proportion of the
         number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
     sep : str, default='\t'
         Separator of the items in a line of a text file, and of the items of a pattern in the output.
@@ -87,8 +87,9 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
 
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("STEclat", ...)``, which
        raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a threshold that is 0,
-       negative or not a number (:class:`PAMI.InvalidThresholdError`); another value outside these constraints can
-       make the result empty or wrong without an error. PAMI.agent and PAMI.assistant check them before every run.
+       negative, not a number or a ratio above 1 (:class:`PAMI.InvalidThresholdError`); another value outside these
+       constraints can make the result empty or wrong without an error. PAMI.agent and PAMI.assistant check them
+       before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
@@ -96,8 +97,8 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
        - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every line is ``item<sep>neighbour<sep>...``.
        - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-       - ``maxIAT``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion); a str
-         is read as a number.
+       - ``maxIAT``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+         largest timestamp); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).

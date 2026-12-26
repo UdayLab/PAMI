@@ -28,7 +28,7 @@ class GFPTidDFSPlus(_GFPVerticalMiner):
         separated by ``sep``, or a data frame with the columns ``items`` and ``Neighbours`` (a list of the
         neighbours of the item in every row). An item without a line has no neighbours.
     minSup : int, float or str
-        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1) is a proportion of the
+        Minimum support (minSup). An int is a number of transactions, and a float in (0, 1] is a proportion of the
         number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
     sep : str, default='\t'
         Separator of the items in a line of a text file, and of the items of a pattern in the output.
@@ -66,9 +66,9 @@ class GFPTidDFSPlus(_GFPVerticalMiner):
 
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("GFPTidDFSPlus", ...)``,
        which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a threshold that
-       is 0, negative or not a number (:class:`PAMI.InvalidThresholdError`); another value outside these
-       constraints can make the result empty or wrong without an error. PAMI.agent and PAMI.assistant check them
-       before every run.
+       is 0, negative, not a number or a ratio above 1 (:class:`PAMI.InvalidThresholdError`); another value outside
+       these constraints can make the result empty or wrong without an error. PAMI.agent and PAMI.assistant check
+       them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters.

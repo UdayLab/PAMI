@@ -154,7 +154,7 @@ class UncertainTransactionalDatabase:
                             temp1 = [i.strip() for i in temp[0].split(self.sep)]
                             temp1 = [x for x in temp1 if x]
                             self.database[numberOfTransaction] = temp1
-                except IOError as error:
+                except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
         self.lengthList = [len(s) for s in self.database.values()]
 

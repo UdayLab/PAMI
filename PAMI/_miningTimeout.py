@@ -36,7 +36,8 @@ def _positive_limit(value, name):
     if value is None:
         return None
     if isinstance(value, bool) or not isinstance(value, Real):
-        raise TypeError(f"{name} must be a number of seconds or None")
+        unit = "mebibytes" if name == "memoryLimitMB" else "seconds"
+        raise TypeError(f"{name} must be a number of {unit} or None")
     if not math.isfinite(value) or value <= 0:
         raise ValueError(f"{name} must be positive and finite, or None to disable")
     return float(value)
