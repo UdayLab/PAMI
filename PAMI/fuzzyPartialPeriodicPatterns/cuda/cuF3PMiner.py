@@ -26,6 +26,8 @@ from PAMI.fuzzyPartialPeriodicPatterns.cuda import abstract as _ab
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
+from PAMI import _fuzzySupport as _fs
+from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
 
 
 class cuF3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
@@ -95,8 +97,17 @@ class cuF3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
     :meth:`getPatterns` are sorted tuples.
 
     The class needs an NVIDIA GPU and the package ``cupy``; it uses device 0. Without ``cupy`` the module cannot be
-    imported, so that the example below is not run by the tests. Its output was produced with a CPU stand-in for the
-    CUDA kernels.
+    imported, so that the example below is not run by the tests. Its output was obtained by compiling the CUDA C
+    source of the kernels with g++ and running it on the CPU, one call per thread of the launch grid.
+
+    The degree vectors and the fuzzy supports are in double precision (float64). Since the GPU adds the degrees in
+    another order than a sequential sum, and minSup is rounded when a proportion is multiplied by the number of
+    transactions, a fuzzy support within the bound of these rounding errors of minSup (a few units in the last place
+    per transaction) is recomputed on the CPU with exact rational arithmetic, from the decimal values of the
+    degrees, and compared with the exact minSup; a support equal to minSup by definition, such as
+    :math:`0.1 + 0.2 + 0.3` at minSup = 0.2 with three transactions, therefore reaches minSup (see
+    :mod:`PAMI._fuzzySupport`). The vectors take :math:`8 |FDB|` bytes of device memory per event, twice as
+    much as in single precision.
 
     How it works
     ------------
@@ -107,24 +118,29 @@ class cuF3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
     1. *Degree vectors of the events.* One scan builds the degree vector of every event (the larger degree if an
        event occurs twice in a transaction); every event is a candidate. The events whose fuzzy support reaches
        minSup are output and copied to the GPU; in contrast to F3P-Miner, every region is kept.
-    2. *Candidates of a level.* Every pair of patterns of the level is joined into the sorted union of their
-       events; a union that has already been output or generated at this level, or that contains two regions of
-       one timed item, is skipped, so that every candidate is evaluated once.
+    2. *Candidates of a level (the join and prune steps of Apriori).* Two patterns of the level, sorted tuples of
+       events, that share all events but the last are joined into a candidate with one event more, unless the two
+       last events are regions of one timed item; a union is discarded before its fuzzy support is computed unless
+       every subset with one event less is a pattern of the level, so that every candidate is evaluated once.
     3. *Fuzzy supports on the GPU.* One thread block per candidate sums, over the transactions, the minimum of the
-       two vectors and reduces the partial sums in shared memory.
+       two vectors and reduces the partial sums in shared memory, in double precision; a support within its
+       rounding error of minSup is recomputed exactly on the CPU.
     4. *Next level.* The unions whose fuzzy support reaches minSup are output and, with their vectors, form the
        next level. Since the fuzzy support is anti-monotone (the minimum of the degrees cannot increase when an
-       event is added), a union below minSup has no superset that reaches it and is discarded. The search stops
-       at an empty level.
+       event is added), a union below minSup has no superset that reaches it and is discarded; for the same
+       reason the prune step loses no pattern, and every pattern with :math:`k + 1` events is the join of its two
+       subsets that omit one of its last two events, so that the search is complete. The search stops at an empty
+       level.
 
     *Running example* (the file of the Examples, minSup = 1). The four events (1,a.L), (2,b.M), (2,c.L) and
     (3,c.L) have the fuzzy supports 2.2, 1.2, 2.6 and 0.4, so that (3,c.L) is discarded. The three unions of the
     first level have the fuzzy supports 0.8 for {(1,a.L), (2,b.M)}, 1.4 for {(1,a.L), (2,c.L)} and 1.0 for
-    {(2,b.M), (2,c.L)}, so that the second level holds the last two. Their union {(1,a.L), (2,b.M), (2,c.L)} has
-    the fuzzy support 0.6, contributed by the first transaction only, and the search stops.
-    :meth:`getNumberOfCandidates` returns 8 (four events and four unions). These numbers were computed by hand
-    from the code, since no GPU is available in the test environment; the patterns agree with those of
-    F3P-Miner on this file.
+    {(2,b.M), (2,c.L)}, so that the second level holds the last two. They do not share their first event, so that
+    the third level has no candidate (their union {(1,a.L), (2,b.M), (2,c.L)} would also fail the prune step, since
+    its subset {(1,a.L), (2,b.M)} is not a pattern), and the search stops. :meth:`getNumberOfCandidates` returns 7
+    (four events and three unions). These numbers were obtained by running the CUDA C source of the kernel on the
+    CPU, since no GPU is available in the test environment; the patterns agree with those of F3P-Miner on this
+    file.
 
     References
     ----------
@@ -172,38 +188,8 @@ class cuF3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
     _ts = []
     _dbLen = 0
 
-    _supportKernel = _ab._cp.RawKernel(r'''
-
-    extern "C" __global__
-
-    void supportKernel(const float *matrix, const unsigned int *pairsA, const unsigned int *pairsB,
-                       float *supports, unsigned int numElements, unsigned int numPairs)
-    {
-        __shared__ float partial[256];
-        unsigned int p = blockIdx.x;
-        if (p >= numPairs) return;
-        const float *a = matrix + (unsigned long long)pairsA[p] * numElements;
-        const float *b = matrix + (unsigned long long)pairsB[p] * numElements;
-        float s = 0.0f;
-        for (unsigned int t = threadIdx.x; t < numElements; t += blockDim.x)
-        {
-            float va = a[t];
-            float vb = b[t];
-            s += va < vb ? va : vb;
-        }
-        partial[threadIdx.x] = s;
-        __syncthreads();
-        for (unsigned int stride = blockDim.x / 2; stride > 0; stride >>= 1)
-        {
-            if (threadIdx.x < stride)
-                partial[threadIdx.x] += partial[threadIdx.x + stride];
-            __syncthreads();
-        }
-        if (threadIdx.x == 0)
-            supports[p] = partial[0];
-    }
-
-    ''', 'supportKernel')
+    # double-precision fuzzy supports; see PAMI._fuzzySupport
+    _supportKernel = _ab._cp.RawKernel(_fs.SUPPORT_KERNEL, 'supportKernel')
 
     def _creatingItemSets(self):
         """
@@ -282,22 +268,28 @@ class cuF3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
         """Build the degree vector of every event and return those of the events that reach minSup."""
         if minSup is None:
             minSup = self._convert(self._minSup)
+        # the exact minSup, for the supports that are too close to minSup for a comparison of doubles
+        self._minSupExact = _fs.exactThreshold(self._minSup, minSup, self._dbLen)
         ArraysAndItems = {}
 
         for i in range(self._dbLen):
             for item, fuzzyValue in zip(self._transactions[i], self._fuzzyValues[i]):
                 j = tuple([item])
                 if j not in ArraysAndItems:
-                    ArraysAndItems[j] = _ab._np.zeros(self._dbLen, dtype=_ab._np.float32)
+                    ArraysAndItems[j] = _ab._np.zeros(self._dbLen, dtype=_ab._np.float64)
                 # an event that occurs twice in a line keeps its larger degree
                 ArraysAndItems[j][i] = max(ArraysAndItems[j][i], fuzzyValue)
 
+        # the degree vectors on the CPU, for the exact supports of candidates close to minSup
+        self._hostVectors = ArraysAndItems
         newArraysAndItems = {}
 
         self._recordCandidates(ArraysAndItems)
         for k, v in ArraysAndItems.items():
-            support = float(v.sum())
-            if support >= minSup:
+            # minSup is compared exactly when the support is within its rounding error of minSup
+            supports, reached = _fs.decide(float(v.sum()), self._dbLen, minSup, self._minSupExact, lambda p: v)
+            support = float(supports[0])
+            if reached[0]:
                 self._finalPatterns[k] = support
                 newArraysAndItems[k] = _ab._cp.array(v)
 
@@ -343,36 +335,33 @@ class cuF3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
             keys = list(ArraysAndItems.keys())
 
             pairsA, pairsB, unions = [], [], []
-            seen = set()
-            for i in range(len(ArraysAndItems)):
-                # print(i, "/", len(ArraysAndItems), end="\r")
-                iList = list(keys[i])
-                for j in range(i + 1, len(ArraysAndItems)):
-                    jList = list(keys[j])
-                    union = tuple(sorted(set(iList + jList)))
-                    if union in self._finalPatterns or union in seen:
-                        continue
-                    if len({self._baseItem(label) for label in union}) < len(union):
-                        # a pattern holds at most one region of a timed item
-                        continue
-                    seen.add(union)
-                    pairsA.append(i)
-                    pairsB.append(j)
-                    unions.append(union)
-                    self._recordCandidate(union)
+            # the join and prune steps of Apriori: two patterns of a level that share all events but the last are
+            # joined, and a union with a subset that is not fuzzy frequent is discarded before its fuzzy support is
+            # computed (the fuzzy support is anti-monotone)
+            for i, j, union in _aprioriJoin(keys):
+                if self._baseItem(union[-1]) == self._baseItem(union[-2]):
+                    # a pattern holds at most one region of a timed item
+                    continue
+                pairsA.append(i)
+                pairsB.append(j)
+                unions.append(union)
+                self._recordCandidate(union)
 
             if len(pairsA) > 0:
                 numPairs = len(pairsA)
                 matrix = _ab._cp.stack(list(ArraysAndItems.values()))
                 pairsA = _ab._np.asarray(pairsA, dtype=_ab._np.uint32)
                 pairsB = _ab._np.asarray(pairsB, dtype=_ab._np.uint32)
-                supports = _ab._cp.zeros(numPairs, dtype=_ab._cp.float32)
+                supports = _ab._cp.zeros(numPairs, dtype=_ab._cp.float64)
                 self._supportKernel((numPairs,), (256,),
                                     (matrix, _ab._cp.array(pairsA), _ab._cp.array(pairsB), supports,
                                      _ab._np.uint32(self._dbLen), _ab._np.uint32(numPairs)))
-                supports = supports.get()
+                # a support within its rounding error of minSup is recomputed exactly on the CPU
+                supports, reached = _fs.decide(supports.get(), self._dbLen, minSup, self._minSupExact,
+                                               lambda p: _fs.degreesOf(
+                                                   self._hostVectors[(label,)] for label in unions[p]))
 
-                survivors = _ab._np.where(supports >= minSup)[0]
+                survivors = _ab._np.flatnonzero(reached)
                 if len(survivors) > 0:
                     survA = _ab._cp.array(pairsA[survivors])
                     survB = _ab._cp.array(pairsB[survivors])

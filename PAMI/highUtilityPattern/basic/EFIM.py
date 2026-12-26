@@ -389,8 +389,9 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
        items are renamed 1, 2, ... in ascending order of TWU, and the items of every transaction are sorted by these
        names, which is the processing order of the search.
     2. *Sorting of the database and the first bounds.* The transactions are sorted by a total order that compares
-       their items from the last to the first, so that transactions with the same items are adjacent, and empty
-       transactions are dropped. A second scan fills the utility-bin array of the subtree utility
+       their items from the last to the first, so that transactions with the same items are adjacent; empty
+       transactions are dropped, and the transactions with the same items are merged into one, whose utilities and
+       transaction utility are the sums of theirs. A second scan fills the utility-bin array of the subtree utility
        :math:`su(\emptyset, z)` of every item :math:`z`. The items with :math:`su(\emptyset, z) \geq minUtil` are the
        primary items of the first level, whereas every item kept in step 1 is a secondary item.
     3. *Projection and transaction merging.* For a prefix :math:`\alpha` and each of its primary items :math:`e`, one
@@ -416,21 +417,17 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
     that follow the last item of :math:`\alpha` in the processing order and stores :math:`u(\alpha, T)` as its prefix
     utility; every itemset is therefore enumerated at most once, as an extension of its prefix in that order.
 
-    *Implementation.* The code differs from the paper in two respects that leave the result unchanged: the identical
-    transactions of the original database are merged only in the projections, not before the first one, and the
-    loop over the items after :math:`e` in step 4 starts at the position of :math:`e` among the primary items instead
-    of among the secondary items, so that it also visits a few items that precede :math:`e`; these items do not occur
-    after :math:`e` in any projected transaction, so that both of their bounds are 0 and they are discarded.
-
     *Running example* (the database of the Examples, minUtil = 20). The TWUs are bread 49, milk 43, butter 31 and
     jam 13, so jam is removed (the transaction utility of transaction 4 falls from 13 to 3), and the processing order
-    is butter, milk, bread. The subtree utilities are butter 31, milk 21 and bread 9, so butter and milk are the
-    primary items of the first level and bread is only a secondary item. The {butter}-projected database has two
-    transactions, (milk 10, bread 3), merged from transactions 2 and 5, and (bread 2), from transaction 3; although
-    :math:`u(\{butter\}) = 16` is below minUtil, milk and bread are both primary items, which yields {butter, milk}
-    (22), {butter, bread} (21) and, in the {butter, milk}-projected database, {butter, milk, bread} (25). The
-    {milk}-projected database merges four transactions into (bread 7), and :math:`u(\{milk\}) = 14`, whereas
-    {milk, bread} has utility 21. The candidates are {butter}, {milk} and these four extensions, so
+    is butter, milk, bread. Transactions 2 and 5 then hold the same items, and so do transactions 1 and 4, so that
+    the sorted database is merged into three transactions: (milk 4, bread 4), (butter 12, milk 10, bread 3) and
+    (butter 4, bread 2). The subtree utilities are butter 31, milk 21 and bread 9, so butter and milk are
+    the primary items of the first level and bread is only a secondary item. The {butter}-projected database has two
+    transactions, (milk 10, bread 3), from the merged transactions 2 and 5, and (bread 2), from transaction 3;
+    although :math:`u(\{butter\}) = 16` is below minUtil, milk and bread are both primary items, which yields
+    {butter, milk} (22), {butter, bread} (21) and, in the {butter, milk}-projected database, {butter, milk, bread}
+    (25). The {milk}-projected database merges its two transactions into (bread 7), and :math:`u(\{milk\}) = 14`,
+    whereas {milk, bread} has utility 21. The candidates are {butter}, {milk} and these four extensions, so
     :meth:`getNumberOfCandidates` returns 6, and four HUIs are found.
 
     References
@@ -573,7 +570,8 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
         for transaction in self._dataset.getTransactions():
             if len(transaction.getItems()) == 0:
                 emptyTransactionCount += 1
-        self._dataset.transactions = self._dataset.transactions[emptyTransactionCount:]
+        self._dataset.transactions = self._mergeIdenticalTransactions(
+            self._dataset.transactions[emptyTransactionCount:])
         self._useUtilityBinArrayToCalculateSubtreeUtilityFirstTime(self._dataset)
         itemsToExplore = []
         for item in itemsToKeep:
@@ -602,7 +600,13 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
         :return: None
         """
         self._candidateCount += len(itemsToExplore)
-        for idx, e in enumerate(itemsToExplore):
+        # the primary items are a subsequence of the secondary items, so that the position of each primary item
+        # among the secondary items is found by advancing one pointer
+        positionInKeep = -1
+        for e in itemsToExplore:
+            positionInKeep += 1
+            while itemsToKeep[positionInKeep] != e:
+                positionInKeep += 1
             transactionsPe = []
             utilityPe = 0
             previousTransaction = transactionsOfP[0]
@@ -656,10 +660,11 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
             self._recordCandidate(tuple(self._dataset.intToStr[item] for item in self._temp[:prefixLength + 1]))
             if utilityPe >= self._minUtil:
                 self._output(prefixLength, utilityPe)
-            self._useUtilityBinArraysToCalculateUpperBounds(transactionsPe, idx, itemsToKeep)
+            self._useUtilityBinArraysToCalculateUpperBounds(transactionsPe, positionInKeep, itemsToKeep)
             newItemsToKeep = []
             newItemsToExplore = []
-            for l in range(idx + 1, len(itemsToKeep)):
+            # the extensions of P U {e} are the secondary items after e
+            for l in range(positionInKeep + 1, len(itemsToKeep)):
                 itemK = itemsToKeep[l]
                 if self._utilityBinArraySU[itemK] >= self._minUtil:
                     newItemsToExplore.append(itemK)
@@ -669,19 +674,38 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
             if len(transactionsPe) != 0:
                 self._backTrackingEFIM(transactionsPe, newItemsToKeep, newItemsToExplore, prefixLength + 1)
 
+    @staticmethod
+    def _mergeIdenticalTransactions(transactions: list) -> list:
+        """
+        Merge the identical transactions of the sorted database into one, as EFIM does before the first projection
+        :param transactions: the transactions, sorted so that transactions with the same items are adjacent
+        :type transactions: list
+        :return: the transactions, each with the summed utilities of the identical transactions it replaces
+        :rtype: list
+        """
+        merged = []
+        for transaction in transactions:
+            if merged and merged[-1].items == transaction.items:
+                previous = merged[-1]
+                previous.utilities = [x + y for x, y in zip(previous.utilities, transaction.utilities)]
+                previous.transactionUtility += transaction.transactionUtility
+            else:
+                merged.append(transaction)
+        return merged
+
     def _useUtilityBinArraysToCalculateUpperBounds(self, transactionsPe: list, j: int, itemsToKeep: list) -> None:
         """
         A method to  calculate the subtree utility and local utility of all items that can extend itemSet P U {e}
         :param transactionsPe: transactions the projected database for P U {e}
         :type transactionsPe: list
-        :param j:the position of j in the list of promising items
+        :param j: the position of e in the list of secondary items itemsToKeep
         :type j:int
         :param itemsToKeep :the list of promising items
         :type itemsToKeep: list
         :return: None
         """
-        for i in range(j + 1, len(itemsToKeep)):
-            item = itemsToKeep[i]
+        extensions = set(itemsToKeep[j + 1:])
+        for item in extensions:
             self._utilityBinArrayLU[item] = 0
             self._utilityBinArraySU[item] = 0
         for transaction in transactionsPe:
@@ -689,7 +713,7 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
             i = len(transaction.getItems()) - 1
             while i >= transaction.offset:
                 item = transaction.getItems()[i]
-                if item in itemsToKeep:
+                if item in extensions:
                     sumRemainingUtility += transaction.getUtilities()[i]
                     self._utilityBinArraySU[item] += sumRemainingUtility + transaction.prefixUtility
                     self._utilityBinArrayLU[item] += transaction.transactionUtility + transaction.prefixUtility

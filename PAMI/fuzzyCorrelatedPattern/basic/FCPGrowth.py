@@ -271,8 +271,9 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
 
     References
     ----------
-    .. [1] Lin, N.P., & Chueh, H. (2007). Fuzzy correlation rules mining.
-       https://citeseerx.ist.psu.edu/viewdoc/download?doi=10.1.1.416.6053&rep=rep1&type=pdf
+    .. [1] N. P. Lin and H.-E. Chueh, "Fuzzy correlation rules mining," in *Proc. 6th WSEAS International Conference
+       on Applied Computer Science*, Hangzhou, China, 2007, pp. 13-18.
+       https://www.wseas.us/e-library/conferences/2007hangzhou/papers/560-305.pdf
 
     Examples
     --------

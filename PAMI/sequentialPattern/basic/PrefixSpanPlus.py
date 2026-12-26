@@ -154,8 +154,9 @@ class PrefixSpanPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
 
     *Deviation from [1]_.* PrefixSpan has no constraints; maxlen and maxGap follow the usual constrained variants.
     As in :class:`PrefixSpan`, every globally frequent item is tested against the projection instead of the items
-    that are frequent in the projected database. The tests are not recorded, so that :meth:`getNumberOfCandidates`
-    returns 0 and :meth:`getCandidatePatterns` an empty list.
+    that are frequent in the projected database. Every such test is a candidate, so that
+    :meth:`getNumberOfCandidates` counts the items of the first scan and every extension whose support is computed
+    in a projection.
 
     *Running example* (the database of the Examples, minSup = 2, maxlen = 2). The first scan gives the supports
     a 3, b 3, c 4 and d 3. The projection of :math:`\langle a \rangle` is {1: [0], 2: [0], 3: [0]} (the sequence
@@ -163,7 +164,8 @@ class PrefixSpanPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
     its S-extensions by c and d give :math:`\langle a c \rangle` (3) and :math:`\langle a d \rangle` (2). The
     pattern :math:`\langle a c \rangle` has two itemsets, so it is not S-extended, and :math:`\langle a c d \rangle`
     is never formed; :math:`\langle (a b) c \rangle` (2) is still found, since it also has two itemsets. In all,
-    11 sequential patterns are found.
+    11 sequential patterns are found, and :meth:`getNumberOfCandidates` returns 35: the 4 items of the first scan,
+    11 I-extensions and the 20 S-extensions of the five patterns of one itemset.
 
     References
     ----------

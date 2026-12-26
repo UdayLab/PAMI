@@ -38,8 +38,8 @@ from PAMI import _databaseIO as _dbIO
 class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
     r"""Closed partial periodic pattern mining with the PPPClose algorithm.
 
-    PPPClose discovers the closed partial periodic patterns of a temporal database [1]_: the partial periodic
-    patterns that have no proper superset with the same periodic support. The search is a depth-first search over
+    PPPClose discovers the closed partial periodic patterns of a temporal database: the partial periodic patterns
+    [1]_ that have no proper superset with the same periodic support. The search is a depth-first search over
     transaction sets; closedness is checked when the search is complete.
 
     Parameters
@@ -144,9 +144,8 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
 
     References
     ----------
-    .. [1] R. U. Kiran, J. N. Venkatesh, P. Fournier-Viger, M. Toyoda, P. K. Reddy and M. Kitsuregawa,
-       "Discovering periodic patterns in non-uniform temporal databases," in *Proc. PAKDD*, LNCS, 2017,
-       pp. 604-617. https://doi.org/10.1007/978-3-319-57529-2_47
+    .. [1] R. U. Kiran, H. Shang, M. Toyoda and M. Kitsuregawa, "Discovering partial periodic itemsets in temporal
+       databases," in *Proc. SSDBM*, 2017, article 30, pp. 1-6. https://doi.org/10.1145/3085504.3085535
 
     Examples
     --------

@@ -89,15 +89,19 @@ class _Element:
     :Attributes:
 
         tid : int
-            keep tact of transaction id
+            number of the transaction, in ascending order of timestamp (transactions that share a timestamp keep
+            the order of the input)
+        ts : int
+            timestamp of the transaction
         iUtils : float
             the utility of a fuzzy item in the transaction
         rUtils : float
             the neighbourhood resting value of a fuzzy item in the transaction
     """
 
-    def __init__(self, tid, iUtil, rUtil):
+    def __init__(self, tid, iUtil, rUtil, ts=None):
         self.tid = tid
+        self.ts = tid if ts is None else ts
         self.iUtils = iUtil
         self.rUtils = rUtil
 
@@ -132,7 +136,7 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         integer timestamp, the fuzzy items (labels ``item.region``, such as ``milk.L``) separated by ``sep``, a
         colon, and their membership degrees in the same order. A data frame has the columns ``TS`` (integer
         timestamps), ``Transactions`` (lists of labels) and ``fuzzyValues`` (lists of degrees). The transactions
-        must be sorted by timestamp.
+        need not be sorted by timestamp, and several may share a timestamp.
     nFile : str, os.PathLike or pandas.DataFrame
         Neighbourhood of the items: the name or URL of a text file, or a data frame. Each line of a file is
         ``item<sep>neighbour<sep>neighbour...``, where the items are the base items without the region (``a``, not
@@ -193,8 +197,9 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
     Since :math:`\mu_{X \cup Y}(T) \leq \mu_X(T)`, the fuzzy support is anti-monotone: no superset of a pattern whose
     fuzzy support is below minSup can reach minSup.
 
-    Let :math:`ts_1 < ts_2 < \dots < ts_m` be the timestamps of the transactions in which a pattern :math:`X` occurs,
-    and let :math:`ts_{max}` be the largest timestamp of the database. The periods of :math:`X` are :math:`ts_1 - 0`,
+    Let :math:`ts_1 \leq ts_2 \leq \dots \leq ts_m` be the timestamps of the transactions in which a pattern
+    :math:`X` occurs (two transactions with the same timestamp give a period of 0), and let :math:`ts_{max}` be the
+    largest timestamp of the database. The periods of :math:`X` are :math:`ts_1 - 0`,
     the inter-arrival times :math:`ts_{j+1} - ts_j`, and :math:`ts_{max} - ts_m`; the periodicity :math:`per(X)` is the
     largest of them. Since a superset of :math:`X` occurs at a subset of these timestamps, its periodicity is not
     smaller, so that the periodicity is monotone and a pattern with :math:`per(X) > maxPer` is not extended. :math:`X`
@@ -212,7 +217,7 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
     positive.
 
     The fuzzy list of a pattern :math:`X` holds one element per transaction :math:`T` in which :math:`X` occurs, with
-    the timestamp of :math:`T`, the degree :math:`\mu_X(T)` and the remaining degree of :math:`T`, the sum of the
+    the number and the timestamp of :math:`T`, the degree :math:`\mu_X(T)` and the remaining degree of :math:`T`, the sum of the
     degrees of the later fuzzy items of :math:`T` whose items are neighbours of the last item of :math:`X`. A candidate
     is a pattern whose fuzzy support and periodicity the algorithm computes and compares with minSup and maxPer. The
     supports in :meth:`getPatterns` are strings. The running example of
@@ -227,9 +232,10 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
     pattern is extended only by fuzzy items whose items are neighbours of all its items, and the periodicity is
     computed together with the fuzzy support. The algorithm has the following steps.
 
-    1. *Fuzzy support and periods of the fuzzy items.* One scan of the database sums the degrees of every fuzzy
-       item into its fuzzy support and records, for every fuzzy item with a positive degree, the differences between
-       its consecutive timestamps, together with the first timestamp and the gap to the last timestamp of the
+    1. *Fuzzy support and periods of the fuzzy items.* The transactions are numbered in ascending order of timestamp
+       (a stable sort, so that transactions with the same timestamp keep the order of the input). One scan of the
+       database in this order sums the degrees of every fuzzy item into its fuzzy support and records, for every
+       fuzzy item with a positive degree, the differences between its consecutive timestamps, together with the first timestamp and the gap to the last timestamp of the
        database.
     2. *Selection of the regions.* For every item only the k regions of largest fuzzy support are kept (with
        :math:`k \geq 1`). The fuzzy items whose fuzzy support is below minSup are removed, since by the
@@ -244,7 +250,7 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
        monotonicity of periodicity no superset of :math:`X` is a desired pattern; otherwise it is output. If the sum
        of its remaining degrees is at least minSup, :math:`X` is joined with every later fuzzy item :math:`y` of the
        list whose item lies in the common neighbourhood of the items of :math:`X`. The join intersects the two
-       lists by timestamp (binary search), takes the minimum of the two degrees, and computes the periods of
+       lists by the number of the transaction (binary search), takes the minimum of the two degrees, and computes the periods of
        :math:`X \cup \{y\}` from the common timestamps, including the gap to the last timestamp of the database.
     5. *Termination.* A branch ends when its list is empty, and the patterns, their fuzzy items separated by a tab,
        are returned by :meth:`getPatterns` with their fuzzy supports.
@@ -509,7 +515,11 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         self._mapItemNeighbours = {item: set(n) - {item} for item, n in self._mapItemNeighbours.items()}
         self._lastTS = max(self._ts, default=0)
         recent_occur = {}
-        for line in range(len(self._transactionsDB)):
+        # the transactions are visited in ascending order of timestamp (a stable sort), so that the periods are the
+        # gaps between consecutive occurrences whatever the order of the input, and the fuzzy lists are identified by
+        # the position of the transaction in this order, so that transactions that share a timestamp stay apart
+        self._order = sorted(range(len(self._transactionsDB)), key=lambda line: self._ts[line])
+        for line in self._order:
             item_list = self._transactionsDB[line]
             fuzzyValues_list = self._fuzzyValuesDB[line]
             ts = self._ts[line]
@@ -573,8 +583,8 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         del self._itemSupData
         del self._tidList
         listOfFFList.sort(key=_ab._functools.cmp_to_key(self._compareItems))
-        for j in range(len(self._transactionsDB)):
-            tid = self._ts[j]
+        for tid, j in enumerate(self._order):
+            ts = self._ts[j]
             revisedTransaction = []
             for item, fuzzy_ref in zip(self._transactionsDB[j], self._fuzzyValuesDB[j]):
                 if item in self._mapItemSum and fuzzy_ref > 0:
@@ -590,7 +600,7 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                 remainingUtility = sum(qaunt[n] for n in self._mapItemNeighbours.get(base, ()) if n in qaunt)
                 qaunt[base] = qaunt.get(base, 0) + pair.quantity
                 FFListObject = mapItemsToFFLIST[pair.item]
-                element = _Element(tid, pair.quantity, remainingUtility)
+                element = _Element(tid, pair.quantity, remainingUtility, ts)
                 FFListObject.addElement(element)
             del qaunt
         itemNeighbours = set().union(*self._mapItemNeighbours.values())
@@ -698,7 +708,7 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
             Ob2Element = self._findElementWithTID(_FFListObject2, Ob1Element.tid)
             if Ob2Element is None:
                 continue
-            tid = Ob1Element.tid
+            tid = Ob1Element.ts
             if len(periodlist) == 0:
                 periodlist.append(abs(first_occur - tid))
                 recent_occur = tid
@@ -706,7 +716,7 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                 periodlist.append(tid - recent_occur)
                 recent_occur = tid
             newElement = _Element(Ob1Element.tid, min([Ob1Element.iUtils, Ob2Element.iUtils], key=lambda x: float(x)),
-                                  Ob2Element.rUtils)
+                                  Ob2Element.rUtils, Ob1Element.ts)
             _newFFListObject.addElement(newElement)
 
         if periodlist:
@@ -723,7 +733,7 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
 
         :param uList:fuzzyList
         :type uList:FFI-List
-        :param tid:transaction id
+        :param tid: number of the transaction (see _Element)
         :type tid:int
         :return:element tid as given
         :rtype: element if exist or None

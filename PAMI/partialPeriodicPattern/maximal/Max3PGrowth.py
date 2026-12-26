@@ -29,13 +29,6 @@ from PAMI.partialPeriodicPattern.maximal import abstract as _abstract
 import deprecated
 from PAMI import _databaseIO as _dbIO
 
-global maximalTree
-_periodicSupport = float()
-_period = float()
-_lno = int()
-# the candidate store of the running miner, and the names of the ranked items (set by mine())
-_candidates = None
-_itemNames = {}
 
 
 
@@ -105,11 +98,13 @@ class _Tree(object):
             starts from the root node of the tree and mines the frequent patterns
     """
 
-    def __init__(self):
+    def __init__(self, miner=None):
         self.root = _Node(None, {})
         self.summaries = {}
         self.info = {}
-        #self.maximalTree = _MPTree()
+        # the miner that builds the tree: its thresholds, the names of the ranked items and its store of candidates
+        # (kept per miner, so that two miners can run at the same time)
+        self.miner = miner
 
     def _addTransaction(self, transaction, tid):
         """
@@ -152,7 +147,7 @@ class _Tree(object):
                 set2.reverse()
                 finalPatterns.append(set2)
                 finalSets.append(set1)
-        finalPatterns, finalSets, info = _conditionalTransactions(finalPatterns, finalSets, pattern)
+        finalPatterns, finalSets, info = _conditionalTransactions(finalPatterns, finalSets, pattern, self.miner)
         return finalPatterns, finalSets, info
 
     def _removeNode(self, nodeValue):
@@ -191,7 +186,7 @@ class _Tree(object):
             pattern = prefix[:]
             pattern.append(i)
             condPattern, timeStamps, info = self._getConditionalPatterns(i, pattern)
-            conditionalTree = _Tree()
+            conditionalTree = _Tree(self.miner)
             conditionalTree.info = info.copy()
             head = pattern[:]
             tail = []
@@ -313,28 +308,30 @@ class _MPTree(object):
 #maximalTree = _MPTree()
 
 
-def _getPeriodAndSupport(timeStamps):
+def _getPeriodAndSupport(timeStamps, period):
     """
     To calculate the periodicity and support of a pattern with their respective timeStamps
 
     :param timeStamps: timeStamps
+    :param period: the maximum inter-arrival time of a periodic occurrence
     :return: Support and periodicity
     """
     timeStamps.sort()
     per = 0
     for i in range(len(timeStamps) - 1):
         j = i + 1
-        if abs(timeStamps[j] - timeStamps[i]) <= _period:
+        if abs(timeStamps[j] - timeStamps[i]) <= period:
             per += 1
     return per
 
 
-def _conditionalTransactions(condPatterns, condTimeStamps, pattern=()):
+def _conditionalTransactions(condPatterns, condTimeStamps, pattern=(), miner=None):
     """
     To calculate the timestamps of conditional items in conditional patterns
 
     :param condPatterns: conditional patterns of node
     :param condTimeStamps: timeStamps of a conditional patterns
+    :param miner: the miner, whose thresholds, item names and store of candidates are used
     :return: removing items with low periodicSupport or periodicity and sort the conditional transactions
     """
     pat = []
@@ -348,16 +345,16 @@ def _conditionalTransactions(condPatterns, condTimeStamps, pattern=()):
                 data1[j] = condTimeStamps[i]
     # the periodic support of every item of the conditional database is computed and tested: each is a candidate
     # pattern + [m]
-    if _candidates is not None:
-        _candidates.count += len(data1)
-        if _candidates.patterns is not None:
-            base = tuple(_itemNames[x] for x in pattern)
-            for m in data1:
-                _candidates.patterns.setdefault(base + (_itemNames[m],), None)
+    candidates = miner._candidatePatterns
+    candidates.count += len(data1)
+    if candidates.patterns is not None:
+        base = tuple(miner._pfList[x] for x in pattern)
+        for m in data1:
+            candidates.patterns.setdefault(base + (miner._pfList[m],), None)
     updatedDict = {}
     for m in data1:
-        updatedDict[m] = _getPeriodAndSupport(data1[m])
-    updatedDict = {k: v for k, v in updatedDict.items() if v >= _periodicSupport}
+        updatedDict[m] = _getPeriodAndSupport(data1[m], miner._period)
+    updatedDict = {k: v for k, v in updatedDict.items() if v >= miner._periodicSupport}
     count = 0
     for p in condPatterns:
         p1 = [v for v in p if v in updatedDict]
@@ -451,8 +448,8 @@ class Max3PGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
     patterns it can produce are subsets of a maximal pattern already found. The algorithm has the following steps.
 
     1. *Single items.* One scan of the database computes the periodic support of every item, incrementally from the
-       difference between the timestamps of two consecutive occurrences, which assumes that the transactions are in
-       ascending order of timestamp. The items below minPS are removed, and the others are ranked in descending
+       difference between the timestamps of two consecutive occurrences; the transactions are scanned in ascending
+       order of timestamp, so that the input need not be sorted. The items below minPS are removed, and the others are ranked in descending
        order of periodic support.
     2. *Construction of the tree.* Every transaction, reduced to the ranked items and sorted by rank, is inserted as
        a path from the root, and its timestamp is appended to the last node of the path; a table maps every item to
@@ -483,8 +480,8 @@ class Max3PGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
     bread stores 3. Milk is processed first: its base {(bread): (1, 2, 4, 6)} gives bread a periodic support of 3,
     the MP-tree is empty, and in the conditional tree the base of bread is empty, so {milk, bread} is inserted into
     the MP-tree with periodic support 3. After the removal of milk, {bread} has an empty base and is a subset of
-    {milk, bread}, so it is skipped, and one maximal pattern is output. This implementation does not record its
-    candidates, so :meth:`getNumberOfCandidates` returns 0.
+    {milk, bread}, so it is skipped, and one maximal pattern is output.
+    :meth:`getNumberOfCandidates` returns 5: the four items of the first scan and {milk, bread}.
 
     References
     ----------
@@ -577,13 +574,15 @@ class Max3PGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         """
         self._pfList = {}
         data = {}
-        for tr in self._Database:
+        # the periodic support is counted from consecutive occurrences, so the transactions are scanned in
+        # ascending order of timestamp, whatever the order of the input (a stable sort keeps equal timestamps)
+        for tr in sorted(self._Database, key=lambda tr: int(tr[0])):
             for i in range(1, len(tr)):
                 if tr[i] not in data:
                     data[tr[i]] = [0, int(tr[0]), 1]
                 else:
                     lp = abs(int(tr[0]) - data[tr[i]][1])
-                    if lp <= _period:
+                    if lp <= self._period:
                         data[tr[i]][0] += 1
                     data[tr[i]][1] = int(tr[0])
                     data[tr[i]][2] += 1
@@ -615,8 +614,7 @@ class Max3PGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
                 list1.append(list2)
         return list1
 
-    @staticmethod
-    def _buildTree(data, info):
+    def _buildTree(self, data, info):
         """
         it takes the Databases and support of each item and construct the main tree with setting root node as null
 
@@ -627,7 +625,7 @@ class Max3PGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         :rtype: returns root node of tree
         """
 
-        rootNode = _Tree()
+        rootNode = _Tree(self)
         rootNode.info = info.copy()
         for i in range(len(data)):
             set1 = [data[i][0]]
@@ -695,7 +693,6 @@ class Max3PGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         """
 
         self._resetCandidatePatterns()
-        global _periodicSupport, _period, _lno, _candidates, _itemNames
         self._startTime = _abstract._time.time()
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
@@ -709,7 +706,6 @@ class Max3PGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         self._periodicSupport = self._convert(self._periodicSupportInput)
         # a float period is a fraction of the largest timestamp, since periods are measured in its unit
         self._period = self._convert(self._periodInput, max((int(line[0]) for line in self._Database if line), default=0))
-        _periodicSupport, _period, _lno = self._periodicSupport, self._period, len(self._Database)
         generatedItems = self._periodicFrequentOneItem()
         updatedDatabases = self._updateDatabases(generatedItems)
         self._rankDup = {}
@@ -719,11 +715,7 @@ class Max3PGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         Tree = self._buildTree(updatedDatabases, info)
         self._patterns = {}
         self._maximalTree = _MPTree()
-        _candidates, _itemNames = self._candidatePatterns, self._pfList
-        try:
-            Tree._generatePatterns([], self._patterns, self._maximalTree)
-        finally:
-            _candidates, _itemNames = None, {}
+        Tree._generatePatterns([], self._patterns, self._maximalTree)
         self._finalPatterns = {}
         for x, y in self._patterns.items():
             st = str()

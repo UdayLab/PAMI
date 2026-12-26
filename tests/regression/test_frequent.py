@@ -390,11 +390,10 @@ def test_gpu11_runtime_printed_in_seconds():
 # ----------------------------------------------------------------------------------------------------------------------
 
 @pytest.fixture(scope="module")
-def spark():
+def spark(realPyspark):
     # the workers must run the interpreter of the tests, which has the dependencies of PAMI; the pyspark shim of
     # this machine sets its own PYSPARK_PYTHON when it is imported, so the variable is set after the import
     previous = os.environ.get("PYSPARK_PYTHON")
-    pytest.importorskip("pyspark")
     os.environ["PYSPARK_PYTHON"] = sys.executable
     from pyspark import SparkConf, SparkContext
     active = getattr(SparkContext, "_active_spark_context", None)
@@ -439,7 +438,7 @@ def test_spark15_parallelApriori_accepts_a_dataframe(spark):
 def test_spark16_parallelApriori_sorted_keys_and_subset_pruning(spark):
     from PAMI.frequentPattern.pyspark.parallelApriori import parallelApriori
     db = [["c", "b", "a"], ["c", "b", "a"], ["d", "c", "b"], ["d", "a"], ["d", "b"], ["d", "c"]]
-    miner = parallelApriori(pd.DataFrame({"Transactions": db}), 2, 1)
+    miner = parallelApriori(pd.DataFrame({"Transactions": db}), 2, 1, keepCandidates=True)
     _quiet(miner.mine)
     patterns = miner.getPatterns()
     assert {_norm(k): v for k, v in patterns.items()} == _frequent(db, 2)

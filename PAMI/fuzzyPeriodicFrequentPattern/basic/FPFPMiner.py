@@ -101,20 +101,23 @@ class _Element:
         :Attributes:
 
         tid : int
-            keep tact of transaction id
+            number of the transaction, in the order of the timestamps
         lUtils: float
             the utility of a fuzzy item in the transaction
         rUtils : float
             the resting value of a fuzzy item in the transaction
         period: int
             represent the period of the element
+        ts : int
+            timestamp of the transaction
     """
 
-    def __init__(self, tid: int, iUtil: float, rUtil: float, period: int) -> None:
+    def __init__(self, tid: int, iUtil: float, rUtil: float, period: int, ts: int = None) -> None:
         self.tid = tid
         self.lUtils = iUtil
         self.rUtils = rUtil
         self.period = period
+        self.ts = tid if ts is None else ts
 
 
 class _Pair:
@@ -136,7 +139,7 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
     FPFP-Miner [1]_ discovers the fuzzy periodic-frequent patterns of a fuzzy temporal database: the patterns whose
     fuzzy support reaches minSup and whose largest period, the longest time between two consecutive occurrences
     (including the start and the end of the database), does not exceed maxPer. It searches the patterns depth-first over
-    fuzzy lists that store the timestamp, the degree and a resting value of every occurrence, and prunes with both the
+    fuzzy lists that store the transaction, its timestamp, the degree and a resting value of every occurrence, and prunes with both the
     resting values and the periodicity.
 
     Parameters
@@ -147,7 +150,7 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
         as ``ts<sep>labels:degrees``: an integer timestamp, the fuzzy items (labels ``item.region``, such as
         ``milk.L``) separated by ``sep``, a colon, and their membership degrees in the same order. A data frame has
         the columns ``TS`` (integer timestamps), ``Transactions`` (lists of labels) and ``fuzzyValues`` (lists of
-        degrees). Two transactions must not have the same timestamp.
+        degrees). The transactions need not be sorted by timestamp, and several may share a timestamp.
     minSup : int, float or str
         Minimum fuzzy support (minSup), a sum of membership degrees. An int is used as it is, and a float is
         multiplied by the number of transactions. A str is read as a float (and multiplied) if it contains a decimal
@@ -203,15 +206,16 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
     Since :math:`\mu_{X \cup Y}(T) \leq \mu_X(T)`, the fuzzy support is anti-monotone: no superset of a pattern whose
     fuzzy support is below minSup can reach minSup.
 
-    Let :math:`ts_1 < ts_2 < \dots < ts_m` be the timestamps of the transactions in which a pattern :math:`X` occurs,
-    and let :math:`ts_{max}` be the largest timestamp of the database. The periods of :math:`X` are :math:`ts_1 - 0`,
+    Let :math:`ts_1 \leq ts_2 \leq \dots \leq ts_m` be the timestamps of the :math:`m` transactions in which a pattern
+    :math:`X` occurs, one for each transaction (a timestamp shared by two such transactions appears twice, with the
+    period 0 between them), and let :math:`ts_{max}` be the largest timestamp of the database. The periods of :math:`X` are :math:`ts_1 - 0`,
     the inter-arrival times :math:`ts_{j+1} - ts_j`, and :math:`ts_{max} - ts_m`; the periodicity :math:`per(X)` is the
-    largest of them. Since a superset of :math:`X` occurs at a subset of these timestamps, its periodicity is not
+    largest of them. Since a superset of :math:`X` occurs in a subset of these transactions, its periodicity is not
     smaller, so that the periodicity is monotone and a pattern with :math:`per(X) > maxPer` is not extended. :math:`X`
     is a fuzzy periodic-frequent pattern if :math:`fsup(X) \geq minSup` and :math:`per(X) \leq maxPer`.
 
     A fuzzy list of a pattern :math:`X` is the list of the transactions in which :math:`X` occurs, each stored as an
-    element that holds the timestamp, the degree :math:`\mu_X(T)` and a resting value, defined below. A candidate is
+    element that holds the number of the transaction, its timestamp, the degree :math:`\mu_X(T)` and a resting value, defined below. A candidate is
     a pattern whose fuzzy support and periodicity the algorithm computes and compares with minSup and maxPer.
 
     The running example of this class adds the timestamps 1, 2, 3, 5 and 6 to the running example of the fuzzy families.
@@ -229,26 +233,28 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
        the fuzzy-mining literature: one representative region per item). The fuzzy items whose fuzzy support is
        below minSup are removed, since by anti-monotonicity no superset of them can reach minSup, and the others
        are sorted in ascending order of fuzzy support (ties in order of name).
-    2. *Fuzzy lists of the fuzzy items.* A second scan sorts every transaction in that order and appends an
-       element to the fuzzy list of each of its fuzzy items. The resting value of a fuzzy item :math:`i.R` in
-       :math:`T` is the sum of the degrees of :math:`i.R` and of the fuzzy items that follow it in :math:`T`; the
-       code includes the degree of the item itself, which makes the bound below looser than one over the following
-       items alone but does not invalidate it. The period of an element is the difference of its timestamp and the
-       timestamp of the previous element (0 for the first one), and the period from the last element to the last
-       timestamp of the database :math:`ts_{max}` closes the list, so that the largest period of the list is
-       :math:`per(X)`.
+    2. *Fuzzy lists of the fuzzy items.* The transactions are numbered in the order of their timestamps (stably,
+       so that the transactions that share a timestamp keep the input order). A second scan visits them in this
+       order, sorts every transaction in the order of step 1 and appends an element, keyed by the number of the
+       transaction, to the fuzzy list of each of its fuzzy items. The resting value :math:`rest_{i.R}(T)` of a
+       fuzzy item :math:`i.R` in :math:`T` is the largest degree of the fuzzy items that follow it in the sorted
+       transaction (0 if none follows), the remaining maximal degree of the fuzzy-list of FFI-Miner. The period of
+       an element is the difference of its timestamp and the timestamp of the previous element (0 for the first
+       one), and the period from the last element to the last timestamp of the database :math:`ts_{max}` closes
+       the list, so that the largest period of the list is :math:`per(X)`.
     3. *Depth-first search.* For every fuzzy list :math:`X` of the current level, in the sorted order, the pattern is a
        candidate. If :math:`fsup(X) < minSup` or :math:`per(X) > maxPer`, the pattern is neither output nor
        extended: the first condition is safe by the anti-monotonicity of the fuzzy support, and the second since
-       every superset of :math:`X` occurs at a subset of its timestamps, so that its periodicity is not smaller.
-       Otherwise :math:`X` is output, and if the sum of its resting values :math:`\sum_{T} rest_X(T) \geq minSup`,
-       it is joined with every later fuzzy list :math:`Y` of the level whose item differs from the items of
-       :math:`X` (a pattern holds at most one region of an item). The join intersects the two lists on the
-       timestamps by binary search, takes the minimum of the two degrees, keeps the resting value of :math:`Y` and
-       recomputes the periods. Since :math:`\mu_{X \cup Z}(T) \leq rest_X(T)` for every extension
-       :math:`X \cup Z`, the sum of the resting values bounds the fuzzy support of every extension, so that a
-       pattern whose sum is below minSup has no fuzzy periodic-frequent extension. The joined lists form the next
-       level, which is mined recursively.
+       every superset of :math:`X` occurs in a subset of its transactions, so that its periodicity is not smaller.
+       Otherwise :math:`X` is output, and if the sum :math:`\sum_{T} rest_X(T) \geq minSup` of its resting values,
+       those of its last fuzzy item, it is joined with every later fuzzy list :math:`Y` of the level whose item
+       differs from the items of :math:`X` (a pattern holds at most one region of an item). The join intersects
+       the two lists on the numbers of the transactions by binary search, takes the minimum of the two degrees, keeps the resting value of :math:`Y` and
+       recomputes the periods. Since every fuzzy item of an extension :math:`X \cup Z` follows the last fuzzy item
+       of :math:`X` and the degree of a pattern is the minimum of the degrees of its fuzzy items,
+       :math:`\mu_{X \cup Z}(T) \leq rest_X(T)`; the sum of the resting values therefore bounds the fuzzy support
+       of every extension, so that a pattern whose sum is below minSup has no fuzzy periodic-frequent extension. The
+       joined lists form the next level, which is mined recursively.
     4. *Termination.* A branch ends when a level is empty. The patterns, keyed by their fuzzy items joined by a
        tab, are returned by :meth:`getPatterns` with their fuzzy support and periodicity.
 
@@ -258,7 +264,7 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
     *Running example* (the database of the Examples, minSup = 1, maxPer = 3). The first scan gives the fuzzy
     supports a.L 2.6, a.M 1.4, b.M 2.2, b.H 1.8, c.L 3.8 and c.M 1.2; with ``k=1`` only a.L, b.M and c.L are kept,
     in the order b.M, a.L, c.L. The three items are output, since their periodicities are 3, 3 and 2. The fuzzy
-    list of b.M, whose resting values sum to 7.2, is joined with a.L and c.L: {b.M, a.L} occurs at the timestamps
+    list of b.M, whose resting values sum to 3.4, is joined with a.L and c.L: {b.M, a.L} occurs at the timestamps
     1, 2 and 6 with fuzzy support 1.2, and its period 6 - 2 = 4 exceeds maxPer, so that it is neither output nor
     extended, whereas {b.M, c.L} has fuzzy support 2.0 and periodicity 3. The join of a.L with c.L gives
     {a.L, c.L} with fuzzy support 2.2 and periodicity 3. Thus :meth:`getNumberOfCandidates` returns 6 (three items
@@ -519,8 +525,12 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
                 mapItemsToFFLIST[k] = fUList
                 listOfFFIList.append(fUList)
         listOfFFIList.sort(key=_ab._functools.cmp_to_key(self._compareItems))
-        for line in range(len(self._transactions)):
-            tid = int(self._ts[line])
+        # the transactions are numbered in the order of their timestamps (stably, so that the transactions that share a
+        # timestamp keep the input order); the elements are keyed by this number, which identifies a transaction even
+        # when timestamps repeat, and keep the timestamp for the periods
+        order = sorted(range(len(self._transactions)), key=lambda line: int(self._ts[line]))
+        for tid, line in enumerate(order):
+            ts = int(self._ts[line])
             items = self._transactions[line]
             quantities = self._fuzzyValues[line]
             revisedTransaction = []
@@ -533,19 +543,18 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
                     if pair.quantity > 0:
                         revisedTransaction.append(pair)
             revisedTransaction.sort(key=_ab._functools.cmp_to_key(self._compareItems))
-            remainUtil = 0
+            # the resting value of a fuzzy item: the largest degree of the fuzzy items that follow it in the sorted
+            # transaction (0 if none follows), the remaining maximal degree of FFI-Miner
+            remainingMax = 0
             for i in range(len(revisedTransaction) - 1, -1, -1):
                 pair = revisedTransaction[i]
-                remainUtil += pair.quantity
-                if pair.quantity > remainUtil:
-                    remainingUtility = pair.quantity
-                else:
-                    remainingUtility = remainUtil
+                remainingUtility = remainingMax
+                remainingMax = max(remainingMax, pair.quantity)
                 if mapItemsToFFLIST.get(tuple([pair.item])) is not None:
                     FFListOfItem = mapItemsToFFLIST[tuple([pair.item])]
                     # the first period starts at timestamp 0, as in _construct
-                    lastTid = FFListOfItem.elements[-1].tid if FFListOfItem.elements else 0
-                    FFListOfItem.addElement(_Element(tid, pair.quantity, remainingUtility, tid - lastTid))
+                    lastTS = FFListOfItem.elements[-1].ts if FFListOfItem.elements else 0
+                    FFListOfItem.addElement(_Element(tid, pair.quantity, remainingUtility, ts - lastTS, ts))
         for fUList in listOfFFIList:
             self._closePeriods(fUList)
         self._FPFPMining(self._itemSetBuffer, 0, listOfFFIList)
@@ -565,7 +574,7 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
     def _closePeriods(self, fUList: _FFList) -> None:
         """Include the period from the last occurrence to the last timestamp of the database."""
         if fUList.elements:
-            fUList.maxPeriod = max(fUList.maxPeriod, self._lastTS - fUList.elements[-1].tid)
+            fUList.maxPeriod = max(fUList.maxPeriod, self._lastTS - fUList.elements[-1].ts)
 
     def _FPFPMining(self, prefix, prefixLen, fsFim):
 
@@ -645,9 +654,9 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
             ey = self._findElementWithTID(py, ex.tid)
             if ey is None:
                 continue
-            eXY = _Element(ex.tid, min([ex.lUtils, ey.lUtils], key=lambda x: float(x)), ey.rUtils, ex.tid - prev)
+            eXY = _Element(ex.tid, min([ex.lUtils, ey.lUtils], key=lambda x: float(x)), ey.rUtils, ex.ts - prev, ex.ts)
             pxyUL.addElement(eXY)
-            prev = ex.tid
+            prev = ex.ts
         self._closePeriods(pxyUL)
         return pxyUL
 

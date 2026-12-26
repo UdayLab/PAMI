@@ -150,7 +150,10 @@ class cuEclat(CandidatePatternsMixin, _ab._frequentPatterns):
     ------------
     cuEclat joins the patterns of the same equivalence class and computes the supports of all joins of a level by a
     single kernel launch; the search proceeds level by level over all classes at once, which deviates from the
-    depth-first search of one class after another in ECLAT [1]_. The algorithm has the following steps.
+    depth-first search of one class after another in ECLAT [1]_.
+    Since the joins of a class depend only on the patterns of that class, the level-wise order tests the same
+    candidates and finds the same patterns as the depth-first order, at the cost of keeping a whole level in
+    memory, which is what allows one kernel launch per level. The algorithm has the following steps.
 
     1. *Tid-lists of the items.* One scan of the database builds the tid-list of every item, with the transactions
        counted from 0. Every item is a candidate; the infrequent items are removed, and the tid-lists of the

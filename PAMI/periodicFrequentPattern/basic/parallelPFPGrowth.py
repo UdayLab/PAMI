@@ -213,7 +213,7 @@ class PFPTree(object):
             periodicity = max(periodicity, tids[i] - tids[i - 1])
         return max(periodicity, numTrans - tids[-1])
 
-    def extract(self, minCount, maxPer, numTrans, isResponsible=lambda x: True):
+    def extract(self, minCount, maxPer, numTrans, isResponsible=lambda x: True, tally=None, _pattern=None):
         """
         To extract the periodic frequent patterns
 
@@ -221,19 +221,54 @@ class PFPTree(object):
         :param maxPer: maximum periodicity
         :param numTrans: number of transactions
         :param isResponsible: responsible node of a tree
+        :param tally: None, or [count, list or None] that counts (and, with a list, keeps) the candidates: the
+            patterns of a projected tree whose support and periodicity are computed and compared with the thresholds
+            (the items of the local tree of a partition were tested in the first pass, and are not counted again)
+        :param _pattern: the pattern (tuple of ranks) of a projected tree; None for the local tree of a partition
         :return: generator of (items, support, periodicity) for every periodic-frequent pattern
 
         """
         for item in sorted(self.summaries, reverse=True):
             summary = self.summaries[item]
             if isResponsible(item):
+                if tally is not None and _pattern is not None:
+                    tally[0] += 1
+                    if tally[1] is not None:
+                        tally[1].append(_pattern + (item,))
                 if summary.count >= minCount and self.satisfyPer(summary.tids, maxPer, numTrans):
                     yield [item], summary.count, self.getPeriodicity(summary.tids, numTrans)
-                    for element in self.project(item).extract(minCount, maxPer, numTrans):
+                    sub = None if tally is None else (_pattern or ()) + (item,)
+                    for element in self.project(item).extract(minCount, maxPer, numTrans, tally=tally, _pattern=sub):
                         yield [item] + element[0], element[1], element[2]
             for element in summary.nodes:
                 parent = element.parent
                 parent.tids |= element.tids
+
+
+def _keptAndCount(iterator, minSup):
+    """
+    The (item, support) pairs of one partition whose support reaches minSup (the support is -1 for an aperiodic
+    item), followed by the record (None, number of items of the partition).
+    """
+    n = 0
+    for kv in iterator:
+        n += 1
+        if kv[1] >= minSup:
+            yield kv
+    yield None, n
+
+
+def _minePartition(partId_bonsai, minSup, maxPer, maxTS, numPartitions, keep):
+    """
+    Mines the local tree of one partition for the items that the partition is responsible for (rank modulo the
+    number of partitions). Produces ('P', ranks, measures...) for every pattern, then ('N', number of candidates,
+    candidates), where the candidates (tuples of ranks) are kept only if keep is True.
+    """
+    partId, tree = partId_bonsai
+    tally = [0, [] if keep else None]
+    for record in tree.extract(minSup, maxPer, maxTS, lambda x: x % numPartitions == partId, tally=tally):
+        yield ('P',) + tuple(record)
+    yield 'N', tally[0], tally[1] or ()
 
 
 class Summary(object):
@@ -357,8 +392,19 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     is the path 1, 2, with the timestamp 3 at the node of item 1 and {1, 2, 4, 6} at the node of item 2. Item 2 is
     mined first and output with support 4 and periodicity 2; its projected tree, the path 1 with the timestamps
     {1, 2, 4, 6}, yields the pattern (2, 1) with support 4 and periodicity 2. The timestamps of item 2 are then
-    added to its parent, and item 1 is output with support 5 and periodicity 2. These numbers were obtained by
-    running the local tree of the module without Spark, since PySpark is not installed in the test environment.
+    added to its parent, and item 1 is output with support 5 and periodicity 2. :meth:`getNumberOfCandidates`
+    returns 5: the four items of the first pass and (2, 1). These numbers were obtained by running the module on
+    Spark in local mode.
+
+    *Candidates.* Every item of the database is a candidate of the first pass, since its support and periodicity
+    are computed there; every item :math:`y` of the projected tree of a pattern :math:`P` is the candidate
+    :math:`P \cup \{y\}`, whose support and periodicity are computed and compared with minSup and maxPer. A
+    projected tree keeps every item of the prefix paths, also the items that fail the thresholds together with
+    :math:`P`, and the order of its items is the global rank, whereas
+    :class:`PAMI.periodicFrequentPattern.basic.PFPGrowth.PFPGrowth` keeps only the items that pass and reorders
+    them by their local support; the two counts therefore differ in general, although the patterns are the same.
+    Every partition returns its number of candidates with its patterns, so that :meth:`getNumberOfCandidates` does
+    not depend on ``keepCandidates`` or on Spark's scheduling.
 
     References
     ----------
@@ -493,9 +539,21 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                                                lambda tuple1, tuple2: self.func2(tuple1, tuple2))
         # print(freqItems.take(10))
         freqItems = freqItems.map(lambda x: (x[0], self.func3(x[1], self._maxTS.value)))
-        # print(freqItems.take(10))
-        perFreqItems = [x for (x, y) in
-                        sorted(freqItems.filter(lambda c: c[1] >= self._minSup).collect(), key=lambda x: -x[1])]
+        # every item of the database is a candidate: its support and periodicity are computed and compared with the
+        # thresholds; the number of items is obtained in the same job as the periodic-frequent items
+        minSup = self._minSup
+        if self.keepCandidates:
+            allItems = freqItems.collect()
+            self._recordCandidates((str(item),) for item, _ in allItems)
+            kept = [c for c in allItems if c[1] >= minSup]
+        else:
+            kept = []
+            for item, value in freqItems.mapPartitions(lambda it: _keptAndCount(it, minSup)).collect():
+                if item is None:
+                    self._countCandidates(value)
+                else:
+                    kept.append((item, value))
+        perFreqItems = [x for (x, y) in sorted(kept, key=lambda x: -x[1])]
         # print(perFreqItems)
         return perFreqItems
 
@@ -516,12 +574,24 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         forest = workByPartition.aggregateByKey(emptyTree,
                                                 lambda tree, transaction: tree.add(transaction[0], [transaction[1]], 1),
                                                 lambda tree1, tree2: tree1.merge(tree2))
-        itemsets = forest.flatMap(
-            lambda partId_bonsai: partId_bonsai[1].extract(self._minSup, self._maxPer, self._maxTS.value,
-                                                           lambda x: self.getPartitionId(x, numPartitions) ==
-                                                                     partId_bonsai[0]))
-        frequentItemsets = itemsets.map(
-            lambda ranks_count: ([self._perFreqItems[z] for z in ranks_count[0]], ranks_count[1], ranks_count[2]))
+        minSup, maxPer, maxTS, keep = self._minSup, self._maxPer, self._maxTS.value, self.keepCandidates
+        mined = forest.flatMap(lambda partId_bonsai: _minePartition(partId_bonsai, minSup, maxPer, maxTS,
+                                                                    numPartitions, keep))
+        names = self._perFreqItems
+        # the patterns and the candidates of the partitions; the records ('N', count, candidates) carry the
+        # candidates of the projected trees of one partition
+        self._minedPatterns = []
+        store = self._candidatePatterns
+        for record in mined.collect():
+            if record[0] == 'N':
+                store.count += record[1]
+                if store.patterns is not None:
+                    for c in record[2]:
+                        store.patterns.setdefault(tuple(str(names[z]) for z in c), None)
+            else:
+                self._minedPatterns.append(([names[z] for z in record[1]], record[2], record[3]))
+        frequentItemsets = mined.filter(lambda record: record[0] == 'P').map(
+            lambda record: ([names[z] for z in record[1]], record[2], record[3]))
         return frequentItemsets
 
     def genCondTransactions(self, tid, basket, rank, nPartitions):
@@ -612,7 +682,7 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._numTrans, self._maxTS, self._perFreqItems, self._finalPatterns = None, None, None, {}
         sep = self._sep
         data = sc.textFile(self._iFile, minPartitions=self._numWorkers).map(
-            lambda x: [int(y) for y in x.strip().split(sep)])
+            lambda x: [int(y) for y in x.strip().split(sep) if y.strip()]).filter(lambda x: len(x) > 0)
         # data = sc.textFile(finput).map(lambda x: [int(y) for y in x.strip().split(' ')])
         data.cache()
         self._numTrans = sc.broadcast(data.count())
@@ -623,8 +693,9 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._perFreqItems = self.getFrequentItems(data)
         freqItemsets = self.getFrequentItemsets(data, self._perFreqItems)
         self._finalPatterns = {}
-        for items, support, periodicity in freqItemsets.collect():
+        for items, support, periodicity in self._minedPatterns:
             self._finalPatterns["\t".join(str(item) for item in items)] = [support, periodicity]
+        self._minedPatterns = None
         if createdContext:
             sc.stop()
         self.__endTime = _ab._time.time()

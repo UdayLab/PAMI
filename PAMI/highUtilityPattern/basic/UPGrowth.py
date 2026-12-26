@@ -254,17 +254,18 @@ class _UPTree:
                 NumberOfNodes += 1
                 nodeUtility = pathUtility - RemainingUtility
                 RemainingUtility = 0
-                currentLocalNode = self.insertNewNode(currentLocalNode, item, nodeUtility)
+                currentLocalNode = self.insertNewNode(currentLocalNode, item, nodeUtility, pathCount)
             else:
                 currentNU = child.nodeUtility
                 nodeUtility = currentNU + (pathUtility - RemainingUtility)
                 RemainingUtility = 0
-                child.count += 1
+                # the path stands for pathCount transactions, all of which pass through the node
+                child.count += pathCount
                 child.nodeUtility = nodeUtility
                 currentLocalNode = child
         return NumberOfNodes
 
-    def insertNewNode(self, currentlocalNode: _UPNode, itemName: int, nodeUtility: int) -> _UPNode:
+    def insertNewNode(self, currentlocalNode: _UPNode, itemName: int, nodeUtility: int, count: int = 1) -> _UPNode:
         """
         A method to Insert a new node in the UP-Tree as child of a parent node
         :param currentlocalNode: The parent Node
@@ -273,12 +274,14 @@ class _UPTree:
         :type itemName: int
         :param nodeUtility: Utility of new node
         :type nodeUtility: int
+        :param count: the number of transactions that the new node represents
+        :type count: int
         :return: The newly created UPNode
         :rtype: _UPNode
         """
         newNode = _UPNode()
         newNode.itemId = itemName
-        newNode.count = 1
+        newNode.count = count
         newNode.nodeUtility = nodeUtility
         newNode.parent = currentlocalNode
         currentlocalNode.childs.append(newNode)
@@ -436,11 +439,10 @@ class UPGrowth(CandidatePatternsMixin, _ab._utilityPatterns):
     node represents, of every itemset formed by the item of the node, any items on its path to the root and the
     prefix :math:`\alpha` of the tree.
 
-    *Implementation.* In a local UP-tree the count of a node grows by one per inserted prefix path rather than by the
-    count of the path. The decrements of DLU and DLN at deeper levels, which use this count, are therefore at most
-    those of the paper, so that the estimates remain upper bounds but may be looser. Phase II tests every PHUI
-    against every transaction, so that its cost grows with the product of the number of PHUIs and the size of the
-    database.
+    *Implementation.* In a local UP-tree the count of a node grows by the count of every prefix path inserted through
+    it, so that it is the number of transactions that the node represents, which the decrements of DLU and DLN at
+    the next level multiply by the minimum item utilities. Phase II tests every PHUI against every transaction, so
+    that its cost grows with the product of the number of PHUIs and the size of the database.
 
     *Running example* (the database of the Examples, minUtil = 20). The TWUs are bread 49, milk 43, butter 31 and
     jam 13, so jam is discarded, and the minimum item utilities are bread 1, milk 2 and butter 4. The global UP-tree

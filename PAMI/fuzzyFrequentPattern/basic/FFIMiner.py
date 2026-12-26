@@ -123,8 +123,10 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
        item only the ``k`` regions of largest fuzzy support are kept (every region if ``k`` is below 1).
     3. *First level.* The kept fuzzy items with :math:`fsup \geq minSup` are output and sorted in descending order
        of fuzzy support; since the fuzzy support is anti-monotone, no pattern that contains another fuzzy item can
-       reach minSup.
-    4. *Depth-first search.* For every pattern :math:`X` of a level, in order, and every later pattern :math:`Y`
+       reach minSup. In this order, the resting value :math:`rf(x, T)` of a fuzzy item :math:`x` in a transaction
+       :math:`T` is the largest degree of the fuzzy items of :math:`T` that follow :math:`x` (0 if none follows).
+    4. *Depth-first search.* For every pattern :math:`X` of a level, in order, whose resting values sum to at least
+       minSup over the transactions of its list (see *Pruning*), and every later pattern :math:`Y`
        of the same level, both sharing all but their last fuzzy item, the candidate :math:`X \cup Y` is formed
        unless the last fuzzy item of :math:`Y` is a region of an item of :math:`X`. Its list is the intersection of
        the transactions of the two lists with the minimum of the two degrees, so that it holds
@@ -134,10 +136,12 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
     5. *Termination.* A branch ends when a level has fewer than two patterns. The patterns are returned by
        :meth:`getPatterns` as tuples of labels in the order of the search, so that their keys are not sorted.
 
-    The code differs from [1]_ in two respects: it prunes with the fuzzy support only, whereas the fuzzy-list of
-    FFI-Miner also stores the remaining maximal degree of every transaction and prunes the extensions of a pattern
-    whose sum of remaining degrees is below minSup (compare :class:`MFFIMiner`); and it keeps ``k`` regions per item
-    instead of one.
+    *Pruning.* Every fuzzy item of an extension of :math:`X` follows the last fuzzy item :math:`x` of :math:`X`, and
+    the degree of a pattern is the minimum of the degrees of its fuzzy items, so that the degree of every extension
+    in :math:`T` is at most :math:`rf(x, T)`. If :math:`\sum_{T} rf(x, T) < minSup` over the transactions that contain
+    :math:`X`, no extension of :math:`X` is fuzzy frequent and none is formed; this is the pruning by the remaining
+    maximal degree (the resting fuzzy value) of the fuzzy-list of FFI-Miner [1]_. The code differs from [1]_ in that
+    it keeps ``k`` regions per item instead of one.
 
     *Invariant.* Every pattern of a level is fuzzy frequent, its list is exact, and it contains at most one region
     of each item; since the patterns of a level are joined only with later patterns, every pattern is generated
@@ -145,10 +149,13 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
 
     *Running example* (the database of the Examples, minSup = 1, k = 1). The six fuzzy items are candidates; a.L
     (2.6) is kept instead of a.M (1.4), b.M (2.2) instead of b.H (1.8), and c.L (3.8) instead of c.M (1.2), and the
-    order of the first level is c.L, a.L, b.M. The class of c.L yields (c.L, a.L), whose degrees in the
+    order of the first level is c.L, a.L, b.M. The resting values of c.L sum to 3.6 and those of a.L to 1.8, so
+    that both are extended, whereas b.M is followed by no fuzzy item and its resting values sum to 0. The class of
+    c.L yields (c.L, a.L), whose degrees in the
     transactions 0, 1, 2 and 4 are 0.8, 0.4, 0.6 and 0.4, so that :math:`fsup = 2.2`, and (c.L, b.M) with
     :math:`fsup = 0.6 + 0.2 + 0.4 + 0.8 = 2.0`; their join (c.L, a.L, b.M) has :math:`fsup = 1.2`, and the class
-    of a.L yields (a.L, b.M) with :math:`fsup = 1.2`. All four joins reach minSup, so that
+    of a.L yields (a.L, b.M) with :math:`fsup = 1.2`; (c.L, a.L) is extended since the resting values of a.L in its
+    transactions sum to 1.8. All four joins reach minSup, so that
     :meth:`getNumberOfCandidates` returns 10 (six fuzzy items and four joins), and seven patterns are found.
 
     References
@@ -307,6 +314,12 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
         for i in range(len(cands)):
             newCands = []
             cand_i_db = self._Database[cands[i]]
+            # remaining-maximum pruning of FFI-Miner: in every transaction, the degree of an extension of the pattern
+            # is at most the largest degree of the fuzzy items that follow its last fuzzy item, so that the pattern
+            # has no fuzzy frequent extension if these resting values sum to less than minSup
+            resting = self._resting[cands[i][-1]]
+            if sum(resting.get(t, 0) for t in cand_i_db) < self._minSup:
+                continue
             cand_i_keys = cand_i_db.keys()
             baseItems = {self._baseItem(label) for label in cands[i]}
             for j in range(i + 1, len(cands)):
@@ -383,6 +396,17 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
         self._finalPatterns = supports.copy()
 
         cands = list(self._Database.keys())
+        # the resting value of a fuzzy item in a transaction: the largest degree of the fuzzy items of the
+        # transaction that follow it in the order of the search (0 if none follows)
+        self._resting = {cand[0]: {} for cand in cands}
+        position = {cand[0]: index for index, cand in enumerate(cands)}
+        for lineNo, (transaction, fuzzyValues) in enumerate(zip(self._transactions, self._fuzzyValues)):
+            present = sorted((position[item], fuzzyValue) for item, fuzzyValue in zip(transaction, fuzzyValues)
+                             if item in position)
+            largest = 0
+            for index, fuzzyValue in reversed(present):
+                self._resting[cands[index][0]][lineNo] = largest
+                largest = max(largest, fuzzyValue)
         self.dfs(cands)
 
         self._endTime = _ab._time.time()

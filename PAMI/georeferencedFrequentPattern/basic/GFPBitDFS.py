@@ -122,17 +122,17 @@ class GFPBitDFS(_GFPVerticalMiner):
     set is therefore generated exactly once, from its items in increasing rank, and the number of joins is at most
     :math:`\max_k |N_>(k)|` times the number of GFPs.
 
-    *Running example* (the database of the Examples, minSup = 3, transactions :math:`t_1, \dots, t_7`).
-    The ranks in increasing support are Point(5 5):3, Point(2 0):4, Point(0 1):5, Point(1 0):5 and Point(0 0):6.
-    The non-empty forward neighbourhoods are {Point(1 0)} for Point(2 0), {Point(1 0), Point(0 0)} for Point(0 1)
-    and {Point(0 0)} for Point(1 0), so that {Point(0 0), Point(2 0)}, although it occurs in four transactions, is
-    never formed. The candidate {Point(2 0), Point(1 0)} has :math:`T = \{t_1, t_4\}` and support 2, so it is
-    pruned. The class of Point(0 1) holds {Point(0 1), Point(1 0)} with :math:`T = \{t_1, t_2, t_5, t_7\}` and
-    {Point(0 1), Point(0 0)} with :math:`T = \{t_1, t_2, t_3, t_7\}`; their join, admitted since Point(0 0) is a
-    forward neighbour of Point(1 0), has :math:`T = \{t_1, t_2, t_7\}` and gives
-    {Point(0 1), Point(1 0), Point(0 0)} with support 3. The class of Point(1 0) gives {Point(1 0), Point(0 0)}
-    with support 4. Five candidates are tested, four of which are GFPs; with the five frequent items they are the
-    nine patterns of the Examples.
+    *Running example* (the database of the Examples, minSup = 3, transactions :math:`t_1, \dots, t_7`). The ranks in
+    increasing support are Point(5 5):3, Point(2 0):4, Point(0 1):5, Point(1 0):5 and Point(0 0):6. The non-empty
+    forward neighbourhoods are {Point(1 0)} for Point(2 0), {Point(1 0), Point(0 0)} for Point(0 1) and {Point(0 0)} for
+    Point(1 0), so that {Point(0 0), Point(2 0)}, although it occurs in four transactions, is never formed. The
+    candidate {Point(2 0), Point(1 0)} has :math:`T = \{t_1, t_4\}` and support 2, so it is pruned. The class of Point(0
+    1) holds {Point(0 1), Point(1 0)} with :math:`T = \{t_1, t_2, t_5, t_7\}` and {Point(0 1), Point(0 0)} with :math:`T
+    = \{t_1, t_2, t_3, t_7\}`; their join, admitted since Point(0 0) is a forward neighbour of Point(1 0), has :math:`T
+    = \{t_1, t_2, t_7\}` and gives {Point(0 1), Point(1 0), Point(0 0)} with support 3. The class of Point(1 0) gives
+    {Point(1 0), Point(0 0)} with support 4. Beyond the five items, five candidates are tested, four of which are GFPs;
+    with the five frequent items they are the nine patterns of the Examples, and :meth:`getNumberOfCandidates` returns
+    10.
 
     References
     ----------

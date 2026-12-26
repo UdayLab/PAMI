@@ -27,15 +27,6 @@ from typing import List, Dict
 from PAMI import _databaseIO as _dbIO
 
 
-_WS = str()
-_regularity = str()
-_lno = int()
-_weights = {}
-_wf = {}
-_maxWeight = 0
-# the candidate store of the running miner, and the names of the ranked items (set by mine())
-_candidates = None
-_itemNames = {}
 _fp._sys.setrecursionlimit(20000)
 
 
@@ -118,10 +109,13 @@ class _Tree:
             generating the patterns from fp-tree
     """
 
-    def __init__(self) -> None:
+    def __init__(self, miner=None) -> None:
         self.root = _Node(None, {})
         self.summaries = {}
         self.info = {}
+        # the miner that builds the tree: its thresholds, the weights of the ranked items, the last timestamp, the
+        # names of the ranked items and its store of candidates (kept per miner, so that two miners can run at once)
+        self.miner = miner
 
     def addTransaction(self, transaction: list, tid: list) -> None:
         """
@@ -209,8 +203,7 @@ class _Tree:
             temporary += i.timeStamps
         return temporary
 
-    @staticmethod
-    def getSupportAndPeriod(timeStamps: list, pattern: list) -> list:
+    def getSupportAndPeriod(self, timeStamps: list, pattern: list) -> list:
         """
         To calculate the periodicity and support
 
@@ -220,8 +213,8 @@ class _Tree:
         :type pattern: list
         :return: support, periodicity
         """
-        global _WS, _regularity, _lno, _weights
-        # _lno is the last (largest) timestamp of the database, where the last period of every pattern ends
+        # the last (largest) timestamp of the database is where the last period of every pattern ends
+        miner = self.miner
         timeStamps.sort()
         cur = 0
         per = list()
@@ -230,10 +223,10 @@ class _Tree:
             per.append(timeStamps[j] - cur)
             cur = timeStamps[j]
             sup += 1
-        per.append(_lno - cur)
+        per.append(miner._lastTimestamp - cur)
         l = int()
         for i in pattern:
-            l = l + _weights[i]
+            l = l + miner._rankWeights[i]
         wf = (l / (len(pattern))) * sup
         if len(per) == 0:
             return [0, 0]
@@ -251,7 +244,7 @@ class _Tree:
         :type pattern: list
         :returns: Returns conditional transactions by removing non-periodic and non-frequent items
         """
-        global _WS, _regularity, _maxWeight
+        miner = self.miner
         pat = []
         timeStamps = []
         data1 = {}
@@ -263,18 +256,18 @@ class _Tree:
                     data1[j] = conditionalTimeStamps[i]
         # the measures of every item of the conditional database are computed and tested: each is a candidate
         # pattern + [m]
-        if _candidates is not None:
-            _candidates.count += len(data1)
-            if _candidates.patterns is not None:
-                base = tuple(_itemNames[x] for x in pattern)
-                for m in data1:
-                    _candidates.patterns.setdefault(base + (_itemNames[m],), None)
+        candidates = miner._candidatePatterns
+        candidates.count += len(data1)
+        if candidates.patterns is not None:
+            base = tuple(miner._rankDup[x] for x in pattern)
+            for m in data1:
+                candidates.patterns.setdefault(base + (miner._rankDup[m],), None)
         updatedDictionary = {}
         for m in data1:
             updatedDictionary[m] = self.getSupportAndPeriod(data1[m], pattern + [m])
         # the weighted support is not anti-monotone, so the items are pruned with an anti-monotone upper bound of the
         # weighted support of every superset (support times the largest item weight) and with the regularity
-        updatedDictionary = {k: v for k, v in updatedDictionary.items() if v[0] * _maxWeight >= _WS and v[1] <= _regularity}
+        updatedDictionary = {k: v for k, v in updatedDictionary.items() if v[0] * miner._maxWeight >= miner._WS and v[1] <= miner._regularity}
         count = 0
         for p in conditionalPatterns:
             p1 = [v for v in p if v in updatedDictionary]
@@ -293,16 +286,16 @@ class _Tree:
         :type prefix: list
         :returns: yields patterns with their support and periodicity
         """
-        global _WS
+        WS = self.miner._WS
         for i in sorted(self.summaries, key=lambda x: (self.info.get(x)[0], -x)):
             pattern = prefix[:]
             pattern.append(i)
             # every item of the tree satisfies the regularity and the upper bound of the weighted support, so the
             # search goes on below it; the pattern itself is reported only if its weighted support reaches WS
-            if self.info[i][2] >= _WS:
+            if self.info[i][2] >= WS:
                 yield pattern, self.info[i]
             patterns, timeStamps, info = self.getConditionalPatterns(i, pattern)
-            conditionalTree = _Tree()
+            conditionalTree = _Tree(self.miner)
             conditionalTree.info = info.copy()
             for pat in range(len(patterns)):
                 conditionalTree.addTransaction(patterns[pat], timeStamps[pat])
@@ -425,8 +418,8 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
     transactions of the conditional database whose prefix is the path to the node, so that the supports, periodicities
     and weighted supports computed from a conditional pattern base are exact.
 
-    *Termination.* A branch ends when a conditional pattern base is empty. As implemented, the miner records no
-    candidates, so that :meth:`getNumberOfCandidates` returns 0 and :meth:`getCandidatePatterns` is empty.
+    *Termination.* A branch ends when a conditional pattern base is empty. :meth:`getNumberOfCandidates` counts the
+    items of the first scan and every item of a conditional pattern base whose measures are computed.
 
     *Running example* (the database and weights of the Examples, WS = 2.5, regularity = 3). Here :math:`w_{max} = 0.9`.
     jam has the periodicity 5 and is removed, whereas bread (support 5, periodicity 2), milk (4, 3) and butter (3, 3)
@@ -434,6 +427,7 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
     and (bread) with the timestamp 3; milk has the periodicity 4 there and is removed, and (butter, bread) has the
     weighted support :math:`(0.9 + 0.6) / 2 \cdot 3 = 2.25`, so that it is extended but not reported. The base of milk
     yields (milk, bread) with support 4, periodicity 3 and weighted support 2.8, and four patterns are reported.
+    :meth:`getNumberOfCandidates` returns 7: the four items, (butter, bread), (butter, milk) and (milk, bread).
 
     References
     ----------
@@ -590,9 +584,8 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
 
         :return: list
         """
-        global _lno, _wf, _weights, _maxWeight
         self._mapSupport = {}
-        _lno = int(self._Database[-1][0]) if self._Database else 0
+        self._lastTimestamp = int(self._Database[-1][0]) if self._Database else 0
         for tr in self._Database:
             for i in range(1, len(tr)):
                 if tr[i] not in self._mapSupport:
@@ -602,25 +595,24 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
                     self._mapSupport[tr[i]][1] = int(tr[0])
                     self._mapSupport[tr[i]][2] += 1
         for key in self._mapSupport:
-            self._mapSupport[key][0] = max(self._mapSupport[key][0], _lno - self._mapSupport[key][1])
+            self._mapSupport[key][0] = max(self._mapSupport[key][0], self._lastTimestamp - self._mapSupport[key][1])
         for x in self._mapSupport:
             if self._weight.get(x) is None:
                 self._weight[x] = 0
         # largest weight of the items of the database: support * _maxWeight bounds the weighted support of a pattern
         # and of all its supersets from above
-        _maxWeight = max([self._weight[x] for x in self._mapSupport], default=0)
+        self._maxWeight = max([self._weight[x] for x in self._mapSupport], default=0)
         # the first scan computes the support and periodicity of every item of the database: each is a candidate
         self._recordCandidates((item,) for item in self._mapSupport)
         self._mapSupport = {k: [v[2], v[0]] for k, v in self._mapSupport.items() if v[0] <= self._regularity}
-        self._mapSupport = {k: v for k, v in self._mapSupport.items() if v[0] * _maxWeight >= self._WS}
+        self._mapSupport = {k: v for k, v in self._mapSupport.items() if v[0] * self._maxWeight >= self._WS}
         for x, y in self._mapSupport.items():
             temp = self._weight[x] * y[0]
-            _wf[x] = temp
             self._mapSupport[x].append(temp)
         genList = [k for k, v in sorted(self._mapSupport.items(), key=lambda x: x[1], reverse= True)]
         self._rank = dict([(index, item) for (item, index) in enumerate(genList)])
-        for x, y in self._rank.items():
-            _weights[y] = self._weight[x]
+        # the weights of the ranked items, by rank
+        self._rankWeights = {y: self._weight[x] for x, y in self._rank.items()}
         return genList
 
     def _updateTransactions(self, itemSet) -> List[List[int]]:
@@ -646,8 +638,7 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
                 list1.append(list2)
         return list1
 
-    @staticmethod
-    def _buildTree(transactions, info) -> _Tree:
+    def _buildTree(self, transactions, info) -> _Tree:
         """
         Builds the tree with updated transactions
 
@@ -656,7 +647,7 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
         :return: transactions compressed in fp-tree
 
         """
-        rootNode = _Tree()
+        rootNode = _Tree(self)
         rootNode.info = info.copy()
         for i in range(len(transactions)):
             set1 = [transactions[i][0]]
@@ -702,7 +693,6 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
-        global _WS, _regularity, _weights, _candidates, _itemNames
         self._startTime = _fp._time.time()
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
@@ -711,7 +701,6 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
         self._creatingItemSets()
         self._WS = self._convert(self._WSInput)
         self._regularity = self._convert(self._regularityInput)
-        _WS, _regularity, _weights = self._WS, self._regularity, self._weight
         itemSet = self._frequentOneItem()
         updatedTransactions = self._updateTransactions(itemSet)
         self._rankDup = {}
@@ -719,15 +708,11 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
             self._rankDup[y] = x
         info = {self._rank[k]: v for k, v in self._mapSupport.items()}
         _Tree = self._buildTree(updatedTransactions, info)
-        _candidates, _itemNames = self._candidatePatterns, self._rankDup
-        try:
-            patterns = _Tree.generatePatterns([])
-            self._finalPatterns = {}
-            for k in patterns:
-                s = self._savePeriodic(k[0])
-                self._finalPatterns[str(s)] = k[1]
-        finally:
-            _candidates, _itemNames = None, {}
+        patterns = _Tree.generatePatterns([])
+        self._finalPatterns = {}
+        for k in patterns:
+            s = self._savePeriodic(k[0])
+            self._finalPatterns[str(s)] = k[1]
         print("Weighted Frequent Regular patterns were generated successfully using WFRIM algorithm")
         self._endTime = _fp._time.time()
         self._memoryUSS = float()

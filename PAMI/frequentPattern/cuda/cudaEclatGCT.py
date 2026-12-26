@@ -114,7 +114,10 @@ class cudaEclatGCT(CandidatePatternsMixin):
     ------------
     cudaEclatGCT combines the vertical matrix of :class:`cudaAprioriGCT` with the joins of patterns of the same
     equivalence class. The joins proceed level by level, one recursive call per level, which deviates from the
-    depth-first search of one class after another in ECLAT [1]_. The algorithm has the following steps.
+    depth-first search of one class after another in ECLAT [1]_.
+    Since the joins of a class depend only on the patterns of that class, the level-wise order tests the same
+    candidates and finds the same patterns as the depth-first order, at the cost of keeping a whole level in
+    memory. The algorithm has the following steps.
 
     1. *Vertical matrix.* One pass over the database numbers the items in the order of their first occurrence and
        builds the vertical matrix, which is copied to the GPU with ``pycuda.gpuarray``.

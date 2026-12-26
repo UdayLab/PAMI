@@ -63,6 +63,7 @@ deviceIntersection = SourceModule("""
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
+from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
 
 
 def _itemOrder(item):
@@ -79,7 +80,7 @@ class cudaAprioriTID(CandidatePatternsMixin):
     cudaAprioriTID discovers the complete set of frequent patterns in a transactional database by the level-wise
     search of Apriori [1]_, with every pattern stored as its tid-list (the numbers of the transactions that
     contain it, starting from 1). The tid-lists of a level are padded with zeros to a common length, and a
-    CUDA kernel written with ``pycuda`` intersects all pairs of tid-lists in one launch. Unlike
+    CUDA kernel written with ``pycuda`` intersects the tid-lists of all candidates of a level in one launch. Unlike
     :class:`cudaAprioriGCT`, the tid-list of a frequent pattern is kept for the next level.
 
     Parameters
@@ -148,33 +149,39 @@ class cudaAprioriTID(CandidatePatternsMixin):
     How it works
     ------------
     cudaAprioriTID performs the level-wise search of Apriori over tid-lists, and one kernel launch intersects the
-    tid-lists of all pairs of patterns of a level. The algorithm has the following steps.
+    tid-lists of all candidates of a level. The algorithm has the following steps.
 
     1. *Tid-lists of the items.* One scan of the database builds a dictionary that maps every item to its
        tid-list. Every item is a candidate, and the items with fewer than minSup transactions are removed.
-    2. *Layout of a level.* The patterns of a level are sorted by decreasing support, and every tid-list is padded
-       with zeros to the length :math:`L` of the longest one, so that the level is one matrix with one row per
-       pattern. The matrix, the row offsets of every pair :math:`(P_i, P_j)` with :math:`i < j`, and a zero
-       result matrix with one row per pair are copied to the GPU.
+    2. *Candidate generation and layout of a level.* The patterns of a level, each a tuple of its items in the
+       order described in the Notes, are grouped by their first :math:`k - 1` items, and every pair of patterns
+       of a group yields the candidate formed by the first pattern and the last item of the second (the join step
+       of Apriori). A candidate is kept only if each of its subsets with :math:`k` items is a pattern of the level
+       (the prune step). Both steps run on the host, in the function ``aprioriJoin`` of ``PAMI._aprioriJoin``.
+       The patterns of the level are sorted by decreasing support, and every tid-list is padded with zeros to the
+       length :math:`L` of the longest one, so that the level is one matrix with one row per pattern. The matrix,
+       the row offsets of the two patterns of every candidate, and a zero result matrix with one row per
+       candidate are copied to the GPU.
     3. *Intersection on the GPU.* The kernel ``intersection`` runs on a two-dimensional grid of 32 x 32 blocks:
-       the thread of pair :math:`p` and position :math:`y` searches the tid-list of :math:`P_j` for entry
+       the thread of candidate :math:`p` and position :math:`y` searches the tid-list of :math:`P_j` for entry
        :math:`y` of :math:`P_i`, stopping at the first padding zero, and writes the entry into row :math:`p` of the
        result if it is found. A pair therefore costs :math:`O(L^2)` comparisons, spread over :math:`L` threads.
     4. *Selection.* On the host, the distinct non-zero entries of row :math:`p` are the tid-list of the candidate
-       :math:`P_i \cup P_j`. The candidate is kept for the next level if its support is at least minSup and it was
-       not found before.
+       :math:`P_i \cup P_j`. The candidate is kept for the next level if its support is at least minSup.
     5. *Termination.* The search stops when a level has at most one pattern. The frequent patterns are returned by
        :meth:`getPatterns`, and :meth:`getGPUMemory` returns the largest number of bytes allocated on the GPU for
        one level.
 
-    *Pruning.* Since the support of a union never exceeds that of either part, that is,
-    :math:`sup(P_i \cup P_j) \leq \min(sup(P_i), sup(P_j))`, an infrequent pattern has no frequent superset, and
-    discarding it loses no frequent pattern. Conversely, every frequent pattern with :math:`k + 1` items is the
-    union of two of its subsets with :math:`k` items, which are frequent and are therefore joined, so that the
-    result is complete. Unlike Apriori [1]_, the code does not test, before counting, whether every subset of a
-    candidate with one item less is frequent, and the union of two patterns that differ in more than one item has
-    more than one item more than its parts; such a union is tested like any other candidate, and its support is
-    exact.
+    *Pruning and completeness.* Since the support of a union never exceeds that of either part, that is,
+    :math:`sup(P_i \cup P_j) \leq \min(sup(P_i), sup(P_j))`, an infrequent pattern has no frequent superset
+    (the downward-closure property). The candidate generation of Apriori [1]_ uses this property twice: the join
+    step unites two patterns of level :math:`k` only if they share their first :math:`k - 1` items, and the prune
+    step discards, before its support is counted, every union with a subset of :math:`k` items that is not a
+    pattern of the level, since such a union cannot be frequent. Neither step loses a frequent pattern: a frequent
+    pattern :math:`p_1 \ldots p_{k+1}`, with its items in ascending order, is the join of its subsets
+    :math:`p_1 \ldots p_{k-1} p_k` and :math:`p_1 \ldots p_{k-1} p_{k+1}`, and all its subsets with :math:`k`
+    items are frequent, so that it is generated and survives the prune step; since no other pair of patterns of
+    the level has this union, it is generated exactly once.
 
     *Invariant.* Every pattern of a level is frequent and is stored with its exact tid-list.
 
@@ -183,9 +190,10 @@ class cudaAprioriTID(CandidatePatternsMixin):
     The database is coded with integers as in the Examples (bread = 1, milk = 2, butter = 3, jam = 4). The tid-lists are 1: {1, 2, 3, 4, 5}, 2: {1, 2, 4, 5},
     3: {2, 3, 5} and 4: {4}, so that item 4 is removed; padded to length 5, the list of item 3 is
     (2, 3, 5, 0, 0). The first level gives (1, 2) with support 4, (1, 3) with support 3 and (2, 3) with support 2,
-    which is infrequent. The second level intersects the lists of (1, 2) and (1, 3) into {2, 5}, so that
-    (1, 2, 3) is infrequent and no pattern remains. :meth:`getNumberOfCandidates` returns 8 (the four items and
-    four unions), and five frequent patterns are found.
+    which is infrequent. At the second level, (1, 2) and (1, 3) share the item 1, but their union (1, 2, 3) is
+    pruned without being counted, since its subset (2, 3) is infrequent, so that no candidate remains.
+    :meth:`getNumberOfCandidates` returns 7 (the four items and three unions), and five frequent patterns are
+    found.
 
     References
     ----------
@@ -442,14 +450,23 @@ class cudaAprioriTID(CandidatePatternsMixin):
 
 
         self._recordCandidates((key,) for key in self._Database)
-        data = dict(filter(lambda x: len(x[1]) >= self._minSup, self._Database.items()))
+        # every pattern is a tuple of its items (as strings) in the order of _itemOrder
+        data = {(str(key),): value for key, value in self._Database.items() if len(value) >= self._minSup}
         for key, value in data.items():
-            final[str(key)] = len(value)
+            final[key[0]] = len(value)
 
         while len(data) > 1:
             # sort data by size of values
             data = dict(
                 sorted(data.items(), key=lambda x: len(x[1]), reverse=True))
+            keys = list(data.keys())
+
+            # join the patterns that share all items but the last, and prune the unions with an
+            # infrequent subset (the candidate generation of Apriori)
+            candidates = _aprioriJoin(keys, key=_itemOrder)
+            self._recordCandidates(union for _, _, union in candidates)
+            if not candidates:
+                break
 
             values = list(data.values())
             maxLength = values[0]
@@ -458,20 +475,18 @@ class cudaAprioriTID(CandidatePatternsMixin):
                     values[i].append(0)
 
             values = np.array(values)
-            resultSize = 0
+            resultSize = len(candidates)
 
             compareThis = []
             compareThat = []
             resultStart = []
             counter = 0
 
-            for i in range(len(values)):
-                for j in range(i+1, len(values)):
-                    resultSize += 1
-                    compareThis.append(i*len(maxLength))
-                    compareThat.append(j*len(maxLength))
-                    resultStart.append(counter)
-                    counter += len(maxLength)
+            for i, j, _ in candidates:
+                compareThis.append(i*len(maxLength))
+                compareThat.append(j*len(maxLength))
+                resultStart.append(counter)
+                counter += len(maxLength)
             result = np.zeros((resultSize, len(maxLength)), dtype=np.int32)
 
             # convert all to uint32
@@ -519,25 +534,13 @@ class cudaAprioriTID(CandidatePatternsMixin):
             cuda.DeviceAllocation.free(values_gpu)
             cuda.DeviceAllocation.free(result_gpu)
 
-            keys = list(data.keys())
-            # convert all to string and add " "
-            for i in range(len(keys)):
-                keys[i] = str(keys[i]) + " "
             data = {}
-            index = 0
-            for i in range(len(keys)):
-                for j in range(i+1, len(keys)):
-                    self._recordCandidate(tuple(sorted(set(keys[i].split()) | set(keys[j].split()))))
-                    newResult = list(sorted(set(result[index])))
-                    newResult = list(filter(lambda x: x > 0, newResult))
-                    if len(newResult) >= self._minSup:
-                        keyI = keys[i].split()
-                        keyJ = keys[j].split()
-                        combinedKey = " ".join(sorted(set(keyI) | set(keyJ), key=_itemOrder))
-                        if combinedKey not in final:
-                            data[combinedKey] = newResult
-                            final[combinedKey] = len(newResult)
-                    index += 1
+            for index, (_, _, union) in enumerate(candidates):
+                newResult = list(sorted(set(result[index])))
+                newResult = list(filter(lambda x: x > 0, newResult))
+                if len(newResult) >= self._minSup:
+                    data[union] = newResult
+                    final[" ".join(union)] = len(newResult)
 
 
         self.__time = time.time() - startTime

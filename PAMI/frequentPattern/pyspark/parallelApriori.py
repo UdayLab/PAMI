@@ -123,9 +123,12 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
     4. *Support counting.* The list :math:`C_k` is shipped with the closure of the map function; every transaction
        emits ``(X, 1)`` for each candidate :math:`X \in C_k` that it contains, ``reduceByKey`` adds the counts, and
        the candidates whose support reaches minSup, collected on the driver, form :math:`L_k`.
-    5. *Candidate generation.* :math:`C_{k+1}` is the set of the unions of length :math:`k + 1` of two patterns of
-       :math:`L_k` (every pair of patterns is joined, not only the pairs with a common prefix of length
-       :math:`k - 1`), from which every union with a subset of length :math:`k` outside :math:`L_k` is removed.
+    5. *Candidate generation.* The patterns of :math:`L_k`, each a tuple of its items in ascending order, are sorted
+       lexicographically, so that the patterns with a common prefix of length :math:`k - 1` are consecutive. Every
+       two patterns :math:`P \cup \{a\}` and :math:`P \cup \{b\}`, :math:`a < b`, with a common prefix
+       :math:`P` are joined into the candidate :math:`P \cup \{a, b\}` (the Apriori join), and a candidate is
+       removed when one of its other subsets of length :math:`k` is not in :math:`L_k`; the result,
+       :math:`C_{k+1}`, is in lexicographic order.
     6. *Termination.* Steps 4 and 5 are repeated until :math:`C_{k+1}` is empty. The union of the :math:`L_k` is
        returned by :meth:`getPatterns`, and a SparkContext that :meth:`mine` started is stopped.
 
@@ -134,14 +137,18 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
     sup(X \setminus \{x\}) < minSup`; its removal before counting loses no frequent pattern.
 
     *Invariant.* At the start of level :math:`k + 1`, :math:`L_k` holds exactly the frequent patterns of length
-    :math:`k`, and :math:`C_{k+1}` contains every frequent pattern of length :math:`k + 1`.
+    :math:`k`, and :math:`C_{k+1}` contains every frequent pattern of length :math:`k + 1`: such a pattern, with its
+    items :math:`x_1 < \dots < x_{k+1}`, is the join of its two frequent subsets that omit :math:`x_k` and
+    :math:`x_{k+1}`, which share the prefix :math:`x_1, \dots, x_{k-1}`, and none of its subsets is infrequent.
+    Hence :math:`C_{k+1}` is the set of the patterns of length :math:`k + 1` all of whose subsets of length
+    :math:`k` are frequent, the same set as the one obtained by joining every pair of patterns of :math:`L_k`.
 
     *Running example* (the database of the Examples, minSup = 3). The first job gives the supports bread 5, milk 4,
     butter 3 and jam 1, so :math:`L_1` = {bread, milk, butter}, and the four distinct items are counted as
     candidates. :math:`C_2` = {(bread, butter), (bread, milk), (butter, milk)}, whose supports are 3, 4 and 2, so
-    that :math:`L_2` = {(bread, butter), (bread, milk)}. Their union (bread, butter, milk) has the infrequent subset
-    (butter, milk) and is removed, so :math:`C_3` is empty and the search ends with five frequent patterns;
-    :meth:`getNumberOfCandidates` returns 7.
+    that :math:`L_2` = {(bread, butter), (bread, milk)}. The two patterns share the prefix bread, and their join
+    (bread, butter, milk) has the infrequent subset (butter, milk) and is removed, so :math:`C_3` is empty and the
+    search ends with five frequent patterns; :meth:`getNumberOfCandidates` returns 7.
 
     References
     ----------
@@ -340,14 +347,27 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
         :return: list of candidate patterns
         :rtype: list
         """
-        candidates = list(_ab._c(frequentPatterns, 2))
-        # sorted, so that an itemset obtained from different pairs is one candidate (the order of the items of a set
-        # differs between the sets, and one itemset was counted and reported twice)
-        candidates = set([tuple(sorted(set(item[0]).union(set(item[1])))) for item in [x for x in candidates]])
-        # Apriori pruning: a candidate with an infrequent subset of length - 1 cannot be frequent
-        frequent = {tuple(sorted(p)) for p in frequentPatterns}
-        candidates = sorted(item for item in candidates if len(item) == length
-                            and all(sub in frequent for sub in _ab._c(item, length - 1)))
+        # the patterns as tuples of their items in ascending order, in lexicographic order, so that the patterns
+        # with a common prefix of length - 2 items are consecutive
+        level = sorted({tuple(sorted(p)) for p in frequentPatterns if len(p) == length - 1})
+        frequent = set(level)
+        candidates = []
+        start, n = 0, len(level)
+        while start < n:
+            prefix = level[start][:-1]
+            end = start + 1
+            while end < n and level[end][:-1] == prefix:
+                end += 1
+            # Apriori join: two patterns with the common prefix give the candidate prefix + (a, b), a < b
+            for i in range(start, end - 1):
+                head = level[i]
+                for j in range(i + 1, end):
+                    item = head + (level[j][-1],)
+                    # Apriori pruning: a candidate with an infrequent subset of length - 1 cannot be frequent; the
+                    # two subsets that were joined are frequent, so only the others are looked up
+                    if all(item[:m] + item[m + 1:] in frequent for m in range(length - 2)):
+                        candidates.append(item)
+            start = end
         return candidates
 
     def _genFrequentItems(self, database):

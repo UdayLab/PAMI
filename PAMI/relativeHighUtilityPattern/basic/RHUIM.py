@@ -379,8 +379,10 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
     2. *Sorting and subtree utility.* The transactions are sorted so that identical transactions are adjacent, and
        empty transactions are dropped. A second utility-bin scan computes the utility :math:`u(\{i\})` of every
        item and its subtree utility :math:`su(\{i\})`, the sum, over the transactions that contain :math:`i`, of the
-       utility of :math:`i` and of the items that follow it. The items whose subtree utility is at least minUtil are
-       the primary items of the root, and all remaining items are its secondary items.
+       utility of :math:`i` and of the items that follow it. The tests of step 4 are applied with the empty prefix,
+       for which :math:`U_i = u(\{i\})`: an item is a primary item of the root if :math:`su(\{i\}) \geq minUtil` and
+       :math:`100 \cdot su(\{i\}) / u(\{i\}) \geq minUR`, and a secondary item if its TWU satisfies the same two
+       conditions.
     3. *Projection and merging.* For every primary item :math:`e` of a prefix :math:`P`, the transactions of
        :math:`P` that contain :math:`e` are projected onto the items after :math:`e`, and consecutive projected
        transactions with the same items are merged by adding their utilities. The utility :math:`u(P \cup \{e\})` is
@@ -398,8 +400,9 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
     *Pruning.* The bounds are safe because, for every extension :math:`Z` of :math:`P \cup \{e, k\}` in the order
     :math:`\succ`, :math:`u(Z) \leq su(P \cup \{e\}, k) \leq lu(P \cup \{e\}, k)`, as in EFIM, whereas the
     denominator of :math:`ur(Z)` is at least :math:`U_k`, since it adds the utilities of more items. Hence
-    :math:`ur(Z) \leq su / U_k`, and an item that fails either condition cannot complete an RHUI. At the root the
-    ratio is not tested, since the ratio of a single item is 1.
+    :math:`ur(Z) \leq su / U_k`, and an item that fails either condition cannot complete an RHUI. At the root both
+    ratio bounds are at least 1, since :math:`su(\{i\}) \geq u(\{i\})`, so that the ratio test prunes there only
+    if minUR exceeds 100, in which case no itemset is an RHUI.
 
     *Running example* (the database of the Examples, minUtil = 20, minUR = 70). The TWUs are bread 49, milk 43,
     butter 31 and jam 13, so jam is removed and the order is butter, milk, bread. The subtree utilities are butter 31,
@@ -537,10 +540,20 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
                 emptyTransactionCount += 1
         self._dataset.transactions = self._dataset.transactions[emptyTransactionCount:]
         self._useUtilityBinArrayToCalculateSubtreeUtilityFirstTime(self._dataset)
+        # the ratio test of the extensions is applied at the root as well: with an empty prefix, the summed utility
+        # of the items of an extension of {item} is at least u({item})
+        rootItemsToKeep = []
         itemsToExplore = []
         for item in itemsToKeep:
-            if self._utilityBinArraySU[item] >= _minUtil:
+            singleUtility = self._singleItemSetsUtilities[item]
+            if self._utilityBinArraySU[item] >= _minUtil and \
+                    self._utilityBinArraySU[item] / singleUtility * 100 >= _minUR:
                 itemsToExplore.append(item)
+                rootItemsToKeep.append(item)
+            # at the root the local utility is the TWU, stored under the name of the item before the renaming
+            elif self._utilityBinArrayLU[self._newNamesToOldNames[item]] / singleUtility * 100 >= _minUR:
+                rootItemsToKeep.append(item)
+        itemsToKeep = rootItemsToKeep
         utilitySum = 0
         self._backTrackingRHUIM(self._dataset.getTransactions(), itemsToKeep, itemsToExplore, 0, utilitySum)
         self._endTime = _ab._time.time()
@@ -571,7 +584,13 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
         :return: None
         """
         self._candidateCount += len(itemsToExplore)
-        for idx, e in enumerate(itemsToExplore):
+        # the primary items are a subsequence of the secondary items, so that the position of each primary item
+        # among the secondary items is found by advancing one pointer
+        positionInKeep = -1
+        for e in itemsToExplore:
+            positionInKeep += 1
+            while itemsToKeep[positionInKeep] != e:
+                positionInKeep += 1
             transactionsPe = []
             utilityPe = 0
             utilitySumPe = utilitySumP + self._singleItemSetsUtilities[e]
@@ -628,10 +647,11 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
             utility_ratio_pe = float(utilityPe / utilitySumPe)
             if (utilityPe >= self._minUtil) and (utility_ratio_pe * 100 >= self._minUR):
                 self._output(prefixLength, utilityPe, utility_ratio_pe)
-            self._useUtilityBinArraysToCalculateUpperBounds(transactionsPe, idx, itemsToKeep)
+            self._useUtilityBinArraysToCalculateUpperBounds(transactionsPe, positionInKeep, itemsToKeep)
             newItemsToKeep = []
             newItemsToExplore = []
-            for l in range(idx + 1, len(itemsToKeep)):
+            # the extensions of P U {e} are the secondary items after e
+            for l in range(positionInKeep + 1, len(itemsToKeep)):
                 itemK = itemsToKeep[l]
                 utility_sum_pek = utilitySumPe + self._singleItemSetsUtilities[itemK]
                 subtree_utility_ratio = float(self._utilityBinArraySU[itemK] / utility_sum_pek)
@@ -641,7 +661,9 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
                     newItemsToKeep.append(itemK)
                 elif self._utilityBinArrayLU[itemK] >= self._minUtil and local_utility_ratio * 100 >= self._minUR:
                     newItemsToKeep.append(itemK)
-            self._backTrackingRHUIM(transactionsPe, newItemsToKeep, newItemsToExplore, prefixLength + 1, utilitySumPe)
+            if len(transactionsPe) != 0:
+                self._backTrackingRHUIM(transactionsPe, newItemsToKeep, newItemsToExplore, prefixLength + 1,
+                                        utilitySumPe)
 
     def _useUtilityBinArraysToCalculateUpperBounds(self, transactionsPe: list, j: int, itemsToKeep: list) -> None:
         """
@@ -651,14 +673,14 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
 
         :param transactionsPe: transactions the projected database for P U {e}
         :type transactionsPe: list or Dataset
-        :param j: the position of j in the list of promising items
+        :param j: the position of e in the list of secondary items itemsToKeep
         :type j:int
         :param itemsToKeep :the list of promising items
         :type itemsToKeep: list or Dataset
         :return: None
         """
-        for i in range(j + 1, len(itemsToKeep)):
-            item = itemsToKeep[i]
+        extensions = set(itemsToKeep[j + 1:])
+        for item in extensions:
             self._utilityBinArrayLU[item] = 0
             self._utilityBinArraySU[item] = 0
         for transaction in transactionsPe:
@@ -666,7 +688,7 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
             i = len(transaction.getItems()) - 1
             while i >= transaction.offset:
                 item = transaction.getItems()[i]
-                if item in itemsToKeep:
+                if item in extensions:
                     sumRemainingUtility += transaction.getUtilities()[i]
                     self._utilityBinArraySU[item] += sumRemainingUtility + transaction.prefixUtility
                     self._utilityBinArrayLU[item] += transaction.transactionUtility + transaction.prefixUtility

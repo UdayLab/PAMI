@@ -263,7 +263,7 @@ class UFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
 
     1. *Expected support of the items.* One scan of the database sums the probabilities of every item. The items with
        :math:`expSup(i) < minSup` are removed, since no superset of an infrequent item is frequent, and every item of
-       every transaction is counted as a candidate.
+       the database is counted once as a candidate.
     2. *Construction of the UF-tree.* Every transaction, reduced to its frequent items and sorted in descending order
        of expected support (ties in order of name), is inserted as a path from the root with weight 1; a node is reused
        only if its item and its probability are equal to those of the occurrence, and its weight grows by 1. A header
@@ -285,10 +285,10 @@ class UFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
     :meth:`getPatterns`.
 
     *Running example* (the database of the Notes, minSup = 2). The first scan gives a 4.3, b 4.1 and c 3.0, and counts
-    the 14 item occurrences of the six transactions as candidates. The prefix paths of c yield the extensions (c, a)
+    the three items as candidates. The prefix paths of c yield the extensions (c, a)
     with 1.73 and (c, b) with 1.92, both below minSup, so that the conditional tree of c is empty. The prefix paths of b
     yield (b, a) with 2.77, which is output; its conditional tree has no further item. With the three extensions,
-    :meth:`getNumberOfCandidates` returns 17, and four frequent patterns are found.
+    :meth:`getNumberOfCandidates` returns 6, and four frequent patterns are found.
 
     References
     ----------

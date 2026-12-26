@@ -102,9 +102,12 @@ class MaxMiner(TextSaveMixin, FrequentPatternMiner):
     consists of a head :math:`h`, the items of a pattern, and a tail :math:`t`, the items that may extend it; its
     look-ahead pattern is :math:`h \cup t`. A candidate is a pattern whose support the algorithm computes and
     compares with minSup: every single item, every look-ahead pattern and every pair of a head and a tail item
-    that is tested. :meth:`getNumberOfCandidates` counts every such test, so that a pattern tested twice (for
-    example a pair that is later the look-ahead pattern of its own group) is counted twice, whereas
-    :meth:`getCandidatePatterns`, when ``keepCandidates`` is set, returns each distinct candidate once.
+    that is tested. A look-ahead pattern whose support is known already is not tested again: that of a group with
+    one tail item is the pattern stored with that item, and that of a group with two tail items is the pair of its
+    expansion, whose tid-set is taken from the look-ahead. :meth:`getNumberOfCandidates` counts every test, so that
+    a pattern whose support is computed again (the look-ahead pattern of a first child that keeps every tail item
+    of its parent equals that of the parent) is counted again, whereas :meth:`getCandidatePatterns`, when
+    ``keepCandidates`` is set, returns each distinct candidate once.
 
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
@@ -156,10 +159,9 @@ class MaxMiner(TextSaveMixin, FrequentPatternMiner):
     (butter, milk) has support 2, and the look-ahead pattern of the group (butter; bread) is frequent with support
     3, so (bread, butter) is maximal. The head milk keeps bread, with support 4, and the look-ahead of
     (milk; bread) reports (bread, milk). The head bread has an empty tail and is contained in a maximal pattern.
-    :meth:`getNumberOfCandidates` returns 10: the four items, the root look-ahead, the three pairs tested in the
-    root group and the look-ahead patterns (butter, bread) and (milk, bread), which are tested a second time; the
-    eight distinct candidates are returned by :meth:`getCandidatePatterns`. Two maximal frequent patterns are
-    found.
+    :meth:`getNumberOfCandidates` returns 8: the four items, the root look-ahead and the three pairs tested in the
+    root group; the look-ahead patterns of (butter; bread) and (milk; bread) are these pairs, whose supports are
+    known, so they are not tested again. Two maximal frequent patterns are found.
 
     References
     ----------
@@ -248,7 +250,10 @@ class MaxMiner(TextSaveMixin, FrequentPatternMiner):
         for item, _, _ in tail:
             union |= 1 << item
         lookAhead = head + tuple(item for item, _, _ in tail)
-        candidate(lookAhead)
+        count = len(tail)
+        # a single tail item: h and t is the pattern whose tid-set is stored with that item, tested already
+        if count > 1:
+            candidate(lookAhead)
         # look-ahead: the tid-set of h and t, abandoned as soon as it is infrequent
         tids = tail[0][2]
         for _, _, other in tail[1:]:
@@ -263,7 +268,6 @@ class MaxMiner(TextSaveMixin, FrequentPatternMiner):
             return new
         if _subsumed(union, local):
             return new
-        count = len(tail)
         for k in range(count):
             x, supportX, tidsX = tail[k]
             newHead = head + (x,)
@@ -271,8 +275,12 @@ class MaxMiner(TextSaveMixin, FrequentPatternMiner):
             newTail = []
             for j in range(k + 1, count):
                 y, _, tidsY = tail[j]
-                candidate(newHead + (y,))
-                tidsXY = tidsX & tidsY
+                if count == 2:
+                    # two tail items: h, x and y is the look-ahead pattern, whose tid-set was just computed
+                    tidsXY = tids
+                else:
+                    candidate(newHead + (y,))
+                    tidsXY = tidsX & tidsY
                 supportXY = size(tidsXY)
                 if supportXY >= minSup:
                     newTail.append((y, supportXY, tidsXY))

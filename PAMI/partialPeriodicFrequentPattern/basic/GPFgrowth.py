@@ -124,8 +124,7 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
     keepCandidates : bool, default=False
         Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
-        number, :meth:`getNumberOfCandidates`, is counted in either case. The present implementation of GPFgrowth
-        does not record its candidates, so that both methods report none (see How it works).
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
 
     Attributes
     ----------
@@ -202,9 +201,9 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
     prefix path form the ts-list of every item of that path joined with :math:`P \cup \{x\}`. Since the items of a path are in
     descending order of support, every pattern is generated once, from the branch of its least frequent item.
 
-    *Candidates.* This implementation does not record the patterns whose support it computes, so that
-    :meth:`getNumberOfCandidates` returns 0 and :meth:`getCandidatePatterns` returns an empty list; a depth-first
-    miner of the family, such as :class:`GPPF_DFS`, tests 8 candidates on the running example.
+    *Candidates.* :meth:`getNumberOfCandidates` counts every item of the first scan and every item of a
+    conditional pattern base, that is, every pattern :math:`P \cup \{x\}` whose support is computed, whether or not
+    it reaches minSup.
 
     *Running example* (the database of the Examples, minSup = 3, maxPer = 2, minPR = 0.75). The first scan gives
     the ts-lists bread (1, 2, 3, 5, 6), milk (1, 2, 5, 6), butter (2, 3, 6) and jam (5); jam is removed since its
@@ -214,7 +213,8 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
     (1, 2, 5, 6) and butter with (3), and below milk a node butter with (2, 6). The conditional pattern base of milk gives bread with the ts-list (1, 2, 5, 6), which yields
     (milk, bread) with support 4 and :math:`PR = 0.8`; that of butter gives bread with (2, 3, 6) and milk with
     (2, 6), so that milk is removed (support 2 < 3) and (butter, bread) is output with support 3 and
-    :math:`PR = 0.75`. Five patterns are found.
+    :math:`PR = 0.75`. Five patterns are found. The candidates are the four items, (milk, bread), (butter, bread)
+    and (butter, milk), so that :meth:`getNumberOfCandidates` returns 7.
 
     References
     ----------

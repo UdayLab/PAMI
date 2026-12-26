@@ -72,8 +72,7 @@ class _Node(object):
     def __init__(self, item: int, children: list) -> None:
         self.item = item
         self.probability = 1
-        self.maxPrefixProbability = 1
-        self.p = 1
+        self.prefixProbability = 1
         self.children = children
         self.parent = None
 
@@ -93,7 +92,7 @@ def printTree(root) -> None:
     :return: details of tree
     """
     for x, y in root.children.items():
-        print(x, y.item, y.probability, y.parent.item, y.tids, y.maxPrefixProbability)
+        print(x, y.item, y.probability, y.parent.item, y.prefixProbability)
         printTree(y)
 
 
@@ -180,16 +179,16 @@ class _Tree(object):
                     nn = max(temp) * transaction[i].probability
                     currentNode.probability += nn
 
-    def addConditionalTransaction(self, transaction: list, sup: int, second: float) -> None:
+    def addConditionalTransaction(self, transaction: list, weights: list, probabilities: list) -> None:
         """
         Constructing conditional tree from prefixPaths
 
-        :param transaction: it represents the one transaction in database
+        :param transaction: the items of one prefix path, in the order of the conditional tree
         :type transaction: list
-        :param sup: support of prefixPath taken at last child of the path
-        :type sup: int
-        :param second: the second probability of the node
-        :type second: float
+        :param weights: the weight that the path adds to the node of each item (same order)
+        :type weights: list
+        :param probabilities: the largest probability of each item on the path (same order)
+        :type probabilities: list
         """
         currentNode = self.root
         k = 0
@@ -198,8 +197,8 @@ class _Tree(object):
             if transaction[i] not in currentNode.children:
                 newNode = _Node(transaction[i], {})
                 newNode.k = k
-                newNode.prefixProbability = second
-                newNode.probability = sup
+                newNode.prefixProbability = probabilities[i]
+                newNode.probability = weights[i]
                 currentNode.addChild(newNode)
                 if transaction[i] in self.summaries:
                     self.summaries[transaction[i]].append(newNode)
@@ -209,64 +208,73 @@ class _Tree(object):
             else:
                 currentNode = currentNode.children[transaction[i]]
                 currentNode.k = k
-                currentNode.prefixProbability = max(currentNode.prefixProbability, second)
-                currentNode.probability += sup
+                currentNode.prefixProbability = max(currentNode.prefixProbability, probabilities[i])
+                currentNode.probability += weights[i]
 
-    def conditionalPatterns(self, alpha) -> Tuple:
+    def conditionalPatterns(self, alpha, tighten: bool = False) -> Tuple:
         """
         Generates all the conditional patterns of respective node
 
         :param alpha : it represents the Node in tree
         :type alpha : _Node
+        :param tighten: True if the patterns of the conditional tree have three or more items, so that the value of
+            a node of alpha is multiplied, for every item on its prefix path, by the largest probability of that item
+            at its node (the bound tube-P of the paper)
+        :type tighten: bool
         """
         finalPatterns = []
-        sup = []
-        second = []
+        weights = []
+        probabilities = []
         for i in self.summaries[alpha]:
             s = i.probability
-            s1 = i.maxPrefixProbability
             set2 = []
+            w = []
+            q = []
             while i.parent.item is not None:
-                set2.append(i.parent.item)
                 i = i.parent
+                set2.append(i.item)
+                w.append(s * i.prefixProbability if tighten else s)
+                q.append(i.prefixProbability)
             if len(set2) > 0:
                 set2.reverse()
+                w.reverse()
+                q.reverse()
                 finalPatterns.append(set2)
-                second.append(s1)
-                sup.append(s)
-        finalPatterns, support, info = self.conditionalTransactions(finalPatterns, sup)
-        return finalPatterns, support, info, second
+                weights.append(w)
+                probabilities.append(q)
+        return self.conditionalTransactions(finalPatterns, weights, probabilities)
 
-    def conditionalTransactions(self, condPatterns: list, support: list) -> Tuple:
+    def conditionalTransactions(self, condPatterns: list, weights: list, probabilities: list) -> Tuple:
         """
         It generates the conditional patterns with frequent items
 
         :param condPatterns: condPatterns generated from condition pattern method for respective node
         :type condPatterns: list
-        :param support: the support of conditional pattern in tree
-        :type support: list
+        :param weights: the weight of every item of every conditional pattern
+        :type weights: list
+        :param probabilities: the largest probability of every item of every conditional pattern
+        :type probabilities: list
         """
         minSup = self.minSup
         pat = []
-        sup = []
+        wts = []
+        prs = []
         data1 = {}
         for i in range(len(condPatterns)):
-            for j in condPatterns[i]:
+            for j, w in zip(condPatterns[i], weights[i]):
                 if j in data1:
-                    data1[j] += support[i]
+                    data1[j] += w
                 else:
-                    data1[j] = support[i]
-        updatedDict = {}
+                    data1[j] = w
         updatedDict = {k: v for k, v in data1.items() if v >= minSup}
-        count = 0
-        for p in condPatterns:
-            p1 = [v for v in p if v in updatedDict]
-            trans = sorted(p1, key=lambda x: (updatedDict.get(x)), reverse=True)
-            if len(trans) > 0:
-                pat.append(trans)
-                sup.append(support[count])
-            count += 1
-        return pat, sup, updatedDict
+        for p, w, q in zip(condPatterns, weights, probabilities):
+            kept = [(v, w1, q1) for v, w1, q1 in zip(p, w, q) if v in updatedDict]
+            kept.sort(key=lambda x: updatedDict.get(x[0]), reverse=True)
+            if len(kept) > 0:
+                pat.append([v for v, _, _ in kept])
+                wts.append([w1 for _, w1, _ in kept])
+                prs.append([q1 for _, _, q1 in kept])
+        return pat, wts, prs, updatedDict
 
     def removeNode(self, nodeValue) -> None:
         """
@@ -289,25 +297,17 @@ class _Tree(object):
         for i in sorted(self.summaries, key=lambda x: (self.info.get(x))):
             pattern = prefix[:]
             pattern.append(i)
+            # the summed value of the nodes of i bounds the expected support of the pattern (tube-P, Eq. 4.5 of [1])
             s = 0
             for x in self.summaries[i]:
-                #if x.k <= 2:
-                    #s += x.probability
-                #elif x.k >= 3:
-                    #n = x.probability * pow(x.prefixProbability, (x.k - 2))
-                    #s += n
-                if len(pattern) <= 2:
-                    s += x.probability
-                elif len(pattern) >= 3:
-                    n = x.probability * pow(x.prefixProbability, (x.k - 2))
-                    s += n
+                s += x.probability
             self.patterns[tuple(pattern)] = self.info[i]
             if s >= minSup:
-                patterns, support, info, second = self.conditionalPatterns(i)
+                patterns, weights, probabilities, info = self.conditionalPatterns(i, len(pattern) >= 2)
                 conditionalTree = _Tree(self.minSup, self.patterns)
                 conditionalTree.info = info.copy()
                 for pat in range(len(patterns)):
-                    conditionalTree.addConditionalTransaction(patterns[pat], support[pat], second[pat])
+                    conditionalTree.addConditionalTransaction(patterns[pat], weights[pat], probabilities[pat])
                 if len(patterns) > 0:
                     conditionalTree.generatePatterns(pattern)
             self.removeNode(i)
@@ -321,8 +321,8 @@ class TubeP(CandidatePatternsMixin, _fp._frequentPatterns):
 
     The two algorithms of [1]_, TubeP and TubeS, discover the complete set of frequent patterns in an uncertain
     transactional database from a PUF-tree whose bounds are tightened for patterns of three or more items, so
-    that fewer candidates are generated than by PUF-growth. TubeP bounds the probability of a long pattern by a power of the largest existential
-    probability recorded at a node.
+    that fewer candidates are generated than by PUF-growth. TubeP bounds the probability of a long pattern by the cap
+    times the largest existential probabilities, recorded at their nodes, of its items other than the last two.
 
     Parameters
     ----------
@@ -421,26 +421,31 @@ class TubeP(CandidatePatternsMixin, _fp._frequentPatterns):
     3. *Pattern growth.* The items of a (conditional) tree of a suffix :math:`S` are visited in increasing order of
        their bound. For each item :math:`x`, the pattern :math:`\{x\} \cup S` is recorded as a candidate, and the
        sum :math:`s(x)` of the values of the nodes of :math:`x` is computed. If :math:`s(x) \geq minSup`, the prefix
-       paths of these nodes, each weighted by the value of its node, form the conditional pattern base of :math:`x`;
+       paths of these nodes, weighted by the value of their node (tightened as described below when
+       :math:`\{x\} \cup S` has two or more items), form the conditional pattern base of :math:`x`;
        the items whose summed weight in the base is below minSup are removed, and the remaining paths form the
        conditional tree of :math:`\{x\} \cup S`, which is mined recursively. The nodes of :math:`x` are then
        detached from the tree.
     4. *Verification.* A final scan of the database computes the exact expected support of every candidate with at
        least two items, and the candidates whose expected support reaches minSup are output.
 
-    *Bound of long patterns.* Every node also stores its depth :math:`k` and a value :math:`q`. In the tree of the
-    database, :math:`q` is the largest probability of the item of the node over the transactions that share the node.
-    When the pattern :math:`\{x\} \cup S` has three or more items, the sum :math:`s(x)` of step 3 adds
-    :math:`cap \cdot q^{k - 2}` for every node of :math:`x` instead of the cap. As implemented, however, every node of
-    a conditional tree receives :math:`q = 1`, since the value passed from the parent tree is an attribute that keeps
-    its initial value 1; because patterns of three or more items are only formed in conditional trees, the factor
-    :math:`q^{k - 2}` equals 1 and the bound of TubeP coincides with the cap of :class:`PUFGrowth`. The tightening of
-    [1]_ is therefore not effective in this implementation, and TubeP generates the same candidates as PUF-growth.
+    *Bound of long patterns (tube-P).* Every node also stores a value :math:`q`, the largest probability of the
+    item of the node over the transactions that share the node; a node of a conditional tree takes the largest
+    :math:`q` of the nodes of the parent tree that are merged into it. When the conditional tree of a pattern
+    :math:`X` with two or more items is built in step 3, a node of :math:`x` passes to each node :math:`y` of its
+    prefix path its value multiplied by the :math:`q` of :math:`y`, instead of its value alone. The value that
+    reaches :math:`y` is thus the cap of the last item of :math:`X \cup \{y\}` multiplied by the largest
+    probabilities of the items of :math:`X \cup \{y\}` other than the last two, which is the bound tube-P of [1]_:
+    for :math:`X = \{x_1, \ldots, x_k\}` ending with :math:`x_k` in :math:`t_k`, :math:`P(X, t_k) = p(x_k, t_k) \cdot
+    p(x_{k-1}, t_k) \cdot \prod_{i \leq k-2} p(x_i, t_k) \leq cap(x_k, t_k) \cdot \prod_{i \leq k-2} p(x_i, t_k)`, and
+    the maxima over the shared paths do not decrease the right-hand side. The bound is therefore at most the cap and
+    never below the expected support, so that TubeP tests at most as many candidates as :class:`PUFGrowth` and finds
+    the same patterns.
 
     *Pruning.* Since every pattern :math:`X` with two or more items that ends with :math:`i_m` in :math:`t_k` contains
     some earlier item :math:`i_l`, :math:`P(X, t_k) \leq p(i_m, t_k) \cdot p(i_l, t_k) \leq cap(i_m, t_k)`. Hence the
-    summed weight of an item :math:`y` in the conditional pattern base of :math:`x` is an upper bound of
-    :math:`expSup(\{y, x\} \cup S)`, and removing the items whose bound is below minSup loses no frequent pattern.
+    summed weight of an item :math:`y` in the conditional pattern base of :math:`x` (the cap, or tube-P for three or more
+    items) is an upper bound of :math:`expSup(\{y, x\} \cup S)`, and removing the items whose bound is below minSup loses no frequent pattern.
     The upper bound, however, admits false positives, which the verification of step 4 removes.
 
     *Termination.* A branch ends when a conditional pattern base has no item whose bound reaches minSup; the search
@@ -452,7 +457,8 @@ class TubeP(CandidatePatternsMixin, _fp._frequentPatterns):
     The tree has the path a:4.3, b:2.77, c:1.26, the branch a:4.3, c:0.63 (transaction 4, :math:`0.7 \cdot 0.9`) and
     the path b:0.8, c:0.72 (transaction 5). The bound of c is :math:`1.26 + 0.63 + 0.72 = 2.61 \geq 2`, but in its
     conditional pattern base {(a, b):1.26, (a):0.63, (b):0.72} the bounds of a and b are 1.89 and 1.98, so that no
-    pattern with c and another item is generated. The conditional pattern base of b is {(a):2.77}, which yields the
+    pattern with c and another item is generated (patterns of two items are bounded by the cap alone, so that the
+    tightening of tube-P does not change this example). The conditional pattern base of b is {(a):2.77}, which yields the
     candidate (b, a). The candidates are a, b, c and (b, a), so :meth:`getNumberOfCandidates` returns 4; the
     verification confirms :math:`expSup(ab) = 2.77`, and four frequent patterns are found.
 

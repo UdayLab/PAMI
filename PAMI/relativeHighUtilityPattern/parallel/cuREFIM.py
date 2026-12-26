@@ -201,7 +201,8 @@ class GPUEFIM(CandidatePatternsMixin):
     :math:`ur(X) = u(X) / \sum_{i \in X} u(\{i\})`, the share of the utility of its items that the items earn together;
     it lies in (0, 1] and, like the all-confidence of frequent patterns, does not depend on the transactions that contain
     none of the items (it is null-invariant). An itemset is reported if :math:`u(X) \geq minUtil` and, for two or more items,
-    :math:`ur(X) \geq ratio`; single items are reported with the ratio 1. The ratio bounds are not used for pruning.
+    :math:`ur(X) \geq ratio`; single items are reported with the ratio 1. Bounds of the ratio prune the search as well
+    (see How it works).
 
     The module requires an NVIDIA GPU with CUDA and the package ``cupy``. The utilities are accumulated in 32-bit
     unsigned integers, so that the utility of a pattern and its bounds must stay below :math:`2^{32}`.
@@ -246,26 +247,31 @@ class GPUEFIM(CandidatePatternsMixin):
        candidate, with atomic additions to 32-bit unsigned counters.
     4. *Test.* A candidate is output if :math:`u(P \cup \{e\}) \geq minUtil` and, for two or more items, its utility
        divided by :math:`\sum_{i \in P \cup \{e\}} u(\{i\})` is at least ratio; a single item is output with the ratio 1.
-    5. *Next level.* The items with subtree utility at least minUtil become the primary items of the candidate and
-       those with local utility at least minUtil its secondary items; a candidate with at least one primary item is a
-       prefix of the next level. The search stops when a level is empty, and the codes of the patterns are then
+    5. *Next level.* With :math:`U_k = \sum_{i \in P \cup \{e, k\}} u(\{i\})`, an item :math:`k` becomes a primary
+       item of the candidate if its subtree utility :math:`su` is at least minUtil and :math:`su / U_k \geq ratio`,
+       and a secondary item if its local utility :math:`lu` satisfies the same two conditions; a candidate with at
+       least one primary item is a prefix of the next level. The search stops when a level is empty, and the codes of the patterns are then
        translated back into items.
 
     *Pruning.* The bounds are those of EFIM: every extension of :math:`P \cup \{e\}` that contains an item :math:`k`
     has a utility at most the local utility of :math:`k`, and every pattern of the branch started by :math:`k` has a
     utility at most its subtree utility, so that removing items that fail minUtil under these bounds loses no HUI.
-    The utility ratio is applied only as a filter of the output and does not prune the search. Unlike the CPU search
+    Every such extension :math:`Z` has two or more items, and the denominator of :math:`ur(Z)` is at least
+    :math:`U_k`, since it adds the utilities of more items, so that :math:`ur(Z) \leq su / U_k \leq lu / U_k`; an
+    item whose bound divided by :math:`U_k` is below ratio therefore cannot complete a reported pattern, and the
+    ratio prunes the search as in :class:`~PAMI.relativeHighUtilityPattern.basic.RHUIM.RHUIM`. The primary items of
+    the empty prefix are selected by minUtil only, since the single items are reported with the ratio 1. Unlike the CPU search
     of EFIM, the projected databases are not materialised: every level is evaluated against the whole (merged)
     database.
 
     *Running example* (the database of the Examples, minUtil = 20, ratio = 0.7). The GPU was not available to run
-    this example; the numbers below were obtained with
-    :class:`~PAMI.relativeHighUtilityPattern.parallel.parallelRHUIM.efimParallel`, which performs the same
-    level-wise search with the same bounds on the CPU. The TWUs are bread 49, milk 43, butter 31 and jam 13, so jam is
-    removed, and milk and butter are the primary items of level 1. Level 2 evaluates {milk, bread} (21),
+    this example; the numbers below were obtained by running the code with a CPU port of the kernel. The TWUs are
+    bread 49, milk 43, butter 31 and jam 13, so jam is removed, and milk and butter are the primary items of level 1,
+    whose candidates {milk} (14) and {butter} (16) fail minUtil. Level 2 evaluates {milk, bread} (21),
     {butter, milk} (22) and {butter, bread} (21), which pass both thresholds with the ratios 0.913, 0.733 and 0.84.
-    Level 3 evaluates {butter, milk, bread}, whose utility 25 passes minUtil but whose ratio
-    :math:`25 / 39 = 0.641` fails, so :meth:`getNumberOfCandidates` returns 6 and three patterns are output.
+    For the candidate {butter, milk}, bread has the subtree utility 13 + 12 = 25, which passes minUtil, but
+    :math:`25 / (16 + 14 + 9) = 0.641` is below the ratio, so that bread is not a primary item and
+    {butter, milk, bread} is not evaluated. :meth:`getNumberOfCandidates` returns 5, and three patterns are output.
 
     References
     ----------
@@ -525,12 +531,21 @@ class GPUEFIM(CandidatePatternsMixin):
                 newSubtreeUtil = []
                 newLocalUtil = []
 
+                # Every extension Z of the candidate X with an item j has u(Z) <= su(X, j) <= lu(X, j), and the
+                # denominator of its utility ratio is at least the summed utility of the items of X and j, so that
+                # an item whose bound divided by that sum is below ratio cannot complete a reported pattern (all of
+                # which have two or more items, since X is not empty): the ratio prunes as well as minUtil.
+                prefixUtil = 0
+                for x in candidates[i]:
+                    prefixUtil += self.storeAll[x]
                 for j in range(len(subtreeUtil[i])):
-                    if subtreeUtil[i][j] >= self.minUtil:
+                    if subtreeUtil[i][j] >= self.minUtil and \
+                            subtreeUtil[i][j] / (prefixUtil + self.storeAll.get(j, 0)) >= self.ratio:
                         newSubtreeUtil.append(j)
                 if len(newSubtreeUtil) > 0:
                     for j in range(len(localUtil[i])):
-                        if localUtil[i][j] >= self.minUtil:
+                        if localUtil[i][j] >= self.minUtil and \
+                                localUtil[i][j] / (prefixUtil + self.storeAll.get(j, 0)) >= self.ratio:
                             newLocalUtil.append(1)
                         else:
                             newLocalUtil.append(0)

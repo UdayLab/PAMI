@@ -172,29 +172,34 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
     3. *Projection.* For a prefix :math:`P` and a primary item :math:`e`, the projection scans the entries that
        contain :math:`e`, adds the utility of :math:`e` and the prefix utility of the entry to
        :math:`u(P \cup \{e\})`, keeps the secondary items after :math:`e`, and merges projected entries with the same
-       items. It returns the local and subtree utilities of these items in the projected database, so that the new
-       primary items are those with subtree utility at least minUtil and the new secondary items those with local
-       utility at least minUtil.
+       items. It returns the local and subtree utilities of these items in the projected database. With
+       :math:`U_k = \sum_{i \in P \cup \{e, k\}} u(\{i\})`, the new primary items are the items :math:`k` whose subtree
+       utility :math:`su` satisfies :math:`su \geq minUtil` and :math:`su / U_k \geq ratio`, and the new secondary
+       items those whose local utility satisfies the same two conditions, as in RHUIM.
     4. *Test.* Every projected prefix :math:`P \cup \{e\}` is a candidate. It is output if
        :math:`u(P \cup \{e\}) \geq minUtil` and, for two or more items,
        :math:`u(P \cup \{e\}) / \sum_{i \in P \cup \{e\}} u(\{i\}) \geq ratio`; a single item is output with the ratio
        1. A prefix with at least one primary item enters the next level.
     5. *Termination.* The search stops when a level is empty.
 
-    *Pruning.* The pruning is that of EFIM. An item whose local utility in the projection of :math:`P` is below
-    minUtil is removed, since every extension of :math:`P` that contains it has a utility at most this local utility,
-    and an item whose subtree utility is below minUtil does not start a branch, since every pattern of that branch
-    has a utility at most this subtree utility. Unlike RHUIM, the utility ratio
-    is applied only as a filter of the output and does not prune the search, which implies that this variant may test
-    candidates that the ratio bounds of RHUIM would prune.
+    *Pruning.* The pruning combines the bounds of EFIM with the ratio bounds of RHUIM. An item whose local utility
+    in the projection of :math:`P` is below minUtil is removed, since every extension of :math:`P` that contains it
+    has a utility at most this local utility, and an item whose subtree utility is below minUtil does not start a
+    branch, since every pattern of that branch has a utility at most this subtree utility. Moreover, every such
+    extension :math:`Z` contains the items of :math:`P \cup \{e, k\}`, so that the denominator of :math:`ur(Z)` is at
+    least :math:`U_k` and :math:`ur(Z)` is at most the bound divided by :math:`U_k`; an item whose ratio bound is
+    below ratio therefore cannot complete a reported itemset of two or more items. At the root, an item :math:`k`
+    whose TWU divided by :math:`u(\{k\})` is below ratio is not used to extend other items, whereas the single items
+    are tested without the ratio, since they are reported with the ratio 1.
 
     *Running example* (the database of the Examples, minUtil = 20, ratio = 0.7). The TWUs are bread 49, milk 43,
     butter 31 and jam 13, so jam is removed; the single-item utilities are bread 9, milk 14 and butter 16. The
     subtree utilities make milk and butter the primary items of level 1. The projection of {milk} has the primary
     item bread, and that of {butter} has milk and bread, so level 2 tests {milk, bread} (21), {butter, milk} (22) and
-    {butter, bread} (21), which pass both thresholds. Level 3 tests {butter, milk, bread}, whose utility 25 passes
-    minUtil but whose ratio :math:`25 / 39 = 0.641` fails, and the search stops. The candidates are two items, three
-    pairs and one triple, so :meth:`getNumberOfCandidates` returns 6.
+    {butter, bread} (21), which pass both thresholds. In the projection of {butter, milk}, bread has the subtree
+    utility 25 but the ratio bound :math:`25 / (16 + 14 + 9) = 0.641`, which is below 0.7, so that
+    {butter, milk, bread} is pruned without being tested, and the search stops. The candidates are two items and three
+    pairs, so :meth:`getNumberOfCandidates` returns 5.
 
     References
     ----------
@@ -304,7 +309,11 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
             self.rename[t] = k
             t -= 1
 
-        secondary = set(self.rename.keys())
+        # the bound of the utility ratio of RHUIM, applied with the empty prefix to the items that may extend a
+        # pattern: an itemset that contains the item k has a utility of at most TWU(k) and a summed item utility of
+        # at least u({k}); the single items themselves are reported without a ratio test, so that the primary items
+        # of the root are not restricted by the ratio
+        secondary = set(k for k in self.rename.keys() if twu[self.rename[k]] / self.allStore[self.rename[k]] >= self.ratio)
 
         # Filter and sort transactions
         subtree = {}
@@ -440,8 +449,14 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
                 projected_db[fs][1] = [x + y for x, y in zip(projected_db[fs][1], newVal)]
                 projected_db[fs][2] += curr
 
-        nprimary = [key for key in subtree_utils.keys() if subtree_utils[key] >= self.minUtil]
-        nsecondary = set([key for key in local_utils.keys() if local_utils[key] >= self.minUtil])
+        # the bounds of RHUIM: every extension Z of beta U {k} has u(Z) at most the subtree (local) utility of k,
+        # and its summed item utility is at least that of beta U {k}, so that the ratio of Z is at most the bound
+        # divided by this sum
+        itemUtilitySum = sum(self.allStore[self.rename[x]] for x in beta)
+        nprimary = [key for key in subtree_utils.keys() if subtree_utils[key] >= self.minUtil and
+                    subtree_utils[key] / (itemUtilitySum + self.allStore[self.rename[key]]) >= self.ratio]
+        nsecondary = set([key for key in local_utils.keys() if local_utils[key] >= self.minUtil and
+                          local_utils[key] / (itemUtilitySum + self.allStore[self.rename[key]]) >= self.ratio])
 
         return beta, projected_db, nsecondary, nprimary, utility
     

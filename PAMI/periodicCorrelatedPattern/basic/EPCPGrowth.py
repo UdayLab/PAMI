@@ -441,8 +441,8 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
        names, joined by a tab, and returned by :meth:`getPatterns` with their support, periodicity, all-confidence and
        periodic-all-confidence.
 
-    The code of this class does not record the patterns that it tests with the shared candidate counter, so that
-    :meth:`getNumberOfCandidates` returns 0.
+    *Candidates.* :meth:`getNumberOfCandidates` counts every item of the first scan and every extension
+    :math:`\{y\} \cup X` whose support is computed in a conditional pattern base, whether or not it is kept.
 
     *Running example* (the database of the Examples, minSup = 3, minAllConf = 0.7, maxPer = 3, maxPerAllConf = 1.5).
     The first scan gives bread with support 5 and periodicity 2, milk with 4 and 3, butter with 3 and 3, and jam with
@@ -451,7 +451,8 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
     {butter, bread} has support 3, periodicity 3, all-confidence 3 / 5 = 0.6 and periodic-all-confidence 1.5; since
     0.6 < minAllConf, it is neither output nor extended. After the removal of butter, the ts-list of bread in the base
     of milk is (1, 2, 5, 6), so that {milk, bread} has support 4, periodicity 3, all-confidence 0.8 and
-    periodic-all-confidence 1.5 and is output. With bread, four patterns are found.
+    periodic-all-confidence 1.5 and is output. With bread, four patterns are found. The candidates are the four
+    items, (butter, bread), (butter, milk) and (milk, bread), so that :meth:`getNumberOfCandidates` returns 7.
 
     References
     ----------

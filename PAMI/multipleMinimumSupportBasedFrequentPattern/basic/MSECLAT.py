@@ -38,7 +38,7 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
     r"""Frequent pattern mining under multiple minimum supports with the ECLAT strategy.
 
     MSECLAT discovers the complete set of frequent patterns in a transactional database in which every item has its
-    own minimum item support (MIS) and a pattern must reach the least MIS of its items [1]_. As ECLAT does, it
+    own minimum item support (MIS) and a pattern must reach the least MIS of its items [1]_. As ECLAT [2]_ does, it
     stores the tid-set (the set of identifiers of the transactions that contain a pattern) of every pattern and
     searches the prefix equivalence classes depth-first. Since a superset of a pattern can only have a lower
     threshold, a pattern is extended whenever its support reaches the least MIS of all items, and it is reported
@@ -139,9 +139,10 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
 
     References
     ----------
-    .. [1] Y.-H. Hu and Y.-L. Chen, "Mining association rules with multiple minimum supports: a new mining
-       algorithm and a support tuning mechanism," *Decision Support Systems*, vol. 42, no. 1, pp. 1-24, 2006.
-       https://doi.org/10.1016/j.dss.2004.09.007
+    .. [1] B. Liu, W. Hsu and Y. Ma, "Mining association rules with multiple minimum supports," in *Proc. ACM
+       SIGKDD*, 1999, pp. 337-341. https://doi.org/10.1145/312129.312274
+    .. [2] M. J. Zaki, "Scalable algorithms for association mining," *IEEE Transactions on Knowledge and Data
+       Engineering*, vol. 12, no. 3, pp. 372-390, 2000. https://doi.org/10.1109/69.846291
 
     Examples
     --------

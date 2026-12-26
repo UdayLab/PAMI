@@ -143,7 +143,10 @@ class cuEclatBit(CandidatePatternsMixin, _ab._frequentPatterns):
     ------------
     cuEclatBit joins the patterns of the same equivalence class, as :class:`cuEclat` does, but stores bit vectors
     instead of tid-lists; the search proceeds level by level over all classes at once, which deviates from the
-    depth-first search of ECLAT [1]_. The algorithm has the following steps.
+    depth-first search of ECLAT [1]_.
+    Since the joins of a class depend only on the patterns of that class, the level-wise order tests the same
+    candidates and finds the same patterns as the depth-first order, at the cost of keeping a whole level in
+    memory, which is what allows one kernel launch per level. The algorithm has the following steps.
 
     1. *Tid-lists and bit vectors of the items.* One scan of the database builds the tid-list of every item. Every
        item is a candidate; the infrequent items are removed, and the tid-lists of the frequent items, in

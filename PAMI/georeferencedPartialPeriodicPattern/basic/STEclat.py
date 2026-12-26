@@ -47,7 +47,8 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
         a transaction whose first value is an integer timestamp, followed by the items, all separated by ``sep``;
         the format (csv, tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from the extension. A data
         frame has the columns ``TS`` (integer timestamps; a list such as ``[1]`` is read as its first element) and
-        ``Transactions`` (lists of items). Blank lines are skipped.
+        ``Transactions`` (lists of items). Blank lines are skipped. The transactions need not be sorted by
+        timestamp, and several may share a timestamp.
     nFile : str, os.PathLike or pandas.DataFrame
         Neighbourhood file: the name or URL of a file in which every line holds an item followed by its neighbours,
         separated by ``sep``, or a data frame with a column ``Neighbours`` whose rows are lists that start with the
@@ -89,17 +90,21 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
     -----
     Let :math:`I` be a set of items (spatial objects), let a geo-referenced temporal database be a list of
     transactions :math:`(ts, Y)` with a timestamp :math:`ts` and an itemset :math:`Y \subseteq I`, and let :math:`N(i)`
-    be the neighbours of item :math:`i`. Let :math:`ts_1 < ts_2 < \dots < ts_k` be the timestamps of the transactions
-    that contain a pattern :math:`X`. An inter-arrival time :math:`ts_{j+1} - ts_j` is periodic if it is at most
-    maxIAT, and the periodic support of :math:`X` is the number of periodic inter-arrival times,
+    be the neighbours of item :math:`i`. Let :math:`ts_1 \leq ts_2 \leq \dots \leq ts_k` be the timestamps of the
+    :math:`k \geq 1` transactions that contain a pattern :math:`X`, one for each transaction, so that a timestamp
+    shared by two transactions appears twice. An inter-arrival time :math:`ts_{j+1} - ts_j` is periodic if it is
+    at most maxIAT (an inter-arrival time of 0, between two transactions that share a timestamp, is periodic), and
+    the periodic support of :math:`X` is the number of periodic inter-arrival times,
 
     .. math::
 
        ps(X) = |\{j : 1 \leq j < k,\ ts_{j+1} - ts_j \leq maxIAT\}|.
 
     :math:`X` is a geo-referenced partial periodic pattern if :math:`ps(X) \geq minPS` and its items are pairwise
-    neighbours, that is, :math:`j \in N(i)` for every two distinct items :math:`i, j \in X`.
-    Since the timestamps of a superset are a subset of those of :math:`X`, the periodic support is anti-monotone.
+    neighbours, that is, :math:`j \in N(i)` for every two distinct items :math:`i, j \in X`. A pattern occurs in
+    at least one transaction, so that with minPS = 0 the patterns are the itemsets of pairwise neighbours that
+    occur in the database. Since the transactions of a superset are a subset of those of :math:`X`, the periodic
+    support is anti-monotone.
 
     Two items are neighbours only if each lists the other in the neighbourhood file (mutual rule), as the
     definition requires.
@@ -108,21 +113,24 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
 
     How it works
     ------------
-    STEclat is the depth-first search of ECLAT over the timestamp lists of the items, in which a pattern is
+    STEclat is the depth-first search of ECLAT over the transaction lists of the items, in which a pattern is
     extended only by items that are neighbours of its items. The algorithm has the following steps.
 
     1. *Neighbourhoods.* The neighbourhood file is read, and the neighbours of every item are restricted to the
        items that list it in turn.
-    2. *Periodic supports of the items.* One scan collects the timestamps of every item and counts its periodic
-       inter-arrival times; every item is a candidate. The items with :math:`ps \geq minPS` are sorted in
-       descending order of periodic support.
+    2. *Periodic supports of the items.* The transactions are numbered in the order of their timestamps (stably,
+       so that the transactions that share a timestamp keep the input order), and one scan collects the list of
+       the transactions that contain every item; the periodic support of an item is computed from the timestamps
+       of its transactions, in the same way as that of a longer pattern, and every item is a candidate. The items
+       with :math:`ps \geq minPS` are sorted in descending order of periodic support.
     3. *Equivalence classes.* For every item :math:`x`, the candidates :math:`\{x, y\}` are formed with the later
-       items :math:`y` that are neighbours of :math:`x`; the timestamp list of a candidate is the intersection of
-       the two lists, and the candidates with :math:`ps \geq minPS` form the class of :math:`x`.
+       items :math:`y` that are neighbours of :math:`x`; the transaction list of a candidate is the intersection of
+       the two lists of transactions, and the candidates that occur in a transaction and have
+       :math:`ps \geq minPS` form the class of :math:`x`.
     4. *Recursion.* Within a class, two members are joined only if the item of the second is a neighbour of the
-       item of the first, so that every pattern is a set of pairwise neighbours, and the joins that reach minPS
-       form the next class. Since the timestamps of a superset are a subset of those of :math:`X`, and removing
-       a timestamp merges two inter-arrival times into one that is periodic only if both were, the periodic
+       item of the first, so that every pattern is a set of pairwise neighbours, and the joins that occur in a
+       transaction and reach minPS form the next class. Since the transactions of a superset are a subset of those of :math:`X`, and removing
+       a transaction merges two inter-arrival times into one that is periodic only if both were, the periodic
        support is anti-monotone, which implies that a rejected candidate has no superset that reaches minPS.
        After its class has been searched, every member is saved if it reaches minPS.
     5. *Termination.* The search ends when every item has been processed; the patterns are returned as tuples
@@ -261,24 +269,19 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
         Generating one frequent patterns
         """
         self._tidList = {}
-        self._mapSupport = {}
         self._maxIAT = self._convert(self._maxIATInput)
-        for line in self._Database:
-            s = line
-            n = int(s[0])
-            for i in range(1, len(s)):
-                si = s[i]
-                if self._mapSupport.get(si) is None:
-                    self._mapSupport[si] = [0, n]
-                    self._tidList[si] = [n]
-                else:
-                    lp = n - self._mapSupport[si][1]
-                    if lp <= self._maxIAT:
-                        self._mapSupport[si][0] += 1
-                    self._mapSupport[si][1] = n
-                    self._tidList[si].append(n)
+        # the transactions are numbered in the order of their timestamps (stably, so that transactions that share a
+        # timestamp keep the input order); a list of transaction numbers identifies the transactions that contain a
+        # pattern even when timestamps repeat, and the timestamps are kept for the inter-arrival times
+        order = sorted(range(len(self._Database)), key=lambda line: int(self._Database[line][0]))
+        self._timestamps = [int(self._Database[line][0]) for line in order]
+        for tid, line in enumerate(order):
+            for si in dict.fromkeys(self._Database[line][1:]):
+                self._tidList.setdefault(si, []).append(tid)
         self._minPS = self._convert(self._minPSInput)
-        self._mapSupport = {k: v[0] for k, v in self._mapSupport.items() if v[0] >= self._minPS}
+        # the items are measured in the same way as the longer patterns
+        self._mapSupport = {k: self._getPeriodicSupport(v) for k, v in self._tidList.items()}
+        self._mapSupport = {k: v for k, v in self._mapSupport.items() if v >= self._minPS}
         plist = [key for key, value in sorted(self._mapSupport.items(), key=lambda x: x[1], reverse=True)]
         self._recordCandidates((item,) for item in self._tidList)
         return plist
@@ -309,16 +312,15 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
 
     def _getPeriodicSupport(self, timeStamps):
         """
-        calculates the support and periodicity with list of timestamps
+        calculates the periodic support of a pattern from the transactions that contain it
 
-        :param timeStamps: timestamps of a pattern
+        :param timeStamps: the numbers of the transactions that contain a pattern, in increasing order
         :type timeStamps: list
         """
-        timeStamps.sort()
+        ts = self._timestamps
         per = 0
         for i in range(len(timeStamps) - 1):
-            j = i + 1
-            if abs(timeStamps[j] - timeStamps[i]) <= self._maxIAT:
+            if ts[timeStamps[i + 1]] - ts[timeStamps[i]] <= self._maxIAT:
                 per += 1
         return per
 
@@ -374,9 +376,10 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
                     continue
                 tidSetJ = tidSets[j]
                 self._recordCandidate(tuple(prefix) + (itemI, itemJ))
-                y = list(set(tidSetX).intersection(tidSetJ))
+                y = sorted(set(tidSetX).intersection(tidSetJ))
                 val = self._getPeriodicSupport(y)
-                if val >= self._minPS:
+                # a join that occurs in no transaction is not a pattern, even when minPS is 0
+                if y and val >= self._minPS:
                     classItemSets.append(itemJ)
                     classTidSets.append(y)
             newprefix = list(set(itemSetX)) + prefix
@@ -498,9 +501,10 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
                 itemJ = plist[j]
                 tidSetJ = self._tidList[itemJ]
                 self._recordCandidate((itemX, itemJ))
-                y1 = list(set(tidSetX).intersection(tidSetJ))
+                y1 = sorted(set(tidSetX).intersection(tidSetJ))
                 val = self._getPeriodicSupport(y1)
-                if val >= self._minPS:
+                # a join that occurs in no transaction is not a pattern, even when minPS is 0
+                if y1 and val >= self._minPS:
                     itemSets.append(itemJ)
                     tidSets.append(y1)
             self._Generation(itemSetX, itemSets, tidSets)

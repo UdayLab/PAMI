@@ -32,8 +32,9 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
     outputSingleVertices : bool, default=True
         If True, frequent single vertices are reported as subgraphs.
     maxNumberOfEdges : int or float, default=inf
-        Bound on the size of the subgraphs: the search does not extend a subgraph with maxNumberOfEdges - 1 edges
-        (see How it works); if it is at most 0, :meth:`mine` returns at once.
+        Maximum number of edges of a reported subgraph: the search does not extend a subgraph with
+        maxNumberOfEdges edges (see How it works); 0 reports only single vertices, and if it is negative,
+        :meth:`mine` returns at once.
     outputGraphIds : bool, default=False
         If True, :meth:`save` writes, after every subgraph, a line ``x <graph id> ...`` with the graphs that contain
         it.
@@ -125,8 +126,8 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
        extension of :math:`c'` itself, and :math:`c'` is discarded if a smaller edge exists at some position, because
        the same subgraph is reached from its minimum code in another branch.
     6. *Recursion and termination.* Every frequent canonical extension is reported and extended recursively, using only
-       its own graph ids. A branch ends when no extension is frequent, or when the code has maxNumberOfEdges - 1 edges,
-       so that the reported subgraphs have at most maxNumberOfEdges - 1 edges; maxNumberOfEdges = 2, for instance,
+       its own graph ids. A branch ends when no extension is frequent, or when the code has maxNumberOfEdges edges,
+       so that the reported subgraphs have at most maxNumberOfEdges edges; maxNumberOfEdges = 1, for instance,
        yields only single vertices and single edges.
 
     *Invariant.* Every code visited by the search is the minimum DFS code of its subgraph and is contained in at least
@@ -245,7 +246,7 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
-        if self.maxNumberOfEdges <= 0:
+        if self.maxNumberOfEdges < 0:
             return
         
         self.frequentSubgraphs = []
@@ -591,7 +592,7 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
             The ``gspanDFS`` method is a recursive function that is called within itself to explore the graph structure and find frequent subgraphs. The function does not have a return value, but it modifies the ``self.frequentSubgraphs`` list by appending new frequent subgraphs found during the DFS traversal.
         """
 
-        if c.size == self.maxNumberOfEdges - 1:
+        if c.size >= self.maxNumberOfEdges:
             return
         extensions = self.rightMostPathExtensions(c, graphDb, subgraphId)
 

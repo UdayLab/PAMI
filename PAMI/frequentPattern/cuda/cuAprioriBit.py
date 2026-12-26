@@ -61,6 +61,7 @@ def _makeBatchedSupportKernel():
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
+from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
 
 
 class cuAprioriBit(CandidatePatternsMixin, _ab._frequentPatterns):
@@ -144,28 +145,31 @@ class cuAprioriBit(CandidatePatternsMixin, _ab._frequentPatterns):
 
     1. *Tid-lists and bit vectors of the items.* One scan of the database builds the tid-list of every item.
        Every item is a candidate, and the items whose tid-list has fewer than minSup entries are removed. The
-       tid-lists of the frequent items are converted into bit vectors on the host and copied to the GPU; the code
-       records the frequent items as candidates a second time at this step.
-    2. *Candidate generation.* The bit vectors of a level with the patterns :math:`P_1, \ldots, P_n` are stacked
-       into one matrix with one row per pattern, and every pair :math:`(P_i, P_j)` with :math:`i < j` yields the
-       candidate :math:`P_i \cup P_j`.
-    3. *Support counting on the GPU.* The kernel ``batchedSupport``, one thread per pair, sums the population
+       tid-lists of the frequent items are converted into bit vectors on the host and copied to the GPU.
+    2. *Candidate generation.* The bit vectors of a level are stacked into one matrix with one row per pattern.
+       The patterns of the level, each a tuple of its items in ascending order, are grouped by their first
+       :math:`k - 1` items, and every pair of patterns of a group yields the candidate formed by the first pattern
+       and the last item of the second (the join step of Apriori). A candidate is kept only if each of its
+       subsets with :math:`k` items is a pattern of the level (the prune step). Both steps run on the host, in
+       the function ``aprioriJoin`` of ``PAMI._aprioriJoin``.
+    3. *Support counting on the GPU.* The kernel ``batchedSupport``, one thread per candidate, sums the population
        counts (``__popc``) of the words of the AND of the two rows, and the supports are copied to the host in one
        transfer.
-    4. *Selection.* A candidate is kept if its support is at least minSup and it was not obtained from an earlier
-       pair of the same level. The bit vectors of all kept candidates are computed by one vectorised AND of the
-       selected rows, and they form the next level.
+    4. *Selection.* A candidate is kept if its support is at least minSup. The bit vectors of all kept
+       candidates are computed by one vectorised AND of the selected rows, and they form the next level.
     5. *Termination.* The search stops when a level has at most one pattern. The frequent patterns are returned
        by :meth:`getPatterns`.
 
-    *Pruning.* Since the support of a union never exceeds that of either part, that is,
-    :math:`sup(P_i \cup P_j) \leq \min(sup(P_i), sup(P_j))`, an infrequent pattern has no frequent superset, and
-    discarding it loses no frequent pattern. Conversely, every frequent pattern with :math:`k + 1` items is the
-    union of two of its subsets with :math:`k` items, which are frequent and are therefore joined, so that the
-    result is complete. Unlike Apriori [1]_, the code does not test, before counting, whether every subset of a
-    candidate with one item less is frequent, and the union of two patterns that differ in more than one item has
-    more than one item more than its parts; such a union is tested like any other candidate, and its support is
-    exact.
+    *Pruning and completeness.* Since the support of a union never exceeds that of either part, that is,
+    :math:`sup(P_i \cup P_j) \leq \min(sup(P_i), sup(P_j))`, an infrequent pattern has no frequent superset
+    (the downward-closure property). The candidate generation of Apriori [1]_ uses this property twice: the join
+    step unites two patterns of level :math:`k` only if they share their first :math:`k - 1` items, and the prune
+    step discards, before its support is counted, every union with a subset of :math:`k` items that is not a
+    pattern of the level, since such a union cannot be frequent. Neither step loses a frequent pattern: a frequent
+    pattern :math:`p_1 \ldots p_{k+1}`, with its items in ascending order, is the join of its subsets
+    :math:`p_1 \ldots p_{k-1} p_k` and :math:`p_1 \ldots p_{k-1} p_{k+1}`, and all its subsets with :math:`k`
+    items are frequent, so that it is generated and survives the prune step; since no other pair of patterns of
+    the level has this union, it is generated exactly once.
 
     *Invariant.* Every pattern of a level is frequent, and its row of the matrix is its exact bit vector.
 
@@ -174,9 +178,10 @@ class cuAprioriBit(CandidatePatternsMixin, _ab._frequentPatterns):
     The five transactions fit in one word; with the transactions counted from 0, the vectors of bread, milk and
     butter are 11111, 11011 and 01101 in the five most significant bits, and jam, with support 1, is removed. The
     first level gives (bread, butter) 3, (bread, milk) 4 and (butter, milk) 2, since the AND of the vectors of
-    butter and milk is 01001. The second level joins (bread, butter) with (bread, milk), whose union has
-    support 2, so that no pattern remains. :meth:`getNumberOfCandidates` returns 11: the four items, the three
-    frequent items counted again in step 1, and the four unions; five frequent patterns are found.
+    butter and milk is 01001. At the second level, (bread, butter) and (bread, milk) share the item bread, but
+    their union (bread, butter, milk) is pruned without being counted, since its subset (butter, milk) is
+    infrequent, so that no candidate remains. :meth:`getNumberOfCandidates` returns 7, the four items and the
+    three unions of the first level, and five frequent patterns are found.
 
     References
     ----------
@@ -311,7 +316,6 @@ class cuAprioriBit(CandidatePatternsMixin, _ab._frequentPatterns):
         bitRep = {}
         arraySize = len(self._Database) // 32 + 1 if len(self._Database) % 32 != 0 else len(self._Database) // 32
 
-        self._recordCandidates(ArraysAndItems)
         for k, v in ArraysAndItems.items():
             bitRep[k] = _ab._np.zeros(arraySize, dtype=_ab._np.uint32)
             for i in v:
@@ -358,20 +362,21 @@ class cuAprioriBit(CandidatePatternsMixin, _ab._frequentPatterns):
 
         while len(ArraysAndItems) > 1:
             keys = list(ArraysAndItems.keys())
-            numCands = len(keys)
 
             # Stack this level's bit-sets into one contiguous (numCands x numWords)
             # matrix so every candidate pair can be scored in a single kernel launch.
             M = _ab._cp.stack([ArraysAndItems[k] for k in keys])
             numWords = int(M.shape[1])
 
-            # Enumerate all candidate pairs (i < j) once.
-            iIdx, jIdx = _ab._np.triu_indices(numCands, k=1)
-            self._recordCandidates(tuple(sorted(set(keys[int(a)]) | set(keys[int(b)])))
-                                   for a, b in zip(iIdx, jIdx))
-            numPairs = int(iIdx.shape[0])
+            # Join the patterns that share all items but the last, and prune the unions with an
+            # infrequent subset (the candidate generation of Apriori).
+            candidates = _aprioriJoin(keys)
+            self._recordCandidates(union for _, _, union in candidates)
+            numPairs = len(candidates)
             if numPairs == 0:
                 break
+            iIdx = _ab._np.asarray([i for i, _, _ in candidates], dtype=_ab._np.int32)
+            jIdx = _ab._np.asarray([j for _, j, _ in candidates], dtype=_ab._np.int32)
             left = _ab._cp.asarray(iIdx, dtype=_ab._np.int32)
             right = _ab._cp.asarray(jIdx, dtype=_ab._np.int32)
 
@@ -387,16 +392,12 @@ class cuAprioriBit(CandidatePatternsMixin, _ab._frequentPatterns):
             supportsHost = _ab._cp.asnumpy(supports)          # single device->host sync
             survivors = _ab._np.where(supportsHost >= self._minSup)[0]
 
-            # Record the frequent unions (deduped within the level) and remember which
-            # parent rows to AND together for the next level's bit-sets.
+            # Record the frequent candidates and remember which parent rows to AND
+            # together for the next level's bit-sets.
             newArraysAndItems = {}
             keepLeft, keepRight = [], []
             for p in survivors:
-                i = int(iIdx[p])
-                j = int(jIdx[p])
-                union = tuple(sorted(set(keys[i]) | set(keys[j])))
-                if union in newArraysAndItems:
-                    continue
+                i, j, union = candidates[int(p)]
                 newArraysAndItems[union] = None               # bit-set filled in below
                 keepLeft.append(i)
                 keepRight.append(j)

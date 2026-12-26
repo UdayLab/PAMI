@@ -28,8 +28,9 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
     k : int
         Number k of subgraphs to report.
     maxNumberOfEdges : int or float, default=inf
-        Bound on the size of the subgraphs: the search does not extend a subgraph with maxNumberOfEdges - 1 edges
-        (see How it works); if it is at most 0, :meth:`mine` returns at once.
+        Maximum number of edges of a reported subgraph: the search does not extend a subgraph with
+        maxNumberOfEdges edges (see How it works); 0 reports only single vertices, and if it is negative,
+        :meth:`mine` returns at once.
     outputSingleVertices : bool, default=True
         If True, frequent single vertices are reported as subgraphs.
     outputGraphIds : bool, default=False
@@ -116,7 +117,8 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
        once. A thread (:class:`~PAMI.subgraphMining.topK.DFSThread.DfsThread`) then removes the subgraph with the
        highest support from ``candidates`` and computes its extensions in the same way, so that the subgraphs most
        likely to belong to the top k are extended first and minSup rises early. Graphs with no more edges than a code
-       are skipped, and a code with maxNumberOfEdges - 1 edges is not extended.
+       are skipped, and a code with maxNumberOfEdges edges is not extended, so that no reported subgraph has more
+       than maxNumberOfEdges edges.
     5. *Termination.* The thread stops when ``candidates`` is empty or when its next subgraph has a support below the
        threshold it received when it was started. :meth:`getSubgraphsList` returns the content of ``kSubgraphs``
        sorted by decreasing support, and :meth:`getMinSupport` returns the final minSup.
@@ -225,7 +227,7 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
-        if self.maxNumberOfEdges <= 0:
+        if self.maxNumberOfEdges < 0:
             return
 
         self.kSubgraphs = _ab.PriorityQueue()
@@ -497,8 +499,8 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
                     self.startThreads(graphDB, self.candidates, self.minSup)
 
                 else:
-                    while self.candidates:
-                        candidate = self.candidates.pop()
+                    while not self.candidates.empty():
+                        _, candidate = self.candidates.get()
                         if len(candidate.setOfGraphsIds) < self.minSup:
                             continue
                         self.gspanDynamicDFS(candidate.dfsCode, graphDB, candidate.setOfGraphsIds)
@@ -518,7 +520,7 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
 
     def gspanDfs(self, c: _ab.DfsCode, graphDB, subgraphId):
         """Grow a DFS code depth-first by its frequent rightmost path extensions."""
-        if c.size == self.maxNumberOfEdges - 1:
+        if c.size >= self.maxNumberOfEdges:
             return
         extensions = self.rightMostPathExtensions(c, graphDB, subgraphId)
         for extension, newGraphIds in extensions.items():
@@ -536,7 +538,7 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
     
     def gspanDynamicDFS(self, c, graphDB, graphIds):
         """Grow a DFS code by its extensions, registering them as candidates for the dynamic search."""
-        if c.size == self.maxNumberOfEdges - 1:
+        if c.size >= self.maxNumberOfEdges:
             return
 
         extensions = self.rightMostPathExtensions(c, graphDB, graphIds)

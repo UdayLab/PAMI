@@ -71,6 +71,7 @@ def _makeBatchedIntersectKernel():
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
+from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
 
 
 class cuApriori(CandidatePatternsMixin, _ab._frequentPatterns):
@@ -80,8 +81,8 @@ class cuApriori(CandidatePatternsMixin, _ab._frequentPatterns):
     (level-wise) search of Apriori [1]_, with the support counting moved to the GPU. Every pattern of a level is
     stored with its sorted tid-list (the identifiers of the transactions that contain it), and one kernel launch
     computes the support of all candidate pairs of a level by merge-intersecting their tid-lists. It differs
-    from :class:`cuAprioriBit`, which stores bit vectors, and from :class:`cuEclat`, which joins only patterns
-    with a common prefix.
+    from :class:`cuAprioriBit`, which stores bit vectors, and from :class:`cuEclat`, which joins the patterns with a
+    common prefix without the prune step of Apriori.
 
     Parameters
     ----------
@@ -147,35 +148,38 @@ class cuApriori(CandidatePatternsMixin, _ab._frequentPatterns):
 
     How it works
     ------------
-    cuApriori performs the level-wise search of Apriori, in which the frequent patterns of one level are joined
-    pairwise and the supports of all joins of a level are computed by a single kernel launch. The algorithm has
-    the following steps.
+    cuApriori performs the level-wise search of Apriori, in which the frequent patterns of one level that share
+    all items but the last are joined, the joins with an infrequent subset are pruned, and the supports of all
+    remaining joins of a level are computed by a single kernel launch. The algorithm has the following steps.
 
     1. *Tid-lists of the items.* One scan of the database builds, in a dictionary, the tid-list of every item,
        with the transactions counted from 0. Every item is a candidate; the items whose tid-list has fewer than
        minSup entries are removed, and the tid-lists of the frequent items, in ascending order of the items, are
        copied to the GPU as arrays of 32-bit unsigned integers.
-    2. *Candidate generation.* At a level with the patterns :math:`P_1, \ldots, P_n`, every pair
-       :math:`(P_i, P_j)` with :math:`i < j` yields the candidate :math:`P_i \cup P_j`, so that
-       :math:`n(n-1)/2` candidates are generated, not only the joins of patterns with a common prefix.
+    2. *Candidate generation.* The patterns of a level, each a tuple of its items in ascending order, are grouped
+       by their first :math:`k - 1` items, and every pair of patterns of a group yields the candidate formed by
+       the first pattern and the last item of the second (the join step of Apriori). A candidate is kept only if
+       each of its subsets with :math:`k` items is a pattern of the level (the prune step). Both steps run on the
+       host, in the function ``aprioriJoin`` of ``PAMI._aprioriJoin``.
     3. *Support counting on the GPU.* The tid-lists of the level are concatenated into one array with an array of
-       offsets (a compressed sparse row layout), and the kernel ``batchedIntersectCount``, one thread per pair,
-       counts the common entries of the two sorted tid-lists by a two-pointer merge. The supports of the level
-       are copied to the host in one transfer.
-    4. *Selection.* A candidate is kept if its support is at least minSup and it was not found at an earlier
-       level or from an earlier pair; only for the kept candidates is the tid-list computed, with
-       ``cupy.intersect1d``, and they form the next level.
+       offsets (a compressed sparse row layout), and the kernel ``batchedIntersectCount``, one thread per
+       candidate, counts the common entries of the two sorted tid-lists by a two-pointer merge. The supports of
+       the level are copied to the host in one transfer.
+    4. *Selection.* A candidate is kept if its support is at least minSup; only for the kept candidates is the
+       tid-list computed, with ``cupy.intersect1d``, and they form the next level.
     5. *Termination.* The search stops when a level has at most one pattern. The frequent patterns are returned
        by :meth:`getPatterns`, keyed by tuples of their items in ascending order.
 
-    *Pruning.* Since the support of a union never exceeds that of either part, that is,
-    :math:`sup(P_i \cup P_j) \leq \min(sup(P_i), sup(P_j))`, an infrequent pattern has no frequent superset, and
-    discarding it loses no frequent pattern. Conversely, every frequent pattern with :math:`k + 1` items is the
-    union of two of its subsets with :math:`k` items, which are frequent and are therefore joined, so that the
-    result is complete. Unlike Apriori [1]_, the code does not test, before counting, whether every subset of a
-    candidate with one item less is frequent, and the union of two patterns that differ in more than one item has
-    more than one item more than its parts; such a union is tested like any other candidate, and its support is
-    exact.
+    *Pruning and completeness.* Since the support of a union never exceeds that of either part, that is,
+    :math:`sup(P_i \cup P_j) \leq \min(sup(P_i), sup(P_j))`, an infrequent pattern has no frequent superset
+    (the downward-closure property). The candidate generation of Apriori [1]_ uses this property twice: the join
+    step unites two patterns of level :math:`k` only if they share their first :math:`k - 1` items, and the prune
+    step discards, before its support is counted, every union with a subset of :math:`k` items that is not a
+    pattern of the level, since such a union cannot be frequent. Neither step loses a frequent pattern: a frequent
+    pattern :math:`p_1 \ldots p_{k+1}`, with its items in ascending order, is the join of its subsets
+    :math:`p_1 \ldots p_{k-1} p_k` and :math:`p_1 \ldots p_{k-1} p_{k+1}`, and all its subsets with :math:`k`
+    items are frequent, so that it is generated and survives the prune step; since no other pair of patterns of
+    the level has this union, it is generated exactly once.
 
     *Invariant.* Every pattern of a level is frequent and is stored with its exact tid-list, so that the support
     of a candidate is the size of the intersection of the tid-lists of its two parts.
@@ -185,9 +189,10 @@ class cuApriori(CandidatePatternsMixin, _ab._frequentPatterns):
     The tid-lists (transactions counted from 0) are bread {0, 1, 2, 3, 4}, butter {1, 2, 4}, jam {3} and
     milk {0, 1, 3, 4}; jam is removed. The first level has the candidates (bread, butter) with support 3,
     (bread, milk) with support 4 and (butter, milk) with support 2, of which the last is infrequent. The second
-    level joins (bread, butter) with (bread, milk), and the candidate (bread, butter, milk) has support 2, so that
-    no pattern remains. The candidates are the four items and these four unions, so that
-    :meth:`getNumberOfCandidates` returns 8, and five frequent patterns are found.
+    level joins (bread, butter) with (bread, milk), which share the item bread, but their union
+    (bread, butter, milk) is pruned without being counted, since its subset (butter, milk) is infrequent, so that
+    no candidate remains. The candidates are the four items and the three unions of the first level, so that
+    :meth:`getNumberOfCandidates` returns 7, and five frequent patterns are found.
 
     References
     ----------
@@ -354,7 +359,6 @@ class cuApriori(CandidatePatternsMixin, _ab._frequentPatterns):
 
         while len(ArraysAndItems) > 1:
             keys = list(ArraysAndItems.keys())
-            numCands = len(keys)
             tidArrays = [ArraysAndItems[k] for k in keys]     # sorted uint32 tid-lists on GPU
 
             # CSR-pack the level's tid-lists so every pair can be scored in one launch.
@@ -363,13 +367,15 @@ class cuApriori(CandidatePatternsMixin, _ab._frequentPatterns):
             offsets = _ab._cp.asarray(
                 _ab._np.concatenate(([0], _ab._np.cumsum(lengths))).astype(_ab._np.int32))
 
-            # Enumerate all candidate pairs (i < j) once.
-            iIdx, jIdx = _ab._np.triu_indices(numCands, k=1)
-            self._recordCandidates(tuple(sorted(set(keys[int(a)]) | set(keys[int(b)])))
-                                   for a, b in zip(iIdx, jIdx))
-            numPairs = int(iIdx.shape[0])
+            # Join the patterns that share all items but the last, and prune the unions with an
+            # infrequent subset (the candidate generation of Apriori).
+            candidates = _aprioriJoin(keys)
+            self._recordCandidates(union for _, _, union in candidates)
+            numPairs = len(candidates)
             if numPairs == 0:
                 break
+            iIdx = _ab._np.asarray([i for i, _, _ in candidates], dtype=_ab._np.int32)
+            jIdx = _ab._np.asarray([j for _, j, _ in candidates], dtype=_ab._np.int32)
             left = _ab._cp.asarray(iIdx, dtype=_ab._np.int32)
             right = _ab._cp.asarray(jIdx, dtype=_ab._np.int32)
 
@@ -384,16 +390,12 @@ class cuApriori(CandidatePatternsMixin, _ab._frequentPatterns):
             supportsHost = _ab._cp.asnumpy(supports)           # single device->host sync
             survivors = _ab._np.where(supportsHost >= self._minSup)[0]
 
-            # Record frequent unions (same dedup as before) and remember which parent
-            # pairs to materialize; only survivors pay for an intersect1d.
+            # Record the frequent candidates and remember which parent pairs to
+            # materialize; only survivors pay for an intersect1d.
             newArraysAndItems = {}
             toMaterialize = []
             for p in survivors:
-                i = int(iIdx[p])
-                j = int(jIdx[p])
-                union = tuple(sorted(set(keys[i]) | set(keys[j])))
-                if union in self._finalPatterns:
-                    continue
+                i, j, union = candidates[int(p)]
                 self._finalPatterns[union] = int(supportsHost[p])
                 toMaterialize.append((union, i, j))
 

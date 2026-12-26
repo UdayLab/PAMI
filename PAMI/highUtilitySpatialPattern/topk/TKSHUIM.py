@@ -364,7 +364,9 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
        heap if its utility is at least minUtil, which may raise minUtil again.
     4. *Pruning of the extensions.* The extensions are the later items in the common neighbourhood of the itemset;
        those whose local utility is below the current minUtil are discarded and those whose subtree utility is
-       below it are not explored, exactly as in SHUIM.
+       below it are not explored, as in SHUIM. An item whose bound is 0 does not occur in the projected database
+       and is discarded as well, so that an itemset that does not occur in the database is never reported, even
+       while fewer than k itemsets have been found and minUtil is still 0.
     5. *Termination.* The search ends when no primary item remains, and the at most k itemsets of the heap, their
        items separated by a tab, are returned by :meth:`getPatterns` with their utilities.
 
@@ -619,11 +621,13 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
             newItemsToExplore = []
             for l in range(idx + 1, len(itemsToKeep)):
                 itemK = itemsToKeep[l]
-                if self.utilityBinArraySU[itemK] >= self.minUtil:
+                # a bound of 0 means that the item does not occur in the projected database, so that no itemset of
+                # the database extends P U {e} with it; it is discarded even while minUtil is still 0
+                if self.utilityBinArraySU[itemK] >= self.minUtil and self.utilityBinArraySU[itemK] > 0:
                     if itemK in neighbourhoodList:
                         newItemsToExplore.append(itemK)
                         newItemsToKeep.append(itemK)
-                elif self.utilityBinArrayLU[itemK] >= self.minUtil:
+                elif self.utilityBinArrayLU[itemK] >= self.minUtil and self.utilityBinArrayLU[itemK] > 0:
                     if itemK in neighbourhoodList:
                         newItemsToKeep.append(itemK)
             self.backtrackingEFIM(transactionsPe, newItemsToKeep, newItemsToExplore, prefixLength + 1)
