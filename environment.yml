@@ -41,6 +41,7 @@ dependencies:
   - openjdk=11
   # extra: test, and the C++ compiler that runs the CUDA kernels on the CPU in tests/_cudaShim.py
   - pytest
+  - pyyaml                 # tools/ci reads the environments and ci/datasets.yml
   - cxx-compiler
   # extra: docs
   - sphinx
