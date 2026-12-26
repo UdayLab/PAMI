@@ -527,6 +527,7 @@ def test_other_inputs(sparkContext, algorithm, tmp_path):
 @pytest.mark.parametrize('algorithm', ALGORITHMS)
 def test_output_formats(sparkContext, algorithm, tmp_path):
     pytest.importorskip("pyarrow")
+    pytest.importorskip("openpyxl")
     transactions = database(18, transactions=120)
     obj = mine(algorithm(frame(transactions), 4, 2))
     expected = asSets(obj.getPatterns())
@@ -604,6 +605,7 @@ def test_only_file_uris_and_plain_paths_are_local():
 @pytest.mark.parametrize('algorithm', ALGORITHMS)
 def test_remote_inputs(sparkContext, algorithm, remote, tmp_path):
     pytest.importorskip("pyarrow")
+    pytest.importorskip("openpyxl")
     transactions = database(21, transactions=120)
     expected = bruteForce(transactions, 4)
     sources = []
@@ -642,6 +644,7 @@ def test_remote_inputs(sparkContext, algorithm, remote, tmp_path):
 @pytest.mark.parametrize('algorithm', ALGORITHMS)
 def test_remote_outputs(sparkContext, algorithm, remote, tmp_path):
     pytest.importorskip("pyarrow")
+    pytest.importorskip("openpyxl")
     transactions = database(22, transactions=120)
     obj = mine(algorithm(frame(transactions), 4, 2))
     expected = asSets(obj.getPatterns())
