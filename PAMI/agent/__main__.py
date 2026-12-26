@@ -1,0 +1,115 @@
+"""Terminal interface of PAMI.agent.
+
+Examples::
+
+    python -m PAMI.agent --database Mushroom.tsv --family frequentPattern --minSup 0.3
+    python -m PAMI.agent --database Mushroom.tsv --family frequentPattern            # minSup is advised
+    python -m PAMI.agent --database T10I4D100K.txt "frequent patterns, use little memory" --local
+    python -m PAMI.agent --database Mushroom.tsv "frequent patterns" --url http://127.0.0.1:8080
+    python -m PAMI.agent --constraints PFPGrowth                     # the validity constraints of an algorithm
+
+Thresholds are given as ``--name value`` after the options (``--minSup 0.3 --maxPer 100``); an int is a count and a
+float a proportion. In the default semi-autonomous mode the plan is shown and must be approved before the full run;
+``--yes`` approves it, ``--autonomy full`` starts runs within the limits without asking.
+"""
+
+import argparse
+import sys
+
+
+def _value(text):
+    for kind in (int, float):
+        try:
+            return kind(text)
+        except ValueError:
+            pass
+    return text
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="python -m PAMI.agent", description=__doc__, allow_abbrev=False,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("request", nargs="?", help="the request in natural language (needs --local, --url or "
+                                                   "--anthropic)")
+    parser.add_argument("--database", help="the database file")
+    parser.add_argument("--family", help="the pattern family, e.g. frequentPattern (instead of a request)")
+    parser.add_argument("--output", default="all", help="all, closed, maximal or topk")
+    parser.add_argument("--memory", action="store_true", help="prefer the algorithm that uses the least memory")
+    parser.add_argument("--kind", help="the kind of the database, if the profile is wrong")
+    parser.add_argument("--sep", help="the separator of the items")
+    parser.add_argument("--autonomy", choices=["semi", "full", "manual"], default="semi")
+    parser.add_argument("--yes", action="store_true", help="approve the plan")
+    parser.add_argument("--max-seconds", type=float, default=300)
+    parser.add_argument("--max-memory", type=float, default=4096, help="MB")
+    parser.add_argument("--gpu", action="store_true", help="allow CUDA algorithms (each run needs approval)")
+    parser.add_argument("--spark", action="store_true", help="allow Spark algorithms (each run needs approval)")
+    parser.add_argument("--folder", help="where to store the experiment")
+    parser.add_argument("--local", action="store_true", help="use the local open-weight model of PAMI.assistant")
+    parser.add_argument("--url", help="an OpenAI-compatible chat server")
+    parser.add_argument("--model", default="default", help="the model on --url, or the Claude model")
+    parser.add_argument("--anthropic", action="store_true", help="use Claude through the anthropic package")
+    parser.add_argument("--constraints", metavar="ALGORITHM", help="print the validity constraints and exit")
+    # thresholds (--name value pairs whose name is not an option) are taken out before parsing
+    argv = list(sys.argv[1:] if argv is None else argv)
+    known = {option for action in parser._actions for option in action.option_strings}
+    parameters, rest, index = {}, [], 0
+    while index < len(argv):
+        token = argv[index]
+        name = token.split("=", 1)[0]
+        if token.startswith("--") and name not in known:
+            if "=" in token:
+                parameters[name[2:]] = _value(token.split("=", 1)[1])
+                index += 1
+                continue
+            if index + 1 >= len(argv):
+                parser.error(f"{token} needs a value")
+            parameters[token[2:]] = _value(argv[index + 1])
+            index += 2
+            continue
+        rest.append(token)
+        index += 1
+    args = parser.parse_args(rest)
+
+    if args.constraints:
+        from PAMI import constraints
+        try:
+            print(constraints.describe(args.constraints))
+        except constraints.InvalidParameterError as error:
+            print(error, file=sys.stderr)
+            return 2
+        return 0
+    if not args.database:
+        parser.error("--database is required")
+    if not args.family and not args.request:
+        parser.error("give a request or --family")
+
+    from PAMI.agent import AnthropicProvider, LocalProvider, OpenAICompatibleProvider, PAMIAgent, Policy
+    from PAMI.agent._agent import terminalApproval
+
+    provider = None
+    if args.request and not args.family:
+        if args.local:
+            provider = LocalProvider()
+        elif args.url:
+            provider = OpenAICompatibleProvider(args.url, args.model)
+        elif args.anthropic:
+            provider = AnthropicProvider(args.model if args.model != "default" else "claude-opus-5-6")
+        else:
+            parser.error("a request in natural language needs --local, --url or --anthropic; or give --family")
+    backends = ("cpu",) + (("cuda",) if args.gpu else ()) + (("spark",) if args.spark else ())
+    policy = Policy(autonomy=args.autonomy, maxSeconds=args.max_seconds, maxMemoryMB=args.max_memory,
+                    backends=backends)
+    approve = (lambda request: print("\n" + request["summary"] + "\nApproved by --yes.") or True) if args.yes \
+        else terminalApproval
+    agent = PAMIAgent(provider, policy, approve, args.folder)
+    spec = None
+    if args.family:
+        spec = {"family": args.family, "output": args.output, "parameters": parameters,
+                "primary": "memory" if args.memory else "runtime"}
+    result = agent.run(args.request, args.database, spec=spec, sep=args.sep, kind=args.kind)
+    print(result.summary())
+    return 0 if result.state == "COMPLETED" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

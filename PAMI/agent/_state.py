@@ -1,0 +1,168 @@
+"""Shared state of a PAMI-Agent experiment: its states, the typed messages of the agents and the provenance ledger.
+
+An experiment lives in a folder that holds everything needed to audit and repeat it:
+
+- ``ledger.jsonl``: one entry per tool call or decision, each with the SHA-256 of the previous entry, so that an entry
+  that is changed or removed afterwards is detected by :meth:`Ledger.verify`;
+- ``messages.jsonl``: the messages that the agents exchanged;
+- ``state.json``: the current state and its history;
+- the artifacts (samples of the database, pattern files, the report), referred to by the messages by name.
+
+Messages carry references to artifacts and small summaries, never the database or a full set of patterns.
+"""
+
+import datetime
+import hashlib
+import json
+import uuid
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+JST = datetime.timezone(datetime.timedelta(hours=9), "JST")
+
+# state -> states it may move to
+TRANSITIONS = {
+    "CREATED": {"PROFILED", "REQUIRES_USER_INPUT", "FAILED", "CANCELLED"},
+    "REQUIRES_USER_INPUT": {"CREATED", "CANCELLED"},
+    "PROFILED": {"PLANNED", "REQUIRES_USER_INPUT", "FAILED", "CANCELLED"},
+    "PLANNED": {"AWAITING_APPROVAL", "EXECUTING", "FAILED", "CANCELLED"},
+    "AWAITING_APPROVAL": {"EXECUTING", "PLANNED", "CANCELLED"},
+    "EXECUTING": {"EVALUATING", "FAILED", "CANCELLED"},
+    "EVALUATING": {"VALIDATING", "FAILED"},
+    "VALIDATING": {"COMPLETED", "VALIDATION_FAILED", "FAILED"},
+    "COMPLETED": set(),
+    "VALIDATION_FAILED": set(),
+    "FAILED": set(),
+    "CANCELLED": set(),
+}
+FINAL = {state for state, following in TRANSITIONS.items() if not following}
+
+
+def now():
+    """The current time in JST, as an ISO 8601 string."""
+    return datetime.datetime.now(JST).isoformat(timespec="seconds")
+
+
+def sha256(path, chunk=1 << 20):
+    """The SHA-256 of a file, as a hexadecimal string."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as file:
+        while block := file.read(chunk):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+@dataclass
+class Message:
+    """A message between two agents.
+
+    ``kind`` is one of task, result, proposal, objection, approvalRequest, approval, event or error. ``artifacts``
+    names the files of the experiment folder that the message refers to, and ``evidence`` the ledger entries that
+    support its payload.
+    """
+
+    sender: str
+    receiver: str
+    kind: str
+    payload: dict = field(default_factory=dict)
+    status: str = "ok"
+    artifacts: list = field(default_factory=list)
+    evidence: list = field(default_factory=list)
+    parent: str = None
+    id: str = field(default_factory=lambda: "msg_" + uuid.uuid4().hex[:12])
+    time: str = field(default_factory=now)
+
+
+class Ledger:
+    """Append-only record of the tool calls and decisions of an experiment, chained by SHA-256."""
+
+    def __init__(self, path):
+        self.path = Path(path)
+        self.entries = []
+        if self.path.exists():
+            self.entries = [json.loads(line) for line in self.path.read_text().splitlines() if line.strip()]
+
+    @staticmethod
+    def _digest(entry):
+        content = {key: value for key, value in entry.items() if key != "hash"}
+        return hashlib.sha256(json.dumps(content, sort_keys=True, default=str).encode()).hexdigest()
+
+    def record(self, agent, action, arguments=None, result=None):
+        """Append an entry and return its id (L1, L2, ...)."""
+        entry = {"id": f"L{len(self.entries) + 1}", "time": now(), "agent": agent, "action": action,
+                 "arguments": arguments or {}, "result": result,
+                 "previous": self.entries[-1]["hash"] if self.entries else None}
+        entry["hash"] = self._digest(entry)
+        with open(self.path, "a") as file:
+            file.write(json.dumps(entry, default=str) + "\n")
+        self.entries.append(json.loads(json.dumps(entry, default=str)))
+        return entry["id"]
+
+    def get(self, entryId):
+        """The entry with the given id.
+
+        Raises
+        ------
+        KeyError
+            If the ledger has no such entry.
+        """
+        for entry in self.entries:
+            if entry["id"] == entryId:
+                return entry
+        raise KeyError(f"the ledger has no entry {entryId!r}")
+
+    def verify(self):
+        """True if no entry was changed, removed or reordered since it was written."""
+        previous = None
+        for number, entry in enumerate(self.entries, 1):
+            if entry["id"] != f"L{number}" or entry["previous"] != previous or entry["hash"] != self._digest(entry):
+                return False
+            previous = entry["hash"]
+        return True
+
+
+class Experiment:
+    """The folder, state, messages and ledger of one experiment."""
+
+    def __init__(self, folder, objective=None):
+        self.folder = Path(folder)
+        self.folder.mkdir(parents=True, exist_ok=True)
+        self.id = self.folder.name
+        self.ledger = Ledger(self.folder / "ledger.jsonl")
+        self.messages = []
+        stateFile = self.folder / "state.json"
+        if stateFile.exists():
+            saved = json.loads(stateFile.read_text())
+            self.state, self.history, self.objective = saved["state"], saved["history"], saved["objective"]
+        else:
+            self.state, self.history, self.objective = "CREATED", [["CREATED", now(), ""]], objective
+            self._save()
+
+    def _save(self):
+        (self.folder / "state.json").write_text(json.dumps(
+            {"id": self.id, "objective": self.objective, "state": self.state, "history": self.history}, indent=1))
+
+    def move(self, state, reason=""):
+        """Move to ``state``.
+
+        Raises
+        ------
+        ValueError
+            If the experiment cannot move from its current state to ``state``.
+        """
+        if state not in TRANSITIONS.get(self.state, ()):
+            raise ValueError(f"an experiment cannot move from {self.state} to {state}")
+        self.state = state
+        self.history.append([state, now(), reason])
+        self._save()
+
+    def send(self, message):
+        """Store a message and return it."""
+        self.messages.append(message)
+        with open(self.folder / "messages.jsonl", "a") as file:
+            file.write(json.dumps(asdict(message), default=str) + "\n")
+        return message
+
+    def path(self, name):
+        """The path of an artifact of the experiment."""
+        return self.folder / name
