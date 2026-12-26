@@ -20,75 +20,52 @@ Copyright (C)  2026 Rage Uday Kiran
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
-from PAMI.frequentPattern.basic import abstract as _fp
-from typing import List, Dict, Tuple, Any
-from deprecated import deprecated
-from itertools import combinations
-from collections import Counter
 
-_fp._sys.setrecursionlimit(20000)
+from typing import Dict, List, Tuple
+
+from PAMI.frequentPattern._miner import EncodedDatabase, FrequentPatternMiner, Pattern, runFromCommandLine
+from itertools import combinations as _combinations
 
 
-class _Node:
-    """
-    A class used to represent the node of frequentPatternTree
+class _Tree:
+    """An FP-tree stored in parallel lists; node 0 is the root.
 
-    :**Attributes**:    - **itemId** (*int*) -- *storing item of a node.*
-                        - **counter** (*int*) -- *To maintain the support of node.*
-                        - **parent** (*node*) -- *To maintain the parent of node.*
-                        - **children** (*list*) -- *To maintain the children of node.*
-
-    :**Methods**:   - **addChild(node)** -- *Updates the nodes children list and parent for the given node.*
+    Attributes
+    ----------
+    item, count, parent : list of int
+        Item, count and parent of every node.
+    nodes : dict of int to list of int
+        The nodes of every item (the header table).
     """
 
-    __slots__ = ('item', 'count', 'parent', 'children')
+    __slots__ = ('item', 'count', 'parent', 'nodes')
 
-    def __init__(self, item, count, parent) -> None:
-        self.item = item
-        self.count = count
-        self.parent = parent
-        self.children = {}
+    def __init__(self, paths) -> None:
+        item, count, parent = [-1], [0], [-1]
+        children: List[Dict[int, int]] = [{}]
+        nodes: Dict[int, List[int]] = {}
+        for path, c in paths:
+            node = 0
+            for x in path:
+                child = children[node].get(x)
+                if child is None:
+                    child = len(item)
+                    item.append(x)
+                    count.append(0)
+                    parent.append(node)
+                    children.append({})
+                    children[node][x] = child
+                    nodes.setdefault(x, []).append(child)
+                count[child] += c
+                node = child
+        self.item, self.count, self.parent, self.nodes = item, count, parent, nodes
 
-    def addChild(self, item, count = 1) -> Any:
-        """
-
-        Adds a child node to the current node with the specified item and count.
-
-        :param item: The item associated with the child node.
-        :type item: List
-        :param count: The count or support of the item. Default is 1.
-        :type count: int
-        :return: The child node added.
-        :rtype: List
-        """
-        child = self.children.get(item)
-        if child is None:
-            child = self.children[item] = _Node(item, count, self)
-        else:
-            child.count += count
-        return child
-
-    def traverse(self) -> Tuple[List[int], int]:
-        """
-        Traversing the tree to get the transaction
-
-        :return: transaction and count of each item in transaction
-        :rtype: Tuple, List and int
-        """
-        transaction = []
-        count = self.count
-        node = self.parent
-        while node.parent is not None:
-            transaction.append(node.item)
-            node = node.parent
-        return transaction[::-1], count
+    def singlePath(self) -> bool:
+        """True if the tree is one path from the root, i.e. every item has one node and the nodes form a chain."""
+        return all(len(n) == 1 for n in self.nodes.values()) and all(p == i - 1 for i, p in enumerate(self.parent) if i)
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-from PAMI import _databaseIO as _dbIO
-
-
-class FPGrowth(CandidatePatternsMixin, _fp._frequentPatterns):
+class FPGrowth(FrequentPatternMiner):
     r"""Frequent pattern mining with the frequent-pattern growth (FP-growth) algorithm.
 
     FP-growth [1]_ discovers the complete set of frequent patterns in a transactional database without generating
@@ -108,6 +85,8 @@ class FPGrowth(CandidatePatternsMixin, _fp._frequentPatterns):
         number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
     sep : str, default='\t'
         Separator of the items in a line of a text file, and of the items of a pattern in the output.
+    verbose : bool, default=True
+        Print a message when mining ends; False mines silently.
     timeout : float or None, default=2700
         Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
@@ -129,8 +108,19 @@ class FPGrowth(CandidatePatternsMixin, _fp._frequentPatterns):
 
     The first scan counts the support of every item; the second inserts the frequent items of each transaction
     into the FP-tree. The conditional FP-tree of an item is built from the prefix paths of its nodes, and the
-    recursion stops when a conditional tree is a single path. Since no candidates are generated,
-    :meth:`getCandidatePatterns` returns an empty list.
+    recursion stops when a conditional tree is a single path, whose patterns are all combinations of its nodes.
+    No candidates are generated level by level; :meth:`getNumberOfCandidates` counts the patterns whose support
+    is tested, namely every item of the database and every item of every conditional pattern base.
+
+    *Implementation.* Items are encoded as integers in decreasing order of support, and a tree is stored in
+    parallel lists (item, count and parent of each node) instead of one object per node; the children of a node
+    are needed only while the tree is built and are then discarded. The items of a pattern are listed in
+    decreasing order of support, the order of the FP-tree.
+
+    *Invariant.* Every path of a (conditional) FP-tree lists its items in increasing code, that is, in decreasing
+    support, and the count of a node is the number of transactions (of the conditional database) whose prefix is
+    the path from the root to the node. Hence the support of a pattern :math:`X \cup \{x\}`, where :math:`X` is
+    the suffix of the current conditional tree, is the sum of the counts of the nodes of :math:`x` in that tree.
 
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
@@ -160,9 +150,9 @@ class FPGrowth(CandidatePatternsMixin, _fp._frequentPatterns):
     >>> for pattern, support in sorted(miner.getPatterns().items()):
     ...     print(pattern, support)
     ('bread',) 5
+    ('bread', 'butter') 3
     ('bread', 'milk') 4
     ('butter',) 3
-    ('butter', 'bread') 3
     ('milk',) 4
 
     The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns``
@@ -180,333 +170,60 @@ class FPGrowth(CandidatePatternsMixin, _fp._frequentPatterns):
        $ python -m PAMI.frequentPattern.basic.FPGrowth inputFile outputFile minSup [sep]
     """
 
-    __startTime = float()
-    __endTime = float()
-    _minSup = str()
-    __finalPatterns = {}
-    _iFile = " "
-    _oFile = " "
-    _sep = " "
-    __memoryUSS = float()
-    __memoryRSS = float()
-    __Database = []
-    __mapSupport = {}
-    __lno = 0
-    __rank = {}
-    __rankDup = {}
 
-    def __init__(self, iFile, minSup, sep='\t') -> None:
-        super().__init__(iFile, minSup, sep)
+    _name = 'frequentPatternGrowth'
 
-    def __creatingItemSets(self) -> None:
+    def _search(self, database: EncodedDatabase, minSup: float) -> List[Tuple[Pattern, int]]:
+        found: List[Tuple[Pattern, int]] = [((i,), s) for i, s in enumerate(database.supports)]
+        counts: Dict[Tuple[int, ...], int] = {}
+        for t in database.transactions:                     # identical transactions share one insertion
+            counts[t] = counts.get(t, 0) + 1
+        self._grow(_Tree(counts.items()), (), minSup, found, top=True)
+        return found
+
+    def _grow(self, tree: _Tree, suffix: Pattern, minSup: float, found: list, top: bool = False) -> None:
+        """Add to ``found`` every frequent pattern ``P + suffix`` of the conditional tree of ``suffix``.
+
+        At the top level, the patterns of one item were added already by :meth:`_search`.
         """
-        Storing the complete transactions of the database/input file in a database variable.
-
-        The input can be a dataframe, a URL or a file. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx)
-        is detected from its extension. A file with any other extension is read as a text file.
-        """
-        self.__Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
-
-    def __convert(self, value) -> float:
-        """
-
-        To convert the type of user specified minSup value
-
-        :param value: user specified minSup value
-        :return: converted type
-        :rtype: float
-        """
-        if type(value) is int:
-            value = int(value)
-        if type(value) is float:
-            value = (len(self.__Database) * value)
-        if type(value) is str:
-            if '.' in value:
-                value = float(value)
-                value = (len(self.__Database) * value)
-            else:
-                value = int(value)
-        return value
-
-    def _construct(self, items, data, minSup):
-        """
-        Constructs the FP-tree from the given transactions.
-
-        :param items: A dictionary containing item frequencies.
-        :type items: Dict
-        :param data: A list of transactions.
-        :type data: List
-        :param minSup: The minimum support threshold.
-        :type minSup: int
-        :return: The root node of the constructed FP-tree and a dictionary containing information about nodes associated with each item.
-        :rtype: Tuple[_Node, Dict]
-        """
-
-        items = {k: v for k, v in items.items() if v >= minSup}
-
-        root = _Node([], 0, None)
-        itemNodes = {}
-        # Insert each identical filtered path once while retaining its full
-        # transaction multiplicity in both tree nodes and header supports.
-        # the frequent items of every transaction are inserted in the order of their support, with the name
-        # of the item breaking the ties; the transactions are inserted one by one, without copying the database
-        rank = {item: position for position, item in enumerate(sorted(items, key=lambda x: (-items[x], x)))}
-        position = rank.__getitem__
-        for line in data:
-            currNode = root
-            for item in sorted([item for item in line if item in rank], key=position):
-                currNode = currNode.addChild(item, 1)
-                if item in itemNodes:
-                    itemNodes[item][0].add(currNode)
-                    itemNodes[item][1] += 1
-                else:
-                    itemNodes[item] = [set([currNode]), 1]
-
-        return root, itemNodes
-
-    def _all_combinations(self, arr):
-        """
-
-        Generates all possible combinations of items from a given transaction.
-
-        :param arr: A list of items in a transaction.
-        :type arr: List
-        :return: Generator yielding all possible combinations of items.
-        :rtype: Generator
-        """
-
-        for r in range(1, len(arr) + 1):
-            yield from combinations(arr, r)
-
-    def _recursive(self, root, itemNode, minSup, patterns):
-        """
-
-         Recursively explores the FP-tree to generate frequent patterns.
-
-         :param root: The root node of the current subtree.
-         :type root: _Node
-         :param itemNode: A dictionary containing information about the nodes associated with each item.
-         :type itemNode: Dict
-         :param minSup: The minimum support threshold.
-         :type minSup: int
-         :param patterns: A dictionary to store the generated frequent patterns.
-         :type patterns: Dict
-        """
-        itemNode = {k: v for k, v in sorted(itemNode.items(), key = lambda x: x[1][1])}
-
-        for item in itemNode:
-            if itemNode[item][1] < self._minSup:
-                break
-
-            newRoot = _Node(root.item + [item], 0, None)
-            # pat = "\t".join([str(i) for i in newRoot.item])
-            # self.__finalPatterns[pat] = itemNode[item][1]
-            self._finalPatterns[tuple(newRoot.item)] = itemNode[item][1]
-            newItemNode = {}
-
-            if len(itemNode[item][0]) == 1:
-                transaction, count = itemNode[item][0].pop().traverse()
-                if len(transaction) == 0:
-                    continue
-                combination = self._all_combinations(transaction)
-                for comb in combination:
-                    # pat = "\t".join([str(i) for i in comb])
-                    # pat = pat + "\t" + "\t".join([str(i) for i in newRoot.item])
-                    # self.__finalPatterns[pat] = count
-                    self._finalPatterns[comb + tuple(newRoot.item)] = count
-                pass
-
-            itemCount = {}
-            transactions = {}
-            for node in itemNode[item][0]:
-                transaction, count = node.traverse()
-                if len(transaction) == 0:
-                    continue
-                if tuple(transaction) in transactions:
-                    transactions[tuple(transaction)] += count
-                else:
-                    transactions[tuple(transaction)] = count
-
-                for transaction_item in transaction:
-                    if transaction_item in itemCount:
-                        itemCount[transaction_item] += count
-                    else:
-                        itemCount[transaction_item] = count
-
-            # remove items that are below minSup
-            itemCount = {k: v for k, v in itemCount.items() if v >= minSup}
-            if len(itemCount) == 0:
+        item, count, parent = tree.item, tree.count, tree.parent
+        if not top and tree.singlePath():
+            # every combination of the nodes of a single path is a pattern; its support is the count of its
+            # deepest node, since the counts decrease along the path
+            chain = list(range(1, len(item)))
+            for r in range(1, len(chain) + 1):
+                for nodes in _combinations(chain, r):
+                    found.append((tuple(item[n] for n in nodes) + suffix, count[nodes[-1]]))
+            return
+        for x, nodes in tree.nodes.items():
+            pattern = (x,) + suffix
+            if not top:
+                found.append((pattern, sum(count[n] for n in nodes)))
+            # the conditional pattern base of x: the prefix path of every node of x, with the count of the node
+            base: List[Tuple[List[int], int]] = []
+            local: Dict[int, int] = {}
+            for n in nodes:
+                c = count[n]
+                path = []
+                p = parent[n]
+                while p > 0:
+                    y = item[p]
+                    path.append(y)
+                    local[y] = local.get(y, 0) + c
+                    p = parent[p]
+                if path:
+                    base.append((path, c))
+            # the support of every item of the base is computed and tested: each is a candidate y + pattern
+            self._candidatePatterns.count += len(local)
+            if self._keepEncoded is not None:          # path items are ancestors, so they precede x in code order
+                self._keepEncoded.extend((y,) + pattern for y in local)
+            keep = {y for y, s in local.items() if s >= minSup}
+            if not keep:
                 continue
-
-            for transaction, count in transactions.items():
-                transaction = sorted([item for item in transaction if item in itemCount], key=lambda x: (-itemCount[x], x))
-                currNode = newRoot
-                for item_ in transaction:
-                    currNode = currNode.addChild(item_, count)
-                    if item_ in newItemNode:
-                        newItemNode[item_][0].add(currNode)
-                        newItemNode[item_][1] += count
-                    else:
-                        newItemNode[item_] = [set([currNode]), count]
-
-            if len(newItemNode) < 1:
-                continue
-
-            # mine(newRoot, newItemNode, minSup, patterns)
-            self._recursive(newRoot, newItemNode, minSup, patterns)
-
-
-    def mine(self) -> None:
-        """Mine the complete set of frequent patterns from the input database.
-
-        The results replace those of any earlier call and are read with :meth:`getPatterns`,
-        :meth:`getPatternsAsDataFrame` or :meth:`save`.
-
-
-        Raises
-        ------
-        TimeoutError
-            If mining runs longer than ``timeout`` seconds.
-        MemoryError
-            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
-        """
-        self._resetCandidatePatterns()
-        self.__startTime = _fp._time.time()
-        self._finalPatterns = {}
-        if self._iFile is None:
-            raise Exception("Please enter the file path or file name:")
-        if self._minSup is None:
-            raise Exception("Please enter the Minimum Support")
-        self.__creatingItemSets()
-        self._minSup = self.__convert(self._minSupInput)
-
-        itemCount = Counter()
-        for line in self.__Database:
-            itemCount.update(line)
-
-        root, itemNode = self._construct(itemCount, self.__Database, self._minSup)
-        self._recursive(root, itemNode, self._minSup, self.__finalPatterns)
-
-        print("Frequent patterns were generated successfully using frequentPatternGrowth algorithm")
-        self.__endTime = _fp._time.time()
-        self.__memoryUSS = float()
-        self.__memoryRSS = float()
-        process = _fp._psutil.Process(_fp._os.getpid())
-        self.__memoryUSS = process.memory_full_info().uss
-        self.__memoryRSS = process.memory_info().rss
-
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self):
-        """Mine the complete set of frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self.__memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self.__memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self.__endTime - self.__startTime
-
-
-    def getPatternsAsDataFrame(self) -> _fp._pd.DataFrame:
-        """Return the frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by ``sep``) and ``Support``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-        """
-
-        # # dataframe = {}
-        # # data = []
-        # # for a, b in self.__finalPatterns.items():
-        # #     data.append([a.replace('\t', ' '), b])
-        # #     dataframe = _fp._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        # dataFrame = _fp._pd.DataFrame(list(self._finalPatterns.items()), columns=['Patterns', 'Support'])
-        dataFrame = _fp._pd.DataFrame(list([[self._sep.join(x), y] for x,y in self._finalPatterns.items()]), columns=['Patterns', 'Support'])
-
-        return dataFrame
-
-    def save(self, outFile: str, seperator = "\t", fileFormat = "csv") -> None:
-        r"""Write the frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        seperator : str, default='\t'
-            Separator of the items of a pattern in a csv, tsv or txt file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        _dbIO.savePatterns(self._finalPatterns, outFile, fileFormat, seperator)
-
-    def getPatterns(self) -> Dict[str, int]:
-        """Return the frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (tuple of str, the items of the pattern) to the support of the pattern (int).
-        """
-        return self._finalPatterns
-
-    def printResults(self) -> None:
-        """Print the number of frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
+            # a prefix path lists its items from the node upwards: reversed, they are in increasing code
+            conditional = _Tree(([y for y in reversed(path) if y in keep], c) for path, c in base)
+            self._grow(conditional, pattern, minSup, found)
 
 
 if __name__ == "__main__":
-    _ap = str()
-    if len(_fp._sys.argv) == 4 or len(_fp._sys.argv) == 5:
-        if len(_fp._sys.argv) == 5:
-            _ap = FPGrowth(_fp._sys.argv[1], _fp._sys.argv[3], _fp._sys.argv[4])
-        if len(_fp._sys.argv) == 4:
-            _ap = FPGrowth(_fp._sys.argv[1], _fp._sys.argv[3])
-
-        _ap.mine()
-        print("Total number of Frequent Patterns:", len(_ap.getPatterns()))
-        _ap.save(_fp._sys.argv[2])
-        print("Total Memory in USS:", _ap.getMemoryUSS())
-        print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", _ap.getRuntime())
-    else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
-        print("Usage: python -m PAMI.frequentPattern.basic.FPGrowth inputFile outputFile minSup [sep]")
-        _fp._sys.exit(1)
+    runFromCommandLine(FPGrowth, 'PAMI.frequentPattern.basic.FPGrowth')

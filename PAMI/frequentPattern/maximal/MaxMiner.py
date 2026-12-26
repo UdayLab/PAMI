@@ -20,16 +20,24 @@ Copyright (C)  2026 Rage Uday Kiran
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
-from PAMI.frequentPattern.maximal import abstract as _ab
-from deprecated import deprecated
+from operator import itemgetter as _itemgetter
+from typing import Callable, List, Tuple
+
+from PAMI.frequentPattern._miner import FrequentPatternMiner, Pattern, TextSaveMixin, runFromCommandLine
+from PAMI.frequentPattern.closed.CHARM import _VerticalDatabase
+
+_bySupport = _itemgetter(1)
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-from PAMI import _databaseIO as _dbIO
-from PAMI.frequentPattern import _tidsets
+def _subsumed(mask: int, maximal: List[int]) -> bool:
+    """True if the pattern of bitmask ``mask`` is a subset of one of the patterns of bitmasks ``maximal``."""
+    for other in maximal:
+        if other & mask == mask:
+            return True
+    return False
 
 
-class MaxMiner(CandidatePatternsMixin, _ab._frequentPatterns):
+class MaxMiner(TextSaveMixin, FrequentPatternMiner):
     r"""Maximal frequent pattern mining with the Max-Miner algorithm.
 
     Max-Miner [1]_ discovers the complete set of maximal frequent patterns in a transactional database, the
@@ -51,6 +59,8 @@ class MaxMiner(CandidatePatternsMixin, _ab._frequentPatterns):
     sep : str, default='\t'
         Separator of the items in a line of a text file. The items of a pattern in :meth:`getPatterns` are always
         separated by a tab, and by a space in :meth:`getPatternsAsDataFrame`.
+    verbose : bool, default=True
+        Print a message when mining ends; False mines silently.
     timeout : float or None, default=2700
         Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
@@ -78,7 +88,22 @@ class MaxMiner(CandidatePatternsMixin, _ab._frequentPatterns):
     and the subtree is pruned; if it is contained in a known maximal pattern, the subtree is pruned as well. Otherwise
     every tail item :math:`i` forms the head :math:`h \cup \{i\}`, whose tail holds the later tail items that remain
     frequent with it, sorted by increasing support so that the look-ahead succeeds early. A head with an empty tail is a
-    maximal candidate and is added unless a known maximal pattern contains it.
+    maximal candidate and is added unless a known maximal pattern contains it. Every look-ahead pattern and every
+    pair of a head and a tail item that is tested is recorded as a candidate, and so is every single item.
+
+    *Implementation.* Items are encoded as integers in decreasing order of support, and the database is encoded
+    in one scan straight into the tid-lists of the frequent items (as for
+    :class:`~PAMI.frequentPattern.closed.CHARM.CHARM`), without building encoded transactions. The patterns of the subset tests are integer
+    bitmasks of their items, so that a test is one ``&`` and one comparison. A group is tested only against the
+    known maximal patterns that contain its head: each recursive call receives those of its parent that contain
+    its new head item and returns the maximal patterns it found, which the parent adds to its own list. The items
+    of a reported pattern are in decreasing order of support.
+
+    *Invariant.* The tid-set stored with a tail item :math:`i` of a group :math:`(h, t)` is :math:`t(h \cup \{i\})`,
+    and every tail item is frequent with the head. When a group is expanded, every maximal pattern that contains its
+    head and an item that precedes the group in the set-enumeration order has been found already; hence a pattern
+    reported by the look-ahead or by an empty tail is maximal unless a known maximal pattern contains it, and no
+    maximal pattern found later is a superset of one found earlier.
 
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
@@ -121,263 +146,104 @@ class MaxMiner(CandidatePatternsMixin, _ab._frequentPatterns):
        $ python -m PAMI.frequentPattern.maximal.MaxMiner inputFile outputFile minSup [sep]
     """
 
-    _startTime = float()
-    _endTime = float()
-    _minSup = str()
-    _finalPatterns = {}
-    _iFile = " "
-    _oFile = " "
-    _sep = " "
-    _memoryUSS = float()
-    _memoryRSS = float()
-    _Database = []
-    _size = len
+    _name = 'MaxMiner'
+    _message = 'Maximal Frequent patterns were generated successfully using MaxMiner algorithm'
+    _keyStyle = 'tab'
+    _frameSep = ' '
+    _resultsTitle = 'Total number of Maximal Frequent Patterns'
 
-    def __init__(self, iFile, minSup, sep="\t"):
-        super().__init__(iFile, minSup, sep)
+    def _encode(self, transactions: List[List[str]], threshold) -> _VerticalDatabase:
+        database = _VerticalDatabase(transactions, threshold)
+        return database
 
-    def _creatingItemSets(self):
-        """
-        Storing the complete transactions of the database/input file in a database variable.
-
-        The input can be a dataframe, a URL or a file. The format of a file (csv, tsv, txt, parquet, feather, json,
-        jsonl or xlsx) is detected from its extension. A file with any other extension is read as a text file.
-        """
-        self._Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
-
-    def _convert(self, value):
-        """
-        To convert the type of user specified minSup value
-        :param value: user specified minSup value
-        :type value: int or float or str
-        :return: converted type minSup value
-        """
-        if type(value) is int:
-            value = int(value)
-        if type(value) is float:
-            value = (len(self._Database) * value)
-        if type(value) is str:
-            if '.' in value:
-                value = float(value)
-                value = (len(self._Database) * value)
-            else:
-                value = int(value)
-        return value
-
-    def _addToMFI(self, itemset, support, mfi):
-        """
-        Insert ``itemset`` into the maximal-frequent-itemset antichain ``mfi``: skip if already
-        subsumed by a member, else drop any member it subsumes and add it.
-
-        :param itemset: candidate maximal itemset
-        :type itemset: frozenset
-        :param support: support of the itemset
-        :type support: int
-        :param mfi: current maximal itemsets (frozenset -> support)
-        :type mfi: dict
-        """
-        for m in mfi:
-            if itemset <= m:
-                return
-        for m in [m for m in mfi if m <= itemset]:
-            del mfi[m]
-        mfi[itemset] = support
-
-    def _headUnionTailTidSet(self, tail):
-        """
-        Intersect every tail candidate's tid-set to get the tid-set of head-union-tail.
-        Bails out early (returns None) once the running intersection drops below minSup.
-
-        :param tail: candidate extensions as (item, tidSet) pairs
-        :return: the head-union-tail tid-set if frequent, else None
-        """
-        size = self._size
-        hut = tail[0][1]
-        for _, tid in tail[1:]:
-            hut = hut & tid
-            if size(hut) < self._minSup:
-                return None
-        return hut if size(hut) >= self._minSup else None
-
-    def _expand(self, head, tail, mfi):
-        """
-        Expand a set-enumeration node with lookahead superset pruning.
-
-        :param head: the itemset built so far
-        :type head: list
-        :param tail: candidate extensions as (item, tidSet) pairs, where tidSet is the tid-set
-                     of head + item (a set of transaction indices or a bitset; ``self._size`` gives
-                     the number of transactions in it), ordered by increasing support
-        :type tail: list
-        :param mfi: maximal frequent itemsets discovered so far (frozenset -> support)
-        :type mfi: dict
-        """
-        size = self._size
-        minSup = self._minSup
-        record = self._recordCandidate
-        hutItems = frozenset(head).union(it for it, _ in tail)
-        record(hutItems)
-        hutTidSet = self._headUnionTailTidSet(tail)
-        if hutTidSet is not None:
-            self._addToMFI(hutItems, size(hutTidSet), mfi)
-            return
-        if any(hutItems <= m for m in mfi):
-            return
-
-        for k in range(len(tail)):
-            itemK, tidK = tail[k]
-            newHead = head + [itemK]
-            newTail = []
-            for m in range(k + 1, len(tail)):
-                itemM, tidM = tail[m]
-                record(frozenset(newHead + [itemM]))
-                inter = tidK & tidM
-                if size(inter) >= minSup:
-                    newTail.append((itemM, inter))
-            if not newTail:
-                self._addToMFI(frozenset(newHead), size(tidK), mfi)
-            else:
-                newTail.sort(key=lambda x: size(x[1]))
-                self._expand(newHead, newTail, mfi)
-
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
-    def startMine(self):
-        """Mine the complete set of maximal frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
-    def mine(self):
-        """Mine the complete set of maximal frequent patterns from the input database.
-
-        The results replace those of any earlier call and are read with :meth:`getPatterns`,
-        :meth:`getPatternsAsDataFrame` or :meth:`save`.
-
-
-        Raises
-        ------
-        TimeoutError
-            If mining runs longer than ``timeout`` seconds.
-        MemoryError
-            If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
-        """
-        self._resetCandidatePatterns()
-        self._startTime = _ab._time.time()
-        if self._iFile is None:
-            raise Exception("Please enter the file path or file name:")
-        if self._minSup is None:
-            raise Exception("Please enter the Minimum Support")
-        self._creatingItemSets()
-        self._minSup = self._convert(self._minSupInput)
-        self._finalPatterns = {}
-
-        # Build the vertical representation: the transactions of every item, stored as sets or as bitsets
-        # (see PAMI.frequentPattern._tidsets), whichever is expected to be faster for this database.
-        n = len(self._Database)
-        tidLists = _tidsets.tidLists(self._Database)
-        self._recordCandidates((item,) for item in tidLists)
-        frequent = {item: tids for item, tids in tidLists.items() if len(tids) >= self._minSup}
-        del tidLists
-        bitsets = _tidsets.preferBitsets([len(tids) for tids in frequent.values()], n)
-        frequent, self._size = _tidsets.vertical(frequent, n, bitsets)
-        tail = sorted(frequent.items(), key=lambda x: self._size(x[1]))
-        del frequent
-
-        mfi = {}
+    def _search(self, database: _VerticalDatabase, minSup: float) -> List[Tuple[Pattern, int]]:
+        supports = database.supports
+        vertical, size, _ = database.tidsets()
+        # increasing support is decreasing code
+        tail = [(x, supports[x], vertical[x]) for x in range(len(supports) - 1, -1, -1)]
+        del vertical
+        found: List[Tuple[Pattern, int]] = []
         if tail:
-            self._expand([], tail, mfi)
+            self._expand((), 0, tail, [], minSup, size, found)
+        return found
 
-        for itemset, support in mfi.items():
-            key = "\t".join(sorted(itemset))
-            self._finalPatterns[key] = support
-
-        self._endTime = _ab._time.time()
-        process = _ab._psutil.Process(_ab._os.getpid())
-        self._memoryUSS = float()
-        self._memoryRSS = float()
-        self._memoryUSS = process.memory_full_info().uss
-        self._memoryRSS = process.memory_info().rss
-        print("Maximal Frequent patterns were generated successfully using MaxMiner algorithm")
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the maximal frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern separated by spaces) and ``Support``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-        """
-        dataframe = _ab._pd.DataFrame(
-            list([[x.replace('\t', ' '), y] for x, y in self._finalPatterns.items()]),
-            columns=['Patterns', 'Support'])
-        return dataframe
-
-    def save(self, outFile, fileFormat="csv"):
-        """Write the maximal frequent patterns to a file.
+    def _expand(self, head: Pattern, headMask: int, tail: list, local: List[int], minSup: float, size: Callable,
+                found: list) -> List[int]:
+        """Expand the group (``head``, ``tail``) of the set-enumeration tree with look-ahead pruning.
 
         Parameters
         ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = x.strip() + ":" + str(y)
-            writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the maximal frequent patterns found by the last call of :meth:`mine`.
+        head : tuple of int
+            The items of the head :math:`h`.
+        headMask : int
+            The bitmask of ``head``.
+        tail : list of (int, int, set or int)
+            The tail :math:`t` as (item, support of the head and the item, tid-set of the head and the item), in
+            increasing order of support; it is not empty.
+        local : list of int
+            Bitmasks of the known maximal patterns that contain ``head``; the patterns found are appended.
+        minSup : int or float
+            Minimum support, as a number of transactions.
+        size : callable
+            Gives the number of transactions of a tid-set.
+        found : list
+            Receives the maximal patterns, as (encoded items, support).
 
         Returns
         -------
-        dict
-            Maps each pattern (str, the items of the pattern in lexicographic order, separated by tabs) to the support of the pattern (int).
+        list of int
+            The bitmasks of the maximal patterns found by this call.
         """
-        return self._finalPatterns
+        candidate = self._candidate
+        new: List[int] = []
+        union = headMask
+        for item, _, _ in tail:
+            union |= 1 << item
+        lookAhead = head + tuple(item for item, _, _ in tail)
+        candidate(lookAhead)
+        # look-ahead: the tid-set of h and t, abandoned as soon as it is infrequent
+        tids = tail[0][2]
+        for _, _, other in tail[1:]:
+            tids = tids & other
+            if size(tids) < minSup:
+                break
+        else:
+            if not _subsumed(union, local):
+                found.append((tuple(sorted(lookAhead)), size(tids)))
+                local.append(union)
+                new.append(union)
+            return new
+        if _subsumed(union, local):
+            return new
+        count = len(tail)
+        for k in range(count):
+            x, supportX, tidsX = tail[k]
+            newHead = head + (x,)
+            mask = headMask | (1 << x)
+            newTail = []
+            for j in range(k + 1, count):
+                y, _, tidsY = tail[j]
+                candidate(newHead + (y,))
+                tidsXY = tidsX & tidsY
+                supportXY = size(tidsXY)
+                if supportXY >= minSup:
+                    newTail.append((y, supportXY, tidsXY))
+            if not newTail:
+                if not _subsumed(mask, local):
+                    found.append((tuple(sorted(newHead)), supportX))
+                    local.append(mask)
+                    new.append(mask)
+                continue
+            newTail.sort(key=_bySupport)
+            bit = 1 << x
+            sub = self._expand(newHead, mask, newTail, [m for m in local if m & bit], minSup, size, found)
+            local.extend(sub)
+            new.extend(sub)
+        return new
 
-    def printResults(self):
-        """Print the number of maximal frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
+    def printResults(self) -> None:
+        """Print the number of maximal frequent patterns, the runtime and the memory (RSS and USS) of the last
+        mining run."""
         print('Total number of Maximal Frequent Patterns: ' + str(len(self.getPatterns())))
         print('Runtime: ' + str(self.getRuntime()))
         print('Memory (RSS): ' + str(self.getMemoryRSS()))
@@ -385,19 +251,4 @@ class MaxMiner(CandidatePatternsMixin, _ab._frequentPatterns):
 
 
 if __name__ == "__main__":
-    _ap = str()
-    if len(_ab._sys.argv) == 4 or len(_ab._sys.argv) == 5:
-        if len(_ab._sys.argv) == 5:
-            _ap = MaxMiner(_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4])
-        if len(_ab._sys.argv) == 4:
-            _ap = MaxMiner(_ab._sys.argv[1], _ab._sys.argv[3])
-        _ap.mine()
-        _ap.save(_ab._sys.argv[2])
-        print("Total number of Maximal Frequent Patterns:", len(_ap.getPatterns()))
-        print("Total Memory in USS:", _ap.getMemoryUSS())
-        print("Total Memory in RSS", _ap.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", _ap.getRuntime())
-    else:
-        print("Error! The number of input parameters do not match the total number of parameters provided")
-        print("Usage: python -m PAMI.frequentPattern.maximal.MaxMiner inputFile outputFile minSup [sep]")
-        _ab._sys.exit(1)
+    runFromCommandLine(MaxMiner, 'PAMI.frequentPattern.maximal.MaxMiner')

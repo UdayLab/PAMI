@@ -11,10 +11,10 @@ import pytest
 from PAMI import _energy
 from PAMI.frequentPattern.basic import Apriori, ECLAT, FPGrowth
 from PAMI.frequentPattern.closed import CHARM
-from PAMI.frequentPattern.maximal import GenMax
+from PAMI.frequentPattern.maximal import MaxFPGrowth
 
 ROWS = [["a", "b", "c"], ["a", "b"], ["b", "c"], ["a", "c"], ["a", "b", "c"], ["d"]]
-MINERS = [Apriori.Apriori, ECLAT.ECLAT, CHARM.CHARM, GenMax.GenMax]
+MINERS = [Apriori.Apriori, ECLAT.ECLAT, FPGrowth.FPGrowth, CHARM.CHARM, MaxFPGrowth.MaxFPGrowth]
 
 
 @pytest.fixture
@@ -42,7 +42,7 @@ def test_count_does_not_depend_on_keeping_the_candidates(cls, db):
         assert counted.getCandidatePatterns() == []
 
 
-@pytest.mark.parametrize("cls", [Apriori.Apriori, ECLAT.ECLAT], ids=lambda c: c.__name__)
+@pytest.mark.parametrize("cls", [Apriori.Apriori, ECLAT.ECLAT, FPGrowth.FPGrowth], ids=lambda c: c.__name__)
 def test_every_frequent_pattern_was_a_candidate(cls, db):
     miner = mine(cls(db, 2, keepCandidates=True))
     candidates = {frozenset(c) for c in miner.getCandidatePatterns()}
@@ -50,7 +50,7 @@ def test_every_frequent_pattern_was_a_candidate(cls, db):
 
 
 def test_count_is_zero_before_mining_and_reset_by_each_run(db):
-    miner = Apriori.Apriori(db, 2)
+    miner = FPGrowth.FPGrowth(db, 2)
     assert miner.getNumberOfCandidates() == 0 and miner.getEnergyConsumed() is None
     first = mine(miner).getNumberOfCandidates()
     assert mine(miner).getNumberOfCandidates() == first
