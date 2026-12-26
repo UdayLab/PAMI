@@ -309,6 +309,19 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -332,13 +345,58 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
     :math:`PS = 3`.
 
     The relative periodic support of a pattern :math:`X` is
-    :math:`RPS(X) = PS(X) / (\min_{i \in X} sup(i) - 1)`. Single items are given :math:`RPS = 1`. The search is
-    the pattern growth of 3P-growth, which prunes by the periodic support alone: since the relative periodic support
-    is not anti-monotone, a pattern that reaches minPS but not relativePS is not reported but is still extended, so
-    that its supersets that reach both thresholds are found. The value of a single item in :meth:`getPatterns` is ``[PS, 1, support]`` and that of a longer
-    pattern is ``[PS, RPS]``.
+    :math:`RPS(X) = PS(X) / (\min_{i \in X} sup(i) - 1)`, where :math:`sup(i)` is the number of transactions that
+    contain the item :math:`i`; it is 0 if an item of :math:`X` has support 1, and single items are given
+    :math:`RPS = 1`. A pattern is reported if :math:`PS(X) \geq minPS` and :math:`RPS(X) \geq relativePS`. The
+    value of a single item in :meth:`getPatterns` is ``[PS, 1, support]`` and that of a longer pattern is
+    ``[PS, RPS]``. A candidate is a pattern whose periodic support the algorithm computes and compares with
+    minPS.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    The algorithm is the pattern growth of 3P-growth over a prefix tree whose timestamps are kept in the last node
+    of every transaction; the relative periodic support only filters the output. The algorithm has the following
+    steps.
+
+    1. *Single items.* One scan of the database computes, for every item, its support and its periodic support,
+       the latter incrementally from the difference between the timestamps of two consecutive occurrences, which
+       assumes that the transactions are in ascending order of timestamp. The items whose periodic support is below
+       minPS are removed, and the others are ranked in descending order of periodic support (ties in descending
+       order of support).
+    2. *Construction of the tree.* Every transaction, reduced to the ranked items and sorted by rank, is inserted as
+       a path from the root, and its timestamp is appended to the last node of the path; a table maps every item to
+       its nodes.
+    3. *Pattern growth.* The items of the tree of a pattern :math:`P` (initially empty) are processed in ascending
+       order of periodic support. For an item :math:`x` with :math:`PS(P \cup \{x\}) \geq minPS`, the pattern
+       :math:`P \cup \{x\}` is reported if its relative periodic support reaches relativePS, and the prefix paths of
+       the nodes of :math:`x`, each with the timestamps of its node, form its conditional pattern base. For every
+       item :math:`y` of the base, :math:`PS(P \cup \{x, y\})` and :math:`RPS(P \cup \{x, y\})` are computed from
+       the timestamps of the paths that contain :math:`y`; the items with :math:`PS < minPS` are removed, and the
+       remaining paths form the conditional tree of :math:`P \cup \{x\}`, which is mined recursively.
+    4. *Removal of a node.* After :math:`x` has been processed, the timestamps of its nodes are appended to their
+       parents and the nodes are deleted, so that the items processed next see the timestamps of every transaction
+       that contains them.
+
+    *Pruning.* Since the periodic support is anti-monotone, an extension below minPS has no partial periodic
+    superset, and its subtree is pruned. The relative periodic support is not anti-monotone, because the
+    denominator :math:`\min_{i \in X} sup(i) - 1` can decrease when an item is added; a pattern that reaches minPS
+    but not relativePS is therefore not reported but is still extended, so that its supersets that reach both
+    thresholds are found.
+
+    *Invariant.* When an item :math:`x` is processed, the timestamps stored in its nodes are exactly the timestamps
+    of the transactions of the current conditional database that contain :math:`x`, since every item below
+    :math:`x` on a path has already been removed and has passed its timestamps up.
+
+    *Running example* (the database of the Examples, minPS = 2, period = 2, relativePS = 0.5). The first scan
+    gives bread :math:`PS = 4` (support 5), milk :math:`PS = 3` (support 4), butter :math:`PS = 1` and jam
+    :math:`PS = 0`, so butter and jam are removed. The tree is the path bread, milk, in which the node of milk
+    stores the timestamps 1, 2, 4 and 6 and the node of bread stores 3. Milk is processed first and reported as
+    ``[3, 1, 4]``; its conditional pattern base {(bread): (1, 2, 4, 6)} gives
+    :math:`PS(\{milk, bread\}) = 3` and :math:`RPS = 3 / (4 - 1) = 1.0`, so that {milk, bread} is reported. After
+    the removal of milk the node of bread stores all five timestamps, and bread is reported as ``[4, 1, 5]``. This
+    implementation does not record its candidates, so :meth:`getNumberOfCandidates` returns 0.
 
     References
     ----------

@@ -292,6 +292,22 @@ class SPPGrowth(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
+    SPPList : dict of str to list of int
+        The stable periodic-frequent items found by the first scan of the last call of :meth:`mine`: every item is
+        mapped to its support and its largest lability, in decreasing order of support.
 
     See Also
     --------
@@ -320,13 +336,53 @@ class SPPGrowth(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
     timestamps 1, 2, 3, 5 and 6, so that timestamp 4 is empty. With maxPer = 2, butter (timestamps 2, 3, 6) has the
     periods 2, 1, 3, 0 and the labilities 0, 0, 1, 0, so that :math:`maxla(butter) = 1`.
 
-    The first scan computes the support and the largest lability of every item. The stable periodic-frequent items
-    are inserted into a prefix tree in descending order of support (ties by name), whose tail nodes keep the
-    timestamps of their transactions. For each item, from the least frequent, the prefix paths of its nodes form the
-    conditional pattern base, from which the items that satisfy minSup and maxLa build the conditional tree. Every
-    line is one transaction; repeated items of a line are dropped, and the lines are ordered by timestamp.
+    The SPP-tree is a prefix tree whose root is empty and whose every other node stores an item; the last node of
+    the path of a transaction (its tail node) stores the timestamps of the transactions that end there. The
+    conditional pattern base of an item :math:`x` is the list of the prefix paths of the nodes of :math:`x`, each
+    with the timestamps of its node.
 
     The complete program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    SPP-growth adapts FP-growth to the stable periodic-frequent model: the tree keeps timestamps instead of counts,
+    so that both the support and the largest lability of a pattern are computed from its conditional pattern base.
+    The algorithm has the following steps.
+
+    1. *Preparation.* Every line is one transaction: empty lines are dropped, the repeated items of a line are
+       removed, and the transactions are sorted by timestamp.
+    2. *Stable periodic-frequent items.* One scan computes, for every item, its support and its largest lability
+       incrementally from the timestamp of its previous occurrence, and closes the last period at the largest
+       timestamp. The items whose support is below minSup or whose largest lability exceeds maxLa are removed,
+       since every superset :math:`Y` of a pattern :math:`X` satisfies :math:`sup(Y) \leq sup(X)` and
+       :math:`maxla(Y) \geq maxla(X)` (merging two consecutive periods never decreases the lability). The kept
+       items, stored in :attr:`SPPList`, are ranked by decreasing support, ties in reverse order of name.
+    3. *Construction of the SPP-tree.* Every transaction, reduced to the kept items and sorted by rank, is
+       inserted as a path from the root, and its timestamp is appended to the tail node. A header table lists the
+       nodes of every item.
+    4. *Pattern growth.* The items of a tree are processed from the least frequent. For an item :math:`x` of the
+       tree of a suffix :math:`S`, the pattern :math:`\{x\} \cup S` is output with its support and largest
+       lability. The timestamps of an item :math:`y` in the conditional pattern base of :math:`x` are those of
+       :math:`\{y, x\} \cup S`; the items whose support is below minSup or whose largest lability exceeds maxLa
+       are removed, and the remaining paths form the conditional tree of :math:`\{x\} \cup S`, which is mined
+       recursively. The nodes of :math:`x` are then removed from the tree, and their timestamps are moved to their
+       parents, so that the tail-node invariant holds for the remaining items.
+    5. *Termination.* A branch ends when a conditional pattern base has no item that passes both tests. The ranks
+       are decoded into item names, and every pattern is returned by :meth:`getPatterns` with each item followed by a tab, the
+       least frequent item first.
+
+    *Invariant.* The timestamps stored in the subtree of a node are exactly those of the transactions of the
+    (conditional) database whose prefix is the path from the root to the node; hence the timestamps of the nodes of
+    an item are the ts-list of that item together with the suffix.
+
+    *Running example* (the database of the Examples, minSup = 3, maxPer = 2, maxLa = 1). The first scan gives
+    bread (support 5, maxla 0), milk (4, 1), butter (3, 1) and jam (1, 3), so jam is removed. The SPP-tree has the
+    path bread, milk, butter, with the timestamps 1 and 5 at milk and 2 and 6 at butter, and a second branch bread,
+    butter with the timestamp 3 at butter. The conditional pattern base of butter is {(bread, milk): 2, 6;
+    (bread): 3}: bread has the timestamps 2, 3, 6 (support 3, maxla 1) and is kept, whereas milk has the timestamps
+    2, 6 (support 2) and is removed, which yields (butter, bread). After the nodes of butter are removed, milk holds
+    the timestamps 1, 2, 5, 6, and its conditional pattern base yields (milk, bread) with support 4 and maxla 1.
+    Five patterns are found.
 
     References
     ----------

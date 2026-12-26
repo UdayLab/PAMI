@@ -283,6 +283,19 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -313,12 +326,6 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
     all other items of such an itemset are neighbours of :math:`i`. PMU therefore replaces the TWU of non-spatial
     miners and is a tighter bound.
 
-    The PMU of every item is the sum of the ``pmus`` section of the input file, which must therefore hold
-    :math:`pmu(i, T)`. Items whose PMU is below minUtil are removed and renamed in ascending order of PMU, and identical
-    projected transactions are merged as in EFIM. The subtree utility of an extension counts only the items that are
-    neighbours of the extension and of every item of the prefix, and an itemset is extended only by items in the common
-    neighbourhood of its items.
-
     The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
     whose unit prices are 1, 2, 4 and 5:
 
@@ -339,6 +346,53 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
     :math:`pmu(butter, T_2) = 8 + 1 = 9`.
 
     The complete program was written by Pradeep Pallikila under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    SHUIM explores the itemsets in a depth-first search over projected databases, as EFIM does, and it restricts
+    every extension of an itemset to the common neighbourhood of its items, so that only spatial itemsets are ever
+    generated. The algorithm has the following steps.
+
+    1. *Probable maximum utility of the items.* One scan of the database sums the ``pmus`` section of every
+       transaction into :math:`PMU(i)` for every item :math:`i`; the input file must therefore hold
+       :math:`pmu(i, T)`, which the program does not recompute. Since :math:`PMU(i)` bounds the utility of every
+       spatial itemset that contains :math:`i`, the items with :math:`PMU(i) < minUtil` are removed from the
+       transactions, whose transaction utilities are reduced accordingly.
+    2. *Renaming and sorting.* The remaining items are renamed 1, 2, ... in ascending order of PMU, the items of
+       every transaction are sorted by their new names, the transactions are sorted so that identical ones are
+       adjacent, and empty transactions are dropped.
+    3. *Subtree utilities.* A second scan computes the spatial subtree utility of every item :math:`i`, the sum
+       over the transactions of :math:`u(i, T)` and of the utilities of the items after :math:`i` in :math:`T` that
+       are neighbours of :math:`i`. Only the items whose subtree utility is at least minUtil are explored as the
+       first item of an itemset (the primary items), whereas all items that passed step 1 may still extend one
+       (the secondary items).
+    4. *Depth-first search.* For an itemset :math:`P` and a primary item :math:`e`, the :math:`(P \cup \{e\})`-
+       projected database is built from the transactions that contain :math:`e`, keeping the items after :math:`e`
+       and the prefix utility :math:`u(P \cup \{e\}, T)`; identical projected transactions are merged by adding
+       their utilities. The sum of the prefix utilities is :math:`u(P \cup \{e\})`, and the itemset is output if it
+       is at least minUtil. Every such itemset is a candidate.
+    5. *Pruning of the extensions.* The extensions of :math:`P \cup \{e\}` are the later secondary items that lie in
+       the common neighbourhood :math:`\bigcap_{x \in P \cup \{e\}} N(x)`; for each, a scan of the projected
+       database computes its local utility (the sum of :math:`u(P \cup \{e\}, T)` and of the remaining utility of
+       :math:`T`) and its subtree utility (the prefix utility plus the utilities of the item and of its later
+       neighbours that lie in the common neighbourhood). Both values bound the utility of every spatial itemset of
+       the subtree, so that an item whose local utility is below minUtil is discarded, and an item whose subtree
+       utility is below minUtil is kept only as a secondary item. The program follows the paper here, except that
+       the local utility in the recursion is computed from the remaining transaction utility, as in EFIM, and not
+       from the probable maximum utility.
+    6. *Termination.* A branch ends when no primary item remains. The patterns, their items written in the order
+       of the search and separated by a tab, and their utilities are returned by :meth:`getPatterns`.
+
+    *Invariant.* Every itemset reached by the search is spatial, since each of its items was a neighbour of all the
+    items before it, and the items of every projected database follow the last item of the prefix in ascending
+    order of PMU, which implies that every itemset is generated at most once.
+
+    *Running example* (minUtil = 20). Step 1 gives PMU(bread) = 49, PMU(milk) = 31, PMU(butter) = 21 and
+    PMU(jam) = 13, so jam is removed and butter, milk and bread are renamed 1, 2 and 3. The spatial subtree
+    utilities are 21 for butter (milk is not a neighbour of butter, so that only bread is added), 21 for milk and
+    9 for bread, so that butter and milk are the primary items. The candidates {butter} (16) and {milk} (14) are
+    below minUtil; the only extension of either is bread, which yields {butter, bread} and {milk, bread}, both of
+    utility 21. :meth:`getNumberOfCandidates` therefore returns 4, and two SHUIs are found.
 
     References
     ----------

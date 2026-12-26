@@ -62,6 +62,19 @@ class MMSBprefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -100,12 +113,37 @@ class MMSBprefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
     sequential pattern at minSup; with :math:`X = 0` only the patterns that are as frequent as their rarest item are
     kept.
 
-    The search is the projected-database growth of PrefixSpan with the constraints maxlen and maxGap of
-    :class:`~PAMI.sequentialPattern.basic.PrefixSpanPlus.PrefixSpanPlus`; it stops at minSup, and the patterns
-    below the smallest MIS of their items are then discarded. The keys of :meth:`getPatterns` are the ``str`` of a
-    list in which every itemset is followed by the int ``-1``.
+    The keys of :meth:`getPatterns` are the ``str`` of a list in which every itemset is followed by the int ``-1``.
 
     The program was written by Suzuki Shota under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    MMSBprefixSpan mines the sequential patterns at the global minSup with the pattern growth of PrefixSpan, and
+    then filters them with the minimum item supports. Since the smallest MIS of a pattern is not anti-monotone
+    (an extension by a rare item can lower it), the search cannot prune with the MIS values; it prunes with
+    minSup, which bounds every MIS from below. The algorithm has the following steps.
+
+    1. *Supports and MIS of the items.* One scan counts the number of sequences that contain every item, and the
+       MIS of every item with support at least minSup is computed from X.
+    2. *Projected databases.* For every frequent item, the projected database records, for every sequence that
+       contains it, the positions of the itemsets at which an occurrence ends (a pseudo-projection, without
+       copying the sequences).
+    3. *Pattern growth.* A prefix is extended by an item in the same itemset (an I-extension, by an item larger
+       than its last item) or in a later itemset (an S-extension, at most maxGap itemsets after an end position,
+       and only while the prefix has fewer than maxlen itemsets). The extension is kept, with its support, if at
+       least minSup sequences contain it, and is grown recursively; since every occurrence of an extension
+       extends an occurrence of the prefix, the support cannot increase, which implies that an infrequent
+       extension has no frequent extension.
+    4. *Filtering.* A sequential pattern :math:`\alpha` is output if
+       :math:`sup(\alpha) \geq \min_{i \in \alpha} MIS(i)`.
+
+    *Running example* (the file of the Examples, minSup = 2). The supports of a, b, c and d are 3, 3, 4 and 3, so
+    that X = 0 gives the MIS 3, 3, 4 and 3. The search at minSup = 2 finds the 13 sequential patterns listed
+    above. The filter keeps the four items, :math:`\langle a c \rangle`, :math:`\langle b c \rangle` and
+    :math:`\langle c d \rangle` (support 3, smallest MIS 3), and discards, for instance,
+    :math:`\langle a d \rangle` and :math:`(a b)` (support 2, smallest MIS 3), so that seven patterns are output.
+    With X = 1 the MIS of a, b and d is 2 and that of c is 3, so that all 13 patterns are output.
 
     References
     ----------

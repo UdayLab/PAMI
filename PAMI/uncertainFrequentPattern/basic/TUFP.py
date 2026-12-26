@@ -76,6 +76,19 @@ class TUFP(CandidatePatternsMixin, _ab._frequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -116,16 +129,47 @@ class TUFP(CandidatePatternsMixin, _ab._frequentPatterns):
 
     The top-k frequent patterns are the k patterns with the highest expected support (fewer if the database has
     fewer distinct patterns; among patterns of equal expected support at the k-th place, those found first are
-    kept). The implementation sorts the items in descending order of expected support and extends patterns
-    depth-first by joining CUP-lists. It keeps the k best patterns found so far in a heap, whose smallest expected
-    support is an internal threshold that only grows; since the expected support is anti-monotone, a pattern whose
-    expected support does not exceed the threshold is neither kept nor extended. The extensions whose expected
-    support was computed, including those that failed, are returned by :meth:`getCandidatePatterns`.
+    kept). The CUP-list of a pattern :math:`X` maps every transaction :math:`t_k` that contains :math:`X` to
+    :math:`P(X, t_k)`, so that :math:`expSup(X)` is the sum of its values.
 
     The keys of :meth:`getPatterns` are the items of a pattern, each followed by a space, in descending order of
     the expected support of the items, and the patterns are listed in descending order of expected support.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    TUFP searches the itemset lattice depth-first and replaces the user-specified minSup by an internal threshold,
+    the k-th largest expected support found so far, which rises during the search. The algorithm has the following
+    steps.
+
+    1. *CUP-lists of the items.* One scan of the database builds the CUP-list of every item, a dictionary from the
+       transaction identifiers to the existential probabilities, and sorts the items in descending order of expected
+       support (ties in order of name). No item is removed at this stage, since no threshold is known yet.
+    2. *Depth-first extension.* Starting from the empty pattern, whose CUP-list gives the probability 1 to every
+       transaction, a pattern :math:`X` is extended by every item :math:`j` that follows its last item in the order of
+       step 1. The CUP-list of :math:`X \cup \{j\}` is the join of the CUP-list of :math:`X` with that of :math:`j`,
+       which keeps the common transactions and multiplies their probabilities; every such extension is a candidate.
+    3. *Heap of the k best patterns.* The k best patterns found so far are kept in a min-heap ordered by expected
+       support. Let :math:`\theta` be the smallest expected support in the heap when it holds k patterns, and 0
+       otherwise. An extension with :math:`expSup(X \cup \{j\}) > \theta` is pushed into the heap, replacing its
+       smallest entry when the heap is full, and is extended recursively; otherwise it is neither kept nor extended.
+    4. *Output.* When the search ends, the patterns of the heap are listed in descending order of expected support.
+
+    *Pruning.* Since the expected support is anti-monotone, every superset of an extension with
+    :math:`expSup \leq \theta` has an expected support of at most :math:`\theta`, and since :math:`\theta` never
+    decreases, such a superset can never enter the final heap; hence pruning the branch loses no top-k pattern
+    (apart from ties at the k-th place, which are resolved in favour of the patterns found first).
+
+    *Invariant.* After every insertion the heap holds the (at most) k patterns of highest expected support among the
+    extensions examined so far, so that :math:`\theta` is a lower bound of the k-th largest expected support of the
+    database.
+
+    *Running example* (the database of the Notes, k = 5). The items are ordered a (4.3), b (4.1), c (3.0). The branch
+    of a examines a, (a, b) with 2.77, (a, b, c) with 0.936 and (a, c) with 1.73, and the heap holds these four
+    patterns. The item b (4.1) fills the heap, so that :math:`\theta = 0.936`; (b, c) with 1.92 then replaces
+    (a, b, c), so that :math:`\theta = 1.73`, and c with 3.0 replaces (a, c), so that :math:`\theta = 1.92`. Seven
+    candidates are examined, so :meth:`getNumberOfCandidates` returns 7, and the result is a, b, c, (a, b) and (b, c).
 
     References
     ----------

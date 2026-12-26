@@ -93,6 +93,20 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
+
 
     See Also
     --------
@@ -111,13 +125,11 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
     whether or not it has neighbours. Since both conditions are anti-monotone, no superset of a pattern that
     violates either of them is examined.
 
-    The database is scanned to count the support of every item, and the frequent items are ordered by descending
-    support (ties broken by name). The mining engine builds a compact, parent-linked FP-tree with a header table,
-    and grows the patterns recursively from weighted conditional pattern bases, starting from the least frequent
-    item. The neighbourhood constraint is enforced during the recursion and not only at output time: an item of a
-    conditional base extends the prefix only if it belongs to :math:`\bigcap_{i \in P} (N(i) \cup \{i\})`, the
-    common neighbours of the items of the prefix :math:`P`, so that conditional trees never hold an item that
-    cannot be added.
+    The common neighbours of a pattern :math:`P` are :math:`C(P) = \bigcap_{i \in P} (N(i) \cup \{i\})`, the items
+    that can be added to :math:`P` without breaking the pairwise neighbourhood. An FP-tree is a prefix tree whose
+    root is empty and whose every other node stores an item and a count; the conditional pattern base of an item
+    :math:`x` with respect to a prefix :math:`P` is the multiset of the prefix paths of the nodes of :math:`x` in
+    the FP-tree of :math:`P`, each weighted by the count of its node.
 
     Two items are neighbours only if each lists the other (mutual rule), as the definition requires; for an
     asymmetric neighbourhood file a pair that is listed in one direction only is therefore not a pair of neighbours,
@@ -126,6 +138,46 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
     The original program was written by Yudai Masu under the supervision of Professor Rage Uday Kiran.
     This optimized, API-compatible implementation retains that public interface while replacing the
     internal mining engine.
+
+    How it works
+    ------------
+    FSP-growth partitions the database recursively into conditional databases, as FP-growth does, and enforces the
+    neighbourhood constraint at every level of the recursion, so that a conditional FP-tree never holds an item
+    that cannot extend its prefix. The algorithm has the following steps.
+
+    1. *Input.* The transactions are read, duplicate items of a transaction removed, and the neighbourhood file is
+       reduced to the pairs of mutual neighbours; every item is its own neighbour.
+    2. *Support of the items.* One scan counts the support of every item. The frequent items are ordered by
+       descending support, ties broken by name; this order fixes the order of the items in every tree.
+    3. *Conditional database.* The recursion receives a weighted conditional database (initially every transaction
+       with weight 1) and a prefix :math:`P` (initially empty). It computes the local support of every item, keeps
+       the items whose local support reaches minSup and, if :math:`P` is not empty, only those that belong to
+       :math:`C(P)`, and inserts the transactions, restricted to the kept items and sorted, into an FP-tree with a
+       header table that links the nodes of every item.
+    4. *Pattern growth.* For every item :math:`x` of the tree, from the least to the most frequent, the pattern
+       :math:`P \cup \{x\}` is output with the local support of :math:`x`. The prefix paths of the nodes of
+       :math:`x`, weighted by their counts, form the conditional pattern base of :math:`x`, which is mined
+       recursively with the prefix :math:`P \cup \{x\}`.
+    5. *Termination.* A branch ends when a conditional pattern base is empty or has no kept item. The patterns are
+       joined into strings of item names and returned by :meth:`getPatterns`.
+
+    *Pruning.* An item whose local support in the base of :math:`P` is below minSup is removed, since every pattern
+    that contains it and :math:`P` is infrequent; an item outside :math:`C(P)` is removed, since every pattern that
+    contains it and :math:`P` has two items that are not neighbours. Both removals are therefore safe.
+
+    *Invariant.* Every item of the FP-tree of a prefix :math:`P` precedes every item of :math:`P` in the order of
+    step 2 and belongs to :math:`C(P)`, which implies that every pattern output is pairwise neighbouring and is
+    generated exactly once, in the branch of its least frequent item. Unlike FP-growth, the implementation has no
+    shortcut for a tree that is a single path.
+
+    *Running example* (the database of the Examples, minSup = 3). The order is Point(0 0):6, Point(0 1):5,
+    Point(1 0):5, Point(2 0):4 and Point(5 5):3. The base of Point(5 5) gives the local supports 2 to
+    Point(0 0), Point(1 0) and Point(2 0) and 1 to Point(0 1), so no pattern extends it. In the base of Point(2 0),
+    Point(0 0) has local support 4, but it is removed, since it is not a neighbour of Point(2 0); this is the
+    frequent set {Point(0 0), Point(2 0)} that is not a GFP. The base of Point(1 0) keeps Point(0 0) and Point(0 1),
+    both with local support 4, and the base of Point(0 1) within it, {Point(0 0)} with weight 3, gives
+    {Point(0 0), Point(0 1), Point(1 0)} with support 3. The base of Point(0 1) gives {Point(0 0), Point(0 1)} with
+    support 4, which completes the nine patterns of the Examples.
 
     References
     ----------
@@ -719,6 +771,20 @@ class SpatialFPGrowth(FSPGrowth):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
+
 
     See Also
     --------
@@ -736,13 +802,11 @@ class SpatialFPGrowth(FSPGrowth):
     whether or not it has neighbours. Since both conditions are anti-monotone, no superset of a pattern that
     violates either of them is examined.
 
-    The database is scanned to count the support of every item, and the frequent items are ordered by descending
-    support (ties broken by name). The mining engine builds a compact, parent-linked FP-tree with a header table,
-    and grows the patterns recursively from weighted conditional pattern bases, starting from the least frequent
-    item. The neighbourhood constraint is enforced during the recursion and not only at output time: an item of a
-    conditional base extends the prefix only if it belongs to :math:`\bigcap_{i \in P} (N(i) \cup \{i\})`, the
-    common neighbours of the items of the prefix :math:`P`, so that conditional trees never hold an item that
-    cannot be added.
+    The common neighbours of a pattern :math:`P` are :math:`C(P) = \bigcap_{i \in P} (N(i) \cup \{i\})`, the items
+    that can be added to :math:`P` without breaking the pairwise neighbourhood. An FP-tree is a prefix tree whose
+    root is empty and whose every other node stores an item and a count; the conditional pattern base of an item
+    :math:`x` with respect to a prefix :math:`P` is the multiset of the prefix paths of the nodes of :math:`x` in
+    the FP-tree of :math:`P`, each weighted by the count of its node.
 
     Two items are neighbours only if each lists the other (mutual rule), as the definition requires; for an
     asymmetric neighbourhood file a pair that is listed in one direction only is therefore not a pair of neighbours,
@@ -751,6 +815,47 @@ class SpatialFPGrowth(FSPGrowth):
     The original program was written by Yudai Masu under the supervision of Professor Rage Uday Kiran.
     This optimized, API-compatible implementation retains that public interface while replacing the
     internal mining engine.
+
+    How it works
+    ------------
+    SpatialFPGrowth inherits :meth:`mine` from :class:`FSPGrowth` unchanged. FSP-growth partitions the
+    database recursively into conditional databases, as FP-growth does, and enforces the neighbourhood
+    constraint at every level of the recursion, so that a conditional FP-tree never holds an item that
+    cannot extend its prefix. The algorithm has the following steps.
+
+    1. *Input.* The transactions are read, duplicate items of a transaction removed, and the neighbourhood file is
+       reduced to the pairs of mutual neighbours; every item is its own neighbour.
+    2. *Support of the items.* One scan counts the support of every item. The frequent items are ordered by
+       descending support, ties broken by name; this order fixes the order of the items in every tree.
+    3. *Conditional database.* The recursion receives a weighted conditional database (initially every transaction
+       with weight 1) and a prefix :math:`P` (initially empty). It computes the local support of every item, keeps
+       the items whose local support reaches minSup and, if :math:`P` is not empty, only those that belong to
+       :math:`C(P)`, and inserts the transactions, restricted to the kept items and sorted, into an FP-tree with a
+       header table that links the nodes of every item.
+    4. *Pattern growth.* For every item :math:`x` of the tree, from the least to the most frequent, the pattern
+       :math:`P \cup \{x\}` is output with the local support of :math:`x`. The prefix paths of the nodes of
+       :math:`x`, weighted by their counts, form the conditional pattern base of :math:`x`, which is mined
+       recursively with the prefix :math:`P \cup \{x\}`.
+    5. *Termination.* A branch ends when a conditional pattern base is empty or has no kept item. The patterns are
+       joined into strings of item names and returned by :meth:`getPatterns`.
+
+    *Pruning.* An item whose local support in the base of :math:`P` is below minSup is removed, since every pattern
+    that contains it and :math:`P` is infrequent; an item outside :math:`C(P)` is removed, since every pattern that
+    contains it and :math:`P` has two items that are not neighbours. Both removals are therefore safe.
+
+    *Invariant.* Every item of the FP-tree of a prefix :math:`P` precedes every item of :math:`P` in the order of
+    step 2 and belongs to :math:`C(P)`, which implies that every pattern output is pairwise neighbouring and is
+    generated exactly once, in the branch of its least frequent item. Unlike FP-growth, the implementation has no
+    shortcut for a tree that is a single path.
+
+    *Running example* (the database of the Examples, minSup = 3). The order is Point(0 0):6, Point(0 1):5,
+    Point(1 0):5, Point(2 0):4 and Point(5 5):3. The base of Point(5 5) gives the local supports 2 to
+    Point(0 0), Point(1 0) and Point(2 0) and 1 to Point(0 1), so no pattern extends it. In the base of Point(2 0),
+    Point(0 0) has local support 4, but it is removed, since it is not a neighbour of Point(2 0); this is the
+    frequent set {Point(0 0), Point(2 0)} that is not a GFP. The base of Point(1 0) keeps Point(0 0) and Point(0 1),
+    both with local support 4, and the base of Point(0 1) within it, {Point(0 0)} with weight 3, gives
+    {Point(0 0), Point(0 1), Point(1 0)} with support 3. The base of Point(0 1) gives {Point(0 0), Point(0 1)} with
+    support 4, which completes the nine patterns of the Examples.
 
     References
     ----------

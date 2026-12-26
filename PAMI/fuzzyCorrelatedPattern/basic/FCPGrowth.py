@@ -150,6 +150,19 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -210,12 +223,51 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
     and :math:`X` is reported if :math:`fsup(X) \geq minSup` and :math:`ratio(X) \geq minAllConf`. A pattern contains
     at most one region of each item, also when ``k`` is 2 or more.
 
-    The kept fuzzy items that reach minSup are sorted in ascending order of fuzzy support, and the patterns are grown
-    depth-first over fuzzy lists, which store for every transaction the degree of the pattern and a resting value that
-    bounds the degrees of the later items. A pattern is extended only if the sum of its resting values reaches minSup.
-    The running example of this class is the quantitative form of the running example of the fuzzy families.
+    The running example of this class is the quantitative form of the running example of the fuzzy families. A
+    candidate is a pattern whose fuzzy list the algorithm visits and whose fuzzy support it compares with minSup.
 
     The program was written by B.Sai Chitra under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    FCPGrowth fuzzifies the quantities, keeps the dominant regions of every item and grows the patterns depth-first
+    over fuzzy lists, in the manner of FFI-Miner, testing the all-confidence ratio only when a pattern is output.
+    The algorithm has the following steps.
+
+    1. *Fuzzification.* A first scan applies the membership functions to every quantity, accumulates the fuzzy
+       support of every region of every item and counts :math:`n(i.R)`, the number of transactions in which the
+       degree of :math:`i.R` is positive (for all three regions, also those that are not kept later).
+    2. *Selection of regions.* For every item the ``k`` regions with the largest fuzzy support are kept (ties in the
+       order L, M, H); a kept fuzzy item whose fuzzy support is below minSup is discarded, which is safe since the
+       fuzzy support is anti-monotone. The remaining fuzzy items are sorted in ascending order of fuzzy support.
+    3. *Fuzzy lists.* A second scan builds the fuzzy list of every remaining fuzzy item: for every transaction in
+       which its degree is positive, the transaction identifier, the degree :math:`\mu_{i.R}(T)` and the resting
+       value :math:`r(i.R, T)`, which is the sum of the degrees of :math:`i.R` and of all the fuzzy items that follow
+       it in the order of step 2 in :math:`T`.
+    4. *Depth-first search.* For every fuzzy list :math:`X` of the current level (a candidate), :math:`X` is output
+       if :math:`fsup(X) \geq minSup` and :math:`ratio(X) \geq minAllConf`. If the sum of its resting values reaches
+       minSup, :math:`X` is joined with every later fuzzy list :math:`Y` of the level that is not a region of an item
+       of :math:`X`; the join intersects the transactions by binary search, takes the minimum of the two degrees and
+       the resting value of :math:`Y`, and the joined lists are mined recursively.
+    5. *Termination.* A branch ends when its level is empty; the output patterns are returned by
+       :meth:`getPatterns` with their fuzzy support and ratio.
+
+    *Pruning.* For every extension :math:`X \cup Y`, :math:`\mu_{X \cup Y}(T) \leq \mu_Y(T) \leq r(X, T)`, which
+    implies :math:`fsup(X \cup Y) \leq \sum_{T} r(X, T)`; a pattern whose resting values sum to less than minSup
+    therefore has no extension that reaches minSup. Whereas FFI-Miner excludes the degree of the item itself from the
+    remaining value, the resting value of the code includes it, so that the bound is safe but looser. The ratio is not
+    anti-monotone, and it is used only to filter the output, never to prune.
+
+    *Invariant.* The fuzzy list of a pattern holds exactly the transactions that contain all its fuzzy items, with
+    the degree of the pattern in each, and every pattern is visited once, as an extension in the order of step 2.
+
+    *Running example* (the database of the Examples, minSup = 1, minAllConf = 0.4). The region sums are a: L 2.6,
+    M 1.4; b: M 2.2, H 1.8; c: L 3.8, M 1.2, so with ``k = 1`` the kept fuzzy items are b.M, a.L and c.L, in this
+    order. The counts are :math:`n(a.L) = 4`, :math:`n(b.M) = 4` and :math:`n(c.L) = 5`. The resting values of b.M
+    sum to 7.2, so b.M is extended to (b.M, a.L), of fuzzy support 1.2 and ratio 1.2 / 4 = 0.3, which is not output,
+    and to (b.M, c.L), of fuzzy support 2.0 and ratio 0.4, which is output; (b.M, a.L, c.L) has fuzzy support 1.2
+    and ratio 0.24. Finally (a.L, c.L) has fuzzy support 2.2 and ratio 0.44. Seven candidates are visited, so
+    :meth:`getNumberOfCandidates` returns 7, and five patterns are output.
 
     References
     ----------

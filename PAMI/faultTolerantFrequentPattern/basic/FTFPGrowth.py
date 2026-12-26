@@ -73,6 +73,19 @@ class FTFPGrowth(CandidatePatternsMixin, _fp._faultTolerantFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -93,12 +106,6 @@ class FTFPGrowth(CandidatePatternsMixin, _fp._faultTolerantFrequentPatterns):
     pattern with at most :math:`\delta` items is contained by every transaction, so that the item support of its items
     is their support in the whole database.
 
-    The items that satisfy itemSup are ordered by descending support (ties by item) and stored as the columns of a
-    binary transaction-by-item matrix. A prefix is extended by every later item; the number of items of the extension
-    present in each transaction is the vector of the prefix plus the column of the item, and the extension is grown
-    further only if its fault-tolerant support reaches minSup. It is reported if it also has at least minLength items.
-    The items of a pattern key are in descending order of support.
-
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
        :alt: The five transactions of the running example
@@ -106,6 +113,43 @@ class FTFPGrowth(CandidatePatternsMixin, _fp._faultTolerantFrequentPatterns):
        The running example of the transactional miners: five transactions over the items bread, butter, jam and milk.
 
     The complete program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    FTFPGrowth grows every pattern depth-first by one item at a time in the item order of FP-growth, and it
+    computes the fault-tolerant support from vectors of present-item counts instead of conditional FP-trees. It
+    therefore deviates from FP-growth [2]_, since a conditional pattern base would lose the transactions that miss
+    some items of the prefix. The algorithm has the following steps.
+
+    1. *Item supports.* One scan of the database counts the support of every item, and the items whose support is
+       below itemSup are removed; since the item support of an item in any pattern cannot exceed its support in the
+       database, no fault-tolerant frequent pattern contains a removed item.
+    2. *Binary matrix.* The remaining items, in descending order of support (ties by item), become the columns of a
+       binary transaction-by-item matrix. A prefix :math:`P` carries the vector whose entry for a transaction
+       :math:`T` is :math:`|P \cap T|`; the empty prefix carries the zero vector.
+    3. *Pattern growth.* A prefix :math:`P` whose last item has position :math:`p` is extended by every item
+       :math:`x` at a later position into the candidate :math:`P \cup \{x\}`, whose vector is the vector of
+       :math:`P` plus the column of :math:`x`. Its fault-tolerant support is the number of entries that are at
+       least :math:`|P| + 1 - \delta`.
+    4. *Pruning.* A candidate whose fault-tolerant support is below minSup, or one of whose items occurs in fewer
+       than itemSup of the transactions that fault-tolerantly contain it, is not extended; this is safe because
+       adding an item can only remove such transactions, so that :math:`sup_{\delta}` and the item supports are
+       anti-monotone. A kept candidate is output if it has at least minLength items and is extended recursively.
+    5. *Termination.* A branch ends when no later item yields a kept candidate, and the search ends when every
+       extension of the empty prefix has been explored.
+
+    *Invariant.* The items of every prefix are in descending order of support and its vector equals
+    :math:`|P \cap T|` for every transaction, so that every pattern is generated at most once and its support is
+    exact.
+
+    *Running example* (the database of the Examples, minSup = 5, itemSup = 2, minLength = 2,
+    :math:`\delta = 1`). After jam (support 1) is removed, the items are ordered bread (5), milk (4), butter (3).
+    Each item has fault-tolerant support 5, since a pattern of one item may miss it. The extensions (bread, milk)
+    and (bread, butter), the extension (bread, milk, butter) and the extension (milk, butter) all have
+    fault-tolerant support 5, because every transaction contains all but at most one of their items. The three
+    items are counted once when the matrix is built and once more as extensions of the empty prefix, so
+    :meth:`getNumberOfCandidates` returns 10, whereas :meth:`getCandidatePatterns` lists the seven distinct
+    candidates; the four patterns with at least two items are output.
 
     References
     ----------

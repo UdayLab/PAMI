@@ -32,7 +32,8 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
     outputSingleVertices : bool, default=True
         If True, frequent single vertices are reported as subgraphs.
     maxNumberOfEdges : int or float, default=inf
-        Maximum number of edges of a subgraph; if it is at most 0, :meth:`mine` returns at once.
+        Bound on the size of the subgraphs: the search does not extend a subgraph with maxNumberOfEdges - 1 edges
+        (see How it works); if it is at most 0, :meth:`mine` returns at once.
     outputGraphIds : bool, default=False
         If True, :meth:`save` writes, after every subgraph, a line ``x <graph id> ...`` with the graphs that contain
         it.
@@ -41,6 +42,39 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
+    minSup : int
+        Minimum support as a number of graphs; it holds the converted threshold after :meth:`mine`.
+    outputSingleVertices, maxNumberOfEdges, outputGraphIds
+        The constructor arguments of the same names.
+    frequentSubgraphs : list of FrequentSubgraph
+        The frequent subgraphs of the last call of :meth:`mine`, each with its DFS code, support and graph ids.
+    patternCount : int
+        Number of frequent subgraphs found by the last call of :meth:`mine`.
+    graphCount : int
+        Number of graphs read from the input file.
+    frequentVertexLabels : list of int
+        Codes of the frequent vertex labels.
+    label_mapping, edge_label_mapping : dict
+        Maps from the vertex labels and edge labels of the input file to their integer codes.
+    infrequentVerticesRemovedCount, infrequentVertexPairsRemoved, edgeRemovedByLabel, emptyGraphsRemoved, pruneByEdgeCount : int
+        Statistics of the pruning: the removed occurrences of infrequent vertex labels, the edge entries removed
+        because their pair of vertex labels or their edge label is infrequent, the graphs left without vertices, and
+        the graphs skipped during an extension because they have no more edges than the DFS code.
+    eliminate_infrequent_vertices, eliminate_infrequent_vertex_pairs, eliminate_infrequent_edge_labels, edge_count_pruning : bool
+        Class attributes that switch the four pruning techniques on (the default) or off.
 
     See Also
     --------
@@ -59,16 +93,52 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
     labels outside, edge labels in parentheses). The vertices 1 and 2 and the edge 1 -(1)- 2 occur in all three graphs,
     and the vertex 3 in two of them.
 
-    The search follows gSpan: every subgraph is encoded by its minimum DFS code, the sequence of edges visited by
-    a depth-first search; a code is extended only along its rightmost path (rightmost path extension), and a code that
-    is not the minimum code of its graph is pruned (canonical check), so that every subgraph is generated once. Before
-    the search, infrequent vertex labels, infrequent vertex-label pairs and infrequent edge labels are removed from the
-    graphs. The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
-
     The results are read with :meth:`getFrequentSubgraphs` (text), :meth:`getSubgraphGraphMapping` (the graphs
     that contain each subgraph) and :meth:`save`; there is no ``getPatterns``. In both texts every subgraph is a
     block ``t # <id> * <support>`` followed by its ``v`` and ``e`` lines; :meth:`save` writes one blank line after
     every block.
+
+    How it works
+    ------------
+    gSpan performs a depth-first search over the DFS-code tree, in which every node is a DFS code and its children are
+    its rightmost path extensions, and visits a node only if its code is frequent and canonical. The algorithm has the
+    following steps.
+
+    1. *Reading the graphs.* The graphs are read into adjacency lists, and the vertex and edge labels are encoded as
+       integers; minSupport is converted into a number of graphs, minSup.
+    2. *Frequent vertices.* The support of every vertex label (counting only vertices with an edge) is the number of
+       graphs that contain it. The frequent labels are kept, and reported as one-vertex subgraphs if
+       outputSingleVertices is True; the vertices of infrequent labels are removed from the graphs, since a subgraph
+       that contains an infrequent vertex label is infrequent.
+    3. *Frequent edges.* The support of every unordered pair of vertex labels joined by an edge is counted in a sparse
+       triangular matrix, and the support of every edge label in a dictionary; an edge whose pair or label has a
+       support below minSup is removed, by the same anti-monotonicity argument.
+    4. *Rightmost path extension.* Starting from the empty code, the extensions of a code :math:`c` are found in the
+       graphs that contain :math:`c`: every embedding (subgraph isomorphism) of :math:`c` is enumerated, and the
+       backward edges from the rightmost vertex to a vertex of the rightmost path and the forward edges from a vertex
+       of the rightmost path to a new vertex are collected, each with the set of graph ids in which it occurs. A graph
+       with no more edges than :math:`c` is skipped, since it cannot contain an extension. Every extension is a
+       candidate, and its support is the size of its set of graph ids.
+    5. *Pruning.* An extension whose support is below minSup is discarded, since
+       :math:`sup(c') \leq sup(c)` for every code :math:`c'` that extends :math:`c`. A frequent extension :math:`c'`
+       is then checked for canonicity: its minimum DFS code is rebuilt edge by edge by choosing the smallest rightmost
+       extension of :math:`c'` itself, and :math:`c'` is discarded if a smaller edge exists at some position, because
+       the same subgraph is reached from its minimum code in another branch.
+    6. *Recursion and termination.* Every frequent canonical extension is reported and extended recursively, using only
+       its own graph ids. A branch ends when no extension is frequent, or when the code has maxNumberOfEdges - 1 edges,
+       so that the reported subgraphs have at most maxNumberOfEdges - 1 edges; maxNumberOfEdges = 2, for instance,
+       yields only single vertices and single edges.
+
+    *Invariant.* Every code visited by the search is the minimum DFS code of its subgraph and is contained in at least
+    minSup graphs, and the graph ids passed to a recursive call are exactly the graphs that contain its code; hence
+    every frequent connected subgraph is reported exactly once.
+
+    *Running example* (the database of the Examples, minSupport = 0.6, that is, minSup = 2). The vertex labels 1, 2 and
+    3 have the supports 3, 3 and 2 and are reported as single vertices. The label pairs (2, 3) and (1, 3) occur in one
+    graph each, so that both edges with label 2 are removed, which leaves one edge per graph. The only extension of the
+    empty code is the edge 1 -(1)- 2, with the graph ids {0, 1, 2}; it is frequent and canonical, and it is reported.
+    Its extension is skipped in all three graphs, which have no second edge, so that the search ends with four
+    frequent subgraphs, and :meth:`getNumberOfCandidates` returns 4 (three vertex labels and one edge).
 
     References
     ----------

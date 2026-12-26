@@ -196,6 +196,19 @@ class UFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -234,19 +247,48 @@ class UFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
     :math:`expSup(ab) = 2.77`, :math:`expSup(bc) = 1.92`, :math:`expSup(ac) = 1.73` and :math:`expSup(abc) = 0.936`, so
     that a, b, c and ab are frequent at minSup = 2.
 
-    The items whose expected support reaches minSup are kept, every transaction is sorted in descending order
-    of expected support, and its items are inserted into the UF-tree; a node is shared only by occurrences
-    with equal probability, and it accumulates their weights (one per transaction). The conditional tree of a
-    pattern :math:`X \cup \{i\}` is built from the paths above the nodes of :math:`i`, each weighted by the
-    weight of the node times the probability of :math:`i`, so that the weight of a node is the probability of the
-    pattern in the occurrences it represents and the expected support of an extension by an item :math:`j` is
-    the sum, over the nodes of :math:`j`, of the weight times :math:`p(j, t_k)`. The expected supports are
-    therefore exact, and patterns are reported without a verification scan; :meth:`getCandidatePatterns`
-    returns the patterns whose expected support was computed, including those below minSup.
+    The uncertain frequent-pattern tree (UF-tree) is a prefix tree in which every node stores an item, an existential
+    probability of the item and a weight; two occurrences of an item share a node only if they have the same prefix and
+    the same probability.
 
     The keys of :meth:`getPatterns` are the items of a pattern, sorted and joined by a tab.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    UF-growth adapts FP-growth to uncertain data by keeping the existential probability in the nodes of the tree, so
+    that every expected support it computes is exact and no verification scan is needed. The algorithm has the
+    following steps.
+
+    1. *Expected support of the items.* One scan of the database sums the probabilities of every item. The items with
+       :math:`expSup(i) < minSup` are removed, since no superset of an infrequent item is frequent, and every item of
+       every transaction is counted as a candidate.
+    2. *Construction of the UF-tree.* Every transaction, reduced to its frequent items and sorted in descending order
+       of expected support (ties in order of name), is inserted as a path from the root with weight 1; a node is reused
+       only if its item and its probability are equal to those of the occurrence, and its weight grows by 1. A header
+       table links the nodes of every item.
+    3. *Pattern growth.* The items of a (conditional) UF-tree of a suffix :math:`S` are visited in increasing order of
+       expected support. For each item :math:`x`, the pattern :math:`\{x\} \cup S` is output with its expected support.
+       Every node of :math:`x` with weight :math:`w` and probability :math:`p` contributes its prefix path with the
+       weight :math:`w \cdot p`, and the expected support of an extension by an item :math:`y` of the path is the sum
+       of :math:`w \cdot p \cdot p(y)` over these paths. Every such extension is a candidate.
+    4. *Conditional UF-tree.* The items whose extension has an expected support below minSup are removed from the
+       paths, and the remaining paths, with their weights, form the conditional UF-tree of :math:`\{x\} \cup S`, which
+       is mined recursively.
+
+    *Invariant.* The weight of a node of the conditional UF-tree of :math:`S` is the sum, over the transactions
+    :math:`t_k` that the node represents, of :math:`P(S, t_k)`; therefore the computed expected supports are exact,
+    and the pruning of step 4 is safe because the expected support is anti-monotone.
+
+    *Termination.* A branch ends when a conditional UF-tree is empty. The frequent patterns are returned by
+    :meth:`getPatterns`.
+
+    *Running example* (the database of the Notes, minSup = 2). The first scan gives a 4.3, b 4.1 and c 3.0, and counts
+    the 14 item occurrences of the six transactions as candidates. The prefix paths of c yield the extensions (c, a)
+    with 1.73 and (c, b) with 1.92, both below minSup, so that the conditional tree of c is empty. The prefix paths of b
+    yield (b, a) with 2.77, which is output; its conditional tree has no further item. With the three extensions,
+    :meth:`getNumberOfCandidates` returns 17, and four frequent patterns are found.
 
     References
     ----------

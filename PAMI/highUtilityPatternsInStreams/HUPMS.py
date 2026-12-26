@@ -388,6 +388,19 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -416,12 +429,6 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
     separately. The windows are identified by the 0-based index of their first transaction and the index after their
     last one; the last transactions that do not fill a whole pane are not mined.
 
-    The transactions of a window are inserted into the HUS-tree with their items in lexicographic order, and every
-    node adds the transaction utility of the transaction to the entry of its pane. For every window, pattern growth over
-    conditional trees yields the candidate itemsets whose TWU in the window is at least minUtil, and a scan of the
-    transactions of the window computes their exact utilities. Sliding the window shifts the pane entries of every node
-    and removes the nodes whose entries are all zero.
-
     The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
     whose unit prices are 1, 2, 4 and 5:
 
@@ -441,6 +448,46 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
     (13).
 
     The code is written by Vipul Chhabra under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    HUPMS separates the mining of every window into a generation phase, which finds by pattern growth every itemset
+    whose TWU in the window is at least minUtil, and a verification phase, which computes the exact utilities of these
+    candidates; the HUS-tree is updated incrementally between two windows. The algorithm has the following steps.
+
+    1. *Reading the stream.* The transactions, their item utilities and their transaction utilities are read into
+       lists, and every transaction is also stored as a dictionary from its items to their utilities, which the
+       verification phase uses.
+    2. *Construction of the HUS-tree.* The first windowSize * paneSize transactions are inserted into the HUS-tree, a
+       prefix tree in which every transaction is a path whose items are in lexicographic order. Every node keeps a list
+       of windowSize entries, one per pane, and adds :math:`tu(T)` to the entry of the pane of :math:`T`; a header
+       table stores, for every item, its TWU in the window and a linked list of its nodes.
+    3. *Generation of the candidates.* The items of a (conditional) tree are visited in reverse lexicographic order.
+       For an item :math:`x` whose header value is at least minUtil, the pattern :math:`\{x\} \cup S` of the current
+       suffix :math:`S` is a candidate. The prefix paths of the nodes of :math:`x`, each weighted by the sum of the
+       pane entries of its node, form the conditional pattern base of :math:`x`; the items whose TWU in this base is
+       below minUtil are removed, and the remaining paths form the conditional HUS-tree, in which the pane entries are
+       merged into one, and which is mined recursively. The pruning is safe, since
+       :math:`u_W(Y) \leq TWU_W(Y) \leq TWU_W(\{x\} \cup S)` for every :math:`Y \supseteq \{x\} \cup S`.
+    4. *Verification.* A scan of the transactions of the window computes the exact utility :math:`u_W(X)` of every
+       candidate :math:`X`, and the candidates with :math:`u_W(X) \geq minUtil` are the HUIs of the window.
+    5. *Sliding the window.* The entries of the oldest pane are subtracted from the header table, the entries of every
+       node are shifted by one position, and the nodes whose entries are all zero are removed together with their
+       header links; the transactions of the next pane are then inserted into the last entry.
+    6. *Termination.* Mining stops when the stream has no further complete pane. :meth:`getPatterns` returns the HUIs
+       of every window, keyed by the window.
+
+    *Invariant.* Before the generation phase of a window :math:`W`, the sum of the entries of a node is the sum of
+    :math:`tu(T)` over the transactions of :math:`W` whose prefix is the path from the root to the node, so that the
+    header value of an item is its TWU in :math:`W`. Since a candidate is accepted only after its exact utility is
+    computed, every reported pattern is a HUI of its window, and the TWU bound ensures that no HUI is missed.
+
+    *Running example* (the stream of the Examples, minUtil = 12, windowSize = 2, paneSize = 1). In window (0, 2), the
+    TWUs are bread 18, butter 13 and milk 18, so that no item is pruned. Pattern growth from milk, butter and bread
+    yields seven candidates, {milk}, {butter, milk}, {bread, butter, milk}, {bread, milk}, {butter}, {bread, butter}
+    and {bread}, whose exact utilities are 6, 12, 13, 10, 8, 9 and 4; hence the HUIs of the window are
+    {bread, butter, milk} (13) and {butter, milk} (12). The windows (1, 3), (2, 4) and (3, 5) give 7, 7 and 11
+    candidates, so that :meth:`getNumberOfCandidates` returns 32 and 11 patterns are found in the four windows.
 
     References
     ----------

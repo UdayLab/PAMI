@@ -71,6 +71,21 @@ class SPADEPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
+    seqSeq : str
+        Unused; always the empty string, and kept for compatibility with earlier versions.
 
     See Also
     --------
@@ -103,20 +118,54 @@ class SPADEPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
     :math:`\langle b d \rangle` (2), :math:`\langle c d \rangle` (3), :math:`\langle (a b) c \rangle` (2),
     :math:`\langle a c d \rangle` (2) and :math:`\langle b c d \rangle` (2).
 
-    SPADE represents the database vertically: every item is stored with its id-list, the pairs (sequence id,
-    itemset id) of its occurrences. The id-list of an extension is obtained by a temporal join of two id-lists, either
-    an S-step (the new item occurs in a later itemset) or an I-step (the new item occurs in the same itemset), so that
-    supports are counted without rescanning the database. The frequent items are found first, and every pattern is
-    grown depth-first by joining its id-list with the id-lists of the frequent items.
-
-    In an S-step, an occurrence of the new itemset is kept only if it lies at most maxGap itemsets after an
-    occurrence of the prefix, and a pattern is S-extended only while it has fewer than maxlen itemsets. The S-step
-    joins with the id-list of the new item rather than with that of a sibling pattern, since under a gap constraint
-    a pattern can be frequent although the pattern without its middle itemsets is not. The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
+    The length of a pattern, which maxlen bounds, is its number of itemsets. An occurrence of :math:`\alpha` in a
+    sequence :math:`s` is a choice of indices :math:`j_1 < \ldots < j_m` as in the definition of containment; it
+    satisfies the gap constraint if :math:`j_{k+1} - j_k \leq maxGap` for every :math:`k`, and :math:`sup(\alpha)`
+    then counts the sequences with at least one such occurrence. The id-list of :math:`\alpha` maps every such
+    sequence to the positions of the itemsets at which a constrained occurrence of :math:`\alpha` ends; the
+    id-list of an item lists all the itemsets that contain it. An I-step adds an item to the last itemset of a
+    pattern, and an S-step appends it as a new itemset. A candidate is a pattern whose support the algorithm
+    computes and compares with minSup.
 
     The keys of :meth:`getPatterns` are str: a pattern of one item is the item itself, and a longer pattern is the ``str`` of a tuple in which every itemset is followed by ``'-1'``, e.g. ``"('a', 'b', '-1', 'c', '-1')"`` for <(a b) c>.
 
     The program was written by Suzuki Shota under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    SPADEPlus builds the vertical database of SPADE and grows every pattern depth-first by temporal joins of its
+    id-list with the id-lists of the frequent items, so that the gap constraint can be checked against every end
+    position of the pattern. The algorithm has the following steps.
+
+    1. *Vertical database.* One scan builds a dictionary that maps every item to its id-list. The items whose
+       id-list has fewer than minSup sequences are removed, since every supersequence of an infrequent item is
+       infrequent; the remaining items, in sorted order, are the only items used afterwards.
+    2. *I-steps.* For every frequent item :math:`y` greater than the last item of a pattern :math:`\alpha`, the
+       id-list of the I-extension keeps, in every sequence, the end positions of :math:`\alpha` whose itemset
+       contains :math:`y`.
+    3. *S-steps.* If :math:`\alpha` has fewer than maxlen itemsets, for every frequent item :math:`y` the id-list
+       of the S-extension keeps, in every sequence, the positions :math:`k` of :math:`y` that satisfy
+       :math:`j < k \leq j + maxGap` for some end position :math:`j` of :math:`\alpha`.
+    4. *Pruning and recursion.* An extension whose id-list has at least minSup sequences is recorded and extended
+       recursively, and any other is discarded with its subtree. This is safe since every constrained occurrence
+       of an extension extends a constrained occurrence of :math:`\alpha`, so that
+       :math:`sup(\alpha') \leq sup(\alpha)`, and a pattern with maxlen itemsets has no admissible S-extension.
+    5. *Termination.* A branch ends when no extension of its pattern is frequent or admissible, and the patterns are
+       returned by :meth:`getPatterns`.
+
+    *Deviation from [1]_.* SPADE has no constraints, and it joins two sibling patterns of an equivalence class. The
+    S-step of the code joins with the id-list of the new item instead, since under a gap constraint a pattern can
+    be frequent although the pattern without one of its middle itemsets is not, so that a sibling join could miss
+    it. The extensions are therefore tested against all frequent items rather than against the frequent siblings.
+
+    *Running example* (the database of the Examples, minSup = 2, maxlen = 2). The id-lists of the four frequent
+    items are a {1: [0], 2: [0], 3: [0]}, b {1: [0], 3: [0], 4: [0]}, c {1: [1], 2: [1], 3: [1], 4: [1]} and
+    d {1: [2], 2: [2], 4: [2]} (sequence ids of the table, itemset positions counted from 0). The pattern
+    :math:`\langle a \rangle` is tested with the I-steps b, c, d and the S-steps a, b, c, d, of which
+    :math:`(a b)` (2), :math:`\langle a c \rangle` (3) and :math:`\langle a d \rangle` (2) are frequent. Since
+    :math:`\langle a c \rangle` has two itemsets, only its I-step by d is tested, which yields
+    :math:`\langle a (c d) \rangle` with support 0, so that :math:`\langle a c d \rangle` is never formed.
+    :meth:`getNumberOfCandidates` returns 35, and 11 sequential patterns are found.
 
     References
     ----------

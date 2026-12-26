@@ -65,6 +65,19 @@ class k3PMiner(CandidatePatternsMixin, _abstract.partialPeriodicPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -87,12 +100,47 @@ class k3PMiner(CandidatePatternsMixin, _abstract.partialPeriodicPatterns):
     (:math:`PS = 4`), milk has 1, 2 and 2 (:math:`PS = 3`), butter has 1 and 3 (:math:`PS = 1`), and {bread, milk} has
     :math:`PS = 3`.
 
-    The k patterns kept are stored in a min-heap of periodic supports. A pattern qualifies if its periodic support
-    is positive and, once k patterns are kept, larger than the smallest of them; because the periodic support is
-    anti-monotone, a pattern that does not qualify is not extended. When several patterns share the k-th periodic
-    support, the first ones found are kept. The patterns are returned in descending order of periodic support.
+    The top-k partial periodic patterns are k patterns with a positive periodic support such that no other pattern
+    has a larger periodic support than the smallest of them; this smallest value plays the role of minPS, which is
+    therefore not specified by the user. When several patterns share the k-th periodic support, the first ones found
+    are kept. The tid-set of a pattern is the set of the row numbers of the transactions that contain it, and a
+    candidate is a pattern whose periodic support the algorithm computes and compares with the current k-th value.
 
     The program was written by P.Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    k3PMiner is a depth-first search over tid-sets in which the k best patterns found so far raise the pruning
+    threshold as the search proceeds. The algorithm has the following steps.
+
+    1. *Tid-sets of the items.* One scan of the database stores the tid-set of every item and the timestamp of every
+       row, so that two rows with the same timestamp give an inter-arrival time of 0. Every item is a candidate, and
+       the items are sorted in descending order of periodic support (ties by name).
+    2. *Initial top-k list.* The top-k list is a min-heap of capacity k on the periodic support. A pattern qualifies
+       if its periodic support is positive and, once the heap holds k patterns, larger than the smallest of them,
+       the current k-th value. The items are offered first, in their order, so that the k-th value is raised before
+       any longer pattern is evaluated.
+    3. *Depth-first search.* Every pattern :math:`P \cup \{x_i\}` of a class that still qualifies is joined with
+       every later item :math:`x_j` of the class that still qualifies, by intersecting the two tid-sets. An
+       extension whose periodic support qualifies is pushed into the heap, which then drops its smallest pattern if
+       it holds more than k, and joins the class of :math:`P \cup \{x_i\}`, which is searched recursively.
+    4. *Output.* When the search ends, the patterns of the heap are returned in descending order of periodic
+       support (ties in the order in which they were found).
+
+    *Pruning.* The k-th value never decreases during the search, and the periodic support is anti-monotone, since
+    removing timestamps either drops an end gap or merges two gaps. A pattern whose periodic support does not exceed
+    the current k-th value therefore has no superset that can enter the heap, and its subtree is pruned without
+    losing a top-k pattern.
+
+    *Invariant.* The heap always holds the k patterns of highest periodic support among those evaluated so far, and
+    every pattern of a class is stored with its own tid-set.
+
+    *Running example* (the database of the Examples, k = 3, period = 2). The items have the periodic supports bread 4,
+    milk 3, butter 1 and jam 0, so the heap receives bread, milk and butter (jam has periodic support 0 and does not
+    qualify), and the k-th value is 1. The join of bread with milk has the timestamps 1, 2, 4 and 6 and
+    :math:`PS = 3`, so {bread, milk} replaces butter and the k-th value becomes 3. Butter and jam no longer qualify
+    and are not joined, and milk, with :math:`PS = 3`, does not exceed the k-th value, so the search stops. The
+    candidates are the four items and {bread, milk}, so :meth:`getNumberOfCandidates` returns 5.
 
     References
     ----------

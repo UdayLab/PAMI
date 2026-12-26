@@ -66,6 +66,21 @@ class MaxMiner(TextSaveMixin, FrequentPatternMiner):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    verbose : bool
+        Whether :meth:`mine` prints a message when it ends.
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -82,28 +97,14 @@ class MaxMiner(TextSaveMixin, FrequentPatternMiner):
     frequent. Every frequent pattern is a subset of a maximal frequent pattern, but the supports of the subsets are not
     recoverable from the maximal patterns.
 
-    The tid-set of every frequent item is stored as a set or as a bitset. For a group :math:`(h, t)`, the tid-set of
-    :math:`h \cup t` is the intersection of the tid-sets of the tail items, which already contain the head; it is
-    abandoned as soon as its size falls below minSup. If :math:`h \cup t` is frequent, it is added to the maximal patterns
-    and the subtree is pruned; if it is contained in a known maximal pattern, the subtree is pruned as well. Otherwise
-    every tail item :math:`i` forms the head :math:`h \cup \{i\}`, whose tail holds the later tail items that remain
-    frequent with it, sorted by increasing support so that the look-ahead succeeds early. A head with an empty tail is a
-    maximal candidate and is added unless a known maximal pattern contains it. Every look-ahead pattern and every
-    pair of a head and a tail item that is tested is recorded as a candidate, and so is every single item.
-
-    *Implementation.* Items are encoded as integers in decreasing order of support, and the database is encoded
-    in one scan straight into the tid-lists of the frequent items (as for
-    :class:`~PAMI.frequentPattern.closed.CHARM.CHARM`), without building encoded transactions. The patterns of the subset tests are integer
-    bitmasks of their items, so that a test is one ``&`` and one comparison. A group is tested only against the
-    known maximal patterns that contain its head: each recursive call receives those of its parent that contain
-    its new head item and returns the maximal patterns it found, which the parent adds to its own list. The items
-    of a reported pattern are in decreasing order of support.
-
-    *Invariant.* The tid-set stored with a tail item :math:`i` of a group :math:`(h, t)` is :math:`t(h \cup \{i\})`,
-    and every tail item is frequent with the head. When a group is expanded, every maximal pattern that contains its
-    head and an item that precedes the group in the set-enumeration order has been found already; hence a pattern
-    reported by the look-ahead or by an empty tail is maximal unless a known maximal pattern contains it, and no
-    maximal pattern found later is a superset of one found earlier.
+    The tid-set of a pattern :math:`X`, :math:`t(X)`, is the set of the indices of the transactions that contain
+    :math:`X`, so that :math:`sup(X) = |t(X)|`. A candidate group :math:`(h, t)` of the set-enumeration tree
+    consists of a head :math:`h`, the items of a pattern, and a tail :math:`t`, the items that may extend it; its
+    look-ahead pattern is :math:`h \cup t`. A candidate is a pattern whose support the algorithm computes and
+    compares with minSup: every single item, every look-ahead pattern and every pair of a head and a tail item
+    that is tested. :meth:`getNumberOfCandidates` counts every such test, so that a pattern tested twice (for
+    example a pair that is later the look-ahead pattern of its own group) is counted twice, whereas
+    :meth:`getCandidatePatterns`, when ``keepCandidates`` is set, returns each distinct candidate once.
 
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
@@ -112,6 +113,53 @@ class MaxMiner(TextSaveMixin, FrequentPatternMiner):
        The running example of the frequent-pattern miners: five transactions and the frequent patterns at minSup = 3.
 
     The program was written under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    Max-Miner expands the candidate groups of the set-enumeration tree depth first and tests the look-ahead pattern
+    of a group before its children, so that a frequent look-ahead pattern prunes its whole subtree. The algorithm
+    has the following steps.
+
+    1. *Vertical database.* One scan encodes the database straight into the tid-lists of the frequent items (as
+       for :class:`~PAMI.frequentPattern.closed.CHARM.CHARM`), without building encoded transactions; the infrequent
+       items are removed, and the frequent items are encoded as integers in decreasing order of support. The
+       tid-sets are stored as Python sets or as integer bitsets. The root group has the empty head and all the
+       frequent items, in increasing order of support, as its tail.
+    2. *Look-ahead (superset-frequency pruning).* For a group :math:`(h, t)`, the tid-set of :math:`h \cup t` is the
+       intersection of the tid-sets of the tail items, which already contain the head; it is abandoned as soon as
+       its size falls below minSup. If :math:`h \cup t` is frequent, it is maximal unless a known maximal pattern
+       contains it, and the subtree is pruned, since every pattern in it is a subset of :math:`h \cup t`.
+    3. *Subset pruning.* If :math:`h \cup t` is contained in a known maximal pattern, the subtree is pruned as well,
+       since none of its patterns can be maximal.
+    4. *Expansion.* Otherwise every tail item :math:`i` forms the head :math:`h \cup \{i\}`, whose tail holds the
+       later tail items that remain frequent with it (their tid-sets are :math:`t(h \cup \{i\}) \cap t(j)`), sorted
+       by increasing support so that the look-ahead succeeds early. The infrequent tail items are dropped safely,
+       since every superset of an infrequent pattern is infrequent. A head with an empty tail is maximal unless a
+       known maximal pattern contains it; a head with a non-empty tail is expanded recursively.
+    5. *Local maximal patterns.* A group is tested only against the known maximal patterns that contain its head:
+       each recursive call receives those of its parent that contain its new head item and returns the maximal
+       patterns it found, which the parent adds to its own list. These patterns are integer bitmasks of their items,
+       so that a subset test is one ``&`` and one comparison.
+    6. *Termination.* The search ends when the root group has been expanded. The items of a reported pattern are in
+       decreasing order of support, and :meth:`getPatterns` returns the complete set of maximal frequent patterns
+       with their supports.
+
+    *Invariant.* The tid-set stored with a tail item :math:`i` of a group :math:`(h, t)` is :math:`t(h \cup \{i\})`,
+    and every tail item is frequent with the head. When a group is expanded, every maximal pattern that contains its
+    head and an item that precedes the group in the set-enumeration order has been found already; hence a pattern
+    reported by the look-ahead or by an empty tail is maximal unless a known maximal pattern contains it, and no
+    maximal pattern found later is a superset of one found earlier.
+
+    *Running example* (the database of the Examples, minSup = 3). The root group has the tail butter, milk, bread
+    (supports 3, 4 and 5). Its look-ahead pattern (butter, milk, bread) is abandoned after the first intersection,
+    t(butter) and t(milk), which has two transactions. The head butter keeps only bread in its tail, since
+    (butter, milk) has support 2, and the look-ahead pattern of the group (butter; bread) is frequent with support
+    3, so (bread, butter) is maximal. The head milk keeps bread, with support 4, and the look-ahead of
+    (milk; bread) reports (bread, milk). The head bread has an empty tail and is contained in a maximal pattern.
+    :meth:`getNumberOfCandidates` returns 10: the four items, the root look-ahead, the three pairs tested in the
+    root group and the look-ahead patterns (butter, bread) and (milk, bread), which are tested a second time; the
+    eight distinct candidates are returned by :meth:`getCandidatePatterns`. Two maximal frequent patterns are
+    found.
 
     References
     ----------

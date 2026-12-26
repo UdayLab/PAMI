@@ -58,6 +58,19 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -74,19 +87,50 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
     neighbours :math:`N(i)` of every item, :math:`\alpha` is a geo-referenced frequent sequential pattern if
     :math:`sup(\alpha) \geq minSup` and its distinct items are pairwise neighbours.
 
-    Every frequent item is a pattern of length one, whether or not it has neighbours. The projected database of a
-    prefix :math:`P` is pseudo-projected: for every sequence that contains :math:`P` it holds the positions of the
-    itemsets at which an occurrence of :math:`P` can end, so that the gap constraint is checked for every occurrence
-    and not only for the first. :math:`P` is extended by an item :math:`h`, either in a new itemset (one of the itemsets
-    after an end position, within ``maxGap``, if :math:`P` has fewer than ``maxlen`` itemsets) or in the last itemset
-    of :math:`P` (an item that follows its items in sorted order, at an end position), only if the support of the
-    extension in the projected database reaches minSup and :math:`h` is one of the items of :math:`P` or a neighbour
-    of each of them; the distinct items of every pattern are therefore pairwise neighbours. Two items are neighbours
-    only if each lists the other (mutual rule), as the definition requires. A pattern is stored as the string form of
+    Every frequent item is a pattern of length one, whether or not it has neighbours. Two items are neighbours only if
+    each lists the other (mutual rule), as the definition requires. The (pseudo-)projected database of a prefix
+    :math:`P` maps every sequence that contains :math:`P` to the positions of the itemsets at which an occurrence of
+    :math:`P` can end. An extension of :math:`P` by an item :math:`h` is either an S-extension, which appends the
+    itemset :math:`(h)`, or an I-extension, which adds :math:`h` to the last itemset of :math:`P`. A pattern is stored as the string form of
     a list in which every itemset (with its items in sorted order) is followed by ``-1``; for example
     ``"['a', -1, 'c', 'd', -1]"`` is the sequence ``(a)(c d)``.
 
     The complete program was written by Suzuki Shota under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    Spatial PrefixSpan grows the patterns depth-first from their projected databases, as PrefixSpan does, and accepts
+    an extension only if its new item is an item of the prefix or a neighbour of every item of the prefix. The
+    algorithm has the following steps.
+
+    1. *Projections of the items.* One scan of the database records, for every item, the sequences that contain it
+       and the positions of the itemsets that contain it. Every item that occurs in at least minSup sequences is
+       output as a pattern of length one and grown in step 2; since every sequence that contains a pattern contains
+       each of its items, the other items cannot occur in a frequent pattern.
+    2. *Counting the extensions.* For a prefix :math:`P` and its projected database, one pass collects, per
+       candidate item :math:`h`, the sequences and the positions of the S-extensions (the items of the itemsets that
+       follow an end position, within ``maxGap - 1`` itemsets of it, provided that :math:`P` has fewer than ``maxlen``
+       itemsets) and of the I-extensions (the items of the itemset at an end position that follow the last item of
+       :math:`P` in sorted order). The positions are kept for every occurrence of :math:`P`, and not only for the
+       first, so that the gap constraint is checked for each of them.
+    3. *Pruning and recursion.* An extension is kept if it occurs in at least minSup sequences of the projected
+       database and its item satisfies the neighbour condition; it is then output and grown recursively from its own
+       positions, first the S-extensions and then the I-extensions, each in sorted order of the item. Support is
+       anti-monotone and the neighbour condition is inherited by every super-pattern, so that an extension rejected
+       for either reason has no desired extension.
+    4. *Termination.* A branch ends when no extension is kept, and the patterns, in the string form of the Notes,
+       are returned by :meth:`getPatterns` with their supports.
+
+    *Invariant.* For every prefix :math:`P` of the search, the projected database holds exactly the sequences that
+    contain :math:`P` under the gap constraint, which implies that the support of an extension is the number of
+    sequences in which it is counted, and the distinct items of :math:`P` are pairwise neighbours.
+
+    *Running example* (minSup = 2). The supports of the items are a 4, b 3, c 4 and d 3, so all are frequent. In
+    the projected database of (a), the S-extensions by c and d occur in three sequences and the one by b in one,
+    whereas the I-extensions by b and c occur once each; (a)(c) and (a)(d) are kept, and (a)(c) is extended to
+    (a)(c)(d) with support 2. In the projected database of (b), the S-extensions by c and d both occur in two
+    sequences, but (b)(d) is rejected, since b and d are not neighbours. The search outputs the nine patterns of the
+    Examples. The miner does not report its candidates to :meth:`getNumberOfCandidates`, which therefore returns 0.
 
     References
     ----------

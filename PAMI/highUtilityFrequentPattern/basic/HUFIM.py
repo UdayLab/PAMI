@@ -338,6 +338,19 @@ class HUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -361,12 +374,11 @@ class HUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
     The support of :math:`X`, :math:`sup(X)`, is the number of transactions that contain :math:`X`. An itemset is a HUFI
     if :math:`u(X) \geq minUtil` and :math:`sup(X) \geq minSup`.
 
-    Items whose support is below minSup or whose TWU is below minUtil are removed, since no superset of them is a HUFI.
-    The remaining items are ordered by descending utility; scanning them in this order, an item is used as the first
-    item of a pattern only while the summed utility of itself and of the items after it (its suffix utility) is at least
-    minUtil, because a pattern that starts with a later item cannot reach minUtil. The search then follows EFIM, with
-    transaction merging and the local and subtree utilities as bounds, and an itemset is extended only if its support
-    reaches minSup.
+    Let :math:`\succ` be a total order of the items. For an itemset :math:`X` and an item :math:`z \succ X`, the local
+    utility of :math:`z` is :math:`lu(X, z) = \sum_{T \supseteq X \cup \{z\}} (u(X, T) + re(X, T))` and its subtree
+    utility is :math:`su(X, z) = \sum_{T \supseteq X \cup \{z\}} (u(X, T) + u(z, T) + \sum_{i \in T,\, i \succ z}
+    u(i, T))`, where :math:`re(X, T)` is the utility of the items of :math:`T` that follow :math:`X` (the bounds of
+    EFIM). A candidate is an itemset whose utility and support the algorithm computes.
 
     The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
     whose unit prices are 1, 2, 4 and 5:
@@ -390,6 +402,49 @@ class HUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
     whereas {butter, milk} and {bread, butter, milk} occur in only two transactions.
 
     The complete program was written by Pradeep Pallikila under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    HUFIM combines the depth-first search of EFIM over projected and merged transactions with the anti-monotone
+    support constraint and, at the first level, the cutoff (suffix) utility. The algorithm has the following steps.
+
+    1. *First scan.* One scan computes the support, the utility and the TWU of every item. An item whose TWU is below
+       minUtil or whose support is below minSup is removed, since no superset of it is a HUFI (the TWU bound and the
+       anti-monotonicity of support). The remaining items are renamed in descending order of utility, removed from
+       the transactions, and the transactions are sorted so that identical ones become adjacent.
+    2. *Cutoff utility.* Scanning the items in this order, an item :math:`i` may start a pattern only while
+       :math:`\sum_{j \succeq i} u(\{j\}) \geq minUtil`. This is safe, since every pattern that starts with
+       :math:`i` contains only :math:`i` and later items, and :math:`u(X) \leq \sum_{j \in X} u(\{j\})`; at the
+       first item that fails the test, the scan stops.
+    3. *Subtree utility.* A scan computes the subtree utility of every item with a utility-bin array; of the items
+       kept in step 2, those with :math:`su(\emptyset, z) \geq minUtil` are the primary items to explore.
+    4. *Depth-first search.* For every primary item :math:`e` of a prefix :math:`P`, the itemset :math:`P \cup
+       \{e\}` is a candidate: the projection of the transactions of :math:`P` on :math:`e`, in which consecutive
+       identical projected transactions are merged (their utilities and supports added), gives its utility and
+       support. It is output if both reach minUtil and minSup. Only if its support reaches minSup are the local and
+       subtree utilities of the later items computed in the projected database: an item with
+       :math:`su \geq minUtil` becomes primary (it is explored), an item with :math:`lu \geq minUtil` only secondary
+       (it is kept in the projections), and the others are removed. The search recurses on the projected database.
+    5. *Termination.* A branch ends when it has no primary item or no projected transaction; the HUFIs are returned
+       by :meth:`getPatterns` with their utility and support.
+
+    *Pruning.* Since :math:`u(Y) \leq su(P, z)` for every :math:`Y \supseteq P \cup \{z\}` that extends
+    :math:`P` by :math:`z` and later items, and :math:`u(Y) \leq lu(P, z)` for every :math:`Y` that contains
+    :math:`P \cup \{z\}`, neither removal loses a HUI; since every superset of an infrequent itemset is infrequent,
+    no HUFI is lost when an infrequent candidate is not extended.
+
+    *Invariant.* Every projected database of :math:`P` holds, for every transaction (or merged group of identical
+    transactions) that contains :math:`P`, the utility of :math:`P` and the items that follow the last item of
+    :math:`P`, so that every itemset is enumerated at most once, in the order of step 1.
+
+    *Running example* (the database of the Examples, minUtil = 20, minSup = 3). The first scan gives the supports
+    bread 5, milk 4, butter 3 and jam 1, the utilities 9, 14, 16 and 10 and the TWU 49, 43, 31 and 13, so jam is
+    removed, and the order is butter, milk, bread. The cutoff utility admits butter (16 + 14 + 9 = 39) and milk
+    (14 + 9 = 23) but not bread (9), and the subtree utilities 31 of butter and 21 of milk reach minUtil. Under
+    butter (utility 16, support 3), (butter, milk) has support 2 and is neither output nor extended, whereas
+    (butter, bread) has utility 21 and support 3 and is output. Under milk (14, 4), (milk, bread) has utility 21 and
+    support 4 and is output. Five candidates are tested, so :meth:`getNumberOfCandidates` returns 5, and two HUFIs
+    are found.
 
     References
     ----------

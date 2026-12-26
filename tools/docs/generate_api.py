@@ -28,6 +28,18 @@ def title(text, ch="="):
     return f"{text}\n{ch * len(text)}\n"
 
 
+def _definesEntry(module, name):
+    """True if the class ``name`` of the PAMI module ``module`` defines a mining entry point."""
+    path = ROOT.joinpath(*module.split(".")).with_suffix(".py")
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+    except (OSError, SyntaxError):
+        return False
+    return any(isinstance(n, ast.ClassDef) and n.name == name and
+               any(isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef)) and m.name in ENTRY for m in n.body)
+               for n in tree.body)
+
+
 def algorithms(path):
     """Return the public algorithm classes defined in ``path``."""
     try:
@@ -50,6 +62,8 @@ def algorithms(path):
                 return True
             if name in imported and name not in classes and imported[name].rsplit(".", 1)[-1] == name:
                 return True                                     # e.g. class GFSP_Miner(GFSPminer)
+            if name in imported and name not in classes and _definesEntry(imported[name], name):
+                return True                                     # e.g. class FPGrowth(FrequentPatternMiner)
             if name in classes and name not in seen and isAlgorithm(classes[name], seen + (name,)):
                 return True
         return False

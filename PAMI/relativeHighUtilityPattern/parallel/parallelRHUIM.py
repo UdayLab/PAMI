@@ -68,6 +68,44 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    inputFile : str or os.PathLike
+        The input database, as given by ``iFile``.
+    minUtil : int or float
+        The minimum utility, as given.
+    ratio : float
+        The minimum utility ratio, converted with ``float`` by :meth:`mine`.
+    sep : str
+        The separator of the input file.
+    threads : int
+        Number of worker processes.
+    Patterns : dict
+        The patterns of the last call of :meth:`mine`, keyed by the items joined by a tab; each value holds the
+        utility and the utility ratio. Read it with :meth:`getPatterns`.
+    rename : dict of int to str
+        The item of every integer code used by the search.
+    allStore : dict of str to int
+        The utility :math:`u(\{i\})` of every item of the database.
+    runtime : float or None
+        Wall-clock time of the last call of :meth:`mine`, in seconds; read it with :meth:`getRuntime`.
+    memoryUSS, memoryRSS : int or None
+        Unique and resident memory of the process after the last call of :meth:`mine`, in bytes.
+    start : float or None
+        Start time of the last call of :meth:`mine`, in seconds since the epoch.
+    oFile : str or None
+        Name of the last output file; None until :meth:`save` is called.
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -115,6 +153,48 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
 
     At minUtil = 20 and ratio = 0.7, the RHUIs are {bread, milk} (ratio 21/23 = 0.913), {bread, butter}
     (21/25 = 0.84) and {butter, milk} (22/30 = 0.733), whereas {bread, butter, milk} (25/39 = 0.641) fails the ratio.
+
+    How it works
+    ------------
+    The search is the level-wise (breadth-first) variant of EFIM of
+    :class:`~PAMI.highUtilityPattern.basic.efimParallel.efimParallel`: every level holds a list of prefixes with
+    their projected databases, and the projections of one level are independent tasks that ``joblib`` can run in
+    parallel. The algorithm has the following steps.
+
+    1. *First scan.* One scan of the file computes the TWU of every item and the utility :math:`u(\{i\})` of every
+       item (``allStore``). The items whose TWU is below minUtil are removed, since no superset of them is a HUI,
+       and the others are renamed by integers in ascending order of TWU.
+    2. *Initial database.* Every transaction is reduced to the remaining items in this order, and transactions with
+       the same items are merged into one entry of a dictionary keyed by their item set, whose utilities are the
+       sums of the utilities. The subtree utility of every item is accumulated in the same pass; the items whose
+       subtree utility reaches minUtil are the primary items of the empty prefix, and all remaining items are
+       secondary.
+    3. *Projection.* For a prefix :math:`P` and a primary item :math:`e`, the projection scans the entries that
+       contain :math:`e`, adds the utility of :math:`e` and the prefix utility of the entry to
+       :math:`u(P \cup \{e\})`, keeps the secondary items after :math:`e`, and merges projected entries with the same
+       items. It returns the local and subtree utilities of these items in the projected database, so that the new
+       primary items are those with subtree utility at least minUtil and the new secondary items those with local
+       utility at least minUtil.
+    4. *Test.* Every projected prefix :math:`P \cup \{e\}` is a candidate. It is output if
+       :math:`u(P \cup \{e\}) \geq minUtil` and, for two or more items,
+       :math:`u(P \cup \{e\}) / \sum_{i \in P \cup \{e\}} u(\{i\}) \geq ratio`; a single item is output with the ratio
+       1. A prefix with at least one primary item enters the next level.
+    5. *Termination.* The search stops when a level is empty.
+
+    *Pruning.* The pruning is that of EFIM. An item whose local utility in the projection of :math:`P` is below
+    minUtil is removed, since every extension of :math:`P` that contains it has a utility at most this local utility,
+    and an item whose subtree utility is below minUtil does not start a branch, since every pattern of that branch
+    has a utility at most this subtree utility. Unlike RHUIM, the utility ratio
+    is applied only as a filter of the output and does not prune the search, which implies that this variant may test
+    candidates that the ratio bounds of RHUIM would prune.
+
+    *Running example* (the database of the Examples, minUtil = 20, ratio = 0.7). The TWUs are bread 49, milk 43,
+    butter 31 and jam 13, so jam is removed; the single-item utilities are bread 9, milk 14 and butter 16. The
+    subtree utilities make milk and butter the primary items of level 1. The projection of {milk} has the primary
+    item bread, and that of {butter} has milk and bread, so level 2 tests {milk, bread} (21), {butter, milk} (22) and
+    {butter, bread} (21), which pass both thresholds. Level 3 tests {butter, milk, bread}, whose utility 25 passes
+    minUtil but whose ratio :math:`25 / 39 = 0.641` fails, and the search stops. The candidates are two items, three
+    pairs and one triple, so :meth:`getNumberOfCandidates` returns 6.
 
     References
     ----------

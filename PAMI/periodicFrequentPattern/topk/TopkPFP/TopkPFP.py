@@ -63,6 +63,19 @@ class TopkPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -80,13 +93,45 @@ class TopkPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     pattern if :math:`sup(X) \geq minSup` and :math:`per(X) \leq maxPer`. Since the support cannot increase and the
     periodicity cannot decrease when a pattern is extended, an infrequent or aperiodic pattern is never extended.
 
-    Only the k periodic items of largest support are extended, since a pattern cannot have a larger support than
-    its items. A candidate is kept if its periodicity is at most maxPer and its support is at least the smallest
-    support among the k patterns kept; it replaces the weakest pattern only if its support is larger. The patterns
-    are returned in descending order of support. The module name is ``TopkPFP`` but the class is
-    ``TopkPFPGrowth``.
+    The result is a set of k periodic patterns (patterns with :math:`per(X) \leq maxPer`) of largest support;
+    when several patterns share the k-th support, the first one found is kept. The module name is ``TopkPFP`` but
+    the class is ``TopkPFPGrowth``.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    TopkPFPGrowth is a depth-first search over tid-sets in which the smallest support among the k patterns held,
+    :math:`sup_k`, acts as a minimum support that rises as better patterns are found. The algorithm has the
+    following steps.
+
+    1. *Periodic items.* One scan builds the tid-set (the rows) of every item; every item is a candidate. The
+       items with periodicity at most maxPer are sorted in descending order of support (ties in descending order
+       of name), and the first k of them form the initial top-k list. Until the list holds k patterns,
+       :math:`sup_k = 1`.
+    2. *Pruning of the items.* Only the items of the initial list are extended. Since a pattern cannot have a
+       larger support than its items, an item outside the list can only form patterns whose support is at most
+       the k-th support, which cannot replace a pattern of the list.
+    3. *Equivalence classes.* For every item :math:`x`, the candidates :math:`\{x, y\}` with the later items
+       :math:`y` are formed by intersecting the tid-sets, and a candidate is kept in the class of :math:`x` only
+       if its support is at least :math:`sup_k` and its periodicity at most maxPer. Since support is
+       anti-monotone and periodicity monotone along an extension, a rejected candidate has no superset that can
+       enter the list.
+    4. *Recursion and saving.* Each class is searched recursively; a member is tested again before it is
+       extended, because :math:`sup_k` may have risen. After its class has been searched, a periodic member
+       whose support is at least :math:`sup_k` enters the list if the list is not full, and otherwise replaces
+       a pattern of the smallest support if its support is larger; :math:`sup_k` is then updated.
+    5. *Termination.* The search ends when every class has been processed, and the k patterns are returned in
+       descending order of support.
+
+    *Invariant.* The list holds at most k periodic patterns, and :math:`sup_k` never decreases once the list is
+    full, so that a branch pruned with an earlier bound would also be pruned with every later one.
+
+    *Running example* (the database of the Examples, k = 3, maxPer = 2). Bread (support 5, periodicity 2) and
+    milk (4, 2) are periodic, whereas butter (periodicity 3) and jam (periodicity 4) are not; the initial list is
+    {bread, milk}, which is not full, so that :math:`sup_k = 1`. The candidate (bread, milk) has the timestamps
+    {1, 2, 4, 6}, support 4 and periodicity 2; it fills the list, and :math:`sup_k` becomes 4.
+    :meth:`getNumberOfCandidates` returns 5 (four items and one pair).
 
     References
     ----------

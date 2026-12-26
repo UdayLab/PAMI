@@ -146,6 +146,19 @@ class HDSHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -176,12 +189,6 @@ class HDSHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
     all other items of such an itemset are neighbours of :math:`i`. PMU therefore replaces the TWU of non-spatial
     miners and is a tighter bound.
 
-    The first scan of the database computes the PMU of every item from the utilities and the neighbourhood file. Items
-    whose PMU is below minUtil are removed, the others are ordered by ascending PMU, and the second scan builds their
-    CULs, merging transactions with the same items. An itemset is a SHUI if its utility reaches minUtil, and it is
-    extended, only by items in the common neighbourhood of its items, if its utility plus its remaining utility reaches
-    minUtil.
-
     The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
     whose unit prices are 1, 2, 4 and 5:
 
@@ -204,6 +211,50 @@ class HDSHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
     The top-k variant of this problem is solved by :class:`~PAMI.highUtilitySpatialPattern.topk.TKSHUIM.TKSHUIM` [2]_.
 
     The complete program was written by B. Sai Chitra under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    HDSHUI-miner performs a depth-first search of the itemset lattice in which every itemset is represented by its
+    compact utility list (CUL), and every extension is restricted to the common neighbourhood of the items of the
+    itemset. The algorithm has the following steps.
+
+    1. *Probable maximum utility.* The neighbourhood file is read into a set :math:`N(i)` per item, and one scan of
+       the database adds, for every item :math:`i` of a transaction :math:`T`, the utility :math:`u(i, T)` to
+       :math:`PMU(i)` and to :math:`PMU(j)` of every neighbour :math:`j \in T \cap N(i)`. For a symmetric
+       neighbourhood relation this is the PMU of the Notes; the ``pmus`` section of the input, if any, is ignored.
+       The items with :math:`PMU(i) < minUtil` are discarded, since no spatial itemset that contains them can reach
+       minUtil, and the others are ordered by ascending PMU (ties by name).
+    2. *Compact utility lists.* A second scan reduces every transaction to the remaining items in that order. The
+       CUL of an item holds one element per distinct reduced transaction, with the utility of the item and its
+       remaining utility, the sum of the utilities of the items after it; transactions with the same items are
+       merged into one element by a hash table. The same scan fills the estimated utility co-occurrence structure
+       (EUCS), the TWU of every pair of items computed from the reduced transactions.
+    3. *Depth-first search.* For every itemset :math:`X` of a list of CULs, whose last item lies in the common
+       neighbourhood of the prefix, the utility :math:`u(X)` is the sum of the utilities of its elements plus its
+       closed utility (see step 4), and :math:`X` is output if :math:`u(X) \geq minUtil`. Every itemset that the
+       search reaches is a candidate.
+    4. *Construction of the extensions.* If :math:`u(X)` plus the remaining utility of :math:`X` is at least
+       minUtil (U-Prune), the CULs of :math:`X \cup \{y\}` are built for the later items :math:`y` that are
+       neighbours of the last item of :math:`X` and lie in the common neighbourhood of :math:`X`. An extension is
+       discarded if the EUCS value of its last two items is below minUtil, or if the utility plus remaining utility
+       of :math:`X`, reduced by the transactions of :math:`X` that lack :math:`y`, falls below minUtil (LA-Prune).
+       A transaction that contains every surviving extension adds its utilities to the closed sums of the
+       extensions instead of to a new element, as in HMiner, so that the lists stay short. The search recurses on
+       the surviving lists with the common neighbourhood :math:`N_X \cap N(y)`.
+    5. *Termination.* A branch ends when no extension survives. The patterns, their items written in ascending
+       order of PMU and separated by a tab, and their utilities are returned by :meth:`getPatterns`.
+
+    *Pruning conditions.* The remaining utility of :math:`X` counts every item after the last item of :math:`X`,
+    which implies that :math:`u(X)` plus it bounds the utility of every superset of :math:`X` in the search
+    subtree, and the TWU of a pair bounds the utility of every itemset that contains the pair. Neither bound
+    discards a SHUI, and the neighbourhood restriction discards only itemsets that are not spatial.
+
+    *Running example* (minUtil = 20). Step 1 gives PMU(butter) = 21, PMU(milk) = 31, PMU(bread) = 49 and
+    PMU(jam) = 13, so jam is discarded and the order is butter, milk, bread. The candidate {butter} has utility 16
+    and remaining utility 15; since 31 is at least minUtil it is extended by its only neighbour, bread, whose EUCS
+    value with butter is 31, which yields {butter, bread} with utility 21. Likewise {milk} (utility 14, remaining
+    utility 7) yields {milk, bread} (21), whereas {bread} (9) has no remaining utility. The candidates are these
+    five itemsets, so :meth:`getNumberOfCandidates` returns 5, and two SHUIs are found.
 
     References
     ----------

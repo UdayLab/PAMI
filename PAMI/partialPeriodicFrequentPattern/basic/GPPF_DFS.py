@@ -68,6 +68,21 @@ class GPPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
+    oFile : str or None
+        Name of the file written by the last call of :meth:`save` in a text format; None before.
 
     See Also
     --------
@@ -97,14 +112,50 @@ class GPPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
     6, whose periods are 2, 1, 3 and 0; with maxPer = 2 three of the four periods are interesting, so that
     :math:`PR(butter) = 3/4 = 0.75`.
 
-    The database is read once into the tid-list of every item (the increasing list of the tids of the transactions
-    that contain it; an item repeated in a line is counted once), and the transactions are numbered in timestamp
-    order. The tid-list of an extension is the intersection of the tid-lists of two members of a class, computed by
-    binary search of the shorter list in the longer. Removing occurrences never increases the number of interesting
-    periods, so that the probable maximum periodic-ratio :math:`|IP^X| / (minSup + 1)` bounds the periodic-ratio of
-    every superset of :math:`X` that satisfies minSup. An extension is therefore explored only if
-    :math:`sup \geq minSup` and :math:`|IP^X| / (minSup + 1) \geq minPR`, and it is reported if, in addition,
-    :math:`PR \geq minPR`. The candidate items are processed in descending order of support (ties by name).
+    How it works
+    ------------
+    GPPF-DFS explores the itemset lattice depth-first, one equivalence class (the extensions of a common prefix) at
+    a time, and computes the occurrences of every extension by intersecting the tid-lists of two members of its
+    class, so that the database is scanned only once. The algorithm has the following steps.
+
+    1. *Tid-lists of the items.* The transactions are sorted by timestamp (stably, so that transactions with the
+       same timestamp keep their order) and numbered from 0, and one scan builds the tid-list of every item, the
+       increasing list of the tids of the transactions that contain it; an item repeated in a line is counted
+       once. The timestamp of every tid is kept in an array, from which the periods of any tid-list are computed.
+       Every item is a candidate.
+    2. *First equivalence class.* An item is kept if :math:`sup \geq minSup` and
+       :math:`|IP| / (minSup + 1) \geq minPR`, and it is output if, in addition, :math:`PR \geq minPR`. The kept
+       items form the class of the empty prefix, in descending order of support (ties in ascending order of name).
+    3. *Depth-first search.* For every member :math:`B` of a class, in order, and every later member :math:`J`,
+       the candidate :math:`C = B \cup J` receives the tid-list :math:`TID^C = TID^B \cap TID^J`, computed by a
+       binary search of the shorter list in the longer one. :math:`C` is pruned if :math:`sup(C) < minSup` or
+       :math:`|IP^C| / (minSup + 1) < minPR`; otherwise it joins the class of :math:`B`, and it is output if
+       :math:`PR(C) = |IP^C| / (sup(C) + 1) \geq minPR`. The class of :math:`B` is then searched recursively.
+    4. *Pruning.* Both conditions are safe. Support is anti-monotone, so that no superset of a pattern with
+       :math:`sup < minSup` is frequent. Removing occurrences from a ts-list merges adjacent periods and therefore
+       never increases the number of interesting periods, which implies :math:`|IP^Y| \leq |IP^X|` for every
+       :math:`Y \supseteq X`; since every superset :math:`Y` of interest has :math:`sup(Y) \geq minSup`, its
+       periodic-ratio is bounded by the probable maximum periodic-ratio,
+
+       .. math:: PR(Y) = \frac{|IP^Y|}{sup(Y) + 1} \leq \frac{|IP^X|}{minSup + 1},
+
+       so that a pattern whose bound is below minPR has no superset in the output.
+    5. *Termination.* A branch ends when a class is empty. The patterns are returned by :meth:`getPatterns` with
+       their items joined by a tab, the items of length one first and the longer patterns in the order in which
+       the search finds them.
+
+    *Invariant.* Every member of the class of a prefix :math:`A` is a pattern :math:`A \cup \{i\}` with its exact
+    tid-list, its support at least minSup and its bound at least minPR; the members are in the order of their last
+    items in the first class, so that every pattern is generated exactly once.
+
+    *Running example* (the database of the Examples, minSup = 3, maxPer = 2, minPR = 0.75, so that a pattern needs
+    :math:`|IP| \geq 3` to pass the bound). With :math:`ts_{final} = 6`, bread has the tids 0-4, support 5 and
+    :math:`|IP| = 6`, hence :math:`PR = 1.0`; milk has the tids 0, 1, 3, 4, support 4 and :math:`|IP| = 4`,
+    hence :math:`PR = 0.8`; butter has the tids 1, 2, 4, support 3 and :math:`|IP| = 3`, hence :math:`PR = 0.75`;
+    and jam, with support 1, is pruned. The class of bread yields (bread, milk), support 4 and :math:`PR = 0.8`,
+    and (bread, butter), support 3 and :math:`PR = 0.75`; within it, (bread, milk, butter) has the tids 1 and 4 and
+    is pruned by support, as is (milk, butter) in the class of milk. The candidates are the four items and these four
+    extensions, so that :meth:`getNumberOfCandidates` returns 8, and five patterns are found.
 
     References
     ----------

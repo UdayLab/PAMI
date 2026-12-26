@@ -65,6 +65,19 @@ class SPPEclat(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -93,12 +106,46 @@ class SPPEclat(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
     timestamps 1, 2, 3, 5 and 6, so that timestamp 4 is empty. With maxPer = 2, butter (timestamps 2, 3, 6) has the
     periods 2, 1, 3, 0 and the labilities 0, 0, 1, 0, so that :math:`maxla(butter) = 1`.
 
-    The transactions are numbered in timestamp order (repeated items of a line are counted once), and the list of
-    the transaction numbers of every item is built in one scan. The stable periodic-frequent items are ordered by
-    descending support; the list of an extension is the intersection of the lists of two members of a class, and an
-    extension is explored only if it satisfies both minSup and maxLa.
+    An equivalence class of a pattern :math:`P` is the set of the patterns :math:`P \cup \{x\}` that extend
+    :math:`P` by one item; the tid-list of a pattern is the list of the numbers of the transactions that contain it.
+    A candidate is a pattern whose support and largest lability the algorithm computes and compares with minSup and
+    maxLa.
 
     The complete program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    SPP-ECLAT stores the database in the vertical layout and grows the patterns depth-first by intersecting the
+    tid-lists of the members of an equivalence class. The algorithm has the following steps.
+
+    1. *Vertical database.* The transactions are sorted by timestamp and numbered from 0 in that order, and one scan
+       builds the tid-list of every item; repeated items of a line are counted once. Since transaction numbers
+       increase with the timestamps, the timestamps of a tid-list are in increasing order, and the periods and the
+       labilities of a pattern are computed from it in one pass.
+    2. *Stable periodic-frequent items.* An item is kept if its support is at least minSup and its largest lability
+       is at most maxLa. Since every superset :math:`Y` of a pattern :math:`X` satisfies
+       :math:`TS^Y \subseteq TS^X`, so that :math:`sup(Y) \leq sup(X)`, and merging two consecutive periods never
+       decreases the lability, :math:`maxla(Y) \geq maxla(X)`; no superset of a rejected item is therefore a desired
+       pattern. The kept items are ordered by decreasing support and form the class of the empty prefix.
+    3. *Depth-first search.* For every member :math:`P \cup \{x\}` of a class, in that order, the pattern is output
+       with its support and largest lability, and it is joined with every later member :math:`P \cup \{y\}`: the
+       tid-list of :math:`P \cup \{x, y\}` is the intersection of the two tid-lists. The joined pattern is a
+       candidate; it enters the class of :math:`P \cup \{x\}` only if its support is at least minSup and its
+       largest lability is at most maxLa, and the class is then mined recursively.
+    4. *Termination.* A branch ends when a class has no member that passes both tests; the patterns are returned by
+       :meth:`getPatterns`, with the items of a pattern joined by a tab.
+
+    *Invariant.* Every member of a class is a stable periodic-frequent pattern, and the later members of a class
+    are the only items that may extend it, which implies that every pattern is enumerated exactly once.
+
+    *Running example* (the database of the Examples, minSup = 3, maxPer = 2, maxLa = 1). The tid-lists give
+    bread (timestamps 1, 2, 3, 5, 6; support 5, maxla 0), milk (1, 2, 5, 6; 4, 1), butter (2, 3, 6; 3, 1) and jam
+    (5; 1, 3); jam fails both tests. In the class of bread, (bread, milk) has the timestamps 1, 2, 5, 6 (support 4,
+    maxla 1) and (bread, butter) the timestamps 2, 3, 6 (support 3, maxla 1), so both are kept; their join,
+    (bread, milk, butter), has the timestamps 2 and 6, whose support 2 is below minSup. In the class of milk,
+    (milk, butter) has support 2 and maxla 2 and is rejected. The candidates are the three items,
+    (bread, milk), (bread, butter), (bread, milk, butter) and (milk, butter), so :meth:`getNumberOfCandidates`
+    returns 7, and five patterns are found.
 
     References
     ----------

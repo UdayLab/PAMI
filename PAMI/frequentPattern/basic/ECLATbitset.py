@@ -51,6 +51,21 @@ class ECLATbitset(FrequentPatternMiner):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    verbose : bool
+        Whether :meth:`mine` prints a message when it ends.
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -66,25 +81,15 @@ class ECLATbitset(FrequentPatternMiner):
     frequent pattern is frequent (the downward-closure property), a pattern with an infrequent subset is never
     extended.
 
-    Bit *t* of the vector of a pattern is set if transaction *t* contains the pattern. Bit vectors use a fixed
-    amount of memory per pattern, which favours dense databases.
-
-    Every item of the database and every extension whose support is computed is a candidate, returned by
-    :meth:`getCandidatePatterns`.
-
-    *Implementation.* Items are encoded as integers in decreasing order of support, and the bit vector of a
-    pattern is a Python integer over the transactions that hold a frequent item, so that an intersection is one
-    ``&`` of two integers and a support is one ``int.bit_count()``, both executed in C on 64-bit words. The search
-    visits the items in increasing order of support and prepends each new item to the pattern, so that the items
-    of a pattern are listed in decreasing order of support. With ``memorySaver=True`` only the bit vectors of the
-    items and of the prefixes on the current search path are kept, and the vector of a prefix is computed with one
-    ``&`` from that of its parent; with ``memorySaver=False`` the bit vector of every member of the classes on the
-    current search path is kept.
-
-    *Invariant.* Let :math:`P` be the prefix of an equivalence class and let :math:`PX` and :math:`PY` be two of its
-    members, :math:`X` visited before :math:`Y`. Then :math:`b(PXY) = b(PX) \,\&\, b(PY) = b(PX) \,\&\, b(Y)`, where
-    :math:`b` is the bit vector, :math:`sup(PXY)` is the number of ones of :math:`b(PXY)`, every member of a class is
-    frequent, and every item of :math:`PX` has a lower support (a higher code) than :math:`Y`.
+    The tid-set of a pattern :math:`X`, :math:`t(X)`, is the set of the indices of the transactions that contain
+    :math:`X`, and the bit vector :math:`b(X)` represents it: bit *t* of :math:`b(X)` is set if transaction *t*
+    contains :math:`X`. Hence :math:`sup(X)` is the number of ones of :math:`b(X)`, and
+    :math:`b(X \cup Y) = b(X) \,\&\, b(Y)`. Bit vectors use a fixed amount of memory per pattern, which favours
+    dense databases. The equivalence class of a prefix :math:`P` is the set of the frequent patterns
+    :math:`P \cup \{y\}` that extend :math:`P` by one item. A candidate is a pattern whose support the algorithm
+    computes and compares with minSup; every item of the database is a candidate of length one. The candidates are
+    returned by :meth:`getCandidatePatterns` when ``keepCandidates`` is set, and their number by
+    :meth:`getNumberOfCandidates`.
 
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
@@ -94,6 +99,43 @@ class ECLATbitset(FrequentPatternMiner):
 
     The program was written by Yudai Masu and revised by Tarun Sreepada under the supervision of Professor
     Rage Uday Kiran.
+
+    How it works
+    ------------
+    ECLATbitset performs the depth-first search of ECLAT over equivalence classes, with every tid-set stored as a
+    bit vector, so that an intersection is a bitwise AND and a support is a count of set bits. The algorithm has
+    the following steps.
+
+    1. *Support of the items.* One scan of the database counts the support of every item. The infrequent items are
+       removed, and the frequent items are encoded as integers in decreasing order of support.
+    2. *Bit vectors.* The bit vector of every frequent item is built as a Python integer over the transactions that
+       hold a frequent item, so that an intersection is one ``&`` of two integers and a support is one
+       ``int.bit_count()``, both executed in C on 64-bit words.
+    3. *Depth-first growth.* The items form the class of the empty prefix and are visited in increasing order of
+       support. Within the class of a prefix :math:`P`, every member :math:`P \cup \{x\}` is joined with every
+       later member :math:`P \cup \{y\}`; the candidate :math:`P \cup \{x, y\}` has the vector
+       :math:`b(P \cup \{x\}) \,\&\, b(y)`, and the frequent candidates form the class of :math:`P \cup \{x\}`,
+       which is mined recursively when it has at least two members. Only frequent patterns are extended, which is
+       safe since every superset of an infrequent pattern is infrequent. With ``memorySaver=True``, the default,
+       only the vectors of the items and of the prefixes on the current search path are kept, and the vector of a
+       prefix is computed with one ``&`` from that of its parent; with ``memorySaver=False`` the vector of every
+       member of the classes on the current search path is kept.
+    4. *Termination.* A branch ends when a class has fewer than two members. Each new item is prepended to the
+       pattern, so that the items of a pattern are listed in decreasing order of support, and :meth:`getPatterns`
+       returns the complete set of frequent patterns.
+
+    *Invariant.* Let :math:`P` be the prefix of an equivalence class and let :math:`PX` and :math:`PY` be two of its
+    members, :math:`X` visited before :math:`Y`. Then :math:`b(PXY) = b(PX) \,\&\, b(PY) = b(PX) \,\&\, b(Y)`,
+    :math:`sup(PXY)` is the number of ones of :math:`b(PXY)`, every member of a class is frequent, and every item of
+    :math:`PX` has a lower support (a higher code) than :math:`Y`.
+
+    *Running example* (the database of the Examples, minSup = 3). The first scan gives the supports bread 5,
+    milk 4, butter 3 and jam 1, so jam is removed. Writing bit *t* as the *t*-th digit from the left, the vectors
+    are bread 11111, milk 11011 and butter 01101. Butter is visited first: butter & milk = 01001 gives the support 2,
+    so (milk, butter) is pruned, and butter & bread = 01101 gives (bread, butter) with support 3; the class of
+    butter has one member and is not extended. Milk is visited next, and milk & bread = 11011 gives (bread, milk)
+    with support 4. The candidates are the four items and the three pairs, so :meth:`getNumberOfCandidates` returns
+    7, and five frequent patterns are found.
 
     References
     ----------

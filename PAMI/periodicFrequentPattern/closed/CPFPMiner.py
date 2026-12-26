@@ -64,6 +64,19 @@ class CPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -85,13 +98,49 @@ class CPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     and 0, so that butter is frequent at minSup = 3 but not periodic at maxPer = 2, whereas bread (periodicity 2), milk
     (periodicity 2) and {bread, milk} (support 4, periodicity 2) are periodic-frequent.
 
-    A periodic-frequent pattern :math:`X` is closed if no :math:`Y \supset X` has :math:`sup(Y) = sup(X)`. The
-    periodic-frequent items are processed in ascending order of support. When two patterns of an equivalence class
-    are joined and their transaction sets are equal or one contains the other, the items are merged into the
-    pattern instead of creating a new branch (the properties of CHARM). The candidates are finally grouped by the
-    hash of their transaction set, so that patterns with the same transactions collapse into one closed pattern.
+    A periodic-frequent pattern :math:`X` is closed if no :math:`Y \supset X` has :math:`sup(Y) = sup(X)`. Let
+    :math:`t(X)` be the tid-set of :math:`X`, the set of the rows of :math:`TDB` that contain :math:`X`; then
+    :math:`t(X \cup Y) = t(X) \cap t(Y)`, and :math:`sup(Y) = sup(X)` for :math:`Y \supset X` holds exactly when
+    :math:`t(Y) = t(X)`.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    CPFP-Miner performs the CHARM search over tid-sets, restricted to periodic-frequent patterns: it explores
+    only closed candidates, by absorbing into a pattern every item whose tid-set contains that of the pattern.
+    The algorithm has the following steps.
+
+    1. *Tid-sets of the items.* One scan builds the tid-set of every item; every item is a candidate. The items
+       with support at least minSup and periodicity at most maxPer are sorted in ascending order of support (ties
+       in ascending order of name) and form the first equivalence class.
+    2. *Equivalence classes.* For every member :math:`X` of a class and every later member :math:`Y`, the
+       candidate :math:`X \cup Y` has the tid-set :math:`t(X) \cap t(Y)`; it is rejected if it is not
+       periodic-frequent, which is safe since support and periodicity are anti-monotone. Otherwise the four
+       properties of CHARM apply: if :math:`t(X) = t(Y)`, :math:`Y` is merged into :math:`X` and removed; if
+       :math:`t(X) \subset t(Y)`, the items of :math:`Y` are added to :math:`X`, since every transaction of
+       :math:`X` contains them; if :math:`t(X) \supset t(Y)`, :math:`Y` is removed and :math:`X \cup Y` enters
+       the new class of :math:`X`; otherwise :math:`X \cup Y` enters the new class of :math:`X`. Items absorbed
+       into :math:`X` are also added to the members already in its new class.
+    3. *Recursion and saving.* The new class of :math:`X` is searched recursively, after which :math:`X`, with
+       all absorbed items, is saved together with its support and periodicity.
+    4. *Closure check.* The saved patterns are indexed by the size and the sum of their tid-sets, and a pattern
+       whose tid-set equals that of a saved pattern is merged into it, so that every output pattern is the
+       closure of its tid-set. Since a superset with the same tid-set has the same timestamps, it also has the
+       same periodicity, which implies that the closed patterns lose no support or periodicity information.
+    5. *Termination.* The search ends when the first class has been processed; the items of every pattern are
+       sorted, joined by spaces and followed by a space.
+
+    *Invariant.* Every member of a class is periodic-frequent and is stored with its exact tid-set, and the
+    members of a class are in ascending order of support, so that a tid-set can only be contained in the tid-sets
+    of later members.
+
+    *Running example* (the database of the Examples, minSup = 3, maxPer = 2). The first scan keeps milk (rows
+    {0, 1, 3, 4}, support 4, periodicity 2) and bread (all five rows, support 5, periodicity 2), in this order,
+    whereas butter (periodicity 3) and jam (support 1) are removed. The candidate (milk, bread) has the tid-set
+    of milk, which is contained in that of bread, so that bread is absorbed into milk and (bread, milk) is saved
+    with support 4 and periodicity 2; bread is then saved alone with support 5. Milk is not output, since its
+    closure is {bread, milk}. :meth:`getNumberOfCandidates` returns 5 (four items and one join).
 
     References
     ----------

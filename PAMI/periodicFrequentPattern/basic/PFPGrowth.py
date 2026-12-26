@@ -123,6 +123,19 @@ class PFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -145,14 +158,51 @@ class PFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     and 0, so that butter is frequent at minSup = 3 but not periodic at maxPer = 2, whereas bread (periodicity 2), milk
     (periodicity 2) and {bread, milk} (support 4, periodicity 2) are periodic-frequent.
 
-    The first scan collects the timestamps of every item and keeps the periodic-frequent items. The second inserts
-    the periodic-frequent items of each transaction into the PF-tree in descending order of support (ties broken by
-    the item name), with the timestamp stored in the last node of the path. For each item, the prefix paths of its
-    nodes form a conditional database; the items of that database whose collected timestamps are periodic-frequent
-    extend the pattern and form the next conditional tree. :math:`ts_{fin}` is the largest timestamp of the input.
+    A PF-tree is a prefix tree whose root is empty and whose every other node stores an item and the list of the
+    timestamps of the transactions whose sorted periodic-frequent items begin with the path from the root to the
+    node. The conditional database of an item :math:`x` with respect to a suffix :math:`S` is the multiset of the
+    prefix paths of the nodes of :math:`x` in the tree of :math:`S`, each with the timestamps of its node.
+    :math:`ts_{fin}` is the largest timestamp of the input.
 
     The program was written by P. Likhitha and revised by Tarun Sreepada under the supervision of Professor Rage
     Uday Kiran.
+
+    How it works
+    ------------
+    PF-growth partitions the search space by suffix: every pattern is grown from the conditional database of its
+    last item, so that the support and the periodicity of an extension are computed from timestamp lists that are
+    collected from the tree instead of from the database. The algorithm has the following steps.
+
+    1. *Timestamps of the items.* One scan of the database collects the list of timestamps of every item; the items
+       whose support is below minSup or whose periodicity exceeds maxPer are removed, and the remaining items are
+       output as periodic-frequent patterns of length one.
+    2. *Construction of the PF-tree.* The periodic-frequent items of every transaction are sorted in descending
+       order of support (ties in descending order of name) and inserted as a path from the root. Unlike the
+       PF-tree of [1]_, which keeps the timestamps only in the last node of a path, this implementation appends
+       the timestamp of the transaction to every node of the path, so that the list of a node is already the
+       list of the transactions that contain its prefix path. A header table lists the nodes of every item.
+    3. *Pattern growth.* For every item :math:`x` of the tree of a suffix :math:`S`, the prefix paths of the nodes
+       of :math:`x` form the conditional database of :math:`\{x\} \cup S`, in which identical paths are merged and
+       their timestamps concatenated. The timestamps collected for an item :math:`y` of these paths are
+       :math:`TS^{\{y, x\} \cup S}`, so that the support and periodicity of the extension are exact. The items
+       with fewer than minSup timestamps, or whose periodicity exceeds maxPer, are removed, since by the
+       anti-monotonicity of support and periodicity no superset of an infrequent or aperiodic pattern is
+       periodic-frequent. The remaining items are output and, sorted by descending local support, form the
+       conditional tree, which is mined recursively.
+    4. *Termination.* A branch ends when no item of a conditional database is periodic-frequent. The patterns are
+       decoded into item names joined by a tab and returned by :meth:`getPatterns`.
+
+    *Invariant.* In every (conditional) tree, the timestamp list of a node equals the set of timestamps of the
+    transactions of the conditional database that contain the path from the root to the node; since a
+    conditional tree of :math:`\{x\} \cup S` holds only items that precede :math:`x` in the order of the tree of
+    :math:`S`, every periodic-frequent pattern is generated exactly once.
+
+    *Running example* (the database of the Examples, minSup = 3, maxPer = 2, :math:`ts_{fin} = 6`). The first
+    scan gives bread (support 5, periodicity 2), milk (4, 2), butter (3, 3) and jam (1, 4), so that butter and
+    jam are removed. The PF-tree is the single path bread:{1, 2, 3, 4, 6}, milk:{1, 2, 4, 6}. The node of bread
+    has an empty prefix path, whereas the conditional database of milk is {(bread):{1, 2, 4, 6}}, in which bread
+    has the support 4 and the periods 1, 1, 2, 2 and 0; hence (milk, bread) is periodic-frequent with
+    periodicity 2, and its conditional tree yields no further pattern. Three patterns are found.
 
     References
     ----------

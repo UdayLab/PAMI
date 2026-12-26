@@ -66,6 +66,22 @@ class FPPFPMiner(_fuzzyPartialPeriodicFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
+    representativeTerms : dict of str to str
+        The representative term of every item of the database, selected by the last call of :meth:`mine`; empty
+        before the first call.
 
     See Also
     --------
@@ -90,20 +106,61 @@ class FPPFPMiner(_fuzzyPartialPeriodicFrequentPatterns):
     representative terms are mined. Both measures are anti-monotone, and fuzzy supports are compared with minSup with a
     tolerance of :math:`10^{-9}`.
 
-    The algorithm (i) scans the database once, computes the fuzzy support and the periodic-support of every fuzzy term,
-    selects the representative term of every item, and retains the representative terms with sup >= minSup and PS >=
-    minPS, which are the FPPFPs of length one; (ii) sorts the retained terms in ascending order of support and builds
-    their fuzzy lists, whose entries <ts, ifv, rfv> hold the degree of the term at ts and its resting fuzzy value, the
-    largest degree of a later retained term in the same transaction; and (iii) searches the enumeration tree
-    depth-first. The fuzzy list of an extension P u {x} is the join of FL(P) and FL({x}) on timestamps, and three
-    strategies are applied: P is output if sup(P) >= minSup and PS(P) >= minPS (Strategy 1); the extensions of P are not
-    explored if the sum of its resting fuzzy values is below minSup, since this sum bounds the fuzzy support of every
-    extension (Strategy 2); and they are not explored if sup(P) < minSup or PS(P) < minPS, since both measures are
-    anti-monotone (Strategy 3). The fuzzy lists are numpy arrays, and the join locates the common timestamps by binary
-    search.
+    The processing order is the ascending order of fuzzy support of the retained terms (ties by periodic-support,
+    then by name). The fuzzy list :math:`FL(P)` of a pattern :math:`P` holds one entry :math:`(ts, ifv, rfv)` per
+    timestamp of :math:`TS^P`: the internal fuzzy value :math:`ifv` is the degree of :math:`P` at :math:`ts`, and the
+    resting fuzzy value :math:`rfv` is the largest degree at :math:`ts` of a retained term that follows the last term
+    of :math:`P` in the processing order (0 if there is none). Hence :math:`sup(P) = \sum ifv`, and
+    :math:`\sum rfv` bounds the fuzzy support of every extension of :math:`P`.
 
     The algorithm was proposed by P. Veena and R. Uday Kiran; this implementation follows Algorithms 1 and 2 of the
     article and Chapter 4 of the dissertation of P. Veena.
+
+    How it works
+    ------------
+    FPPFP-Miner searches the enumeration tree of the representative terms depth-first with fuzzy lists, and applies
+    the fuzzy support, the periodic-support and the resting fuzzy values to prune it. The algorithm has the
+    following steps.
+
+    1. *First scan.* The transactions are sorted by timestamp (two transactions with the same timestamp raise
+       :class:`ValueError`), and one scan computes, for every fuzzy term, its fuzzy support and its
+       periodic-support, the latter incremented whenever the term recurs within maxIAT of its previous occurrence.
+       Every fuzzy term is a candidate.
+    2. *Representative terms.* For every item, the term with the largest fuzzy support is selected, ties being
+       broken by the larger periodic-support and then by the higher linguistic term (``termOrder``); the selection
+       is stored in :attr:`representativeTerms`.
+    3. *Retained terms.* The representative terms with :math:`sup \geq minSup` and :math:`PS \geq minPS` are
+       retained; they are the FPPFPs of length one. No pattern that contains another term can be an FPPFP, since
+       both measures are anti-monotone.
+    4. *Fuzzy lists.* The retained terms are sorted in the processing order, every transaction is restricted to
+       them, and a second pass over the transactions builds the fuzzy list of every retained term as three parallel
+       numpy arrays (timestamps, internal and resting fuzzy values).
+    5. *Depth-first search.* For a prefix :math:`P` and every later term :math:`x`, the candidate
+       :math:`Q = P \cup \{x\}` receives the fuzzy list obtained by joining :math:`FL(P)` and :math:`FL(\{x\})` on
+       their timestamps, located by binary search; the internal value of an entry is the minimum of the two, and its
+       resting value is that of :math:`x`. Three strategies of the article are applied: :math:`Q` is output if
+       :math:`sup(Q) \geq minSup` and :math:`PS(Q) \geq minPS` (Strategy 1); the extensions of :math:`Q` are not
+       explored if :math:`sup(Q) < minSup` or :math:`PS(Q) < minPS` (Strategy 3); and they are not explored if
+       :math:`\sum rfv < minSup` (Strategy 2). Strategy 3 is safe since both measures are anti-monotone: for
+       :math:`Q \subseteq Q'`, :math:`TS^{Q'} \subseteq TS^Q` and every periodic inter-arrival time of :math:`Q'` spans
+       at least one periodic inter-arrival time of :math:`Q`, so :math:`PS(Q') \leq PS(Q)`. Strategy 2 is safe since
+       the degree of an extension at :math:`ts` is at most the degree of its last term, which is at most the resting
+       fuzzy value of :math:`Q` at :math:`ts`.
+    6. *Termination.* The search ends when no prefix can be extended, and :meth:`getPatterns` maps every FPPFP to its
+       fuzzy support and periodic-support. Fuzzy supports are compared with minSup with a tolerance of
+       :math:`10^{-9}`.
+
+    *Invariant.* Every pattern of the search is a sequence of retained terms in the processing order, and its fuzzy
+    list holds exactly the timestamps at which it occurs, so every pattern is generated at most once.
+
+    *Running example* (the database of the Examples, minSup = 1, maxIAT = 1, minPS = 2). The first scan gives a.L 2.6,
+    a.M 1.4, b.M 2.2, b.H 1.8, c.L 3.8 and c.M 1.2, so the representative terms are a.L, b.M and c.L, with the
+    periodic-supports 2, 2 and 3; all three are retained, in the processing order b.M, a.L, c.L. The fuzzy list of
+    b.M has the timestamps 1, 2, 5 and 6, the internal values 0.6, 0.2, 0.4 and 1.0, and the resting sum 3.4, so it is
+    extended. The candidate (b.M, a.L) occurs at 1, 2 and 6 with fuzzy support 0.6 + 0.2 + 0.4 = 1.2, but its
+    inter-arrival times are 1 and 4, so its periodic-support is 1 and it is neither output nor extended
+    (Strategy 3). The candidates (b.M, c.L), with support 2.0, and (a.L, c.L), with support 2.2, both have
+    periodic-support 2 and are output, which gives five FPPFPs.
 
     References
     ----------

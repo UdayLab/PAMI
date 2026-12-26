@@ -63,6 +63,19 @@ class CorrelatedECLAT(CandidatePatternsMixin, _ab._correlatedPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -83,10 +96,10 @@ class CorrelatedECLAT(CandidatePatternsMixin, _ab._correlatedPatterns):
     single item has all-confidence 1. Both measures are anti-monotone (no superset of a pattern has a larger value), so a
     pattern that fails either threshold is never extended.
 
-    The database is scanned once to build the tid-sets of the items. The items whose support reaches minSup are
-    ordered by ascending support (ties by item), and two members of a prefix equivalence class are joined into a
-    candidate whose tid-set is the intersection of theirs. A candidate is recorded and extended only if its support
-    reaches minSup and its all-confidence reaches minAllConf.
+    The tid-set of a pattern :math:`X`, :math:`T(X)`, is the set of identifiers of the transactions that contain
+    :math:`X`, so that :math:`sup(X) = |T(X)|` and :math:`T(X \cup Y) = T(X) \cap T(Y)`. A prefix equivalence class
+    is a set of patterns that share all items but the last. A candidate is a pattern whose support the algorithm
+    computes and compares with minSup.
 
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
@@ -95,6 +108,39 @@ class CorrelatedECLAT(CandidatePatternsMixin, _ab._correlatedPatterns):
        The running example of the transactional miners: five transactions over the items bread, butter, jam and milk.
 
     The complete program was written under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    CorrelatedECLAT searches the itemset lattice depth-first over the prefix equivalence classes, as ECLAT does,
+    and computes the support of every candidate as the size of an intersection of two tid-sets. The algorithm has
+    the following steps.
+
+    1. *Tid-sets of the items.* One scan of the database builds the tid-set of every item, in a dictionary from the
+       item to a set of transaction identifiers; every item is a candidate. The items whose support is below minSup
+       are removed, and the remaining items, each a correlated pattern with all-confidence 1, are sorted in
+       ascending order of support (ties in ascending order of name). They form the first equivalence class.
+    2. *Joining the members of a class.* For every member :math:`P_a` of a class and every later member
+       :math:`P_b`, the candidate :math:`C = P_a \cup \{last(P_b)\}` receives the tid-set
+       :math:`T(P_a) \cap T(P_b)`, whose size is :math:`sup(C)`.
+    3. *Pruning.* The candidate is recorded and kept as a member of the class of :math:`P_a` only if
+       :math:`sup(C) \geq minSup` and :math:`allConf(C) = sup(C) / \max_{i \in C} sup(\{i\}) \geq minAllConf`. Since
+       support and all-confidence are anti-monotone, no superset of a rejected candidate is correlated, so a
+       rejected candidate is never extended.
+    4. *Recursion.* The class formed by the kept extensions of :math:`P_a` is searched recursively when it has at
+       least two members; a class with a single member yields no further candidate.
+    5. *Termination.* The search ends when every class has been exhausted, and :meth:`getPatterns` returns the
+       complete set of correlated patterns.
+
+    *Invariant.* Every member of a class is a correlated pattern whose tid-set is stored with it, and the items of
+    every pattern appear in the ascending order of support of step 1, so every pattern is generated at most once.
+
+    *Running example* (the database of the Examples, minSup = 2, minAllConf = 0.5, transactions numbered from 0).
+    The tid-sets are bread {0, 1, 2, 3, 4}, milk {0, 1, 3, 4}, butter {1, 2, 4} and jam {3}, so jam is removed and
+    the first class is (butter, milk, bread). The class of butter yields (butter, milk) with tid-set {1, 4},
+    support 2 and all-confidence 2/4 = 0.5, and (butter, bread) with {1, 2, 4}, support 3 and 3/5 = 0.6; their join
+    (butter, milk, bread) has support 2 but all-confidence 2/5 = 0.4, so it is rejected. The class of milk yields
+    (milk, bread) with support 4 and 4/5 = 0.8. The candidates are the four items and these four itemsets, so
+    :meth:`getNumberOfCandidates` returns 8, and six correlated patterns are found.
 
     References
     ----------

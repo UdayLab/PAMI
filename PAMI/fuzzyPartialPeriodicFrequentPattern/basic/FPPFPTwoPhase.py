@@ -67,6 +67,22 @@ class FPPFPTwoPhase(_fuzzyPartialPeriodicFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
+    representativeTerms : dict of str to str
+        The representative term of every item of the database, selected by the last call of :meth:`mine`; empty
+        before the first call.
 
     See Also
     --------
@@ -90,11 +106,51 @@ class FPPFPTwoPhase(_fuzzyPartialPeriodicFrequentPatterns):
     representative terms are mined. Both measures are anti-monotone, and fuzzy supports are compared with minSup with a
     tolerance of :math:`10^{-9}`.
 
-    Phase 1 retains the representative terms with sup >= minSup (whatever their periodic-support), builds their fuzzy
-    lists as FPPFP-Miner does, and searches depth-first with the fuzzy support and the resting fuzzy values as the only
-    pruning; it records every fuzzy frequent pattern with its timestamps. Phase 2 computes the periodic-support of each
-    recorded pattern and keeps those with PS >= minPS. :meth:`getNumberOfFuzzyFrequentPatterns` returns the number of
-    patterns of phase 1.
+    The processing order is the ascending order of fuzzy support of the retained terms (ties by periodic-support,
+    then by name). The fuzzy list :math:`FL(P)` of a pattern :math:`P` holds one entry :math:`(ts, ifv, rfv)` per
+    timestamp of :math:`TS^P`: the internal fuzzy value :math:`ifv` is the degree of :math:`P` at :math:`ts`, and the
+    resting fuzzy value :math:`rfv` is the largest degree at :math:`ts` of a retained term that follows the last term
+    of :math:`P` in the processing order (0 if there is none). Hence :math:`sup(P) = \sum ifv`, and
+    :math:`\sum rfv` bounds the fuzzy support of every extension of :math:`P`.
+
+    How it works
+    ------------
+    FPPFPTwoPhase separates the two thresholds: it first mines the complete set of fuzzy frequent patterns of the
+    representative terms with fuzzy lists and then filters them by periodic-support. The algorithm has the
+    following steps.
+
+    1. *First scan.* The transactions are sorted by timestamp (two transactions with the same timestamp raise
+       :class:`ValueError`), and one scan computes, for every fuzzy term, its fuzzy support and its
+       periodic-support, the latter incremented whenever the term recurs within maxIAT of its previous occurrence.
+       Every fuzzy term is a candidate.
+    2. *Representative terms.* For every item, the term with the largest fuzzy support is selected, ties being
+       broken by the larger periodic-support and then by the higher linguistic term (``termOrder``); the selection
+       is stored in :attr:`representativeTerms`.
+    3. *Retained terms.* The representative terms with :math:`sup \geq minSup` are retained, whatever their
+       periodic-support.
+    4. *Fuzzy lists.* The retained terms are sorted in the processing order, every transaction is restricted to
+       them, and the fuzzy list of every retained term is built as three parallel numpy arrays (timestamps,
+       internal and resting fuzzy values).
+    5. *Phase 1: fuzzy frequent patterns.* For a prefix :math:`P` and every later term :math:`x`, the candidate
+       :math:`Q = P \cup \{x\}` receives the fuzzy list obtained by joining :math:`FL(P)` and :math:`FL(\{x\})` on
+       their timestamps. :math:`Q` is recorded with its timestamps if :math:`sup(Q) \geq minSup`, and it is extended
+       only if, in addition, :math:`\sum rfv \geq minSup`. Both prunings are safe since fuzzy support is
+       anti-monotone and the resting sum bounds the fuzzy support of every extension. The periodic-support is not
+       used in this phase.
+    6. *Phase 2: periodic-support.* The periodic-support of every recorded pattern is computed from the differences
+       of its consecutive timestamps, and the patterns with :math:`PS \geq minPS` are kept;
+       :meth:`getNumberOfFuzzyFrequentPatterns` returns the number of patterns recorded in phase 1. Fuzzy supports
+       are compared with minSup with a tolerance of :math:`10^{-9}`.
+
+    Since every FPPFP is a fuzzy frequent pattern, the two phases find the same patterns as :class:`FPPFPMiner`;
+    they test more candidates, however, because a frequent pattern whose periodic-support is below minPS is still
+    extended in phase 1.
+
+    *Running example* (the database of the Examples, minSup = 1, maxIAT = 1, minPS = 2). The representative terms are
+    a.L (2.6), b.M (2.2) and c.L (3.8), all retained, in the processing order b.M, a.L, c.L. Phase 1 finds seven fuzzy
+    frequent patterns: the three terms, (b.M, a.L) with support 1.2, (b.M, a.L, c.L) with 1.2, (b.M, c.L) with 2.0 and
+    (a.L, c.L) with 2.2; unlike FPPFP-Miner, it extends (b.M, a.L), whose periodic-support is 1. Phase 2 removes
+    (b.M, a.L) and (b.M, a.L, c.L), whose timestamps 1, 2 and 6 give the periodic-support 1, and five FPPFPs remain.
 
     References
     ----------

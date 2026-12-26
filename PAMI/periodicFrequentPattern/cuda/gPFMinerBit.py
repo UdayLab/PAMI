@@ -148,6 +148,37 @@ class gPFMinerBit(CandidatePatternsMixin):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    filePath : str, os.PathLike or pandas.DataFrame
+        The input database, as given to the constructor.
+    sep : str
+        Separator of the timestamp and the items in a line of a text file.
+    minSupInput, maxPeriodInput : int, float or str
+        The thresholds as given to the constructor; :meth:`mine` converts them anew on every call.
+    minSup, maxPeriod : int or float
+        The thresholds in absolute units (a number of transactions and a number of timestamp units), set by
+        :meth:`mine`.
+    maxTimeStamp : int
+        Largest timestamp of the database, set by :meth:`mine`.
+    Patterns : dict
+        The periodic-frequent patterns found by the last call of :meth:`mine` (see :meth:`getPatterns`).
+    numberOfBits, bitsToGen, lengthOfArray : int
+        Bits per word of the bit vectors (64), number of words of a vector, and length of the vector of an item,
+        set by :meth:`mine`.
+    bvnb : int
+        Size of the bit vectors of all periodic-frequent items in device memory, in bytes, set by :meth:`mine`.
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -169,13 +200,40 @@ class gPFMinerBit(CandidatePatternsMixin):
     and 0, so that butter is frequent at minSup = 3 but not periodic at maxPer = 2, whereas bread (periodicity 2), milk
     (periodicity 2) and {bread, milk} (support 4, periodicity 2) are periodic-frequent.
 
-    Bit :math:`t - 1` of the vector of an item is set if the item occurs at timestamp :math:`t`. The candidates of a
-    level are the pairs of patterns that share all items but the last; one CUDA thread computes the support and the
-    periodicity of one candidate. The class needs an NVIDIA GPU, the CUDA toolkit and PyCUDA (``pycuda``); its
-    module cannot be imported without them. :meth:`getGPUMemory` returns the device memory used. The example
-    below was not run on a GPU; it shows the calls only.
+    Bit :math:`t - 1` of the vector of an item is set if the item occurs at timestamp :math:`t`. The class needs an
+    NVIDIA GPU, the CUDA toolkit and PyCUDA (``pycuda``); its module cannot be imported without them.
+    :meth:`getGPUMemory` returns the device memory used. The example below was not run on a GPU; it shows the calls
+    only.
 
     The program was written by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    gPFMinerBit enumerates the candidates level by level, as PF-ECLAT does, and evaluates all candidates of a
+    level in one kernel launch, one CUDA thread per candidate. The algorithm has the following steps.
+
+    1. *Items.* One scan collects the timestamps of every item; every item is a candidate. The items are sorted
+       in descending order of support, and those with support at least minSup and periodicity at most maxPer are
+       output and stored on the GPU as bit vectors of :math:`\lceil ts_{fin} / 64 \rceil` words of 64 bits.
+    2. *Join of a level.* Two patterns of a level whose items agree except for the last are joined into a
+       candidate of the next length; the candidates and the offsets of their items are copied to the GPU.
+    3. *Support and periodicity on the GPU.* The thread of a candidate forms, word by word, the bitwise AND of
+       the vectors of its items and scans the bits in increasing order of time up to :math:`ts_{fin}`, counting
+       the set bits and the largest gap; the scan stops as soon as the current gap exceeds maxPer, since the
+       periodicity can then only exceed maxPer.
+    4. *Next level.* The candidates with support at least minSup and periodicity at most maxPer are output and
+       form the next level, which is mined recursively; since support and periodicity are anti-monotone, a
+       rejected candidate is not extended. The search stops at an empty level.
+
+    Since a bit stands for a timestamp, two transactions with the same timestamp count once in the support of a
+    candidate of length two or more.
+
+    *Running example* (the database of the Examples, minSup = 3, maxPer = 2). The items in descending order of
+    support are bread (support 5, periodicity 2), milk (4, 2), butter (3, 3) and jam (1, 4); bread and milk are
+    stored as vectors with the bits {1, 2, 3, 4, 6} and {1, 2, 4, 6}. The only candidate, (bread, milk), has the
+    AND {1, 2, 4, 6}, support 4 and periodicity 2, and the next level has no candidate.
+    :meth:`getNumberOfCandidates` returns 5. The trace was derived from the code, which was not run, since no
+    GPU is available in the test environment.
 
     References
     ----------

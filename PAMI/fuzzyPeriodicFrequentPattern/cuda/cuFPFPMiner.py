@@ -61,6 +61,19 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -87,18 +100,54 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
     :class:`~PAMI.fuzzyPeriodicFrequentPattern.basic.FPFPMiner.FPFPMiner`, the periods of :math:`X` are
     :math:`ts_1 - 0`, the inter-arrival times :math:`ts_{j+1} - ts_j`, and :math:`ts_{max} - ts_m`, and the
     periodicity :math:`per(X)` is the largest of them. A pattern is reported if :math:`fsup(X) \geq minSup` and
-    :math:`per(X) \leq maxPer`, and every pattern that reaches minSup is extended, whatever its periodicity.
-
-    Every label is a fuzzy item of its own, but a pattern never contains two regions of one item. At each level, two
-    patterns are joined if their union has one item more, the fuzzy supports of all candidates are computed in one
-    kernel launch, and the candidates that reach minSup form the next level. The keys of :meth:`getPatterns` are sorted
-    tuples.
+    :math:`per(X) \leq maxPer`. A candidate is a pattern whose fuzzy support the algorithm computes and compares
+    with minSup.
 
     The class needs an NVIDIA GPU and the package ``cupy``; it uses device 0. Without ``cupy`` the module cannot be
     imported, so that the example below is not run by the tests. Its output was produced with a CPU stand-in for the
     CUDA kernels.
 
     The program was written by Mithun Thangaraj under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    cuFPFPMiner performs an Apriori-like breadth-first search in which every pattern is represented by a dense vector
+    of its degrees at all transactions, so that the fuzzy support of a candidate is the sum of the element-wise
+    minimum of two vectors. The algorithm has the following steps.
+
+    1. *Degree vectors of the fuzzy items.* One scan of the database builds, for every label, a vector of length
+       :math:`|FDB|` that holds its degree in every transaction (0 where it does not occur). Every label is a fuzzy
+       item of its own, so that, unlike FPFPMiner, no region is discarded. Every fuzzy item is a candidate; its
+       fuzzy support is the sum of its vector and its periodicity is computed on the CPU from the positions of the
+       positive entries. The fuzzy items that reach minSup and maxPer are output, and every fuzzy item that reaches
+       minSup, whatever its periodicity, is copied to the GPU and forms the first level.
+    2. *Candidate generation.* Two patterns of a level are joined if their union has exactly one fuzzy item more and
+       holds at most one region of every item; a set of the unions already formed removes the duplicates. Every
+       union is a candidate. The code does not test whether every subset of a union belongs to the level, so that a
+       candidate may have an infrequent subset (it then fails minSup in the next step).
+    3. *Fuzzy support on the GPU.* The vectors of the level are stacked into a matrix, and one launch of a CUDA kernel,
+       one block of 256 threads per candidate, sums the element-wise minimum of the two parent vectors with a
+       reduction in shared memory. Since the fuzzy support is anti-monotone, the candidates below minSup are
+       discarded without being extended.
+    4. *Periodicity on the GPU.* For the remaining candidates the minimum vectors are formed, and a second kernel, one
+       thread per candidate, scans the timestamps of the positive entries and returns the largest period, including
+       the periods from 0 to the first occurrence and from the last occurrence to :math:`ts_{max}`. The candidates
+       whose periodicity does not exceed maxPer are output. The periodicity is not used for pruning: every candidate
+       that reaches minSup forms the next level, which is safe but explores more candidates than the monotonicity of
+       the periodicity would require.
+    5. *Termination.* The search stops when a level is empty. The keys of :meth:`getPatterns` are sorted tuples of
+       labels, mapped to their fuzzy support and periodicity.
+
+    *Invariant.* Every pattern of level :math:`k` has :math:`k` fuzzy items, reaches minSup, and is stored with its
+    degree vector, so that no level rescans the database.
+
+    *Running example* (the database of the Examples, minSup = 2, maxPer = 3; the numbers were computed with a NumPy
+    re-implementation of the kernels, since no GPU was available). The six fuzzy items have the fuzzy supports and
+    periodicities a.L 2.6 and 3, a.M 1.4 and 3, b.M 2.2 and 3, b.H 1.8 and 3, c.L 3.8 and 2, c.M 1.2 and 3, so that
+    a.L, b.M and c.L form the first level. Their three unions are candidates: {a.L, b.M} has fuzzy support 1.2 and is
+    discarded, whereas {a.L, c.L} (2.2, periodicity 3) and {b.M, c.L} (2.0, periodicity 3) are output. These two are
+    joined into {a.L, b.M, c.L}, whose fuzzy support 1.2 is below minSup, and the search stops. Thus
+    :meth:`getNumberOfCandidates` returns 10, and five patterns are found.
 
     References
     ----------

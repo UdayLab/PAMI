@@ -66,6 +66,19 @@ class SPAM(CandidatePatternsMixin, _ab._sequentialPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -98,13 +111,56 @@ class SPAM(CandidatePatternsMixin, _ab._sequentialPatterns):
     :math:`\langle b d \rangle` (2), :math:`\langle c d \rangle` (3), :math:`\langle (a b) c \rangle` (2),
     :math:`\langle a c d \rangle` (2) and :math:`\langle b c d \rangle` (2).
 
-    Only the items that are frequent and, for each node, only the S-step and I-step items that were frequent
-    for its parent are tried, which is the pruning of [1]_. The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
+    The bitmap of a pattern :math:`\alpha` holds, for every sequence, an integer with one bit per itemset, in which
+    the bit of an itemset is set if an occurrence of :math:`\alpha` ends at it; the bit of the first itemset is the
+    most significant of :math:`L` bits, where :math:`L` is the number of itemsets of the longest sequence. The
+    support of :math:`\alpha` is the number of sequences whose integer is non-zero. In the lexicographic sequence
+    tree, the children of a pattern are its S-extensions, by an item in a new itemset, and its I-extensions, by an
+    item added to the last itemset. A candidate is a pattern whose support the algorithm computes and compares with
+    minSup.
 
     The keys of :meth:`getPatterns` are str: the items and the ``sepSeq`` markers of the pattern joined by
     ``sep`` and ended by ``-2``, e.g. ``'a\tb\t-1\tc\t-1\t-2'`` for <(a b) c>.
 
     The program was written by Suzuki Shota under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    SPAM traverses the lexicographic sequence tree depth-first, computes the bitmap of every child from the bitmap
+    of its parent and that of one item, and restricts the items tried at a node to those that were frequent
+    extensions of its parent. The algorithm has the following steps.
+
+    1. *Bitmaps of the items.* One scan builds the bitmap of every item, a list with one integer per sequence. The
+       items whose support is below minSup are removed, since every supersequence of an infrequent item is
+       infrequent; the frequent items, in the order of their first occurrence, are the roots of the tree, each
+       with all frequent items as S-step candidates and the later frequent items as I-step candidates.
+    2. *S-step.* For a pattern :math:`\alpha` with bitmap :math:`B_\alpha`, the transformed bitmap clears, in every
+       sequence, the first set bit and sets every later bit, so that it marks the itemsets after the first end of
+       an occurrence; its AND with the bitmap of an item :math:`y` is the bitmap of the S-extension of
+       :math:`\alpha` by :math:`y`.
+    3. *I-step.* The AND of :math:`B_\alpha` with the bitmap of an item :math:`y` is the bitmap of the I-extension
+       of :math:`\alpha` by :math:`y`.
+    4. *Pruning.* An extension whose support is at least minSup is recorded. The children of an S-extension by
+       :math:`i` are tried only with the frequent S-step items of the parent (S-steps) and those of them after
+       :math:`i` (I-steps), and the children of an I-extension by :math:`i` only with the same S-step items and the
+       frequent I-step items after :math:`i`. This is the pruning of [1]_, and it is safe since an item that is
+       not a frequent extension of :math:`\alpha` is not a frequent extension of any descendant of
+       :math:`\alpha`, whose occurrences extend occurrences of :math:`\alpha`.
+    5. *Termination.* A branch ends when a node has no frequent extension, and the patterns are returned by
+       :meth:`getPatterns`.
+
+    *Invariant.* At every node, the bitmap of the pattern is exact: a set bit marks an itemset at which an
+    occurrence ends, and the I-step candidates follow the last item of the pattern in the item order, so that every
+    pattern is generated exactly once.
+
+    *Running example* (the database of the Examples, minSup = 2, :math:`L = 3`). The bitmap of a is
+    [100, 100, 100, 000] (sequences 1 to 4 of the table, the first itemset as the leftmost bit) and that of c is
+    [010, 010, 010, 010]. The S-step of a gives [011, 011, 011, 000], whose AND with the bitmap of c gives
+    [010, 010, 010, 000], so that :math:`\langle a c \rangle` has support 3; the S-step candidates of
+    :math:`\langle a c \rangle` are the frequent S-step items of a, namely c and d, which yield
+    :math:`\langle a c d \rangle` (2). The root a is tested with 4 S-step and 3 I-step items, of which c, d and
+    b, respectively, are frequent. :meth:`getNumberOfCandidates` returns 42 (4 items, 22 children of the roots and
+    16 deeper extensions), and 13 sequential patterns are found.
 
     References
     ----------

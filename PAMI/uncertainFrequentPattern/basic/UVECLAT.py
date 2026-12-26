@@ -75,6 +75,19 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -113,15 +126,44 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
     :math:`expSup(ab) = 2.77`, :math:`expSup(bc) = 1.92`, :math:`expSup(ac) = 1.73` and :math:`expSup(abc) = 0.936`, so
     that a, b, c and ab are frequent at minSup = 2.
 
-    The tid-list of an extension :math:`X \cup \{j\}` maps each common transaction :math:`t_k` to
-    :math:`P(X, t_k) \cdot p(j, t_k)`; its sum is the exact expected support, and an extension is kept only if
-    it reaches minSup. The found patterns are counted once more against the database before they are
-    reported. The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
+    The probabilistic tid-list of a pattern :math:`X` maps every transaction :math:`t_k` that contains :math:`X` to
+    :math:`P(X, t_k)`, so that :math:`expSup(X)` is the sum of its values.
 
     The keys of
     :meth:`getPatterns` are the items of a pattern, each followed by a tab.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    UV-Eclat traverses the itemset lattice depth-first in the vertical layout of the database, in which every
+    pattern is represented by its probabilistic tid-list. The algorithm has the following steps.
+
+    1. *Tid-lists of the items.* One scan of the database builds the tid-list of every item and its expected support.
+       Every distinct item is counted as a candidate, the items with :math:`expSup(i) < minSup` are removed, and the
+       remaining items are sorted in descending order of expected support.
+    2. *Equivalence classes.* For every frequent item :math:`i`, the tid-list of :math:`\{i, j\}` is computed for every
+       later item :math:`j` by intersecting the two tid-lists and multiplying the probabilities of the common
+       transactions. Every such pair is a candidate, and the pairs with :math:`expSup \geq minSup` form the equivalence
+       class of the prefix :math:`\{i\}`.
+    3. *Recursion.* Within the class of a prefix :math:`P`, every member :math:`P \cup \{x\}` is combined with every
+       later member :math:`P \cup \{y\}`: the tid-list of :math:`P \cup \{x\}` is intersected with the tid-list of the
+       item :math:`y`, which gives the probability of :math:`P \cup \{x, y\}` in every common transaction. The
+       extensions that reach minSup form the class of :math:`P \cup \{x\}`, which is processed recursively, and every
+       member of a class is stored with its expected support.
+    4. *Final count.* A last scan of the database recomputes the expected support of every stored pattern with two or
+       more items, and the patterns that reach minSup are output.
+
+    *Pruning.* Since the expected support is anti-monotone, an extension below minSup has no frequent superset, so
+    that it is not added to the class and its branch is not explored. As the tid-lists are exact, the final count of
+    step 4 confirms the stored values; it removes no pattern.
+
+    *Termination.* The recursion ends at a class with at most one member, which is stored without further joins.
+
+    *Running example* (the database of the Notes, minSup = 2). The items are ordered a (4.3), b (4.1), c (3.0). The
+    class of a is formed from (a, b) with 2.77, which reaches minSup, and (a, c) with 1.73, which does not; the class
+    of b would contain (b, c), but its expected support 1.92 is below minSup. The three items and the three pairs are
+    the candidates, so :meth:`getNumberOfCandidates` returns 6, and a, b, c and (a, b) are output.
 
     References
     ----------

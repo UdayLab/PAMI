@@ -113,6 +113,19 @@ class CoMinePlus(CandidatePatternsMixin, _ab._correlatedPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -133,13 +146,10 @@ class CoMinePlus(CandidatePatternsMixin, _ab._correlatedPatterns):
     single item has all-confidence 1. Both measures are anti-monotone (no superset of a pattern has a larger value), so a
     pattern that fails either threshold is never extended.
 
-    The FP-tree is built as in :class:`~PAMI.correlatedPattern.basic.CoMine.CoMine`. For the first-level conditional tree
-    of an item :math:`i`, an item :math:`j` of a prefix path is kept only if its conditional support :math:`sup(\{i, j\})`
-    reaches minSup and its support satisfies :math:`sup(\{j\}) \leq \max(sup(i) / minAllConf, minSup)`. The bound is
-    safe, since :math:`allConf(X) \leq sup(\{i\}) / sup(\{j\})` for every pattern :math:`X \supseteq \{i, j\}`.
-    Since the items of a prefix path are in descending order of support, the scan of a path from :math:`i` towards the
-    root stops at the first item that exceeds the bound. The deeper levels are grown as in CoMine. With
-    :math:`minAllConf = 0` no item is removed.
+    An FP-tree is a prefix tree whose root is empty and whose every other node stores an item and a count. The
+    conditional pattern base of a pattern :math:`S` is the multiset of prefix paths, in the FP-tree from which
+    :math:`S` was grown, of the nodes of the item added last to :math:`S`, each counted as often as its node; its
+    FP-tree is the conditional FP-tree of :math:`S`.
 
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
@@ -149,6 +159,44 @@ class CoMinePlus(CandidatePatternsMixin, _ab._correlatedPatterns):
 
     The complete program was written by B. Sai Chitra and revised by Tarun Sreepada under the supervision of
     Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    CoMinePlus follows the pattern growth of CoMine and differs from it only in the construction of the first-level
+    conditional FP-trees, from which it removes the items that cannot be correlated with the suffix item. The
+    algorithm has the following steps.
+
+    1. *Support of the items.* One scan of the database counts the support of every item; the items whose support
+       is below minSup are removed, since no superset of an infrequent item is frequent.
+    2. *Construction of the FP-tree.* Every transaction, reduced to its frequent items and sorted in descending
+       order of support (ties in descending order of name), is inserted as a path from the root; a header table
+       records the nodes and the total count of every item.
+    3. *First-level conditional trees with the item bound.* For every frequent item :math:`i`, the pattern
+       :math:`\{i\}` is output with all-confidence 1, and the bound :math:`b_i = \max(sup(\{i\}) / minAllConf,
+       minSup)` is computed (:math:`b_i = \infty` when :math:`minAllConf = 0`). An item :math:`j` of a prefix path of
+       :math:`i` is kept only if :math:`sup(\{i, j\}) \geq minSup` and :math:`sup(\{j\}) \leq b_i`. The bound is safe
+       since, for every pattern :math:`X \supseteq \{i, j\}`, :math:`allConf(X) \leq sup(X) / sup(\{j\}) \leq
+       sup(\{i\}) / sup(\{j\})`, which is below minAllConf whenever :math:`sup(\{j\}) > sup(\{i\}) / minAllConf`.
+       Since a prefix path lists its items in descending order of support, the scan of a path from :math:`i`
+       towards the root stops at the first item that exceeds :math:`b_i`.
+    4. *All-confidence test and growth.* Every item :math:`j` of the first-level conditional tree gives the
+       extension :math:`\{i, j\}`, whose all-confidence is computed from the global item supports; the extension is
+       recorded and grown only if it reaches minAllConf. The deeper levels are grown exactly as in CoMine: the
+       items whose local support is below minSup are removed and an extension is grown only if its all-confidence
+       reaches minAllConf, which is safe since all-confidence is anti-monotone.
+    5. *Termination.* A branch ends when the conditional pattern base has no item whose local support reaches
+       minSup. The items of a pattern key are listed in the order of the growth, the suffix item first, and the
+       patterns are returned by :meth:`getPatterns`.
+
+    *Invariant.* As in CoMine, every path of a conditional FP-tree lists its items in descending order of global
+    support, so every correlated pattern is generated exactly once, in the branch of its least frequent item.
+
+    *Running example* (the database of the Examples, minSup = 2, minAllConf = 0.5). The supports are bread 5,
+    milk 4, butter 3 and jam 1, so jam is removed. The bounds are :math:`b_{milk} = 4 / 0.5 = 8` and
+    :math:`b_{butter} = 3 / 0.5 = 6`; both exceed the largest support, 5, so no item is removed by the bound on this
+    database. The conditional pattern base of milk, {bread:4}, yields (milk, bread) with all-confidence 0.8, and that
+    of butter, {(bread, milk):2, (bread):1}, yields (butter, bread) with 0.6 and (butter, milk) with 0.5, whereas
+    (butter, milk, bread) is rejected with 2/5 = 0.4. The six correlated patterns are those of CoMine.
 
     References
     ----------

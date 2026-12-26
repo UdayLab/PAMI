@@ -83,6 +83,19 @@ class confidence(CandidatePatternsMixin):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -102,17 +115,44 @@ class confidence(CandidatePatternsMixin):
 
     and the rule is reported if :math:`conf(A \Rightarrow C) \geq minConf`.
 
-    For every input pattern :math:`X` of two or more items, every non-empty proper subset :math:`A \subset X` is taken as
-    the antecedent and :math:`C = X \setminus A` as the consequent; the supports of :math:`A` and :math:`C` are looked up
-    in the input, so that the database itself is not read. The supports are used as read, so that counts and proportions give the same rules. The results of a
-    call of :meth:`mine` replace those of earlier calls.
-
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    The class reads the frequent patterns with their supports and tests every rule that can be formed by splitting
+    a pattern into an antecedent and a consequent, without reading the transactional database. The algorithm has
+    the following steps.
+
+    1. *Reading the patterns.* The patterns of the input are stored in a dictionary from the pattern, a tuple of
+       items sorted by name, to its support, which is used as read, so that counts and proportions give the same
+       rules.
+    2. *Enumerating the rules.* For every pattern :math:`X` of two or more items, every non-empty proper subset
+       :math:`A \subset X` is taken as the antecedent and :math:`C = X \setminus A` as the consequent, which gives
+       :math:`2^{|X|} - 2` candidate rules per pattern; each is a candidate.
+    3. *Confidence test.* The support of :math:`A` is looked up in the dictionary; it is present since every subset
+       of a frequent pattern is frequent, provided the input is the complete set of frequent patterns (otherwise
+       :class:`KeyError` is raised). The rule is kept if :math:`sup(X) / sup(A) \geq minConf`.
+    4. *Termination.* After the last pattern, the kept rules are returned by :meth:`getAssociationRules`.
+
+    The rule-generation step of Agrawal and Srikant [2]_ prunes the consequents, since moving items from the
+    antecedent to the consequent of a rule with the same :math:`X` cannot increase its confidence
+    (:math:`A' \subset A` implies :math:`sup(A') \geq sup(A)`). This implementation does not apply that pruning: it
+    tests every split of every pattern, so that :meth:`getNumberOfCandidates` equals
+    :math:`\sum_{|X| \geq 2} (2^{|X|} - 2)`.
+
+    *Running example* (the frequent patterns of the Examples, mined at minSup = 2, minConf = 0.7). The input holds
+    bread 5, milk 4, butter 3, (bread, milk) 4, (bread, butter) 3, (butter, milk) 2 and (bread, butter, milk) 2.
+    The three 2-patterns give six candidate rules and the 3-pattern gives six, so 12 candidates are tested. Among
+    them, bread → milk has confidence 4/5 = 0.8 and milk → bread, butter → bread and (butter, milk) → bread have
+    confidence 1, whereas, e.g., bread → butter (3/5 = 0.6) and butter → milk (2/3) are rejected; four rules are
+    found.
 
     References
     ----------
     .. [1] R. Agrawal, T. Imieliński and A. Swami, "Mining association rules between sets of items in large databases,"
        in *Proc. ACM SIGMOD*, 1993, pp. 207-216. https://doi.org/10.1145/170035.170072
+    .. [2] R. Agrawal and R. Srikant, "Fast algorithms for mining association rules," in *Proc. International
+       Conference on Very Large Data Bases (VLDB)*, 1994, pp. 487-499. http://www.vldb.org/conf/1994/P487.PDF
 
     Examples
     --------

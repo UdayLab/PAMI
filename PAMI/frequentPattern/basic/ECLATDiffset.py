@@ -54,6 +54,21 @@ class ECLATDiffset(FrequentPatternMiner):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    verbose : bool
+        Whether :meth:`mine` prints a message when it ends.
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -68,26 +83,14 @@ class ECLATDiffset(FrequentPatternMiner):
     frequent pattern is frequent (the downward-closure property), a pattern with an infrequent subset is never
     extended.
 
-    On dense databases the diffsets are much smaller than the tid-sets, which reduces both the memory and the cost
-    of the intersections. For two extensions :math:`PX` and :math:`PY` of the same class,
-    :math:`d(PXY) = d(PY) \setminus d(PX)`.
-
-    Every item of the database and every extension whose support is computed is a candidate, returned by
-    :meth:`getCandidatePatterns`.
-
-    *Implementation.* Items are encoded as integers in decreasing order of support, and tid-sets and diffsets are
-    Python sets of transaction indices. The search visits the items in increasing order of support and prepends
-    each new item to the pattern, so that the items of a pattern are listed in decreasing order of support. The
-    tid-sets are needed only for the pairs of items. The supports of the pairs are counted on the transactions:
-    the pairs of an item :math:`X` are counted in one pass over the transactions of :math:`t(X)`, which runs in C
-    and builds no set for an infrequent pair. A frequent pair :math:`XY`, :math:`X` visited before :math:`Y`, then
-    gets the diffset :math:`d(XY) = t(X) \setminus t(Y)`, the tid-set of :math:`X` is released, and every deeper
-    class holds only diffsets, which are released as soon as the class has been extended.
-
-    *Invariant.* Let :math:`P` be the prefix of an equivalence class and let :math:`PX` and :math:`PY` be two of its
-    members, :math:`X` visited before :math:`Y`. Then :math:`d(PX) = t(P) \setminus t(PX)`,
-    :math:`d(PXY) = d(PY) \setminus d(PX)`, :math:`sup(PXY) = sup(PX) - |d(PXY)|`, every member of a class is frequent,
-    and every item of :math:`PX` has a lower support (a higher code) than :math:`Y`.
+    The tid-set of a pattern :math:`X`, :math:`t(X)`, is the set of the indices of the transactions that contain
+    :math:`X`, so that :math:`sup(X) = |t(X)|`. The equivalence class of a prefix :math:`P` is the set of the
+    frequent patterns :math:`PX = P \cup \{x\}` that extend :math:`P` by one item, and the diffset of a member is
+    :math:`d(PX) = t(P) \setminus t(PX)`. On dense databases the diffsets are much smaller than the tid-sets, which
+    reduces both the memory and the cost of the set operations. A candidate is a pattern whose support the
+    algorithm computes and compares with minSup; every item of the database is a candidate of length one. The
+    candidates are returned by :meth:`getCandidatePatterns` when ``keepCandidates`` is set, and their number by
+    :meth:`getNumberOfCandidates`.
 
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
@@ -97,6 +100,43 @@ class ECLATDiffset(FrequentPatternMiner):
 
     The program was written by Kundai and revised by Tarun Sreepada under the supervision of Professor
     Rage Uday Kiran.
+
+    How it works
+    ------------
+    ECLATDiffset performs the depth-first search of ECLAT over equivalence classes, but represents the members of
+    every class below the first level by their diffsets. The algorithm has the following steps.
+
+    1. *Support of the items.* One scan of the database counts the support of every item. The infrequent items are
+       removed, and the frequent items are encoded as integers in decreasing order of support.
+    2. *Tid-sets of the items.* The tid-set of every frequent item is built as a Python set of transaction
+       indices; tid-sets are needed only for the pairs of items.
+    3. *Pairs.* The items :math:`x` are visited in increasing order of support (decreasing code). The supports of
+       the pairs :math:`\{y, x\}`, :math:`y < x`, are counted in one pass over the transactions of :math:`t(x)`,
+       which runs in C and builds no set for an infrequent pair. A frequent pair receives the diffset
+       :math:`d(xy) = t(x) \setminus t(y)` and joins the class of :math:`\{x\}`; the tid-set of :math:`x` is then
+       released.
+    4. *Depth-first growth.* Within the class of a prefix :math:`P`, every member :math:`PX` is joined with every
+       later member :math:`PY`; the candidate :math:`PXY` has the diffset :math:`d(PXY) = d(PY) \setminus d(PX)`
+       and the support :math:`sup(PXY) = sup(PX) - |d(PXY)|`. The frequent candidates form the class of
+       :math:`PX`, which is mined recursively when it has at least two members, and the diffsets of a class are
+       released once the class has been extended. Only frequent patterns are extended, which is safe since every
+       superset of an infrequent pattern is infrequent.
+    5. *Termination.* A branch ends when a class has fewer than two members. Each new item is prepended to the
+       pattern, so that the items of a pattern are listed in decreasing order of support, and :meth:`getPatterns`
+       returns the complete set of frequent patterns.
+
+    *Invariant.* Let :math:`P` be the prefix of an equivalence class and let :math:`PX` and :math:`PY` be two of its
+    members, :math:`X` visited before :math:`Y`. Then :math:`d(PX) = t(P) \setminus t(PX)`,
+    :math:`d(PXY) = d(PY) \setminus d(PX)`, :math:`sup(PXY) = sup(PX) - |d(PXY)|`, every member of a class is frequent,
+    and every item of :math:`PX` has a lower support (a higher code) than :math:`Y`.
+
+    *Running example* (the database of the Examples, minSup = 3). The first scan gives the supports bread 5,
+    milk 4, butter 3 and jam 1, so jam is removed. With the transactions numbered 0 to 4, t(butter) = {1, 2, 4},
+    t(milk) = {0, 1, 3, 4} and t(bread) = {0, 1, 2, 3, 4}. Butter is visited first: its transactions give the pair
+    supports bread 3 and milk 2, so (milk, butter) is pruned, and (bread, butter) is frequent with the diffset
+    t(butter) \ t(bread) = {}; the class of butter has one member and is not extended. Milk is visited next and
+    yields (bread, milk) with support 4 and an empty diffset. The candidates are the four items and the three pairs,
+    so :meth:`getNumberOfCandidates` returns 7, and five frequent patterns are found.
 
     References
     ----------

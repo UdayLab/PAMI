@@ -336,6 +336,19 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -355,14 +368,57 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
     neighbours. The neighbourhood weighted sum of an item, :math:`nws(i) = \sum_{T \ni i} \sum_{j \in T,\
     j \in N(i) \cup \{i\}} w(j, T)`, bounds the weighted sum of every pattern whose items are neighbours of :math:`i`.
 
-    The items with :math:`nws(i) \geq minWS` are kept in descending order of :math:`nws` and inserted into an FP-tree,
-    in which every node accumulates the weights of the items on its path. The conditional pattern base of a node
-    keeps only the ancestors that are neighbours of the item of the node, so that every candidate is pairwise
-    neighbouring; two items are neighbours only if each lists the other (mutual rule), as the definition requires.
-    The weighted sum of every candidate is finally counted over the transactions that contain all its items, and the
-    candidates that reach minWS are the patterns.
+    Two items are neighbours only if each lists the other in the neighbourhood file (the mutual rule), since the
+    definition requires the items of a pattern to be neighbours of each other. A candidate is a pattern whose
+    weighted sum the algorithm counts in the database and compares with minWS.
 
     The complete program was written by P.Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    SWFP-growth separates the generation of candidates from their test: an FP-tree whose nodes carry upper bounds of
+    the weighted sum produces the pairwise-neighbouring candidates, and the exact weighted sum of every candidate is
+    then counted in the database. The algorithm has the following steps.
+
+    1. *Neighbourhood weighted sums.* After the neighbourhood file is read and made mutual, one scan of the database
+       computes :math:`nws(i)` of every item. Since :math:`nws(i)` bounds the weighted sum of every pattern that
+       contains :math:`i`, the items with :math:`nws(i) < minWS` are removed, and the remaining items are ranked in
+       descending order of :math:`nws`.
+    2. *Construction of the FP-tree.* Every transaction, reduced to the remaining items and sorted by rank, is
+       inserted as a path from the root. A node of the item at position :math:`k` of the sorted transaction receives
+       the weight of the prefix, :math:`w(i_1, T) + \ldots + w(i_k, T)`, so that the weight of a node is the sum of
+       the prefix weights of the transactions whose paths pass through it. A header table lists the nodes of every
+       item.
+    3. *Generation of candidates.* The items of the tree of a suffix :math:`S` (initially empty) are processed in
+       increasing order of their bound. For an item :math:`x`, the pattern :math:`\{x\} \cup S` is yielded as a
+       candidate. Its conditional pattern base consists of the ancestors of the nodes of :math:`x` that are
+       neighbours of :math:`x`, each path counted with the weight of its node; the bound of an item :math:`y` of the
+       base is the sum of the weights of the paths that contain it, and the items whose bound is below minWS are
+       removed before the paths, sorted by descending bound, are inserted into the conditional tree of
+       :math:`\{x\} \cup S`, which is mined recursively. Every node of a conditional path receives the full weight
+       of the path.
+    4. *Test of the candidates.* For every candidate, the tid-maps of its items (the weight of the item in every
+       transaction that contains it) are intersected, starting from the shortest, and the weighted sum of the
+       candidate is accumulated over the transactions that contain all its items. The candidates whose weighted sum
+       reaches minWS are the patterns returned by :meth:`getPatterns`.
+
+    *Pruning.* Let :math:`x` be the last item of a candidate :math:`X` in the order of a path. In every transaction
+    :math:`T \supseteq X`, the weights of the items of :math:`X` are part of the prefix weight of the node of
+    :math:`x`, which implies that the sum of the path weights that contain :math:`X` is at least :math:`ws(X)`; this
+    sum is the bound with which the item is tested in the conditional pattern base. Since a superset of :math:`X`
+    occurs only on these paths, its bound is at most that of :math:`X`, so that removing an item whose bound is
+    below minWS loses no pattern. Since a conditional tree of :math:`S` holds only the neighbours of every item of
+    :math:`S`, every candidate is pairwise neighbouring.
+
+    *Running example* (the database of the Examples, minWS = 8). The neighbourhood weighted sums are 24 for
+    Point(1 0), 22 for Point(0 0), 21 for Point(0 1), 10 for Point(2 0) and 7 for Point(5 5), which is removed; the
+    other items are ranked in this order. Point(2 0) is processed first, with the bound 10: its conditional pattern
+    base holds only its neighbour Point(1 0), with the bound 11, which yields the candidate {Point(2 0),
+    Point(1 0)}. Point(0 1) yields {Point(0 1), Point(0 0)} with the bound 18, {Point(0 1), Point(0 0), Point(1 0)}
+    with 16 and {Point(0 1), Point(1 0)} with 19, and Point(0 0) yields {Point(0 0), Point(1 0)} with 14. The test
+    of the nine candidates (the four items and five longer patterns, so that :meth:`getNumberOfCandidates` returns
+    9) rejects Point(1 0), whose weighted sum is 6, Point(0 1) with 7 and {Point(2 0), Point(1 0)} with 4, which
+    leaves the six patterns of the Examples.
 
     References
     ----------

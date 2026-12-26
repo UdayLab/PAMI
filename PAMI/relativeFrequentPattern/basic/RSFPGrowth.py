@@ -254,6 +254,19 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -273,11 +286,9 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
     and :math:`X` is a relative frequent pattern if :math:`sup(X) \geq minSup` and :math:`RS(X) \geq minRS`. A single
     item has relative support 1.
 
-    The items whose support reaches minSup are inserted into a frequent-pattern tree (FP-tree) in descending order of
-    support. For the conditional tree of a pattern :math:`X`, an item of a prefix path is kept only if its conditional
-    support reaches :math:`\max(minSup, minRS \cdot sup(X))`, which is necessary for any extension to reach minRS. When a
-    conditional tree is a single path, all combinations of its nodes are generated at once. The items of a pattern key
-    appear in the order of the growth, i.e., the suffix item first.
+    An FP-tree is a prefix tree whose root is empty and whose every other node stores an item and a count; the
+    conditional pattern base of an item :math:`x` in the FP-tree of a suffix :math:`S` is the multiset of the prefix
+    paths of the nodes of :math:`x`, and its FP-tree is the conditional FP-tree of :math:`\{x\} \cup S`.
 
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
@@ -286,6 +297,49 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
        The running example of the transactional miners: five transactions over the items bread, butter, jam and milk.
 
     The complete program was written by B. Sai Chitra under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    RSFP-growth follows FP-growth, but tests the relative support of every pattern that it generates and raises the
+    support threshold of the items of each conditional pattern base with minRS. The algorithm has the following
+    steps.
+
+    1. *Support of the items.* One scan of the database counts the support of every item (an item repeated in a
+       transaction is counted once). The items whose support is below minSup are removed, since no superset of them
+       is frequent, and the others are ranked in descending order of support (ties in order of first occurrence).
+    2. *Construction of the FP-tree.* Every transaction, reduced to its frequent items and sorted by rank, is inserted
+       as a path from the root; the nodes of every item are chained by node links from a header table, so that the
+       ancestors of a node are always more frequent items than the item of the node.
+    3. *Pattern growth.* The items of the FP-tree of a suffix :math:`S` (initially empty) are visited from the least
+       to the most frequent. For an item :math:`x`, the pattern :math:`X = \{x\} \cup S` has the support
+       :math:`sup(X)` stored in the support map of the tree, and it is output if
+       :math:`RS(X) = sup(X) / \min_{i \in X} sup(\{i\}) \geq minRS`. Its conditional pattern base is collected
+       through the node links, but an ancestor :math:`y` is kept only if
+       :math:`sup(\{y\} \cup S) \geq CminSup = \max(minSup, minRS \cdot sup(X))`, and the items of the base whose
+       local support is below minSup are not inserted into the conditional FP-tree of :math:`X`, which is mined
+       recursively.
+    4. *Single paths.* When an FP-tree is one path, every combination of its nodes, together with the suffix, is
+       generated at once with the count of its deepest selected node as support, and is output if its relative
+       support reaches minRS.
+    5. *Termination.* A branch ends when the conditional FP-tree is empty. The items of a pattern key appear in the
+       order of the growth, the suffix item first, each followed by ``sep``.
+
+    *Pruning.* Every extension :math:`Z \supseteq X \cup \{y\}` of the branch adds only ancestors, which are
+    more frequent than :math:`x`, so that :math:`\min_{i \in Z} sup(\{i\}) = \min_{i \in X} sup(\{i\}) \geq
+    sup(X)`. Hence :math:`RS(Z) \geq minRS` implies :math:`sup(\{y\} \cup S) \geq sup(Z) \geq minRS \cdot
+    sup(X)`, which shows that an ancestor below CminSup belongs to no relative frequent extension and that the
+    pruning is safe. The code tests the support of :math:`\{y\} \cup S` rather than the tighter support of
+    :math:`\{y\} \cup X`, and the measure :math:`sup(X)` rather than :math:`\min_{i \in X} sup(\{i\})`, so that
+    the bound is looser than possible but complete. The code of this class does not record the patterns that it
+    tests with the shared candidate counter, so that :meth:`getNumberOfCandidates` returns 0.
+
+    *Running example* (the database of the Examples, minSup = 2, minRS = 0.5). The first scan gives the supports
+    bread 5, milk 4, butter 3 and jam 1, so that jam is removed. The FP-tree has the path bread:5, milk:4, butter:2
+    and the branch bread:5, butter:1. For butter, :math:`CminSup = \max(2, 0.5 \cdot 3) = 2`, and its conditional
+    FP-tree is the single path bread:3, milk:2, which yields (butter, bread) with support 3 and relative support 1,
+    and (butter, milk) and (butter, bread, milk), each with support 2 and relative support 2/3. For milk the
+    conditional FP-tree is bread:4, which yields (milk, bread) with relative support 1. Together with the three
+    items, seven patterns are found.
 
     References
     ----------

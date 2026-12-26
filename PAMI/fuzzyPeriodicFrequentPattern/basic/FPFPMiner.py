@@ -168,6 +168,19 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -197,21 +210,59 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
     smaller, so that the periodicity is monotone and a pattern with :math:`per(X) > maxPer` is not extended. :math:`X`
     is a fuzzy periodic-frequent pattern if :math:`fsup(X) \geq minSup` and :math:`per(X) \leq maxPer`.
 
-    Before mining, the label of every fuzzy item is split at its last ``.`` into the item and the region, and only the
-    ``k`` regions of each item with the largest fuzzy support are kept (``k=1`` is the maximum scalar cardinality
-    strategy of the fuzzy-mining literature: one representative region per item).
-
-    The fuzzy items are sorted in ascending order of fuzzy support, and every item is stored with its fuzzy list, whose
-    entries hold the timestamp, the degree of the pattern in it and a resting value: the sum of the degrees of the items
-    that follow it in the order in that transaction. The search is depth-first: the fuzzy list of an extension is the
-    join of two fuzzy lists on the timestamps, with the minimum of the two degrees, so that the database is not
-    rescanned. A pattern is extended only if the sum of its resting values reaches minSup, since this sum bounds the
-    fuzzy support of every extension. A pattern whose fuzzy support is below minSup or whose periodicity exceeds maxPer
-    is neither reported nor extended.
+    A fuzzy list of a pattern :math:`X` is the list of the transactions in which :math:`X` occurs, each stored as an
+    element that holds the timestamp, the degree :math:`\mu_X(T)` and a resting value, defined below. A candidate is
+    a pattern whose fuzzy support and periodicity the algorithm computes and compares with minSup and maxPer.
 
     The running example of this class adds the timestamps 1, 2, 3, 5 and 6 to the running example of the fuzzy families.
 
     The program was written by Sai Chitra.B under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    FPFP-Miner performs a depth-first search of the itemset lattice in which every pattern is represented by its
+    fuzzy list, so that the database is scanned only twice. The algorithm has the following steps.
+
+    1. *Fuzzy support of the fuzzy items.* One scan of the database sums the degrees of every fuzzy item. The label
+       of every fuzzy item is split at its last ``.`` into the item and the region, and for every item only the
+       ``k`` regions with the largest fuzzy support are kept (``k=1`` is the maximum scalar cardinality strategy of
+       the fuzzy-mining literature: one representative region per item). The fuzzy items whose fuzzy support is
+       below minSup are removed, since by anti-monotonicity no superset of them can reach minSup, and the others
+       are sorted in ascending order of fuzzy support (ties in order of name).
+    2. *Fuzzy lists of the fuzzy items.* A second scan sorts every transaction in that order and appends an
+       element to the fuzzy list of each of its fuzzy items. The resting value of a fuzzy item :math:`i.R` in
+       :math:`T` is the sum of the degrees of :math:`i.R` and of the fuzzy items that follow it in :math:`T`; the
+       code includes the degree of the item itself, which makes the bound below looser than one over the following
+       items alone but does not invalidate it. The period of an element is the difference of its timestamp and the
+       timestamp of the previous element (0 for the first one), and the period from the last element to the last
+       timestamp of the database :math:`ts_{max}` closes the list, so that the largest period of the list is
+       :math:`per(X)`.
+    3. *Depth-first search.* For every fuzzy list :math:`X` of the current level, in the sorted order, the pattern is a
+       candidate. If :math:`fsup(X) < minSup` or :math:`per(X) > maxPer`, the pattern is neither output nor
+       extended: the first condition is safe by the anti-monotonicity of the fuzzy support, and the second since
+       every superset of :math:`X` occurs at a subset of its timestamps, so that its periodicity is not smaller.
+       Otherwise :math:`X` is output, and if the sum of its resting values :math:`\sum_{T} rest_X(T) \geq minSup`,
+       it is joined with every later fuzzy list :math:`Y` of the level whose item differs from the items of
+       :math:`X` (a pattern holds at most one region of an item). The join intersects the two lists on the
+       timestamps by binary search, takes the minimum of the two degrees, keeps the resting value of :math:`Y` and
+       recomputes the periods. Since :math:`\mu_{X \cup Z}(T) \leq rest_X(T)` for every extension
+       :math:`X \cup Z`, the sum of the resting values bounds the fuzzy support of every extension, so that a
+       pattern whose sum is below minSup has no fuzzy periodic-frequent extension. The joined lists form the next
+       level, which is mined recursively.
+    4. *Termination.* A branch ends when a level is empty. The patterns, keyed by their fuzzy items joined by a
+       tab, are returned by :meth:`getPatterns` with their fuzzy support and periodicity.
+
+    *Invariant.* Every fuzzy list of a level holds the patterns that extend one prefix by one fuzzy item that
+    follows the prefix in the sorted order, which implies that every pattern is generated at most once.
+
+    *Running example* (the database of the Examples, minSup = 1, maxPer = 3). The first scan gives the fuzzy
+    supports a.L 2.6, a.M 1.4, b.M 2.2, b.H 1.8, c.L 3.8 and c.M 1.2; with ``k=1`` only a.L, b.M and c.L are kept,
+    in the order b.M, a.L, c.L. The three items are output, since their periodicities are 3, 3 and 2. The fuzzy
+    list of b.M, whose resting values sum to 7.2, is joined with a.L and c.L: {b.M, a.L} occurs at the timestamps
+    1, 2 and 6 with fuzzy support 1.2, and its period 6 - 2 = 4 exceeds maxPer, so that it is neither output nor
+    extended, whereas {b.M, c.L} has fuzzy support 2.0 and periodicity 3. The join of a.L with c.L gives
+    {a.L, c.L} with fuzzy support 2.2 and periodicity 3. Thus :meth:`getNumberOfCandidates` returns 6 (three items
+    and three pairs), and five patterns are found.
 
     References
     ----------

@@ -304,6 +304,19 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -330,10 +343,6 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
     none of the items (it is null-invariant). In this implementation the ratio of a single item is 1. An itemset is an RHUI if
     :math:`u(X) \geq minUtil` and :math:`100 \cdot ur(X) \geq minUR`.
 
-    The search is that of EFIM, with transaction merging and the local and subtree utilities as bounds. In addition, an
-    item is kept as a primary (secondary) item of a projection only if its subtree (local) utility divided by the summed
-    utilities of the prefix and of the item reaches minUR / 100.
-
     The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
     whose unit prices are 1, 2, 4 and 5:
 
@@ -356,6 +365,50 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
     and {butter, milk} (22/30 = 0.733), whereas {bread, butter, milk} (25/39 = 0.641) fails minUR.
 
     The complete program was written by Pradeep Pallikila under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    RHUIM performs the depth-first search of EFIM over projected databases, using transaction merging and the
+    local and subtree utilities as upper bounds, and it additionally divides these bounds by the summed item
+    utilities of each extension so that minUR prunes the search as well. The algorithm has the following steps.
+
+    1. *Local utility of the items.* One scan of the database computes, with a utility-bin array, the TWU (the
+       local utility at the root) of every item. The items whose TWU is below minUtil are removed from the
+       transactions, since no superset of them is a HUI, and the remaining items are renamed in ascending order of
+       TWU, which fixes the order :math:`\succ` in which the patterns are extended.
+    2. *Sorting and subtree utility.* The transactions are sorted so that identical transactions are adjacent, and
+       empty transactions are dropped. A second utility-bin scan computes the utility :math:`u(\{i\})` of every
+       item and its subtree utility :math:`su(\{i\})`, the sum, over the transactions that contain :math:`i`, of the
+       utility of :math:`i` and of the items that follow it. The items whose subtree utility is at least minUtil are
+       the primary items of the root, and all remaining items are its secondary items.
+    3. *Projection and merging.* For every primary item :math:`e` of a prefix :math:`P`, the transactions of
+       :math:`P` that contain :math:`e` are projected onto the items after :math:`e`, and consecutive projected
+       transactions with the same items are merged by adding their utilities. The utility :math:`u(P \cup \{e\})` is
+       accumulated during the projection, and :math:`P \cup \{e\}` is the candidate whose utility and utility ratio
+       are tested; it is output if :math:`u(P \cup \{e\}) \geq minUtil` and
+       :math:`100 \cdot ur(P \cup \{e\}) \geq minUR`.
+    4. *Bounds of the extensions.* A utility-bin scan of the projected database computes, for every secondary item
+       :math:`k` after :math:`e`, the local utility :math:`lu(P \cup \{e\}, k)` and the subtree utility
+       :math:`su(P \cup \{e\}, k)`. With :math:`U_k = \sum_{i \in P \cup \{e, k\}} u(\{i\})`, the item :math:`k` becomes
+       a primary item if :math:`su \geq minUtil` and :math:`100 \cdot su / U_k \geq minUR`, and it remains a
+       secondary item if the same two conditions hold for :math:`lu`; otherwise it is removed from the branch.
+    5. *Recursion and termination.* The search recurses on :math:`P \cup \{e\}` with the new primary and secondary
+       items, and a branch ends when it has no primary item.
+
+    *Pruning.* The bounds are safe because, for every extension :math:`Z` of :math:`P \cup \{e, k\}` in the order
+    :math:`\succ`, :math:`u(Z) \leq su(P \cup \{e\}, k) \leq lu(P \cup \{e\}, k)`, as in EFIM, whereas the
+    denominator of :math:`ur(Z)` is at least :math:`U_k`, since it adds the utilities of more items. Hence
+    :math:`ur(Z) \leq su / U_k`, and an item that fails either condition cannot complete an RHUI. At the root the
+    ratio is not tested, since the ratio of a single item is 1.
+
+    *Running example* (the database of the Examples, minUtil = 20, minUR = 70). The TWUs are bread 49, milk 43,
+    butter 31 and jam 13, so jam is removed and the order is butter, milk, bread. The subtree utilities are butter 31,
+    milk 21 and bread 9, so butter and milk are the primary items. In the projection of {butter}, milk has subtree
+    utility 25 and ratio bound :math:`25 / (16 + 14) = 0.83`, and bread has 21 and :math:`21 / (16 + 9) = 0.84`; both
+    are explored, yielding {butter, milk} (22, 0.733) and {butter, bread} (21, 0.84). In the projection of
+    {butter, milk}, bread has subtree utility 25 but ratio bound :math:`25 / 39 = 0.64`, so {butter, milk, bread} is
+    pruned without being tested. The projection of {milk} yields {milk, bread} (21, 0.913). The candidates are
+    {butter}, {milk} and these three pairs, so :meth:`getNumberOfCandidates` returns 5.
 
     References
     ----------

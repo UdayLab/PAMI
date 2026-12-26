@@ -67,6 +67,21 @@ class GenMax(TextSaveMixin, FrequentPatternMiner):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    verbose : bool
+        Whether :meth:`mine` prints a message when it ends.
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -84,35 +99,13 @@ class GenMax(TextSaveMixin, FrequentPatternMiner):
     frequent. Every frequent pattern is a subset of a maximal frequent pattern, but the supports of the subsets are not
     recoverable from the maximal patterns.
 
-    The frequent items are sorted by increasing support. On a dense database, where the average support of the
-    frequent items is at least half the number of transactions, the search runs over diffsets (the transactions that
-    contain the prefix but not the extension), and over tid-sets otherwise; large tid-sets are stored as bitsets.
-    For a pattern :math:`P` with candidate items :math:`C = \{x_1, \ldots, x_k\}`, the search visits
-    :math:`P \cup \{x_i\}` for :math:`i = 1, \ldots, k`, and
-
-    * stops as soon as :math:`P \cup \{x_i, \ldots, x_k\}` is a subset of a known maximal pattern, since every
-      pattern of the remaining branches is then a subset of it;
-    * computes the frequent extensions :math:`E` of :math:`P \cup \{x_i\}` among :math:`x_{i+1}, \ldots, x_k`, each
-      pair tested being recorded as a candidate, and skips the branch if :math:`P \cup \{x_i\} \cup E` is a subset
-      of a known maximal pattern;
-    * otherwise adds :math:`P \cup \{x_i\}` to the maximal patterns if :math:`E` is empty, and searches it with the
-      candidate items :math:`E`, sorted by increasing support, if not.
-
-    *Progressive focusing.* The subset tests of a pattern :math:`P` need only the known maximal patterns that
-    contain :math:`P`, the local maximal patterns of :math:`P`. Each recursive call receives the local maximal
-    patterns of its parent that contain its new item, and returns the maximal patterns it found, which the parent
-    adds to its own; the tests therefore scan a small list instead of every maximal pattern found so far.
-
-    *Implementation.* Items are encoded as integers in decreasing order of support, and the database is encoded
-    in one scan straight into the tid-lists of the frequent items (as for
-    :class:`~PAMI.frequentPattern.closed.CHARM.CHARM`), without building encoded transactions. The patterns of the subset tests are integer
-    bitmasks of their items, so that a test is one ``&`` and one comparison. The items of a reported pattern are
-    in decreasing order of support.
-
-    *Invariant.* When :math:`P \cup \{x_i\}` is visited, every maximal pattern that contains it together with an
-    item visited before it, at this or an earlier level of the search, is in the local maximal patterns of
-    :math:`P`. Hence a pattern without frequent extensions that is not a subset of a local maximal pattern is
-    maximal, and no maximal pattern found later is a superset of one found earlier.
+    The tid-set of a pattern :math:`X`, :math:`t(X)`, is the set of the indices of the transactions that contain
+    :math:`X`, so that :math:`sup(X) = |t(X)|`. The diffset of an extension :math:`P \cup \{x\}` of a pattern
+    :math:`P` is :math:`d(P \cup \{x\}) = t(P) \setminus t(P \cup \{x\})`, the transactions that contain the prefix
+    but not the extension. The local maximal patterns of :math:`P` are the known maximal patterns that contain
+    :math:`P`. A candidate is a pattern whose support the algorithm computes and compares with minSup: every single
+    item and every pair of a pattern and one of its candidate items. :meth:`getNumberOfCandidates` counts the
+    candidates, and :meth:`getCandidatePatterns` returns them when ``keepCandidates`` is set.
 
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
@@ -121,6 +114,56 @@ class GenMax(TextSaveMixin, FrequentPatternMiner):
        The running example of the frequent-pattern miners: five transactions and the frequent patterns at minSup = 3.
 
     The program was written under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    GenMax is a backtracking depth-first search that computes the frequent extensions of a pattern before it
+    descends, so that a branch whose largest possible pattern is already covered by a maximal pattern is skipped.
+    The algorithm has the following steps.
+
+    1. *Vertical database.* One scan encodes the database straight into the tid-lists of the frequent items (as
+       for :class:`~PAMI.frequentPattern.closed.CHARM.CHARM`), without building encoded transactions; the
+       infrequent items are removed, and the frequent items are encoded as integers in decreasing order of support
+       and visited in increasing order of support.
+    2. *Choice of the representation.* On a dense database, where the average support of the frequent items is at
+       least half the number of transactions, the search runs over diffsets, with
+       :math:`d(PXY) = d(PY) \setminus d(PX)` and :math:`sup(PXY) = sup(PX) - |d(PXY)|`, and over tid-sets
+       otherwise. When the sets to be intersected are large, integer bitsets are used, and the tid-set search then
+       serves dense data as well.
+    3. *Backtracking with pruning.* For a pattern :math:`P` with candidate items :math:`C = \{x_1, \ldots, x_k\}`,
+       the search visits :math:`P \cup \{x_i\}` for :math:`i = 1, \ldots, k`, and
+
+       * stops as soon as :math:`P \cup \{x_i, \ldots, x_k\}` is a subset of a local maximal pattern, since every
+         pattern of the remaining branches is then a subset of it and cannot be maximal;
+       * computes the frequent extensions :math:`E` of :math:`P \cup \{x_i\}` among :math:`x_{i+1}, \ldots, x_k`
+         (each pair tested is a candidate), and skips the branch if :math:`P \cup \{x_i\} \cup E` is a subset of a
+         local maximal pattern;
+       * otherwise adds :math:`P \cup \{x_i\}` to the maximal patterns if :math:`E` is empty, and searches it with
+         the candidate items :math:`E`, sorted by increasing support, if not.
+
+       Only frequent extensions are kept, which is safe since every superset of an infrequent pattern is
+       infrequent.
+    4. *Progressive focusing.* Each recursive call receives the local maximal patterns of its parent that contain
+       its new item, and returns the maximal patterns it found, which the parent adds to its own; the subset tests
+       therefore scan a small list instead of every maximal pattern found so far. The patterns of these tests are
+       integer bitmasks of their items, so that a test is one ``&`` and one comparison.
+    5. *Termination.* The search ends when the candidate items of the root are exhausted or subsumed. The items of a
+       reported pattern are in decreasing order of support, and :meth:`getPatterns` returns the complete set of
+       maximal frequent patterns with their supports.
+
+    *Invariant.* When :math:`P \cup \{x_i\}` is visited, every maximal pattern that contains it together with an
+    item visited before it, at this or an earlier level of the search, is in the local maximal patterns of
+    :math:`P`. Hence a pattern without frequent extensions that is not a subset of a local maximal pattern is
+    maximal, and no maximal pattern found later is a superset of one found earlier.
+
+    *Running example* (the database of the Examples, minSup = 3). The average support of the frequent items bread 5,
+    milk 4 and butter 3 is 4, at least half of the five transactions, but the tid-sets are small relative to the
+    number of pairs, so the search runs over bitset tid-sets. Butter is visited first: (butter, milk) has support 2
+    and is not an extension, whereas (butter, bread) has support 3, so butter is searched with the candidate item
+    bread, and (bread, butter) has no further extension and is maximal. Milk is visited next: (milk, bread) has
+    support 4 and is not covered by (bread, butter), so (bread, milk) is maximal. Bread alone is a subset of a
+    local maximal pattern, so the search stops. The candidates are the four items and the three pairs, so
+    :meth:`getNumberOfCandidates` returns 7, and two maximal frequent patterns are found.
 
     References
     ----------

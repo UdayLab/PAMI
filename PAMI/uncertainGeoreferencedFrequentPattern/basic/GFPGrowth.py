@@ -309,7 +309,7 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
 
     Parameters
     ----------
-    iFile : str or os.PathLike
+    iFile : str, os.PathLike or pandas.DataFrame
         Input uncertain transactional database: the name or URL of a file, or a data frame. In a text file every line is one
         transaction, ``item<sep>item...:probability<sep>probability...``: the items, a colon, and the existential
         probabilities of the items in the same order, e.g. ``a\tb:0.9\t0.8``. The format of a file (csv, tsv, txt,
@@ -332,6 +332,25 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
+    rank : dict of str to int
+        Rank of every item whose expected support reaches minSup, in descending order of expected support; set by
+        :meth:`mine`.
+    Database1 : list of list
+        The transactions with at least two such items, sorted by rank, from which the tree was built; set by
+        :meth:`mine`.
 
     See Also
     --------
@@ -352,17 +371,58 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
     :math:`X` is a frequent pattern if :math:`expSup(X) \geq minSup`. Since :math:`P(X \cup \{i\}, t_k) \leq P(X, t_k)`,
     the expected support is anti-monotone, so that no superset of an infrequent pattern is frequent.
 
-    Let :math:`N(i) \subseteq I` be the neighbours of item :math:`i`. A geo-referenced frequent pattern is a
-    frequent pattern whose items are pairwise neighbours. The conditional pattern base of an item keeps only the
-    items of the prefix paths that are neighbours of the item, so that every candidate consists of pairwise
-    neighbours, and the cap of a node uses only the earlier items of the path that are neighbours of its item. The
-    candidates are verified by an exact count of their expected support, and a final check keeps only the patterns
-    whose items are pairwise neighbours. The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
+    Let :math:`N(i) \subseteq I` be the neighbours of item :math:`i`, two items being neighbours only if each lists
+    the other. A geo-referenced frequent pattern is a frequent pattern whose items are pairwise neighbours. A
+    candidate is a pattern whose expected support is computed exactly and compared with minSup.
 
     The keys of :meth:`getPatterns` are the items of a pattern, each followed by a tab, suffix first;
     in :meth:`getPatternsAsDataFrame` they are separated by a space.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    GFP-growth generates candidates from a prefix-capped tree whose node values are upper bounds of the expected
+    supports, restricts every conditional pattern base to the neighbours of its item, and verifies the candidates by
+    an exact count. The algorithm has the following steps.
+
+    1. *Expected support of the items.* One scan of the database sums the probabilities of every item; the items
+       whose expected support is below minSup are removed, and the remaining items are ranked in descending order of
+       expected support. Every remaining item is recorded as a candidate with its exact expected support.
+    2. *Construction of the tree.* Every transaction with at least two remaining items, sorted by rank, is inserted
+       as a path of a prefix tree with a header table. A node of item :math:`i` accumulates, over the transactions
+       that pass through it, the cap :math:`p(i, t_k) \cdot \max_j p(j, t_k)`, where :math:`j` ranges over the earlier
+       items of the path, or :math:`p(i, t_k)` if there is none. When a transaction creates the node, only the
+       earlier items that are neighbours of :math:`i` are considered, whereas when it passes through an existing node
+       all earlier items are considered; the second rule yields a cap that is never smaller, so that both remain
+       upper bounds.
+    3. *Pattern growth.* The items of a tree are visited in ascending order of their (capped) support. For an item
+       :math:`x` and a suffix :math:`S`, the pattern :math:`\{x\} \cup S` is recorded as a candidate. If the sum of
+       the caps of the nodes of :math:`x` reaches minSup, the prefix paths of these nodes, restricted to the
+       neighbours of :math:`x`, form its conditional pattern base; the items whose capped local support is below
+       minSup are removed, and the remaining paths form the conditional tree, which is mined recursively. The nodes
+       of :math:`x` are then removed from the tree.
+    4. *Verification.* A further scan computes the exact expected support of every candidate of two or more items.
+       A candidate is output if its items are pairwise neighbours and its expected support reaches minSup, and the
+       result is returned by :meth:`getPatterns`.
+
+    *Pruning.* Since :math:`P(X, t_k) \leq p(x, t_k) \cdot \max_j p(j, t_k)` for every pattern :math:`X` of two or
+    more items whose last item in the path is :math:`x`, the capped support of a pattern is not below its expected
+    support; an item whose capped local support is below minSup therefore extends to no frequent pattern, and its
+    removal is safe. The restriction to neighbours is safe because a pattern containing two items that are not
+    neighbours is not a geo-referenced pattern.
+
+    *Exactness.* Since the caps only bound the expected supports and a conditional pattern base checks the
+    neighbourhood of its own item only, the candidates may contain false positives and items that are not pairwise
+    neighbours; both are removed in step 4, so that the output is exact.
+
+    *Running example* (the database of the Examples, minSup = 0.25 · 6 = 1.5). The expected supports of the items
+    are a 4.3, b 4.1 and c 3.0, and the mutual neighbours are a and b, b and c. The tree has the nodes a (4.3), a-b
+    (2.77), a-b-c (1.2), a-c (0.7), b (0.8) and b-c (0.72). The conditional pattern base of c keeps only b, its
+    neighbour, with capped support 1.2 + 0.72 = 1.92, which gives the candidate (c, b); a is dropped, so that (c, a),
+    whose expected support is 1.73, is never generated. The conditional pattern base of b gives (b, a) with capped
+    support 2.77. The exact count confirms 1.92 and 2.77, so that the five candidates give five patterns, and
+    :meth:`getNumberOfCandidates` returns 5.
 
     References
     ----------

@@ -63,6 +63,19 @@ class VBFTMine(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -78,19 +91,51 @@ class VBFTMine(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
     transaction that fault-tolerantly contains it, so that both conditions are anti-monotone. A pattern with at most
     :math:`\delta` items is fault-tolerantly contained by every transaction.
 
-    The occurrences of every item are a bit vector over the transactions, and only the items that occur in at least
-    itemSup transactions are used. A pattern :math:`X` is represented by the vectors :math:`V_0(X), \ldots,
-    V_{\delta}(X)`, where :math:`V_k(X)` marks the transactions that miss exactly :math:`k` items of :math:`X`. The
-    extension of :math:`X` by an item :math:`i` with vector :math:`B_i` has :math:`V_0 = V_0(X) \wedge B_i` and
-    :math:`V_k = (V_k(X) \wedge B_i) \vee (V_{k-1}(X) \wedge \neg B_i)`; the transactions that fault-tolerantly
-    contain the extension are the union of these vectors, its fault-tolerant support is their number, and the item
-    support of an item :math:`j` is the number of them that are also set in :math:`B_j`. The items are taken in sorted
-    order, and an extension that fails minSup or itemSup is neither reported nor extended. The extensions whose
-    supports were computed, including those that failed, are returned by :meth:`getCandidatePatterns`.
+    The occurrence vector :math:`B_i` of an item :math:`i` is the bit vector over the transactions whose bit
+    :math:`t` is set if transaction :math:`t` contains :math:`i`. A pattern :math:`X` is represented by the vectors
+    :math:`V_0(X), \ldots, V_{\delta}(X)`, where :math:`V_k(X)` marks the transactions that miss exactly :math:`k`
+    items of :math:`X`. A candidate is a pattern whose fault-tolerant support the algorithm computes and compares with
+    minSup.
 
     The keys of :meth:`getPatterns` are tuples of the items of a pattern in sorted order; the values are int.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    VB-FT-Mine computes the fault-tolerant support of every candidate from the bit vectors of its prefix by bitwise
+    operations, so that the database is scanned only once. The algorithm has the following steps.
+
+    1. *Bit vectors.* One scan builds the occurrence vector :math:`B_i` of every item, stored as a Python integer.
+       Only the items with :math:`|B_i| \geq itemSup` are used, since an item that occurs in fewer transactions
+       cannot satisfy the item-support condition in any pattern; they are sorted by name.
+    2. *Depth-first search.* The empty pattern has :math:`V_0 = 1 \ldots 1` (all transactions) and
+       :math:`V_k = 0` for :math:`k \geq 1`. The extension of :math:`X` by a later item :math:`i` (a candidate) has
+       :math:`V_0 = V_0(X) \wedge B_i` and :math:`V_k = (V_k(X) \wedge B_i) \vee (V_{k-1}(X) \wedge \neg B_i)`.
+       The transactions that fault-tolerantly contain the extension are :math:`C = V_0 \vee \ldots \vee
+       V_{\delta}`, its fault-tolerant support is :math:`|C|`, and the item support of an item :math:`j` of the
+       extension is :math:`|B_j \wedge C|`.
+    3. *Test and recursion.* An extension whose fault-tolerant support is below minSup, or one of whose items has an
+       item support below itemSup, is neither reported nor extended. Otherwise it is saved if it has at least
+       minLength items, and it is extended recursively by the items that follow :math:`i`.
+    4. *Termination.* A branch ends when no item follows its last item or no extension passes the test; the
+       patterns are returned by :meth:`getPatterns` with their fault-tolerant support.
+
+    *Pruning.* A transaction that fault-tolerantly contains :math:`X \cup \{i\}` misses at most :math:`\delta`
+    of its items and therefore at most :math:`\delta` items of :math:`X`, which implies
+    :math:`C(X \cup \{i\}) \subseteq C(X)`. Both the fault-tolerant support and the item supports are thus
+    anti-monotone, and no fault-tolerant frequent pattern has a subset that fails either test. Since minLength is
+    not anti-monotone, it only filters the output.
+
+    *Invariant.* At every call, :math:`V_k(X)` marks exactly the transactions that miss :math:`k` items of the
+    prefix :math:`X`, and the items of :math:`X` are in sorted order, so that every pattern is generated once.
+
+    *Running example* (the first example: minSup = 4, itemSup = 3, minLength = 2, :math:`\delta = 1`). The item
+    supports are a 5, b 5 and c 4, so all three items are used. Every single item is fault-tolerantly contained by
+    all six transactions, but it is not saved since minLength = 2. For (a, b, c), :math:`V_0` marks the two
+    transactions abc and :math:`V_1` the four others, so its fault-tolerant support is 6, and its item supports 5, 5
+    and 4 reach itemSup. The candidates are a, (a, b), (a, b, c), (a, c), b, (b, c) and c, so
+    :meth:`getNumberOfCandidates` returns 7, and four patterns are found.
 
     References
     ----------

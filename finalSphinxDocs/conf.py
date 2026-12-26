@@ -13,6 +13,7 @@ import sys
 from importlib.metadata import PackageNotFoundError, version as _version
 
 sys.path.insert(0, os.path.abspath('..'))
+sys.path.insert(0, os.path.abspath('_ext'))
 
 # -- Project information -----------------------------------------------------
 
@@ -38,6 +39,7 @@ extensions = [
     'sphinx.ext.duration',
     'sphinx_design',
     'sphinx_copybutton',
+    'pami_sections',
 ]
 
 templates_path = ['_templates']
@@ -50,6 +52,8 @@ napoleon_use_rtype = False
 napoleon_use_param = True
 napoleon_use_ivar = True
 napoleon_preprocess_types = True
+# 'How it works' is the PAMI section that explains the steps of an algorithm (see contributing/docstrings)
+napoleon_custom_sections = ['How it works']
 
 autosummary_generate = True
 autosummary_imported_members = False
@@ -98,6 +102,9 @@ html_theme_options = {
     'use_edit_page_button': True,
     'footer_start': ['copyright'],
     'footer_end': ['sphinx-version'],
+    # the right panel; the PAMI items (_ext/pami_sections.py) appear only on the page of an algorithm, where
+    # pami-toc lists the sections of its docstring instead of the headings of the page
+    'secondary_sidebar_items': ['pami-toc', 'pami-tryit', 'pami-cite', 'pami-measure', 'pami-issue', 'edit-this-page'],
 }
 html_context = {
     'github_user': 'UdayLab',

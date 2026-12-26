@@ -458,6 +458,19 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -486,12 +499,6 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
     separately. The windows are identified by the 0-based index of their first transaction and the index after their
     last one; the last transactions that do not fill a whole pane are not mined.
 
-    The transactions of a window are inserted into the SHU-tree with their items in lexicographic order; a node
-    adds, for its pane, the sum of the utilities of the items from the root to the node. For every window, pattern growth
-    over conditional trees yields candidate itemsets, using the path utilities and the minimum path utilities given by the
-    tail information as overestimates, and a scan of the transactions of the window computes their exact utilities.
-    Sliding the window shifts the pane entries and the tail information of every node.
-
     The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
     whose unit prices are 1, 2, 4 and 5:
 
@@ -511,6 +518,53 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
     (13).
 
     The code is written by Vipul Chhabra under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    SHU-Grow mines every window by pattern growth over the SHU-tree, which yields candidate itemsets, followed by a
+    scan of the window that computes their exact utilities; between two windows the tree is updated by one pane. The
+    algorithm has the following steps.
+
+    1. *Reading the stream.* The transactions, their item utilities and their transaction utilities are read into
+       lists, and every transaction is also stored as a dictionary from its items to their utilities.
+    2. *Construction of the SHU-tree.* The first windowSize * paneSize transactions are inserted into the SHU-tree, a
+       prefix tree in which every transaction is a path whose items are in lexicographic order. Every node keeps one
+       entry per pane and adds to the entry of the pane of :math:`T` the path utility of :math:`T` at the node, that
+       is, the sum of :math:`u(i, T)` over the items :math:`i` from the root to the node; the last node of every
+       transaction records its pane in a tail list. The header table stores, for every item :math:`x`, the sum
+       :math:`PU_W(x)` of the path utilities of its nodes and a linked list of these nodes.
+    3. *Generation of the candidates.* The items of a (conditional) tree are visited in reverse lexicographic order, so
+       that the conditional tree of :math:`x` contains only items that precede :math:`x`. For an item :math:`x` whose
+       header value is at least minUtil, :math:`\{x\} \cup S` is a candidate for the current suffix :math:`S`. Every
+       prefix path of a node of :math:`x` is inserted into a local tree with the path utility of the node, which is
+       given to every item of the path; the items whose header value in the local tree is below minUtil are removed,
+       and the remaining paths form the conditional tree, which is mined recursively. The pruning is safe, since in a
+       transaction :math:`T` every pattern :math:`Y \supseteq \{x\} \cup S` whose items precede or equal :math:`x`
+       lies on the path up to the node of :math:`x`, which implies that :math:`u(Y, T)` is at most the path utility
+       of that node and hence :math:`u_W(Y) \leq PU_W(\{x\} \cup S)`. Since a path utility never exceeds :math:`tu(T)`, this bound
+       is at most the TWU used by HUPMS.
+    4. *Verification.* A scan of the transactions of the window computes the exact utility of every candidate, and the
+       candidates with :math:`u_W(X) \geq minUtil` are the HUIs of the window.
+    5. *Sliding the window.* The entries of the oldest pane are subtracted from the header table, the pane entries and
+       the tail lists of every node are shifted by one position, the nodes whose entries are all zero are removed, and
+       the transactions of the next pane are inserted.
+    6. *Termination.* Mining stops when the stream has no further complete pane; :meth:`getPatterns` returns the HUIs
+       of every window.
+
+    *Deviation from the paper.* SHU-Grow [1]_ further tightens the overestimate of the items above a node by
+    subtracting minimum path utilities derived from the tail information. The method ``minPathUtil`` computes these
+    values, but the code does not subtract them, because a node also accumulates the utilities of transactions that
+    leave the branch below it, so that the subtraction lost patterns; every item of a prefix path therefore receives
+    the whole path utility of the node, which keeps the bound of step 3 valid.
+
+    *Running example* (the stream of the Examples, minUtil = 12, windowSize = 2, paneSize = 1). In window (0, 2), the
+    transaction bread (3), milk (2) gives the path utilities 3 and 5, and bread (1), butter (8), milk (4) gives 1, 9
+    and 13, so that the header values are bread 4, butter 9 and milk 18. Only milk reaches minUtil; its local tree
+    holds the paths (bread) with utility 5 and (bread, butter) with utility 13, in which bread has 18 and butter 13.
+    The candidates of the window are therefore {milk}, {butter, milk}, {bread, butter, milk} and {bread, milk}, of
+    which {butter, milk} (12) and {bread, butter, milk} (13) are HUIs. The four windows give 4, 6, 4 and 6
+    candidates, so that :meth:`getNumberOfCandidates` returns 20, whereas HUPMS tests 32 candidates for the same
+    11 patterns.
 
     References
     ----------

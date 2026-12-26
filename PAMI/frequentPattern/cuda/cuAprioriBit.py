@@ -89,6 +89,19 @@ class cuAprioriBit(CandidatePatternsMixin, _ab._frequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -104,17 +117,17 @@ class cuAprioriBit(CandidatePatternsMixin, _ab._frequentPatterns):
     frequent pattern is frequent (the downward-closure property), a pattern with an infrequent subset is never
     extended.
 
-    Bit *t* of the vector of a pattern (32-bit words, most significant bit first) is set if transaction *t*
-    contains the pattern. The bit vectors of a level are stacked into one matrix; every pair of patterns of the
-    level is a candidate, and a kernel, one thread per pair, sums the population counts of the AND of the two
-    rows. The bit vectors of the frequent unions are computed in one vectorised AND. Every frequent pattern of
-    length *k* + 1 is the union of two of its frequent subsets of length *k*, so that the result is complete.
+    The bit vector of a pattern :math:`X` has one bit per transaction, set if the transaction contains :math:`X`;
+    it is stored in 32-bit words, and transaction :math:`t` (counted from 0) is bit :math:`31 - (t \bmod 32)` of
+    word :math:`\lfloor t / 32 \rfloor`. Hence :math:`sup(X)` is the number of set bits of the vector, and the
+    vector of :math:`X \cup Y` is the bitwise AND of the vectors of :math:`X` and :math:`Y`. A candidate is a
+    pattern whose support the algorithm computes and compares with minSup.
 
     The keys of :meth:`getPatterns` are tuples of the items of the pattern in ascending order.
 
     The class requires an NVIDIA GPU with CUDA and the packages ``cupy`` and ``pycuda``: the module
-    ``PAMI.frequentPattern.cuda.abstract`` imports both, and the class selects GPU 0 when it is defined, so
-    that the module cannot be imported without a GPU.
+    ``PAMI.frequentPattern.cuda.abstract`` imports both and initialises CUDA through ``pycuda.autoinit``, so that
+    the module cannot be imported without a GPU.
 
     The program was written by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
 
@@ -123,6 +136,47 @@ class cuAprioriBit(CandidatePatternsMixin, _ab._frequentPatterns):
        :alt: The five transactions of the running example and their frequent patterns at minSup = 3
 
        The running example of the frequent-pattern miners: five transactions and the frequent patterns at minSup = 3.
+
+    How it works
+    ------------
+    cuAprioriBit performs the level-wise search of Apriori over bit vectors, and the supports of all joins of a
+    level are computed by a single kernel launch. The algorithm has the following steps.
+
+    1. *Tid-lists and bit vectors of the items.* One scan of the database builds the tid-list of every item.
+       Every item is a candidate, and the items whose tid-list has fewer than minSup entries are removed. The
+       tid-lists of the frequent items are converted into bit vectors on the host and copied to the GPU; the code
+       records the frequent items as candidates a second time at this step.
+    2. *Candidate generation.* The bit vectors of a level with the patterns :math:`P_1, \ldots, P_n` are stacked
+       into one matrix with one row per pattern, and every pair :math:`(P_i, P_j)` with :math:`i < j` yields the
+       candidate :math:`P_i \cup P_j`.
+    3. *Support counting on the GPU.* The kernel ``batchedSupport``, one thread per pair, sums the population
+       counts (``__popc``) of the words of the AND of the two rows, and the supports are copied to the host in one
+       transfer.
+    4. *Selection.* A candidate is kept if its support is at least minSup and it was not obtained from an earlier
+       pair of the same level. The bit vectors of all kept candidates are computed by one vectorised AND of the
+       selected rows, and they form the next level.
+    5. *Termination.* The search stops when a level has at most one pattern. The frequent patterns are returned
+       by :meth:`getPatterns`.
+
+    *Pruning.* Since the support of a union never exceeds that of either part, that is,
+    :math:`sup(P_i \cup P_j) \leq \min(sup(P_i), sup(P_j))`, an infrequent pattern has no frequent superset, and
+    discarding it loses no frequent pattern. Conversely, every frequent pattern with :math:`k + 1` items is the
+    union of two of its subsets with :math:`k` items, which are frequent and are therefore joined, so that the
+    result is complete. Unlike Apriori [1]_, the code does not test, before counting, whether every subset of a
+    candidate with one item less is frequent, and the union of two patterns that differ in more than one item has
+    more than one item more than its parts; such a union is tested like any other candidate, and its support is
+    exact.
+
+    *Invariant.* Every pattern of a level is frequent, and its row of the matrix is its exact bit vector.
+
+    *Running example* (the database of the Examples, minSup = 3; the numbers were obtained by
+    executing the steps of this code on the CPU, since the example cannot be run without a GPU).
+    The five transactions fit in one word; with the transactions counted from 0, the vectors of bread, milk and
+    butter are 11111, 11011 and 01101 in the five most significant bits, and jam, with support 1, is removed. The
+    first level gives (bread, butter) 3, (bread, milk) 4 and (butter, milk) 2, since the AND of the vectors of
+    butter and milk is 01001. The second level joins (bread, butter) with (bread, milk), whose union has
+    support 2, so that no pattern remains. :meth:`getNumberOfCandidates` returns 11: the four items, the three
+    frequent items counted again in step 1, and the four unions; five frequent patterns are found.
 
     References
     ----------

@@ -55,6 +55,21 @@ class ECLAT(FrequentPatternMiner):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    verbose : bool
+        Whether :meth:`mine` prints a message when it ends.
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -70,24 +85,12 @@ class ECLAT(FrequentPatternMiner):
     frequent pattern is frequent (the downward-closure property), a pattern with an infrequent subset is never
     extended.
 
-    The database is scanned once to build the tid-sets of the items. A pattern is extended only if it is
-    frequent, which applies the downward-closure property at every node of the search. Every item of the database
-    and every extension whose support is computed is a candidate, returned by :meth:`getCandidatePatterns`.
-
-    *Implementation.* Items are encoded as integers in decreasing order of support, and a tid-set is a Python set
-    of transaction indices, so that an intersection takes time proportional to the smaller set. The search visits
-    the items in increasing order of support, which keeps the equivalence classes small, and prepends each new
-    item to the pattern, so that the items of a pattern are listed in decreasing order of support. The supports
-    of the pairs of items are not obtained by intersections but counted on the transactions: the pairs of an item
-    :math:`x` are counted in one pass over the transactions of :math:`t(x)`, which runs in C and builds no tid-set
-    for an infrequent pair. With
-    ``memorySaver=True`` only the tid-sets of the items and of the prefixes on the current search path are kept,
-    at the cost of one more intersection per extended pattern; with ``memorySaver=False`` the tid-set of every
-    member of the classes on the current search path is kept and intersected directly.
-
-    *Invariant.* Let :math:`P` be the prefix of an equivalence class and let :math:`PX` and :math:`PY` be two of its
-    members, :math:`X` visited before :math:`Y`. Then :math:`t(PXY) = t(PX) \cap t(PY) = t(PX) \cap t(Y)`, every member
-    of a class is frequent, and every item of :math:`PX` has a lower support (a higher code) than :math:`Y`.
+    The tid-set of a pattern :math:`X`, :math:`t(X)`, is the set of the indices of the transactions that contain
+    :math:`X`; hence :math:`sup(X) = |t(X)|` and :math:`t(X \cup Y) = t(X) \cap t(Y)`. The equivalence class of a
+    prefix :math:`P` is the set of the frequent patterns :math:`P \cup \{y\}` that extend :math:`P` by one item. A
+    candidate is a pattern whose support the algorithm computes and compares with minSup; every item of the
+    database is a candidate of length one. The candidates are returned by :meth:`getCandidatePatterns` when
+    ``keepCandidates`` is set, and their number by :meth:`getNumberOfCandidates`.
 
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
@@ -97,6 +100,45 @@ class ECLAT(FrequentPatternMiner):
 
     The program was written by Kundai and revised by Tarun Sreepada under the supervision of Professor
     Rage Uday Kiran.
+
+    How it works
+    ------------
+    ECLAT explores the itemset lattice depth first, one equivalence class at a time, and obtains the support of
+    every extension from tid-sets, so that the database is scanned only once. The algorithm has the following
+    steps.
+
+    1. *Support of the items.* One scan of the database counts the support of every item. The infrequent items are
+       removed, and the frequent items are encoded as integers in decreasing order of support.
+    2. *Vertical layout.* The tid-set of every frequent item is built as a Python set of transaction indices, so
+       that an intersection takes time proportional to the smaller set.
+    3. *Pairs.* The items :math:`x` are visited in increasing order of support (decreasing code). The supports of
+       the pairs :math:`\{y, x\}`, :math:`y < x`, are not obtained by intersections but counted in one pass over the
+       transactions of :math:`t(x)`, which runs in C and builds no tid-set for an infrequent pair. Every such pair
+       is a candidate, and the frequent ones form the class of :math:`\{x\}`.
+    4. *Depth-first growth.* Within the class of a prefix :math:`P`, every member :math:`P \cup \{x\}` is joined
+       with every later member :math:`P \cup \{y\}`; the candidate :math:`P \cup \{x, y\}` has the tid-set
+       :math:`t(P \cup \{x\}) \cap t(y)`, and the frequent candidates form the class of :math:`P \cup \{x\}`, which
+       is mined recursively when it has at least two members. Only frequent patterns are extended; this pruning is
+       safe since every superset of an infrequent pattern is infrequent. With ``memorySaver=True``, the default,
+       only the tid-sets of the items and of the prefixes on the current search path are kept, at the cost of one
+       more intersection per extended pattern; with ``memorySaver=False`` the tid-set of every member of the
+       classes on the current search path is kept and intersected directly.
+    5. *Termination.* A branch ends when a class has fewer than two members. Each new item is prepended to the
+       pattern, so that the items of a pattern are listed in decreasing order of support, and :meth:`getPatterns`
+       returns the complete set of frequent patterns.
+
+    *Invariant.* Let :math:`P` be the prefix of an equivalence class and let :math:`PX` and :math:`PY` be two of its
+    members, :math:`X` visited before :math:`Y`. Then :math:`t(PXY) = t(PX) \cap t(PY) = t(PX) \cap t(Y)`, every member
+    of a class is frequent, and every item of :math:`PX` has a lower support (a higher code) than :math:`Y`. Since
+    each pattern is generated only from the class of its prefix, every frequent pattern is found exactly once.
+
+    *Running example* (the database of the Examples, minSup = 3). The first scan gives the supports bread 5,
+    milk 4, butter 3 and jam 1, so jam is removed. With the transactions numbered 0 to 4, the tid-sets are
+    t(bread) = {0, 1, 2, 3, 4}, t(milk) = {0, 1, 3, 4} and t(butter) = {1, 2, 4}. Butter, the least frequent item,
+    is visited first: its three transactions give the pair supports bread 3 and milk 2, so (bread, butter) is
+    frequent and (milk, butter) is pruned, and the class of butter has one member and is not extended. Milk is
+    visited next and yields (bread, milk) with support 4. The candidates are the four items and the three pairs, so
+    :meth:`getNumberOfCandidates` returns 7, and five frequent patterns are found.
 
     References
     ----------

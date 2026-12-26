@@ -61,6 +61,20 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
+
 
     See Also
     --------
@@ -78,14 +92,46 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
     whether or not it has neighbours. Since both conditions are anti-monotone, no superset of a pattern that
     violates either of them is examined.
 
-    The database is scanned once to build the tid-set of every item. The frequent items, sorted by name, form the
-    first equivalence class. A pattern :math:`X` of a class is joined with a later member :math:`Y` only if the last
-    item of :math:`Y` belongs to :math:`\bigcap_{i \in X} (N(i) \cup \{i\})`, the common neighbours of the items of
-    :math:`X`; the support of the join is the size of the intersection of the two tid-sets, and only the frequent
-    joins form the next class. Two items are neighbours only if each lists the other (mutual rule), as the
-    definition requires, so that the patterns equal those of FSPGrowth also for an asymmetric neighbourhood file.
+    The tid-set of a pattern :math:`X`, :math:`T(X)`, is the set of the identifiers of the transactions that contain
+    :math:`X`, so that :math:`sup(X) = |T(X)|` and :math:`T(X \cup Y) = T(X) \cap T(Y)`. The common neighbours of
+    :math:`X` are :math:`C(X) = \bigcap_{i \in X} (N(i) \cup \{i\})`. An equivalence class is a list of patterns
+    that share all items but the last. A candidate is a pattern whose support the algorithm computes and compares
+    with minSup. Two items are neighbours only if each lists the other (mutual rule), as the definition requires,
+    so that the patterns equal those of FSPGrowth also for an asymmetric neighbourhood file.
 
     The complete program was written by B.Sai Chitra under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    Spatial ECLAT searches the itemset lattice depth-first over tid-sets and restricts every extension to the
+    common neighbours of the pattern being extended. The algorithm has the following steps.
+
+    1. *Input.* The transactions are read, and the neighbourhood file is reduced to the pairs of mutual neighbours;
+       every item is its own neighbour.
+    2. *Tid-sets of the items.* One scan builds the tid-set of every item as a Python set. Every item is a
+       candidate; the frequent items, sorted by name, are output and form the first equivalence class.
+    3. *Depth-first search.* For every member :math:`X` of a class, :math:`C(X)` is computed, and :math:`X` is
+       joined with every later member :math:`Y` of the class whose last item :math:`y` belongs to :math:`C(X)`. The
+       join :math:`X \cup \{y\}` is a candidate whose tid-set is :math:`T(X) \cap T(Y)`; if its size reaches minSup,
+       it is output and added to the class of :math:`X`, which is searched recursively before the next member.
+    4. *Termination.* A branch ends when a class is empty; :meth:`getPatterns` returns the patterns as tuples of
+       item names with their supports.
+
+    *Pruning.* A join below minSup is not extended, which is safe since :math:`T(X \cup \{y, z\}) \subseteq
+    T(X \cup \{y\})` implies that every superset of an infrequent pattern is infrequent. A later member whose last
+    item is outside :math:`C(X)` is skipped, since a pattern with two items that are not neighbours is not a GFP.
+
+    *Invariant.* Every member of a class is a GFP, and the members of a class share all items but the last, which
+    are in increasing order of name; every GFP is therefore generated exactly once.
+
+    *Running example* (the database of the Examples, minSup = 3, transactions :math:`t_1, \dots, t_7`). The five
+    items are frequent and form the first class in the order Point(0 0), Point(0 1), Point(1 0), Point(2 0),
+    Point(5 5). Since :math:`C(\{\text{Point(0 0)}\}) = \{\text{Point(0 0), Point(0 1), Point(1 0)}\}`, Point(0 0)
+    is joined with Point(0 1) and Point(1 0) only, both with support 4, and their class gives
+    {Point(0 0), Point(0 1), Point(1 0)} with :math:`T = \{t_1, t_2, t_7\}` and support 3. Point(0 1) gives
+    {Point(0 1), Point(1 0)} with support 4, and the candidate {Point(1 0), Point(2 0)} has
+    :math:`T = \{t_1, t_4\}` and is pruned. With the five items, ten candidates are tested, which
+    :meth:`getNumberOfCandidates` returns, and nine GFPs are found.
 
     References
     ----------

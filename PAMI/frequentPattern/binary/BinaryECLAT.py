@@ -62,6 +62,21 @@ class BinaryECLAT(FrequentPatternMiner):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    verbose : bool
+        Whether :meth:`mine` prints a message when it ends.
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -77,25 +92,14 @@ class BinaryECLAT(FrequentPatternMiner):
     frequent pattern is frequent (the downward-closure property), a pattern with an infrequent subset is never
     extended.
 
-    Each frequent item is stored as a bitset (bit *t* is set if transaction *t* contains the item, stored in 64-bit
-    words), and the support of an itemset is the pop-count of the bitwise AND of the bitsets of its items, computed
-    for many candidates at once with NumPy.
-
-    The frequent items are sorted by increasing support. Within an equivalence class, member *i* is extended with the
-    last item of each later member *j*, and the bitset of the extension is the AND of the bitsets of *i* and *j*; all the
-    extensions of member *i* are computed in one vectorised operation, and those whose support reaches minSup form the
-    equivalence class of the next depth. Every item of the matrix and every extension tested is a candidate:
-    :meth:`getNumberOfCandidates` counts them and :meth:`getCandidatePatterns` returns them.
-
-    *Implementation.* The matrix is read as a list of transactions of item names, whose frequent items are encoded
-    as the integers 0, 1, ... in increasing order of support (equal supports in column order), and the infrequent
-    items are removed before any bitset is built. The bitsets of the frequent items are set in one vectorised NumPy
-    operation, without a boolean matrix of all the items, and the patterns are handled as tuples of integers. The
-    items of a pattern are listed in increasing order of support.
-
-    *Invariant.* The members of an equivalence class share all their items but the last, and row *i* of the bitsets
-    of the class is the AND of the bitsets of the items of member *i*; hence the bitset of the extension of member
-    *i* with member *j* is the AND of rows *i* and *j*, and its support is the pop-count of that AND.
+    A binary transactional database is a matrix whose rows are transactions and whose columns are items; row
+    :math:`t` contains item :math:`x` if its entry in column :math:`x` is 1 (or True). The bitset of a pattern
+    :math:`X` has bit *t* set if transaction *t* contains :math:`X`, so that :math:`sup(X)` is its pop-count and the
+    bitset of :math:`X \cup Y` is the bitwise AND of those of :math:`X` and :math:`Y`. An equivalence class is a set
+    of frequent patterns that share all their items but the last. A candidate is a pattern whose support the
+    algorithm computes and compares with minSup; every column of the matrix is a candidate of length one.
+    :meth:`getNumberOfCandidates` counts the candidates, and :meth:`getCandidatePatterns` returns them when
+    ``keepCandidates`` is set.
 
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
@@ -104,6 +108,37 @@ class BinaryECLAT(FrequentPatternMiner):
        The running example of the frequent-pattern miners: five transactions and the frequent patterns at minSup = 3.
 
     The program was written under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    BinaryECLAT performs the depth-first search of ECLAT over equivalence classes, and computes all the extensions
+    of one member of a class with a single vectorised AND of packed bitsets. The algorithm has the following steps.
+
+    1. *Reading and encoding.* The matrix is read as a list of transactions of item names. One pass counts the
+       support of every column; the infrequent items are removed, and the frequent items are encoded as the
+       integers 0, 1, ... in increasing order of support (equal supports in column order).
+    2. *Bitsets of the items.* The bitsets of the frequent items are set in one vectorised NumPy operation, in
+       64-bit words, without a boolean matrix of all the items; the frequent items form the class of the empty
+       prefix.
+    3. *Depth-first growth.* Within a class, member *i* is extended with the last item of each later member *j*,
+       and the bitset of the extension is the AND of the bitsets of *i* and *j*; all the extensions of member *i*
+       are computed in one NumPy operation, and those whose support reaches minSup form the class of the next
+       depth, which is mined recursively when it has at least two members. Only frequent patterns are extended,
+       which is safe since every superset of an infrequent pattern is infrequent.
+    4. *Termination.* A branch ends when a class has fewer than two members. The items of a pattern are listed in
+       increasing order of support, and :meth:`getPatterns` returns the complete set of frequent patterns.
+
+    *Invariant.* The members of an equivalence class share all their items but the last, and row *i* of the bitsets
+    of the class is the AND of the bitsets of the items of member *i*; hence the bitset of the extension of member
+    *i* with member *j* is the AND of rows *i* and *j*, and its support is the pop-count of that AND.
+
+    *Running example* (the one-hot database of the Examples, minSup = 3). The column supports are bread 5,
+    butter 3, jam 1 and milk 4, so jam is removed and butter, milk and bread receive the codes 0, 1 and 2. Writing
+    bit *t* as the *t*-th digit from the left, the bitsets are butter 01101, milk 11011 and bread 11111. Butter is
+    extended first: one AND with the rows of milk and bread gives (butter, milk) with support 2, which is pruned,
+    and (butter, bread) with support 3, which forms a class of one member. Milk is extended next and gives
+    (milk, bread) with support 4. The candidates are the four columns and the three pairs, so
+    :meth:`getNumberOfCandidates` returns 7, and five frequent patterns are found.
 
     References
     ----------

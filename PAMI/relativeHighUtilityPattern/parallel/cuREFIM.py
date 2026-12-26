@@ -136,6 +136,47 @@ class GPUEFIM(CandidatePatternsMixin):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    inputFile : str or os.PathLike
+        The input database, as given.
+    minUtil : int or float
+        The minimum utility, as given.
+    ratio : float
+        The minimum utility ratio, converted with ``float`` by :meth:`mine`.
+    sep : str
+        The separator of the input file.
+    Patterns : dict
+        The patterns of the last call of :meth:`mine`, keyed by tuples of items; each value holds the utility and the
+        utility ratio. Read it with :meth:`getPatterns`.
+    rename : dict of int to str
+        The item of every integer code used by the search.
+    storeAll : dict of int to int
+        The utility :math:`u(\{i\})` of every item that survives the TWU pruning, keyed by its code.
+    items, utils, indexesStart, indexesEnd : cupy.ndarray or None
+        The merged database on the GPU: the items and utilities of all transactions, and the start and end offsets of
+        every transaction.
+    numTransactions : int or None
+        Number of merged transactions, which is the number of GPU threads of a launch.
+    secondaryLen : int or None
+        Length of the vector of secondary-item flags of a candidate (the number of items plus one).
+    runtime : float or None
+        Wall-clock time of the last call of :meth:`mine`, in seconds; read it with :meth:`getRuntime`.
+    memoryUSS, memoryRSS : int or None
+        Unique and resident memory of the process after the last call of :meth:`mine`, in bytes.
+    start : float or None
+        Start time of the last call of :meth:`mine`, in seconds since the epoch.
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -162,11 +203,8 @@ class GPUEFIM(CandidatePatternsMixin):
     none of the items (it is null-invariant). An itemset is reported if :math:`u(X) \geq minUtil` and, for two or more items,
     :math:`ur(X) \geq ratio`; single items are reported with the ratio 1. The ratio bounds are not used for pruning.
 
-    The module requires an NVIDIA GPU with CUDA and the package ``cupy``; a CUDA kernel computes, for all
-    candidates of one level at once, their utility and the local and subtree utilities of their extensions, one thread
-    per (merged) transaction. Items whose TWU is below minUtil are removed and renamed in descending order of TWU, and
-    transactions with the same items are merged. The utilities are accumulated in 32-bit unsigned integers, so that the
-    utility of a pattern must stay below :math:`2^{32}`.
+    The module requires an NVIDIA GPU with CUDA and the package ``cupy``. The utilities are accumulated in 32-bit
+    unsigned integers, so that the utility of a pattern and its bounds must stay below :math:`2^{32}`.
 
     The running example of the utility miners has five transactions over the items bread, milk, butter and jam,
     whose unit prices are 1, 2, 4 and 5:
@@ -185,6 +223,49 @@ class GPUEFIM(CandidatePatternsMixin):
     :math:`TWU(\{bread, milk\}) = 5 + 13 + 13 + 12 = 43`. At minUtil = 20 the HUIs are {bread, milk} (21),
     {bread, butter} (21), {butter, milk} (22) and {bread, butter, milk} (25). No single item is a HUI, since the largest
     utility of an item is :math:`u(\{butter\}) = 16`, which shows that utility is not anti-monotone.
+
+    How it works
+    ------------
+    The search is level-wise: every level holds the candidates of one length, which are formed from the prefixes of
+    the previous level and their primary items, and one launch of a CUDA kernel evaluates all candidates of a level
+    against all transactions at once. The algorithm has the following steps.
+
+    1. *First scan.* One scan of the file computes the TWU of every item. The items whose TWU is below minUtil are
+       removed, since no superset of them is a HUI, and the others are renamed by the integers :math:`1, \ldots, n`,
+       the item of largest TWU receiving :math:`n`, so that a transaction sorted by code lists its items in ascending
+       order of TWU. The utility :math:`u(\{i\})` of every remaining item is summed (``storeAll``).
+    2. *Initial database.* Every transaction is reduced to the remaining items and sorted by code, and
+       transactions with the same items are merged by adding their utilities. The merged transactions are copied to
+       the GPU as flat arrays of items and utilities with the start and end offset of every transaction. The subtree
+       utility of every item is accumulated in the same pass, and the items whose subtree utility reaches minUtil
+       are the primary items of the empty prefix; every item is secondary.
+    3. *Evaluation of a level.* Every pair of a prefix :math:`P` of the level and one of its primary items
+       :math:`e` is a candidate :math:`P \cup \{e\}`. One GPU thread per merged transaction checks whether the
+       transaction contains each candidate and, if so, adds its utility in the transaction to
+       :math:`u(P \cup \{e\})` and the local and subtree utilities of every secondary item after the last item of the
+       candidate, with atomic additions to 32-bit unsigned counters.
+    4. *Test.* A candidate is output if :math:`u(P \cup \{e\}) \geq minUtil` and, for two or more items, its utility
+       divided by :math:`\sum_{i \in P \cup \{e\}} u(\{i\})` is at least ratio; a single item is output with the ratio 1.
+    5. *Next level.* The items with subtree utility at least minUtil become the primary items of the candidate and
+       those with local utility at least minUtil its secondary items; a candidate with at least one primary item is a
+       prefix of the next level. The search stops when a level is empty, and the codes of the patterns are then
+       translated back into items.
+
+    *Pruning.* The bounds are those of EFIM: every extension of :math:`P \cup \{e\}` that contains an item :math:`k`
+    has a utility at most the local utility of :math:`k`, and every pattern of the branch started by :math:`k` has a
+    utility at most its subtree utility, so that removing items that fail minUtil under these bounds loses no HUI.
+    The utility ratio is applied only as a filter of the output and does not prune the search. Unlike the CPU search
+    of EFIM, the projected databases are not materialised: every level is evaluated against the whole (merged)
+    database.
+
+    *Running example* (the database of the Examples, minUtil = 20, ratio = 0.7). The GPU was not available to run
+    this example; the numbers below were obtained with
+    :class:`~PAMI.relativeHighUtilityPattern.parallel.parallelRHUIM.efimParallel`, which performs the same
+    level-wise search with the same bounds on the CPU. The TWUs are bread 49, milk 43, butter 31 and jam 13, so jam is
+    removed, and milk and butter are the primary items of level 1. Level 2 evaluates {milk, bread} (21),
+    {butter, milk} (22) and {butter, bread} (21), which pass both thresholds with the ratios 0.913, 0.733 and 0.84.
+    Level 3 evaluates {butter, milk, bread}, whose utility 25 passes minUtil but whose ratio
+    :math:`25 / 39 = 0.641` fails, so :meth:`getNumberOfCandidates` returns 6 and three patterns are output.
 
     References
     ----------

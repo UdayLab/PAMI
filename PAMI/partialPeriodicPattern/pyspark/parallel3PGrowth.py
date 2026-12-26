@@ -289,6 +289,22 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    numPartitions : int
+        Number of partitions into which the input is read, and thus the number of local 3P-trees (set from
+        ``numWorkers`` or with :meth:`setPartitions`).
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -311,13 +327,52 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     (:math:`PS = 4`), milk has 1, 2 and 2 (:math:`PS = 3`), butter has 1 and 3 (:math:`PS = 1`), and {bread, milk} has
     :math:`PS = 3`.
 
-    The items are ranked by descending periodic support, and an item of rank :math:`r` is assigned to partition
-    :math:`r \bmod p`, where :math:`p` is the number of partitions of the input. The algorithm needs PySpark and
-    Java; when no SparkContext is active, one is started and stopped by :meth:`mine`. The Python workers must be
-    able to import PAMI.
+    A 3P-tree is a prefix tree whose root is empty and whose every other node stores an item and the timestamps of
+    the transactions that end at it. The algorithm needs PySpark and Java; when no SparkContext is active, one is
+    started and stopped by :meth:`mine`. The Python workers must be able to import PAMI.
 
     The old docstring credits the program as "written by me under the supervision of Professor Rage Uday Kiran"
     without naming the author.
+
+    How it works
+    ------------
+    parallel3PGrowth distributes the pattern growth of 3P-growth over the partitions of a Spark resilient
+    distributed dataset (RDD): every partition receives the conditional transactions of the items for which it is
+    responsible, builds a local 3P-tree and mines it independently. The algorithm has the following steps.
+
+    1. *Partial periodic items.* A map-reduce pass emits the pair (item, timestamp) for every item of every
+       transaction, concatenates the timestamps of every item and computes its periodic support from the sorted
+       list. The items whose periodic support reaches minPS are collected on the driver and ranked in descending
+       order of periodic support.
+    2. *Conditional transactions.* Every transaction is reduced to the ranks of its partial periodic items, in
+       ascending order. Scanning it from its last item, the item of rank :math:`r` is assigned to the partition
+       :math:`r \bmod p`, where :math:`p` is the number of partitions, and the first time a partition is met the
+       prefix of the transaction that ends at that item is sent to it with the timestamp; a transaction is thus
+       sent at most once to every partition.
+    3. *Local trees.* Every partition inserts its conditional transactions into a 3P-tree whose last node of every
+       path stores the timestamps (``aggregateByKey``), and the partial trees of a partition are merged.
+    4. *Local pattern growth.* Every partition processes the items of its tree in ascending order of periodic
+       support, but outputs and extends only the items for which it is responsible. For such an item :math:`x`, the
+       prefix paths of its nodes form the conditional pattern base, the items whose periodic support together with
+       the pattern is below minPS are removed, and the conditional tree is mined recursively, as in 3P-growth. After
+       every item, responsible or not, the timestamps of its nodes are appended to their parents and the nodes are
+       deleted.
+    5. *Output.* The patterns of all partitions are collected on the driver; their items are joined by a tab.
+
+    *Correctness.* The prefix that a transaction sends to the partition of the item of rank :math:`r` is the longest
+    prefix that ends at an item of that partition, so that it contains :math:`r` and every item of smaller rank, that
+    is, every item by which 3P-growth can extend a pattern that ends with :math:`r`. The local tree of a partition
+    therefore holds the complete conditional database of every item for which it is responsible, and every pattern
+    is produced by exactly one partition. Pruning by minPS is safe, since the periodic support is anti-monotone.
+
+    *Running example* (the database of the Examples, minPS = 2, period = 2, one partition). The first pass gives
+    bread :math:`PS = 4` and milk :math:`PS = 3`, of ranks 0 and 1, whereas butter (:math:`PS = 1`) and jam
+    (:math:`PS = 0`) are removed. The single partition receives every reduced transaction, and its tree is the path
+    bread, milk, whose node of milk stores 1, 2, 4 and 6 and whose node of bread stores 3. Milk yields {milk} (3),
+    and its base {(bread): (1, 2, 4, 6)} yields {milk, bread} (3); after the removal of milk, bread yields {bread} (4).
+    PySpark is not installed in the environment in which this documentation was written, so these numbers follow
+    from the definitions and equal the output of :class:`PPPGrowth`. This implementation does not record its
+    candidates, so :meth:`getNumberOfCandidates` returns 0.
 
     References
     ----------

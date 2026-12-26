@@ -58,6 +58,24 @@ class gdscuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    arraySize : int
+        Number of 32-bit words of the bit vector of an item (the number of columns of the file), set by
+        :meth:`mine`.
+    supportAndPeriod : cupy.RawKernel
+        The CUDA kernel that computes the periodic supports of the candidates of a level.
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -85,6 +103,46 @@ class gdscuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     cannot be imported without them. The example below was not run on a GPU; it shows the calls only.
 
     The program was written by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    gdscuGPPMiner is the level-wise search of :class:`cuGPPMiner` on a database that is already stored as bit
+    vectors, one row of a parquet file per item. The algorithm has the following steps.
+
+    1. *Reading.* The file is read with ``cudf.read_parquet`` directly into GPU memory, so that the
+       vectors are not parsed on the CPU. The number of transactions, the number of bit positions set in the bitwise OR
+       of all vectors, and the largest timestamp, the last such position, convert a proportional minPS or period.
+    2. *Items.* Every row is a candidate. The CUDA kernel, called with candidates of one item, computes the
+       periodic support of every row, and the rows that reach minPS are output (their keys are the row numbers) and
+       form the first level.
+    3. *Candidate generation.*
+       The candidates of a level are kept in lexicographic order, and two of them that share all their items
+       but the last are joined; the inner loop stops at the first candidate with another prefix.
+    4. *Evaluation on the GPU.*
+       One CUDA thread evaluates one candidate: it computes the bitwise AND of the vectors of its items word by
+       word, scans the bits in ascending order of timestamp and, after the first set bit, adds one to the periodic
+       support for every set bit whose distance to the previous set bit is at most ``period``. The candidates whose
+       periodic support reaches minPS are output and form the next level.
+
+    *Pruning.* Only partial periodic patterns are joined, so that a candidate below minPS is never extended. Since
+    the periodic support is anti-monotone (removing timestamps either drops an end gap or merges two gaps, which
+    never increases the number of gaps of at most ``period``), none of its supersets is partial periodic, and no
+    partial periodic pattern is lost. Two candidates are joined only when they share their prefix, as in ECLAT;
+    unlike Apriori, the other subsets of a candidate are not checked before its periodic support is computed. The
+    search stops when a level produces no candidate, and :meth:`getPatterns` returns every pattern with its periodic
+    support.
+
+    Every timestamp is one bit of a vector, so that transactions that share a timestamp are merged into one
+    occurrence, whereas :class:`PPP_ECLAT` counts the rows separately; on a database with distinct timestamps, as in
+    the Examples, both give the same periodic supports.
+
+    *Running example.* If the rows 0, 1, 2 and 3 of the file hold the bit vectors of bread (timestamps 1, 2, 3, 4
+    and 6), milk (1, 2, 4, 6), butter (2, 3, 6) and jam (4) of the database of the Examples of :class:`cuGPPMiner`,
+    then with periodicSupport = 2 and period = 2 the rows have the periodic supports 4, 3, 1 and 0, so rows 0 and 1
+    form the first level. The candidate (0, 1) has the bits 1, 2, 4 and 6 and :math:`PS = 3`, and the search stops
+    with the keys ``0``, ``1`` and the pair of 0 and 1; :meth:`getNumberOfCandidates` returns 5. A GPU is not
+    available in the environment in which this documentation was written, so the example was not executed; these
+    numbers follow from the definitions.
 
     References
     ----------

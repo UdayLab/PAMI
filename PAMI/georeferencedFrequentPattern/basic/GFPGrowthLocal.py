@@ -37,6 +37,20 @@ class GFPGrowthLocal(FSPGrowth):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
+
 
     See Also
     --------
@@ -54,20 +68,68 @@ class GFPGrowthLocal(FSPGrowth):
     whether or not it has neighbours. Since both conditions are anti-monotone, no superset of a pattern that
     violates either of them is examined.
 
-    Let :math:`L` be the frequent items in descending order of support (ties broken by name). For every frequent item
-    :math:`x`, let :math:`b_0 < \dots < b_k` be its frequent neighbours that precede :math:`x` in :math:`L`,
-    :math:`N_<(x)`. Every GFP is mined from the local base :math:`E_x` of its last item :math:`x` in :math:`L`, in which
-    a transaction that contains :math:`x` is encoded by the bits :math:`j` with :math:`b_j` in the transaction, that
-    is, by at most :math:`\Delta = \max_x |N_<(x)|` bits instead of :math:`|L|` bits; identical codes are merged and
-    counted with their weights. The codes are mined recursively, and the extension by :math:`b_j` is one AND with
-    the local adjacency bitset of :math:`b_j` (its neighbours among :math:`b_0, \dots, b_{j-1}`), so that every
-    pattern is pairwise neighbouring by construction. The patterns and supports are those of FSP-growth.
+    Let :math:`L` be the list of the frequent items in descending order of support (ties broken by name), and for
+    every frequent item :math:`x` let :math:`N_<(x) = \{b_0, \dots, b_{k-1}\}` be its neighbours that precede
+    :math:`x` in :math:`L`, numbered in the order of :math:`L`. The code of a transaction :math:`t` that contains
+    :math:`x` is the bitset of the indices :math:`j` with :math:`b_j \in t`, and the local base :math:`E_x` of
+    :math:`x` is the set of the non-zero codes of these transactions, each with its weight, the number of
+    transactions that have it. A code has at most :math:`\Delta = \max_x |N_<(x)|` bits instead of :math:`|L|`
+    bits. The local adjacency bitset :math:`A_j` of :math:`b_j` holds the indices :math:`i < j` such that
+    :math:`b_i` is a neighbour of :math:`b_j`. A candidate is a pattern whose support the algorithm computes and
+    compares with minSup. The patterns and supports are those of FSP-growth.
 
     Two items are neighbours only if each lists the other (mutual rule), as the definition requires; for an
     asymmetric neighbourhood file a pair that is listed in one direction only is therefore not a pair of neighbours,
     and the patterns equal those of the other miners of the family.
 
     The constructor, the readers and the output methods are those of :class:`FSPGrowth`.
+
+    How it works
+    ------------
+    GFP-growth_L mines every GFP from the local base of its last item in :math:`L`, in which a transaction is a short
+    bitset over the preceding neighbours of that item, so that every extension is pairwise neighbouring by
+    construction. Its search equals that of :class:`GeoBitGrowthNoMerge`. The algorithm has the following steps.
+
+    1. *Input.* The reader of :class:`FSPGrowth` reads the transactions and reduces the neighbourhood file to the
+       pairs of mutual neighbours.
+    2. *Support of the items.* One scan counts the support of every item; the frequent items, ordered by descending
+       support (ties broken by name), form :math:`L`, and for every :math:`x` the preceding neighbours
+       :math:`N_<(x)` receive the bits :math:`0, \dots, k-1`.
+    3. *Transactions.* The transactions, restricted to the frequent items, are read one by one, each with weight 1;
+       identical transactions are not merged before the encoding.
+    4. *Local bases.* For every transaction and every frequent item :math:`x` of it, the code of the transaction in
+       :math:`E_x` is computed, and its weight is added to that code, so that identical codes of a local base are
+       merged.
+    5. *Recursive mining.* The base of a suffix :math:`S`, initially :math:`E_x` with :math:`S = \{x\}`, is mined
+       as follows. The support of every bit :math:`j` is the total weight of the codes that contain it, which equals
+       :math:`sup(\{b_j\} \cup S)`; the set :math:`F` of the bits whose support reaches minSup is computed, and
+       every :math:`\{b_j\} \cup S` with :math:`j \in F` is output. For every :math:`j \in F` with
+       :math:`A_j \wedge F \neq 0`, the projected base of :math:`b_j` holds the codes :math:`p \wedge A_j \wedge F`
+       of the codes :math:`p` that contain bit :math:`j`, non-zero codes only and identical codes merged; it is mined
+       recursively with the suffix :math:`\{b_j\} \cup S`.
+    6. *Termination.* A branch ends when no bit of a base is frequent or no frequent bit has a frequent preceding
+       neighbour. The output consists of the frequent items and of every pattern output in step 5, returned by
+       :meth:`getPatterns`.
+
+    *Pruning.* A bit whose support is below minSup is dropped from every projected base, since every superset of an
+    infrequent pattern is infrequent; a bit outside :math:`A_j` is dropped from the base of :math:`b_j`, since a
+    pattern with two items that are not neighbours is not a GFP. Both removals are therefore safe.
+
+    *Invariant.* Every code of the base of a suffix :math:`S` contains only items that precede every item of
+    :math:`S` in :math:`L` and are neighbours of every item of :math:`S`, and the total weight of the codes that
+    contain bit :math:`j` is :math:`sup(\{b_j\} \cup S)`. Hence every pattern output is a GFP, and every GFP is
+    output exactly once, from the base of its last item.
+
+    *Running example* (the database of the Examples, minSup = 3). :math:`L` is Point(0 0):6, Point(0 1):5, Point(1 0):5,
+    Point(2 0):4, Point(5 5):3; :math:`N_<` is {Point(0 0)} for Point(0 1), {Point(0 0), Point(0 1)} for Point(1 0) and
+    {Point(1 0)} for Point(2 0), and empty otherwise. The seven transactions are encoded one by one, and the identical
+    codes of the second, the seventh and the first transaction are merged in the base of Point(1 0). With :math:`b_0` =
+    Point(0 0) and :math:`b_1` = Point(0 1), the base of Point(1 0) is :math:`\{\{b_0, b_1\}: 3, \{b_0\}: 1, \{b_1\}:
+    1\}`, so both bits have support 4 and {Point(0 0), Point(1 0)} and {Point(0 1), Point(1 0)} are output; the
+    projected base of :math:`b_1` (:math:`A_1 = \{0\}`) is :math:`\{\{b_0\}: 3\}`, which gives {Point(0 0), Point(0 1),
+    Point(1 0)} with support 3. The base of Point(2 0) is :math:`\{\{b_0\}: 2\}` with :math:`b_0` = Point(1 0) (the
+    transactions 1 and 4), whose support 2 is below minSup, and the base of Point(0 1) is :math:`\{\{b_0\}: 4\}`, which
+    gives {Point(0 0), Point(0 1)} with support 4.
 
     References
     ----------

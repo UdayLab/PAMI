@@ -66,6 +66,19 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -98,11 +111,52 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
     :math:`\langle b d \rangle` (2), :math:`\langle c d \rangle` (3), :math:`\langle (a b) c \rangle` (2),
     :math:`\langle a c d \rangle` (2) and :math:`\langle b c d \rangle` (2).
 
-    The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
+    The bit vector of a pattern :math:`\alpha` in a sequence :math:`s` is an integer whose bit :math:`k` (bit 0 for
+    the first itemset) is set if an occurrence of :math:`\alpha` in :math:`s` ends at the :math:`k`-th itemset of
+    :math:`s`; the id-list of :math:`\alpha` maps every sequence that contains :math:`\alpha` to its non-zero bit
+    vector, and the support of :math:`\alpha` is the number of sequences in its id-list. Two patterns are in the same
+    equivalence class if they share the prefix obtained by removing their last item. A candidate is a pattern whose
+    support the algorithm computes and compares with minSup.
 
     The keys of :meth:`getPatterns` are str: a pattern of one item is the item itself, and a longer pattern is the ``str`` of a tuple in which every itemset is followed by ``'-1'``, e.g. ``"('a', 'b', '-1', 'c', '-1')"`` for <(a b) c>.
 
     The program was written by Suzuki Shota under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    bitSPADE follows the search of :class:`SPADE` (temporal joins of id-lists within equivalence classes), with the
+    positions of every sequence encoded as the bits of one integer, so that a join is a constant number of integer
+    operations per sequence. The algorithm has the following steps.
+
+    1. *Vertical database.* One scan builds a dictionary that maps every item to its id-list of bit vectors; the
+       items whose id-list has fewer than minSup sequences are removed, since every supersequence of an infrequent
+       item is infrequent.
+    2. *S-step transformation.* The S-step of a bit vector :math:`v` clears its lowest set bit and sets every higher
+       bit up to the length :math:`L` of the longest sequence, :math:`T(v) = (2^L - 1) \wedge \neg(2\,(v \wedge -v) - 1)`,
+       so that :math:`T(v)` marks exactly the itemsets after the first end of an occurrence.
+    3. *Joins.* The S-step join of :math:`\langle P\, x \rangle` and :math:`\langle P\, y \rangle` (giving
+       :math:`\langle P\, x\, y \rangle`) is :math:`T(v_{Px}) \wedge v_{Py}` in every sequence of both id-lists,
+       and the I-step join (giving :math:`\langle P\, (x y) \rangle`) is :math:`v_{Px} \wedge v_{Py}`; sequences
+       whose result is 0 are dropped. As in SPADE, the 2-patterns are formed from all pairs of frequent items,
+       including :math:`\langle x\, x \rangle`, and the longer patterns are formed within the classes.
+    4. *Pruning and recursion.* A joined pattern whose id-list has at least minSup sequences, and which has not
+       been recorded yet, is recorded and extended depth-first within its new class; any other is discarded, which
+       is safe since a bitwise AND never sets a bit that is clear in its operands, so that the id-list of an
+       extension has no more sequences than that of its prefix.
+    5. *Termination.* The search ends when no class has two members left to join, and the patterns are returned by
+       :meth:`getPatterns`.
+
+    *Deviation from [1]_.* SPADE stores (sequence id, itemset id) pairs; the bit-vector id-lists of the code follow
+    the bitmap representation of SPAM. As in :class:`SPADE`, a candidate formed by two different joins is counted
+    once per test by :meth:`getNumberOfCandidates` and listed once by :meth:`getCandidatePatterns`.
+
+    *Running example* (the database of the Examples, minSup = 2, :math:`L = 3`). The bit vectors are a
+    {1: 001, 2: 001, 3: 001}, c {1: 010, 2: 010, 3: 010, 4: 010} and d {1: 100, 2: 100, 4: 100} (sequence ids of the
+    table, bits written with bit 0 on the right). The S-step of a gives 110 in sequences 1 to 3, and its AND with
+    the bits of c gives 010 in these sequences, so that :math:`\langle a c \rangle` has support 3. The S-step of
+    :math:`\langle a c \rangle` gives 100, whose AND with :math:`\langle a d \rangle` (100 in sequences 1 and 2)
+    yields :math:`\langle a c d \rangle` with support 2. :meth:`getNumberOfCandidates` returns 54, as for SPADE, and
+    13 sequential patterns are found.
 
     References
     ----------

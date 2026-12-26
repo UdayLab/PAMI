@@ -211,6 +211,19 @@ class LPPGrowth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -242,13 +255,55 @@ class LPPGrowth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
     timestamps 1, 2, 3, 5 and 6, so that timestamp 4 is empty. With maxPer = 2, maxSoPer = 1 and minDur = 3, bread
     (timestamps 1, 2, 3, 5, 6) is periodic from 1 to 6, and jam (timestamp 5 only) has no periodic time-interval.
 
-    The items that have a periodic time-interval are inserted into the LPP-tree in descending order of support (ties
-    by name); each node keeps the row numbers of the transactions whose path ends at it. The items are processed
-    from the last in this order: the prefix paths of the nodes of an item form its conditional pattern base, from
-    which the items whose extension is local periodic build the conditional tree. Only local periodic patterns are
-    extended, as in [1]_.
+    An LPP-tree is a prefix tree whose root is empty and whose every other node stores an item; instead of a count,
+    a node stores the row numbers (the tid-list) of the transactions whose path ends at it. A candidate is a pattern
+    whose PTL the algorithm computes.
 
     The complete program was written by So Nakamura under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    LPP-Growth adapts the pattern growth of FP-growth to the local periodic model: the counts of the FP-tree are
+    replaced by tid-lists, from which the ts-list, and hence the PTL, of every extension is computed. The algorithm
+    has the following steps.
+
+    1. *Ts-lists of the items.* The transactions are sorted by timestamp, and one scan records the rows that
+       contain every item. The PTL of every item is computed from its ts-list by one pass over its periods, in which
+       the spillover is updated as defined in the Notes; the items without a periodic time-interval are removed.
+    2. *Construction of the LPP-tree.* Every transaction, reduced to its local periodic items and sorted in
+       decreasing order of support (ties by name), is inserted as a path from the root, and its row number is
+       appended to the tid-list of the last node of the path. A header table lists the nodes of every item.
+    3. *Pattern growth.* The items of the tree of a prefix :math:`P` (initially empty) are processed from the last
+       in this order. For an item :math:`x`, the pattern :math:`P \cup \{x\}` is output with its PTL. The prefix
+       paths of the nodes of :math:`x`, each with the tid-list of its node, form the conditional pattern base of
+       :math:`x`; the union of the tid-lists of the paths through an item :math:`y` is the set of rows of
+       :math:`P \cup \{x, y\}`, whose PTL is computed. Each such extension is a candidate, and the items whose
+       extension has an empty PTL are removed before the paths are inserted into the conditional tree of
+       :math:`P \cup \{x\}`, which is mined recursively.
+    4. *Removal of a processed item.* After :math:`x` is processed, its nodes, which are leaves since every later
+       item has been removed, are deleted and their tid-lists are appended to those of their parents.
+    5. *Termination.* A branch ends when no extension of its pattern is local periodic, and the method
+       :meth:`getPatterns` returns every pattern found with its PTL.
+
+    *Pruning.* Only local periodic patterns are extended, as in [1]_. If :math:`X \subseteq Y`, then
+    :math:`TS^Y` is a sub-list of :math:`TS^X`, so that every period of :math:`Y` is a sum of consecutive periods
+    of :math:`X`; since splitting a period never increases the spillover, the spillover of :math:`X` is bounded by
+    that of :math:`Y`, which is the basis of the anti-monotonicity used by [1]_ to discard the supersets of a
+    pattern that has no periodic time-interval.
+
+    *Invariant.* Before an item is processed, the tid-list of every node of a (conditional) tree holds the rows of
+    the conditional database whose path, restricted to the unprocessed items, ends at that node; therefore the
+    union of the tid-lists of the nodes of the last unprocessed item is exactly its set of rows.
+
+    *Running example* (the database of the Examples, maxPer = 2, maxSoPer = 1, minDur = 3). The PTLs of the items
+    are bread {(1, 6)}, milk {(1, 6)} and butter {(2, 6)}, whereas jam has none and is removed; the order is bread,
+    milk, butter. The LPP-tree has the paths bread, milk (rows 0 and 3), bread, milk, butter (rows 1 and 4) and
+    bread, butter (row 2). The conditional pattern base of butter is {(bread, milk): rows 1, 4; (bread): row 2}; the
+    timestamps of (butter, bread) are 2, 3 and 6, which give the PTL {(2, 6)}, whereas those of (butter, milk), 2
+    and 6, have a period of 4 > maxPer and give no interval. After butter is removed, the conditional pattern base
+    of milk is {(bread): rows 0, 3, 1, 4}, which gives (milk, bread) with the PTL {(1, 6)}. The candidates are the
+    four items, (butter, bread), (butter, milk) and (milk, bread), so :meth:`getNumberOfCandidates` returns 7, and
+    five local periodic patterns are found.
 
     References
     ----------

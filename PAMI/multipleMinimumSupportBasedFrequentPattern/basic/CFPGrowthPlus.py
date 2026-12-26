@@ -282,6 +282,19 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -298,16 +311,10 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
     generating too many patterns of frequent items (the rare item problem); item-specific thresholds avoid it. Since
     :math:`minSup(X)` decreases as items are added, the measure is not anti-monotone over the whole search space.
 
-    CFP-growth++ restores the pruning with the following observations. (i) If :math:`X` is frequent and :math:`k` is the
-    item of :math:`X` with the least MIS, then :math:`sup(\{k\}) \geq sup(X) \geq MIS(k)`, so :math:`k` is a frequent
-    item and :math:`sup(X)` reaches the least MIS of the frequent items (LMS); the items with a support below the LMS are
-    removed. (ii) The items of each transaction are inserted into a frequent-pattern tree (FP-tree) in descending order
-    of MIS, so that every item of the conditional tree of an item :math:`i` has an MIS of at least :math:`MIS(i)`, and
-    every pattern grown from :math:`i` has the minimum support :math:`MIS(i)`. Within the conditional trees of
-    :math:`i` the support is therefore anti-monotone, and they are pruned with the conditional minimum support
-    :math:`MIS(i)`. (iii) An item whose support is below its own MIS is the suffix of no frequent pattern and is not
-    grown, although it stays in the paths of the items of lower MIS. The items of a pattern key appear in the order of
-    the growth, i.e., the suffix item first. The items of the database without an MIS value are ignored.
+    An item :math:`i` is a frequent item if :math:`sup(\{i\}) \geq MIS(i)`, and the least minimum support (LMS) is the
+    least MIS of the frequent items. The conditional minimum support of the conditional tree of an item :math:`i` is
+    :math:`MIS(i)`. The items of a pattern key appear in the order of the growth, i.e., the suffix item first. The
+    items of the database without an MIS value are ignored.
 
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
@@ -316,6 +323,45 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
        The running example of the transactional miners: five transactions over the items bread, butter, jam and milk.
 
     The complete program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    CFP-growth++ grows the patterns from a frequent-pattern tree (FP-tree) ordered by MIS, so that every conditional
+    tree has a single threshold below which its items are pruned. The algorithm has the following steps.
+
+    1. *Support of the items.* One scan of the database counts the support of every item, an item repeated in a
+       transaction being counted once. The items without an MIS value are ignored, the LMS is computed from the
+       frequent items, and the items whose support is below the LMS are removed. The remaining items are ranked in
+       descending order of MIS, ties in descending order of support.
+    2. *Construction of the FP-tree.* Every transaction, reduced to the remaining items and sorted by rank, is
+       inserted as a path from the root of the FP-tree, whose header table lists the nodes of every item.
+    3. *Items of the FP-tree.* An item :math:`i` with :math:`sup(\{i\}) < MIS(i)` is skipped, so that no conditional
+       tree is built for it, although it stays in the paths of the items of lower MIS. Otherwise :math:`\{i\}` is
+       output, and the prefix paths of its nodes, from which the items whose local support is below :math:`MIS(i)`
+       are removed, form its conditional FP-tree.
+    4. *Conditional trees.* In the conditional tree of a pattern whose first (suffix) item is :math:`i`, every item
+       :math:`x` whose local support reaches :math:`MIS(i)` yields a pattern that is output, and the prefix paths of
+       its nodes, pruned again with :math:`MIS(i)`, form the next conditional tree, which is mined recursively.
+    5. *Termination.* A branch ends when a conditional pattern base is empty; the patterns are decoded into item
+       names and returned by :meth:`getPatterns`.
+
+    *Pruning.* If :math:`X` is frequent and :math:`k` is its item with the least MIS, then
+    :math:`sup(\{k\}) \geq sup(X) \geq MIS(k)`, so that :math:`k` is a frequent item and :math:`sup(X) \geq LMS`;
+    hence an item below the LMS belongs to no frequent pattern. Since the prefix paths of :math:`i` contain only
+    items that precede :math:`i` in the order of MIS, every pattern grown from :math:`i` has the minimum support
+    :math:`MIS(i)`, and within its conditional trees the support is anti-monotone, so that the pruning with
+    :math:`MIS(i)` is safe. For the same reason an item below its own MIS is the suffix of no frequent pattern.
+
+    *Invariant.* Every pattern generated in the conditional trees of :math:`i` has the minimum support
+    :math:`MIS(i)` and its support reaches it, so that every generated pattern is output without a further check.
+
+    *Running example* (the database and MIS values of the Examples). The frequent items are bread (5, MIS 4), milk
+    (4, MIS 4) and butter (3, MIS 2), whereas jam (1, MIS 2) is not, so the LMS is 2 and jam is removed. The rank
+    order is bread, milk, butter, and the FP-tree has the paths bread:5, milk:4, butter:2 and bread:5, butter:1.
+    The conditional pattern base of butter, {(bread, milk):2, (bread):1}, is pruned with MIS(butter) = 2 and keeps
+    bread (3) and milk (2), which yields (butter, milk) 2, (butter, milk, bread) 2 and (butter, bread) 3. The
+    conditional pattern base of milk, {(bread):4}, is pruned with MIS(milk) = 4 and yields (milk, bread) 4; with
+    bread, seven patterns are found, the same as with CFPGrowth.
 
     References
     ----------

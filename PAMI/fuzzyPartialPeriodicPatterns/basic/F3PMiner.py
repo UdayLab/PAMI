@@ -150,6 +150,19 @@ class F3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -169,16 +182,41 @@ class F3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
     and reports :math:`X` if :math:`fsup(X) \geq minSup`; no other periodicity measure (such as a maximum period) is
     computed.
 
-    Before mining, the label of every fuzzy item is split at its last ``.`` into the item and the region, and only the
-    ``k`` regions of each item with the largest fuzzy support are kept (``k=1`` is the maximum scalar cardinality
-    strategy of the fuzzy-mining literature: one representative region per item).
-
-    The fuzzy items that reach minSup are sorted in ascending order of fuzzy support and stored with their fuzzy lists
-    (transaction and degree). The search is depth-first; the fuzzy list of an extension is the join of two fuzzy lists
-    on the transactions, with the minimum degree, and a pattern is extended whenever it reaches minSup. The supports in
-    :meth:`getPatterns` are strings.
+    The fuzzy list of a pattern :math:`X` is the list of pairs :math:`(T, \min_{e \in X} \mu_e(T))` over the
+    transactions :math:`T` that contain :math:`X`, so that :math:`fsup(X)` is the sum of its degrees. The supports
+    in :meth:`getPatterns` are strings.
 
     The program was written by PALLA Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    F3P-Miner is a depth-first search over fuzzy lists: the fuzzy list of an extension is computed from the lists
+    of the two patterns that generate it, so that the database is scanned only to build the lists of the
+    events. The algorithm has the following steps.
+
+    1. *Fuzzy supports of the events.* One scan merges repeated events of a transaction (keeping the larger
+       degree) and sums the degrees of every event.
+    2. *Selection of regions.* The label of every event is split at its last ``.`` into the timed item and the
+       region, and only the ``k`` regions of each timed item with the largest fuzzy support are kept (``k=1`` is
+       the maximum scalar cardinality strategy of the fuzzy-mining literature: one representative region per
+       item).
+    3. *Fuzzy lists.* The events whose fuzzy support reaches minSup are sorted in ascending order of fuzzy
+       support (ties in ascending order of label), and a second scan builds the fuzzy list of each of them.
+    4. *Depth-first search.* Each member :math:`X` of a class is a candidate; if
+       :math:`fsup(X) \geq minSup`, it is output, and it is joined with every later member :math:`Y` that is not
+       a region of the same timed item: the fuzzy list of :math:`X \cup Y` keeps the transactions common to both
+       lists with the smaller degree. The joins form the class of :math:`X`, which is searched recursively.
+       Since :math:`\min_{e \in X \cup Y} \mu_e(T) \leq \min_{e \in X} \mu_e(T)` and the transactions of
+       :math:`X \cup Y` are among those of :math:`X`, the fuzzy support is anti-monotone, which implies that a
+       pattern below minSup has no superset that reaches it and is not extended.
+    5. *Termination.* A branch ends at an empty class or at a pattern below minSup.
+
+    *Running example* (the file of the Examples, minSup = 1, k = 1). The fuzzy supports are (1,a.L) 2.2, (2,b.M)
+    1.2, (2,c.L) 2.6 and (3,c.L) 0.4; every timed item has a single region, so that no region is removed, and
+    (3,c.L) fails minSup. The order is (2,b.M), (1,a.L), (2,c.L). The join of (2,b.M) and (1,a.L) has the degrees
+    0.6 and 0.2 in the first two transactions, a fuzzy support of 0.8, and is not extended, whereas
+    (2,b.M) with (2,c.L) reaches 0.6 + 0.4 = 1.0 and (1,a.L) with (2,c.L) reaches 0.8 + 0.6 = 1.4. Five patterns
+    are found, and :meth:`getNumberOfCandidates` returns 6 (three events and three joins).
 
     References
     ----------

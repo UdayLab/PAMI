@@ -39,8 +39,8 @@ class GSP(CandidatePatternsMixin, _ab._sequentialPatterns):
 
     GSP (Generalized Sequential Patterns) [1]_ discovers the complete set of sequential patterns of a sequence
     database by a breadth-first (level-wise) search. The sequential patterns with *k* items are joined into
-    candidates with *k* + 1 items, a candidate with an infrequent subsequence is pruned, and the database is
-    scanned to count the support of the remaining candidates.
+    candidates with *k* + 1 items, and the database is scanned to count the support of these candidates. Unlike
+    the pattern-growth and vertical miners of this family, it counts every support directly on the sequences.
 
     Parameters
     ----------
@@ -66,6 +66,19 @@ class GSP(CandidatePatternsMixin, _ab._sequentialPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -98,15 +111,56 @@ class GSP(CandidatePatternsMixin, _ab._sequentialPatterns):
     :math:`\langle b d \rangle` (2), :math:`\langle c d \rangle` (3), :math:`\langle (a b) c \rangle` (2),
     :math:`\langle a c d \rangle` (2) and :math:`\langle b c d \rangle` (2).
 
-    Two patterns are joined when the first without its first item equals the second without its last item;
-    the last item of the second pattern is appended either as a new itemset or to the last itemset. Every level
-    needs one scan of the database. The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
+    A *k*-pattern is a sequence with *k* items, counted over all its itemsets. A candidate is a pattern whose
+    support the algorithm computes and compares with minSup.
 
     The keys of :meth:`getPatterns` are a str for a pattern of one item and a tuple for longer patterns, in
     which the itemsets are separated by ``'-1'``, e.g. ``('a', 'b', '-1', 'c')`` for <(a b) c>; the keys mix two
     types, so they are sorted with ``key=str`` below.
 
     The program was written by Suzuki Shota under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    GSP explores the search space level by level, so that the candidates with :math:`k + 1` items are generated only
+    from the sequential patterns with :math:`k` items, and every level needs one scan of the database to count their
+    supports. The algorithm has the following steps.
+
+    1. *Frequent items.* One scan collects the distinct items of every sequence and counts, for every item, the
+       number of sequences that contain it; the items whose support is at least minSup are the 1-patterns. Since
+       every supersequence of an infrequent item is infrequent, no other item is used afterwards.
+    2. *2-candidates.* For every frequent item :math:`x` the candidate :math:`\langle x\, x \rangle`, and for every
+       pair of distinct frequent items :math:`x, y` the three candidates :math:`\langle x\, y \rangle`,
+       :math:`\langle y\, x \rangle` and :math:`\langle (x y) \rangle` are formed, so that :math:`n` frequent items give
+       :math:`n + 3n(n-1)/2` candidates, each counted by a scan of the database.
+    3. *Join.* Two :math:`k`-patterns :math:`\alpha` and :math:`\beta` are joined when :math:`\alpha` without its
+       first item equals :math:`\beta` without its last item; the candidate is :math:`\alpha` extended by the last
+       item of :math:`\beta`, either as a new itemset or within the last itemset, as that item stands in
+       :math:`\beta`. Every frequent :math:`(k+1)`-pattern is obtained in this way, since its two
+       :math:`k`-subsequences without the first and without the last item are frequent by the Apriori property.
+    4. *Support counting.* The support of every candidate is counted by one pass over the sequences, and a sequence
+       contains the candidate if a greedy left-to-right scan finds its itemsets, in order, as subsets of distinct
+       itemsets of the sequence; the earliest match is sufficient, since it leaves the longest suffix for the
+       remaining itemsets. The candidates whose support is below minSup are discarded.
+    5. *Termination.* The search stops at the first level that yields no sequential pattern, and the patterns of all
+       levels are returned by :meth:`getPatterns`.
+
+    *Deviation from [1]_.* The code joins the patterns of a level but omits the prune step of GSP, which discards a
+    candidate that has an infrequent :math:`k`-subsequence before its support is counted; such a candidate is
+    therefore counted and rejected by the scan, which changes the number of candidates but not the patterns. The
+    code also has no time constraints (minimum and maximum gap, sliding window) and no taxonomies. At the first
+    level, :meth:`getNumberOfCandidates` counts an item once for every sequence that contains it, rather than once
+    per item.
+
+    *Running example* (the database of the Examples, minSup = 2). The first scan gives the supports a 3, b 3, c 4
+    and d 3, so all four items are frequent. The 22 2-candidates yield six 2-patterns: :math:`(a b)` 2,
+    :math:`\langle a c \rangle` 3, :math:`\langle a d \rangle` 2, :math:`\langle b c \rangle` 3,
+    :math:`\langle b d \rangle` 2 and :math:`\langle c d \rangle` 3, whereas, e.g., :math:`\langle c\, a \rangle`
+    has support 0. The join gives the four 3-candidates :math:`\langle (a b) c \rangle`, :math:`\langle (a b) d \rangle`,
+    :math:`\langle a c d \rangle` and :math:`\langle b c d \rangle`, of which :math:`\langle (a b) d \rangle` (support 1)
+    is rejected. The only 4-candidate, :math:`\langle (a b) c d \rangle`, has support 1, which ends the search.
+    :meth:`getNumberOfCandidates` returns 40 (13 at the first level, then 22, 4 and 1), and 13 sequential patterns
+    are found.
 
     References
     ----------

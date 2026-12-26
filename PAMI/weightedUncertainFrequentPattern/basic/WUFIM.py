@@ -318,6 +318,29 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    rank : dict of str to int
+        Rank of every item that passes the first scan, in descending order of expected support (0 is the
+        largest), set by :meth:`mine`.
+    Database1 : list of list
+        The transactions reduced to the ranked items and sorted by rank, from which the tree is built, set by
+        :meth:`mine`.
+    memoryRSS : float
+        Resident set size of the process after the last call of :meth:`mine`, in bytes (see :meth:`getMemoryRSS`).
+    oFile : str or os.PathLike
+        Name of the file written by the last call of :meth:`save` in a text format.
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -344,16 +367,52 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
 
     Since the average weight can grow when an item is added, the weighted expected support is not anti-monotone. It
     is bounded by :math:`w_{max} \cdot expSup(X)`, where :math:`w_{max}` is the largest weight of the items whose expected
-    support reaches expSup, and this bound is anti-monotone. The items whose expected support reaches expSup and
-    whose bound reaches expWSup are inserted into a prefix-capped tree, and a pattern is extended if the expected
-    support of its conditional item and the bound reach the thresholds. A final scan computes the exact expected
-    support, and a pattern is kept if both its expected support and its weighted expected support reach the
-    thresholds. The patterns that the search generated before their exact count, including those that failed, are returned by :meth:`getCandidatePatterns`.
+    support reaches expSup, and this bound is anti-monotone.
+
+    A prefix-capped tree, as in PUF-growth, is a prefix tree in which a transaction :math:`t_k`, with its items in a
+    fixed order :math:`i_1, i_2, \ldots`, adds to the node of :math:`i_j` the capped probability
+    :math:`p(i_j, t_k) \cdot \max_{l < j} p(i_l, t_k)` (or :math:`p(i_1, t_k)` for :math:`j = 1`). Since
+    :math:`P(X, t_k) \leq p(i_j, t_k) \cdot \max_{l < j} p(i_l, t_k)` for every pattern :math:`X` of two or more items
+    whose last item is :math:`i_j`, the capped values summed over the prefix paths overestimate the expected support,
+    so that they can prune but not confirm a pattern.
 
     The keys of :meth:`getPatterns` are the items of a pattern, each followed by a tab, suffix first; in
     :meth:`getPatternsAsDataFrame` the items are separated by a space.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    WUFIM generates candidates by pattern growth over a prefix-capped tree, pruning with an anti-monotone upper
+    bound of both thresholds, and confirms them with an exact count. The algorithm has the following steps.
+
+    1. *Expected supports of the items.* One scan sums the probabilities of every item that has a weight. The
+       items whose expected support is below expSup are removed; :math:`w_{max}` is the largest weight of the
+       remaining items, and the items with :math:`w_{max} \cdot expSup(i) < expWSup` are also removed, since the
+       bound covers every pattern that contains them. The remaining items are ranked in descending order of
+       expected support and are candidates.
+    2. *Construction of the tree.* Every transaction with at least two remaining items, sorted by rank, is
+       inserted into the prefix-capped tree.
+    3. *Pattern growth.* The items of a tree are processed in ascending order of their (estimated) expected
+       support. A pattern :math:`\{x\} \cup S` is extended only if its estimate reaches expSup and the estimate
+       times :math:`w_{max}` reaches expWSup; it is then recorded as a candidate, and the prefix paths of the
+       nodes of :math:`x`, with the capped values, form the conditional database. The items whose summed capped
+       value is below expSup are removed, which is safe because the capped value overestimates the expected
+       support, and the rest form the conditional tree, which is mined recursively. The node of :math:`x` is
+       then removed.
+    4. *Verification.* A final scan computes the exact expected support of every candidate of two or more items,
+       and a candidate is output if its expected support reaches expSup and its weighted expected support reaches
+       expWSup. The number of the candidates is returned by :meth:`getNumberOfCandidates`, and, when the miner is
+       constructed with ``keepCandidates=True``, the candidates themselves, including those that failed, by
+       :meth:`getCandidatePatterns`.
+
+    *Running example* (the files of the Examples, expSup = 2, expWSup = 0.25 of 6 transactions, that is, 1.5). The
+    expected supports are a 4.3, b 4.1 and c 3.0, and :math:`w_{max} = 0.8`, so that every item passes. In the
+    conditional database of c, the capped values give a the estimate 1.89 and b the estimate 1.98, both below expSup, so
+    that c is not extended. In the conditional database of b, a has the estimate 2.77 (from the capped values 0.72,
+    0.72, 0.63 and 0.70), and :math:`2.77 \cdot 0.8 \geq 1.5`, so that (b, a) becomes a candidate. The exact count
+    confirms (b, a) with expected support 2.77 and weighted expected support :math:`0.65 \cdot 2.77 = 1.80`, so that
+    four patterns are found and :meth:`getNumberOfCandidates` returns 4.
 
     References
     ----------

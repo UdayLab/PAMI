@@ -126,6 +126,19 @@ class PPPGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -149,13 +162,54 @@ class PPPGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
     (:math:`PS = 4`), milk has 1, 2 and 2 (:math:`PS = 3`), butter has 1 and 3 (:math:`PS = 1`), and {bread, milk} has
     :math:`PS = 3`.
 
-    The items whose periodic support reaches minPS are kept and inserted into the tree in descending order of
-    support (ties broken by the item name). For each item, the prefix paths of its nodes form a conditional
-    database, and the items of that database with enough periodic support extend the pattern recursively. A float
-    threshold is multiplied by the number of lines of the input. Blank lines in a text file are not skipped and
-    make :meth:`mine` fail.
+    A 3P-tree (partial periodic pattern tree) is a prefix tree whose root is empty and whose every other node
+    stores an item and a list of timestamps. The conditional database of a pattern :math:`X` is the multiset of the
+    transactions that contain :math:`X`, restricted to the items that precede the items of :math:`X` in the order of
+    the tree, each with its timestamp. A candidate is a pattern whose periodic support the algorithm computes and
+    compares with minPS.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    3P-growth partitions the search space by suffix items, as FP-growth does, but keeps timestamps instead of
+    counts in its tree, so that the periodic support of every extension is computed from the timestamps of a
+    conditional database without a further scan of the input. The algorithm has the following steps.
+
+    1. *Timestamps of the items.* One scan of the database records the timestamp list of every item, from which its
+       periodic support is computed. Since the periodic support is anti-monotone, the items whose periodic support is
+       below minPS are removed, and every remaining item is output as a pattern.
+    2. *Construction of the 3P-tree.* Every transaction, reduced to the remaining items and sorted in descending
+       order of support (ties broken by the item name), is inserted as a path from the root, and a table maps every
+       item to its nodes. Every node stores the timestamps of all the transactions whose path passes through it, so
+       that the timestamp list of a node is that of the pattern formed by the items on its path; unlike the trees of
+       :class:`GThreePGrowth` and :class:`Max3PGrowth`, which keep the timestamps only in the last node of every
+       transaction, no timestamps are pushed to a parent when a node is processed.
+    3. *Pattern growth.* For every item :math:`x` of the tree of a pattern :math:`P` (initially empty), the prefix
+       paths of the nodes of :math:`x`, each with the timestamps of its node, form the conditional database of
+       :math:`P \cup \{x\}`. The concatenated timestamps of the paths that contain an item :math:`y` are
+       :math:`TS^{P \cup \{x, y\}}`, so that :math:`PS(P \cup \{x, y\})` is computed from them. Every :math:`y` with
+       :math:`PS(P \cup \{x, y\}) \geq minPS` yields a pattern; the other items are removed, since no superset of a
+       pattern below minPS reaches minPS.
+    4. *Recursion.* The paths of the conditional database, reduced to the kept items and sorted in descending order
+       of their number of timestamps, form the conditional tree of :math:`P \cup \{x\}`, which is mined in the same
+       way. A branch ends when its conditional database has no item that reaches minPS.
+    5. *Output.* The items of every pattern are joined by a tab in the order in which they were added, and
+       :meth:`getPatterns` returns each pattern with its periodic support.
+
+    *Invariant.* The timestamp list of every node of a (conditional) tree is the list of the timestamps of the
+    transactions of its conditional database that contain the items of its path. Since the conditional database of
+    :math:`P \cup \{x\}` holds only the items that precede :math:`x` on the paths of the tree, the branches of two
+    items of a tree produce disjoint sets of patterns, which implies that every pattern is produced exactly once.
+
+    *Running example* (the database of the Examples, minPS = 2, period = 2). The first scan gives the timestamp
+    lists bread (1, 2, 3, 4, 6) with :math:`PS = 4`, milk (1, 2, 4, 6) with :math:`PS = 3`, butter (2, 3, 6) with
+    :math:`PS = 1` and jam (4) with :math:`PS = 0`, so butter and jam are removed. The tree is the single path
+    bread, milk, whose nodes store (1, 2, 3, 4, 6) and (1, 2, 4, 6). The conditional database of bread is empty,
+    and that of milk is {(bread): (1, 2, 4, 6)}, in which bread has the inter-arrival times 1, 2 and 2, which yields
+    (milk, bread) with periodic support 3. The conditional tree of milk has no further extension, so that three
+    patterns are found. This implementation does not record its candidates, so :meth:`getNumberOfCandidates`
+    returns 0.
 
     References
     ----------

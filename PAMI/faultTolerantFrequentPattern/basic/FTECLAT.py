@@ -71,6 +71,19 @@ class FTECLAT(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -91,12 +104,6 @@ class FTECLAT(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
     pattern with at most :math:`\delta` items is contained by every transaction, so that the item support of its items
     is their support in the whole database.
 
-    The items that satisfy itemSup are ordered by ascending support (ties by item) and stored as the columns of a binary
-    transaction-by-item matrix. Two members of a prefix equivalence class are joined into a candidate, whose vector of
-    present-item counts is the vector of the first member plus the column of the last item of the second. A candidate is
-    extended only if its fault-tolerant support reaches minSup, and reported only if it also has at least minLength
-    items. The items of a pattern key are in ascending order of support.
-
     .. figure:: /images/transactionalDatabaseExample.png
        :width: 560px
        :alt: The five transactions of the running example
@@ -104,6 +111,45 @@ class FTECLAT(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
        The running example of the transactional miners: five transactions over the items bread, butter, jam and milk.
 
     The complete program was written under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    FTECLAT searches the itemset lattice depth-first by prefix equivalence classes, as ECLAT does, but replaces the
+    tid-set of a pattern by the vector of its present-item counts. The algorithm has the following steps.
+
+    1. *Item supports.* One scan of the database counts the support of every item, and the items whose support is
+       below itemSup are removed; since the item support of an item in any pattern cannot exceed its support in the
+       database, no fault-tolerant frequent pattern contains a removed item.
+    2. *Vertical layout.* The remaining items, in ascending order of support (ties by item), become the columns of
+       a binary transaction-by-item matrix. Every pattern :math:`X` carries the vector whose entry for a
+       transaction :math:`T` is :math:`|X \cap T|`, and :math:`sup_{\delta}(X)` is the number of entries that are at
+       least :math:`|X| - \delta`.
+    3. *Level 1.* Every remaining item is a candidate, and the items whose fault-tolerant support reaches minSup
+       form the root equivalence class; an item is output only if minLength is at most 1.
+    4. *Depth-first extension.* Within a class whose members share a prefix, every member :math:`X` is joined with
+       each later member :math:`Y` into the candidate :math:`X \cup Y`, whose vector is the vector of :math:`X` plus
+       the column of the last item of :math:`Y`. The candidate is kept if its fault-tolerant support is at least
+       minSup and every item of it occurs in at least itemSup of the transactions that fault-tolerantly contain
+       it; a kept candidate is output if it has at least minLength items, and the kept extensions of :math:`X`
+       form a new class that is searched recursively when it has at least two members.
+    5. *Pruning.* A candidate that fails minSup or itemSup is not extended; this is safe because adding an item to
+       a pattern can only remove transactions that fault-tolerantly contain it, so :math:`sup_{\delta}` and the item
+       supports are anti-monotone. Unlike FTApriori, the subsets of a candidate other than the two joined members are
+       not checked.
+    6. *Termination.* A branch ends when a class has fewer than two members, and the search ends when the root
+       class is exhausted.
+
+    *Invariant.* Every member of a class satisfies minSup and itemSup, its vector equals :math:`|X \cap T|` for
+    every transaction, and its items are in ascending order of support, so that every pattern is generated at most
+    once.
+
+    *Running example* (the database of the Examples, minSup = 5, itemSup = 2, minLength = 2,
+    :math:`\delta = 1`). After jam (support 1) is removed, the items are ordered butter (3), milk (4), bread (5),
+    and each has fault-tolerant support 5. The class of butter yields (butter, milk) and (butter, bread), both with
+    support 5, whose join (butter, milk, bread) has support 5, since every transaction contains at least two of
+    the three items; the class of milk yields (milk, bread) with support 5. The candidates are the three items and
+    four larger patterns, so :meth:`getNumberOfCandidates` returns 7, and the four patterns with at least two items
+    are output.
 
     References
     ----------

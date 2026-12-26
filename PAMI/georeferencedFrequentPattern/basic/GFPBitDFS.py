@@ -37,9 +37,19 @@ class GFPBitDFS(_GFPVerticalMiner):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
 
     Attributes
     ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
     phases : dict
         Wall-clock times of the phases ``read``, ``prepare``, ``mine`` and ``output`` of the last call of
         :meth:`mine`, in seconds, and the number of threads.
@@ -61,24 +71,68 @@ class GFPBitDFS(_GFPVerticalMiner):
     whether or not it has neighbours. Since both conditions are anti-monotone, no superset of a pattern that
     violates either of them is examined.
 
-    The GeoVert (geo-referenced vertical mining) framework scans the database twice, for the supports and then
-    for the vertical lists of the frequent items. It orders the frequent items by increasing support (ties broken by
-    name) and gives every item :math:`k` only its neighbours that follow it, :math:`N_>(k)`, so that every pairwise
-    neighbouring set is enumerated exactly once, as an ordered path :math:`k_1 < k_2 < \dots`. The class of a prefix
-    :math:`P` is grown by joining two members :math:`Px` and :math:`Py` (:math:`x < y`) only if :math:`y` is a
-    neighbour of :math:`x`; since :math:`Px` and :math:`Py` are GFPs, :math:`P \cup \{x, y\}` is pairwise
-    neighbouring. The number of joins is therefore at most :math:`\max_k |N_>(k)|` times the number of GFPs. The
-    patterns and supports are those of FSP-growth [1]_.
+    In the GeoVert (geo-referenced vertical mining) framework the frequent items are ranked by increasing support
+    (ties broken by name), and :math:`N_>(k)` denotes the neighbours of item :math:`k` whose rank is larger than that
+    of :math:`k`. :math:`T(X)` is the set of transactions that contain :math:`X`, so that :math:`sup(X) = |T(X)|`,
+    and the class of a prefix :math:`P` is the set of GFPs :math:`Px = P \cup \{x\}` whose item :math:`x` follows
+    every item of :math:`P` in rank. A candidate is a pattern whose support the algorithm computes and compares
+    with minSup. The patterns and supports are those of FSP-growth [1]_.
 
     Two items are neighbours only if each lists the other (mutual rule), as the definition requires, and, when an
     item has several lines, the last line is used; the patterns therefore equal those of FSPGrowth, also for an
     asymmetric neighbourhood file.
 
-    A local text file is read directly by the engine; any other input (another file format, a URL or a data frame)
-    is first read by the reader of :class:`FSPGrowth` and written to temporary tab-separated files.
 
     The transactions of a pattern are a bit vector :math:`T(X)` over all transactions;
     :math:`T(Pxy) = T(Px) \wedge T(Py)` and :math:`sup(Pxy)` is its population count.
+
+    How it works
+    ------------
+    GFP-BitDFS enumerates the pairwise neighbouring itemsets as paths of increasing rank in the neighbourhood graph and
+    computes their supports from the vertical layout of the database, so that its search space contains no set with
+    two items that are not neighbours. The algorithm has the following steps.
+
+    1. *Input.* A local text file is read directly by the engine; any other input (another file format, a URL or a data
+       frame) is first read by the reader of :class:`FSPGrowth` and written to temporary tab-separated files.
+    2. *Support of the items.* A first scan counts the support of every item and the number of transactions, from which
+       the absolute minSup is derived. Since every superset of an infrequent item is infrequent, only the frequent items
+       are kept; they are ranked by increasing support, ties broken by name.
+    3. *Forward neighbourhoods.* For every frequent item :math:`k`, the last line of the neighbourhood file that starts
+       with :math:`k` gives its neighbours, and an item :math:`y` is kept in :math:`N_>(k)` only if its rank is larger
+       than that of :math:`k` and :math:`y` also lists :math:`k` (mutual rule).
+    4. *Vertical lists.* A second scan builds the bit vector :math:`T(k)` of every frequent item, in which bit :math:`t`
+       is set if transaction :math:`t` contains :math:`k`.
+    5. *Depth-first search.* For every item :math:`x`, the candidates :math:`\{x, y\}` with :math:`y \in N_>(x)` are
+       formed in increasing rank of :math:`y`, with :math:`T(xy) = T(x) \wedge T(y)`, and the support is the population
+       count of the result; the frequent pairs form the class of :math:`x`. Within the class of a prefix :math:`P`, a
+       member :math:`Px` is joined with every later member :math:`Py` such that :math:`y \in N_>(x)`, with :math:`T(Pxy)
+       = T(Px) \wedge T(Py)`, so that a join costs one AND and one population count. The frequent joins form the class
+       of :math:`Px`, which is searched recursively before the next member of the class of :math:`P`.
+    6. *Termination.* A branch ends when a class has no frequent join. The output consists of the frequent items and of
+       every frequent join, with their supports, decoded into item names and returned by :meth:`getPatterns`.
+
+    *Pruning.* A candidate whose support is below minSup is discarded together with its whole subtree, which is safe
+    since :math:`T(Pxyz) \subseteq T(Pxy)` implies :math:`sup(Pxyz) \leq sup(Pxy) < minSup`. A join of :math:`Px` and
+    :math:`Py` with :math:`y \notin N_>(x)` is never formed, since a set that contains two items that are not neighbours
+    is not a GFP, and neither is any of its supersets.
+
+    *Invariant.* Every member of a class is a GFP whose items, in increasing rank, are pairwise neighbours.
+    When :math:`Px` and :math:`Py` are members and :math:`y \in N_>(x)`, every item of :math:`P` is a neighbour of
+    both :math:`x` and :math:`y`, which implies that :math:`P \cup \{x, y\}` is pairwise neighbouring. Every such
+    set is therefore generated exactly once, from its items in increasing rank, and the number of joins is at most
+    :math:`\max_k |N_>(k)|` times the number of GFPs.
+
+    *Running example* (the database of the Examples, minSup = 3, transactions :math:`t_1, \dots, t_7`).
+    The ranks in increasing support are Point(5 5):3, Point(2 0):4, Point(0 1):5, Point(1 0):5 and Point(0 0):6.
+    The non-empty forward neighbourhoods are {Point(1 0)} for Point(2 0), {Point(1 0), Point(0 0)} for Point(0 1)
+    and {Point(0 0)} for Point(1 0), so that {Point(0 0), Point(2 0)}, although it occurs in four transactions, is
+    never formed. The candidate {Point(2 0), Point(1 0)} has :math:`T = \{t_1, t_4\}` and support 2, so it is
+    pruned. The class of Point(0 1) holds {Point(0 1), Point(1 0)} with :math:`T = \{t_1, t_2, t_5, t_7\}` and
+    {Point(0 1), Point(0 0)} with :math:`T = \{t_1, t_2, t_3, t_7\}`; their join, admitted since Point(0 0) is a
+    forward neighbour of Point(1 0), has :math:`T = \{t_1, t_2, t_7\}` and gives
+    {Point(0 1), Point(1 0), Point(0 0)} with support 3. The class of Point(1 0) gives {Point(1 0), Point(0 0)}
+    with support 4. Five candidates are tested, four of which are GFPs; with the five frequent items they are the
+    nine patterns of the Examples.
 
     References
     ----------

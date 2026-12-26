@@ -357,6 +357,19 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -376,10 +389,10 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
     recurrence :math:`rec(X)` is the number of interesting periodic-intervals, and :math:`X` is a recurring pattern
     if :math:`rec(X) \geq minRec`.
 
-    The recurrence is not anti-monotone. The program therefore keeps an item (or an extension in a conditional tree)
-    only if the sum of the periodic supports of its interesting intervals is at least :math:`minPS \cdot minRec`, an
-    upper bound that holds for all supersets, and reports a pattern if its recurrence reaches minRec. Every line is
-    one transaction; repeated items of a line are dropped, and the lines are ordered by timestamp.
+    The recurrence is not anti-monotone: a superset of a pattern that is not recurring may be recurring, since the
+    removal of occurrences can split a long periodic-interval into several interesting ones. Let the periodic support
+    of the interesting intervals, :math:`PS(X)`, be the sum of the periodic supports of the interesting
+    periodic-intervals of :math:`X`.
 
     The running example of the temporal families is the five transactions of the frequent-pattern miners with the
     timestamps 1, 2, 3, 5 and 6, so that timestamp 4 is empty. With maxPer = 1 and minPS = 2, bread has the
@@ -390,6 +403,49 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
     and :meth:`save` write the items of a pattern joined by a tab, without the trailing tab.
 
     The complete program was written by C. Saideep under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    RP-growth grows the recurring patterns from conditional recurring-pattern trees (RP-trees), as PF-growth does
+    for the periodic-frequent patterns, and prunes the search with an anti-monotone upper bound of the recurrence. The
+    algorithm has the following steps.
+
+    1. *Reading the database.* Every line is one transaction; the repeated items of a line are dropped, and the
+       transactions are ordered by timestamp.
+    2. *Candidate items.* One scan of the database computes, for every item, its support, its periodic-intervals
+       and :math:`PS(\{i\})`. An item is kept only if :math:`PS(\{i\}) \geq minPS \cdot minRec`. The bound is safe:
+       for :math:`X \subseteq Y`, :math:`TS^Y` is a sub-list of :math:`TS^X`, and the timestamps of :math:`X`
+       between two consecutive occurrences of :math:`Y` can only shorten the gaps; the occurrences of an
+       interesting periodic-interval of :math:`Y` therefore lie in one interesting periodic-interval of :math:`X`,
+       which implies :math:`PS(Y) \leq PS(X)`, whereas every recurring pattern :math:`Y` satisfies
+       :math:`PS(Y) \geq minPS \cdot rec(Y) \geq minPS \cdot minRec`. The kept items are ranked in descending
+       order of support (ties in descending order of name).
+    3. *Construction of the RP-tree.* Every transaction, reduced to its kept items and sorted by rank, is inserted
+       as a path from the root. Instead of counts, the last node of the path (the tail node) stores the timestamps
+       of the transactions that end there, and a header table lists the nodes of every item.
+    4. *Pattern growth.* The items of a tree are processed in ascending order of support. The pattern
+       :math:`S \cup \{i\}`, where :math:`S` is the suffix of the tree (initially empty), is reported if its
+       recurrence, the number of its interesting periodic-intervals, reaches minRec. The prefix paths of the nodes of
+       :math:`i`, each with the timestamps of its node, form the conditional pattern base; for every item of the
+       base, the union of the timestamps of its paths is the ts-list of its extension, and the item is kept only if
+       the :math:`PS` of that ts-list reaches :math:`minPS \cdot minRec`. The kept paths form the conditional
+       RP-tree, which is mined recursively.
+    5. *Removal of the processed item.* After :math:`i` is processed, the timestamps of its nodes are added to their
+       parents and its nodes are removed, so that every ts-list of the remaining items stays complete.
+    6. *Termination.* The search ends when every item of every conditional tree has been processed;
+       :meth:`getPatterns` maps every recurring pattern to its interesting periodic-intervals and its support.
+
+    *Invariant.* The tail node of every path stores the ts-list of the transactions of the (conditional) database
+    whose items are that path, so the union of the timestamps below the nodes of an item is the ts-list of the item
+    in that database.
+
+    *Running example* (the database of the Examples, maxPer = 1, minPS = 2, minRec = 2, so the bound is
+    :math:`minPS \cdot minRec = 4`). The first scan gives bread the intervals [1, 3] and [5, 6] (:math:`PS` = 5),
+    milk [1, 2] and [5, 6] (:math:`PS` = 4), butter only [2, 3] (:math:`PS` = 2) and jam none, so butter and jam are
+    removed. The RP-tree is the path bread, milk, in which bread stores the timestamp 3 and milk the timestamps
+    1, 2, 5 and 6. Milk, processed first, has recurrence 2 and is reported; its conditional pattern base,
+    {bread: 1, 2, 5, 6}, yields (milk, bread) with the intervals [1, 2] and [5, 6]. After the removal of milk, bread
+    holds the timestamps 1, 2, 3, 5 and 6 and is reported with recurrence 2, so three recurring patterns are found.
 
     References
     ----------

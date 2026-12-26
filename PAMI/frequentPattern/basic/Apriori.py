@@ -100,6 +100,21 @@ class Apriori(FrequentPatternMiner):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    verbose : bool
+        Whether :meth:`mine` prints a message when it ends.
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -115,25 +130,11 @@ class Apriori(FrequentPatternMiner):
     frequent pattern is frequent (the downward-closure property), a pattern with an infrequent subset is never
     extended.
 
-    Level :math:`k + 1` joins two frequent *k*-itemsets that share their first *k* - 1 items into a candidate,
-    discards a candidate as soon as one of its *k*-subsets is infrequent, and counts the support of the remaining
-    candidates in one scan of the database. Every candidate whose support is counted, including all single items
-    and the candidates found infrequent, is returned by :meth:`getCandidatePatterns`.
-
-    *Implementation.* Items are encoded as integers in decreasing order of support, so that a pattern is a tuple of
-    increasing codes and the frequent patterns of a level stay in lexicographic order without sorting. Identical
-    transactions are stored once, with their multiplicity. Before each scan, every transaction is reduced to the
-    items that occur in some candidate, and the transactions shorter than the candidates are dropped, so that the
-    database shrinks from level to level. A transaction then adds its multiplicity to each candidate it contains:
-    a short transaction enumerates its subsets of the candidate length and looks them up in the set of candidates
-    (in C, with :func:`itertools.combinations` and :class:`collections.Counter`), whereas a transaction with more
-    such subsets than there are candidates tests the candidates instead, in groups that share their first *k*
-    items. The items of a pattern are listed in decreasing order of support.
-
-    *Invariant.* At the start of level :math:`k + 1`, ``level`` holds exactly the frequent *k*-itemsets in
-    lexicographic order, and the stored transactions, weighted by their multiplicities, contain every candidate of
-    length :math:`k + 1` as often as the original database does; hence the count of a candidate after the scan is
-    its support.
+    A *k*-itemset is a pattern of *k* items. A candidate is a pattern whose support the algorithm counts and
+    compares with minSup; every item of the database is a candidate of length one. Every candidate whose support is
+    counted, including the candidates found infrequent, is returned by :meth:`getCandidatePatterns` when
+    ``keepCandidates`` is set, and their number by :meth:`getNumberOfCandidates`. The problem of mining frequent
+    patterns as the first step of association-rule mining was introduced in [2]_.
 
     The parameter ``memorySaver`` of :meth:`mine` is kept for compatibility. Since supports are counted on the
     database, no tid-set is stored in either setting, and both settings give the same patterns and candidates.
@@ -147,9 +148,54 @@ class Apriori(FrequentPatternMiner):
     The program was written by P. Likhitha and revised by Tarun Sreepada under the supervision of Professor
     Rage Uday Kiran.
 
+    How it works
+    ------------
+    Apriori searches the itemset lattice level by level, generating the candidates of length :math:`k + 1` only
+    from the frequent *k*-itemsets and counting their supports in one pass over the (reduced) database. The
+    algorithm has the following steps.
+
+    1. *Support of the items.* One scan of the database counts the support of every item. The infrequent items are
+       removed, and the frequent items are encoded as integers in decreasing order of support (ties in order of
+       name), so that a pattern is a tuple of increasing codes and the frequent patterns of a level stay in
+       lexicographic order without sorting. Identical transactions are stored once, with their multiplicity.
+    2. *Candidate generation.* Level :math:`k + 1` joins two frequent *k*-itemsets :math:`P \cup \{a\}` and
+       :math:`P \cup \{b\}`, :math:`a < b`, that share their first :math:`k - 1` items :math:`P` into the candidate
+       :math:`P \cup \{a, b\}`. A join is discarded without counting when one of its other *k*-subsets is
+       infrequent; this pruning is safe since, by the downward-closure property,
+       :math:`sup(X) \leq sup(Y)` for every :math:`Y \subseteq X`, so that a pattern with an infrequent subset
+       cannot be frequent.
+    3. *Reduction of the database.* Before each scan, every transaction is reduced to the items that occur in some
+       candidate, the transactions shorter than :math:`k + 1` are dropped, and transactions that become identical
+       are merged, so that the database shrinks from level to level.
+    4. *Support counting.* A stored transaction adds its multiplicity to each candidate that it contains. A short
+       transaction enumerates its subsets of length :math:`k + 1` and looks them up in the set of candidates (in C,
+       with :func:`itertools.combinations` and :class:`collections.Counter`), whereas a transaction with more such
+       subsets than there are candidates tests the candidates instead, in groups that share their first *k* items.
+       The candidates whose support reaches minSup form the next level.
+    5. *Termination.* The search stops when a level has fewer than two frequent patterns, when no join survives the
+       subset test, or when no transaction remains. The items of a pattern are listed in decreasing order of
+       support, and :meth:`getPatterns` returns the complete set of frequent patterns with their supports.
+
+    *Invariant.* At the start of level :math:`k + 1`, ``level`` holds exactly the frequent *k*-itemsets in
+    lexicographic order, and the stored transactions, weighted by their multiplicities, contain every candidate of
+    length :math:`k + 1` as often as the original database does; hence the count of a candidate after the scan is
+    its support.
+
+    *Running example* (the database of the Examples, minSup = 3). The first scan gives the supports bread 5,
+    milk 4, butter 3 and jam 1, so jam is removed and bread, milk and butter receive the codes 0, 1 and 2. The
+    distinct transactions are (bread, milk) twice, (bread, milk, butter) twice and (bread, butter) once. Level 2
+    joins the three items into the candidates (bread, milk), (bread, butter) and (milk, butter), whose supports are
+    4, 3 and 2, so (milk, butter) is infrequent. Level 3 would join (bread, milk) and (bread, butter) into
+    (bread, milk, butter), but its subset (milk, butter) is infrequent, so the join is discarded without counting
+    and the search stops. The candidates are the four items and the three pairs, so :meth:`getNumberOfCandidates`
+    returns 7, and five frequent patterns are found.
+
     References
     ----------
-    .. [1] R. Agrawal, T. Imieliński and A. Swami, "Mining association rules between sets of items in large databases," in *Proc. ACM SIGMOD*, 1993, pp. 207-216. https://doi.org/10.1145/170035.170072
+    .. [1] R. Agrawal and R. Srikant, "Fast algorithms for mining association rules," in *Proc. 20th Int. Conf. on
+       Very Large Data Bases (VLDB)*, 1994, pp. 487-499. https://www.vldb.org/conf/1994/P487.PDF
+    .. [2] R. Agrawal, T. Imieliński and A. Swami, "Mining association rules between sets of items in large
+       databases," in *Proc. ACM SIGMOD*, 1993, pp. 207-216. https://doi.org/10.1145/170035.170072
 
     Examples
     --------

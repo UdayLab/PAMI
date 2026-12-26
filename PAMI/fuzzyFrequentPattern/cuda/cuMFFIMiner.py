@@ -59,6 +59,19 @@ class cuMFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -81,14 +94,48 @@ class cuMFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
     fuzzy support is below minSup can reach minSup. The label of a fuzzy item is split at its last ``.`` into the item
     and the region, and a pattern never contains two regions of one item.
 
-    The frequent fuzzy items, in lexicographic order, form the first level, and their degree vectors (float64) are
-    copied to the GPU. Two patterns of a level are joined only if they share all but their last item; a candidate is
-    evaluated only if all its subsets of the previous level are frequent (Apriori pruning). The keys of
-    :meth:`getPatterns` are sorted tuples.
-
     The class needs an NVIDIA GPU and the package ``cupy``; it uses device 0. Without ``cupy`` the module cannot be
     imported, so that the example below is not run by the tests. Its output was produced with a CPU stand-in for the
     CUDA kernels.
+
+    How it works
+    ------------
+    cuMFFIMiner is an Apriori-like level-wise search in which every pattern is represented by the dense vector of
+    its degrees in all the transactions (0 where it does not occur), so that the degree vector of a join of two
+    patterns is the element-wise minimum of their vectors. The algorithm has the following steps.
+
+    1. *Degree vectors of the fuzzy items.* One scan builds a float64 vector of length :math:`|FDB|` for every
+       fuzzy item; every fuzzy item is a candidate. The fuzzy items with :math:`fsup \geq minSup` are output, and,
+       in lexicographic order of their labels, they form the first level, whose vectors are copied to the GPU as
+       the rows of one matrix.
+    2. *Candidate generation.* The patterns of a level that share all but their last fuzzy item are joined in
+       pairs, unless the two last fuzzy items are regions of one item or the appended fuzzy item is a region of an
+       item of the prefix. Every such join is a candidate, and it is evaluated only if every subset obtained by
+       removing one fuzzy item of the prefix is a pattern of the level (the Apriori test); its two parents are
+       patterns of the level already.
+    3. *Evaluation on the GPU.* The candidates are evaluated in batches of at most ``batchSize``: one kernel
+       computes the fuzzy support of every candidate of a batch (one block of 256 threads per candidate, with a
+       reduction in shared memory), and a second kernel writes the element-wise minimum of the two parent vectors
+       for every candidate that reaches minSup.
+    4. *Pruning.* Both tests are safe since the fuzzy support is anti-monotone: a candidate with a subset below
+       minSup, or with :math:`fsup < minSup`, has no superset that reaches minSup. The survivors are output and
+       form the next level, whose rows are the new vectors.
+    5. *Termination.* The search stops when a level has fewer than two patterns. The patterns are returned by
+       :meth:`getPatterns` as sorted tuples of labels.
+
+    *Invariant.* The patterns of a level are sorted tuples of labels, listed so that the patterns with a common
+    prefix are contiguous; the vector of each holds :math:`\mu_X(T)` for every transaction :math:`T`, and each
+    contains at most one region of each item.
+
+    *Running example* (the database of the Examples, minSup = 1; the numbers were obtained with a CPU stand-in for
+    the CUDA kernels). All six fuzzy items reach minSup, and the first level is a.L, a.M, b.H, b.M, c.L, c.M. Of
+    the 15 pairs, the three that join two regions of one item are not formed, and of the remaining 12 candidates
+    eight reach minSup, for example (a.L, c.L) with :math:`fsup = 2.2`, whereas (a.M, b.H) with 0.6 and (b.M, c.M)
+    with 0.4 are discarded. At the third level, (a.L, b.H, c.M) and (a.L, b.M, c.M) fail the Apriori test, since
+    (b.H, c.M) and (b.M, c.M) are not patterns; (a.L, b.H, c.L) is evaluated and discarded (0.8), whereas
+    (a.L, b.M, c.L) (1.2) and (a.M, b.M, c.L) (1.0) are output. No two patterns of the third level share a prefix,
+    so that the search stops; :meth:`getNumberOfCandidates` returns :math:`6 + 12 + 5 = 23`, and 16 patterns are
+    found, the same as with :class:`MFFIMiner`.
 
     References
     ----------

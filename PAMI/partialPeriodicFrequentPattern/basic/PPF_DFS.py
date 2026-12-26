@@ -66,6 +66,21 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
+    oFile : str or None
+        Name of the file written by the last call of :meth:`save` in a text format; None before.
 
     See Also
     --------
@@ -95,13 +110,49 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
     6, whose periods are 2, 1, 3 and 0; with maxPer = 2 three of the four periods are interesting, so that
     :math:`PR(butter) = 3/4 = 0.75`.
 
-    The database is read once into the row set of every item (an item repeated in a line is counted once). Every
-    member of a class is joined with each later member by intersecting their row sets; an extension is kept for the
-    next level if its support is at least minSup, and reported if its periodic-ratio reaches minPR. The old
-    documentation of this program gives no publication for the algorithm itself; [1]_ defines the model.
+    The old documentation of this program gives no publication for the algorithm itself; [1]_ defines the model.
 
     The program was written by Nakamura and revised by Tarun Sreepada under the supervision of Professor Rage Uday
     Kiran.
+
+    How it works
+    ------------
+    PPF-DFS explores the itemset lattice depth-first, one equivalence class (the extensions of a common prefix) at
+    a time, in the manner of ECLAT, and obtains the occurrences of every extension by intersecting the row sets of
+    two members of its class, so that the database is scanned only once. The algorithm has the following steps.
+
+    1. *Row sets of the items.* One scan stores the timestamp of every line (row) and builds the row set of every
+       item, the set of the numbers of the rows that contain it; since a row set is a set, an item repeated in a
+       line is counted once, and rows that share a timestamp remain separate transactions. Every item is a
+       candidate.
+    2. *First equivalence class.* Every item with :math:`sup \geq minSup` is kept, in the order of its first
+       occurrence in the database, and it is output if its periodic-ratio reaches minPR. The periodic-ratio is
+       computed by mapping the rows to their timestamps, adding :math:`ts_{initial} = 0` and :math:`ts_{final}`,
+       sorting, and counting the differences that are at most maxPer.
+    3. *Depth-first search.* For every member :math:`B` of a class, in order, and every later member :math:`J`,
+       the candidate :math:`C`, which is :math:`B` extended by the last item of :math:`J`, receives the row set
+       :math:`R^B \cap R^J`. :math:`C` joins the class of :math:`B` if :math:`sup(C) \geq minSup`, and it is
+       output if, in addition, :math:`PR(C) \geq minPR`. The class of :math:`B` is then searched recursively.
+    4. *Pruning.* Only support prunes the search, which is safe since support is anti-monotone: no superset of a
+       pattern with :math:`sup < minSup` is frequent. The periodic-ratio is not anti-monotone and is not used for
+       pruning, so that, unlike :class:`GPPF_DFS`, an extension whose periodic-ratio cannot reach minPR in any
+       superset is still explored.
+    5. *Termination.* A branch ends when a class is empty. The patterns are returned by :meth:`getPatterns` with
+       their items joined by a tab, the items of length one first and the longer patterns in the order in which
+       the search finds them.
+
+    *Invariant.* Every member of the class of a prefix :math:`A` is a pattern :math:`A \cup \{i\}` with its exact
+    row set and support at least minSup, and the members are ordered by their last items, so that every pattern is
+    generated exactly once.
+
+    *Running example* (the database of the Examples, minSup = 3, maxPer = 2, minPR = 0.75). The rows 0-4 have the
+    timestamps 1, 2, 3, 5 and 6. The row sets are bread {0, 1, 2, 3, 4}, milk {0, 1, 3, 4}, butter {1, 2, 4} and
+    jam {3}; jam is removed since its support is 1, and bread (:math:`PR = 6/6 = 1.0`), milk
+    (:math:`PR = 4/5 = 0.8`) and butter (:math:`PR = 3/4 = 0.75`) are output. The class of bread yields
+    (bread, milk), support 4 and :math:`PR = 0.8`, and (bread, butter), support 3 and :math:`PR = 0.75`; the
+    candidate (bread, milk, butter) has the row set {1, 4}, as has (milk, butter), and both are removed by
+    support. The candidates are the four items and these four extensions, so that
+    :meth:`getNumberOfCandidates` returns 8, and five patterns are found.
 
     References
     ----------

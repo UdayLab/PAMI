@@ -63,6 +63,19 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
+    keepCandidates : bool, default=False
+        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
+        number, :meth:`getNumberOfCandidates`, is counted in either case.
+
+    Attributes
+    ----------
+    timeout : float or None
+        Time limit of one call of :meth:`mine`, in seconds; None means no limit.
+    memoryLimitMB : float or None
+        Limit of the resident memory of the process during :meth:`mine`, in mebibytes; None means no limit.
+    keepCandidates : bool
+        Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
+        :meth:`getNumberOfCandidates`).
 
     See Also
     --------
@@ -85,13 +98,43 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     (periodicity 2) and {bread, milk} (support 4, periodicity 2) are periodic-frequent.
 
     Bit :math:`31 - t \bmod 32` of word :math:`\lfloor t / 32 \rfloor` of the vector of an item is set if the item
-    occurs at timestamp :math:`t`. Two patterns of a level are joined if they share all items but the last; one CUDA
-    thread computes the support and the periodicity of one candidate, and stops as soon as a period exceeds maxPer.
-    The class needs an NVIDIA GPU and CuPy (``cupy``); its module cannot be imported without it. The example below
-    was not run on a GPU; it shows the calls only. By the definition, the result on the running example with
-    minSup = 3 and maxPer = 2 is {bread} (support 5, periodicity 2), {milk} (4, 2) and {bread, milk} (4, 2).
+    occurs at timestamp :math:`t`. The class needs an NVIDIA GPU and CuPy (``cupy``); its module cannot be imported
+    without it. The example below was not run on a GPU; it shows the calls only. By the definition, the result on the
+    running example with minSup = 3 and maxPer = 2 is {bread} (support 5, periodicity 2), {milk} (4, 2) and {bread,
+    milk} (4, 2).
 
     The program was written by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
+
+    How it works
+    ------------
+    cuGPFMiner enumerates the candidates level by level, as PF-ECLAT does, and evaluates all candidates of a level
+    in one kernel launch, one CUDA thread per candidate. The algorithm has the following steps.
+
+    1. *Items.* One scan collects the timestamps of every item; every item is a candidate. The items with
+       support at least minSup and periodicity at most maxPer, in the order of their first occurrence, are
+       output, numbered and stored on the GPU as bit vectors of :math:`\lfloor ts_{fin} / 32 \rfloor + 1` words
+       of 32 bits.
+    2. *Join of a level.* Two patterns of a level whose items agree except for the last are joined into a
+       candidate of the next length; the candidates are copied to the GPU as an array of item numbers.
+    3. *Support and periodicity on the GPU.* The thread of a candidate forms, word by word, the bitwise AND of
+       the vectors of all its items, and scans the bits in increasing order of time from timestamp 0 to
+       :math:`ts_{fin}`, counting the set bits and the largest gap between them. The scan stops as soon as the
+       current gap exceeds maxPer, since the periodicity can then only exceed maxPer.
+    4. *Next level.* The candidates with support at least minSup and periodicity at most maxPer are output and
+       form the next level; by the anti-monotonicity of support and periodicity, no superset of a rejected
+       candidate is periodic-frequent, so that it is not joined again. The search stops when a level produces
+       no candidate.
+
+    Since a bit stands for a timestamp, two transactions with the same timestamp count once in the support of
+    a candidate of length two or more, whereas the support of an item counts its transactions; the result
+    agrees with PF-ECLAT on databases with distinct timestamps.
+
+    *Running example* (the database of the Examples, minSup = 3, maxPer = 2). Bread (support 5, periodicity 2)
+    and milk (4, 2) receive the numbers 0 and 1 and the vectors with the bits {1, 2, 3, 4, 6} and {1, 2, 4, 6};
+    butter fails maxPer and jam fails minSup. The only candidate of the second level is (bread, milk), whose AND
+    has the bits {1, 2, 4, 6}, so that its support is 4 and its periodicity 2; the third level is empty.
+    :meth:`getNumberOfCandidates` returns 5. The trace was derived from the code, which was not run, since no
+    GPU is available in the test environment.
 
     References
     ----------
