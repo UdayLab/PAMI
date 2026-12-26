@@ -46,10 +46,10 @@ following steps.
    allowed backends, excluding those that the correctness benchmark lists as known failures. The registry is built
    from the code, by importing every algorithm module in a separate process, and it records for each of the 159
    algorithm classes its family, kind of database, variant, output, backend, constructor parameters, arguments of
-   ``mine()`` and thresholds. The thresholds are the required parameters of the constructor and of ``mine()``, so
-   that ``minsup`` of Muse, which ``mine()`` takes, is a threshold that the specification must give, whereas its
-   other arguments of ``mine()``, such as ``epsilon`` and ``seed``, may be given among the parameters as well; the
-   Execution agent passes them to ``mine()`` rather than to the constructor.
+   ``mine()`` and thresholds. The thresholds are the required parameters of the constructor and of ``mine()``.
+   Hence ``minsup`` of Muse, which ``mine()`` takes, is a threshold that the specification must give, whereas the
+   other arguments of its ``mine()``, such as ``epsilon`` and ``seed``, may be given among the parameters as well,
+   and the Execution agent passes them to ``mine()`` rather than to the constructor.
 #. **Thresholds and constraints.** When ``minSup`` is missing, the Parameter Advisor finds one by bisection on a
    sample, so that the number of patterns lies in a target range (by default 100 to 10,000), since the number of
    frequent patterns does not increase when minSup increases; any other missing threshold stops the experiment. All
@@ -215,14 +215,19 @@ yield an empty or a wrong result. The following procedure avoids these failures,
       ``int`` for a count and a ``float`` for a proportion, a string threshold with a decimal point, and the limits
       ``timeout`` and ``memoryLimitMB``. The arguments of ``mine()`` are checked with
       ``PAMI.constraints.check("Muse", mine={"minsup": 0.25})`` and passed to ``mine()``, as in
-      ``miner.mine(minsup=0.25)``; the tool ``run_algorithm`` of ``PAMI.assistant`` and ``PAMI.agent`` take them
-      among the parameters and pass them to ``mine()`` themselves. The code should handle :class:`~PAMI.constraints.InvalidParameterError`,
-      :class:`TimeoutError`, :class:`MemoryError` and :class:`FileNotFoundError`.
+      ``miner.mine(minsup=0.25)``. Given ``mine=``, the check also reports a required argument of ``mine()`` that
+      the dict lacks, such as ``minsup`` in ``mine={}``, whereas ``check("Muse")`` without ``mine=`` checks only the
+      constructor arguments, as it did before ``mine=`` was introduced. The tool ``run_algorithm`` of
+      ``PAMI.assistant`` and ``PAMI.agent`` take these arguments among the parameters and pass them to ``mine()``
+      themselves, and since the assistant always passes ``mine=``, a run of Muse without ``minsup`` returns an
+      :class:`~PAMI.constraints.InvalidParameterError` that names it rather than a :class:`TypeError`. The code
+      should handle :class:`~PAMI.constraints.InvalidParameterError`, :class:`TimeoutError`, :class:`MemoryError`
+      and :class:`FileNotFoundError`.
    #. **Read the results through the methods** ``getPatterns()``, ``getPatternsAsDataFrame()``, ``getRuntime()``,
       ``getMemoryRSS()`` and ``getNumberOfCandidates()`` rather than through protected attributes, noting that the
-      keys of ``getPatterns()`` are tuples of items in some miners, such as FPGrowth, but strings of items joined by a
-      tab or a space, some with a trailing separator, in others, such as CHARM and PFPGrowth (see
-      :ref:`miners-keys`).
+      keys of ``getPatterns()`` are tuples of items in some miners, such as FPGrowth, strings of items joined by a
+      tab or a space in others, some of which append a trailing separator, such as CHARM and PFPGrowthPlus, and the
+      ``str`` of a list or tuple in the sequential miners, such as PrefixSpan and SPADE (see :ref:`miners-keys`).
 
 For example, the code that such a procedure yields for the running example is
 

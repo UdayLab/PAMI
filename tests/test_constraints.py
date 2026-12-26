@@ -387,3 +387,24 @@ def test_the_input_of_muse_is_a_database_of_uncertain_graphs():
     assert text.endswith("every edge carries an existential probability in [0, 1], and an edge of probability 0 is "
                          "dropped")
     assert "item" not in text
+
+
+def test_check_reports_a_missing_required_argument_of_mine():
+    from PAMI import constraints
+    with pytest.raises(constraints.InvalidParameterError,
+                       match=r"the required argument 'minsup' of mine\(\) is missing"):
+        constraints.check("Muse", mine={"mode": "exact"})
+    with pytest.raises(constraints.InvalidParameterError, match="'minsup' of mine"):
+        constraints.check("Muse", mine={})
+    # without mine= the arguments of mine() are not checked, as before mine= was introduced
+    assert constraints.check("Muse") == {}
+    assert constraints.check("Muse", mine={"minsup": 0.5}) == {}
+    # an algorithm whose mine() takes no required argument accepts an empty mine=
+    assert constraints.check("FPGrowth", mine={}, minSup=2) == {"minSup": 2}
+
+
+def test_shown_dataFrame_is_pluralised():
+    import pandas as pd
+    from PAMI import constraints
+    assert constraints._shown(pd.DataFrame({"a": [1]})) == "<DataFrame of 1 row and 1 column>"
+    assert constraints._shown(pd.DataFrame({"a": [1, 2], "b": [3, 4]})) == "<DataFrame of 2 rows and 2 columns>"

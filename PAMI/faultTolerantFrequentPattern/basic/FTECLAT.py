@@ -238,7 +238,8 @@ class FTECLAT(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
         self._Database = []
         if isinstance(self._iFile, _ab._pd.DataFrame):
             # the shared reader accepts a column of item lists or of strings of items joined by sep
-            self._Database = [set(transaction) for transaction in _dbIO.readTransactionalDatabase(self._iFile, self._sep)]
+            transactions = _dbIO.readTransactionalDatabase(self._iFile, self._sep, type(self).__name__)
+            self._Database = [set(transaction) for transaction in transactions]
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)

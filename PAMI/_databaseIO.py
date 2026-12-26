@@ -216,9 +216,14 @@ def _transactionsEntry(record):
     raise ValueError("A JSON object must store the items under the name 'Transactions'")
 
 
-def _fromDataFrame(dataFrame, sep):
+def _fromDataFrame(dataFrame, sep, algorithm=None):
     """
-    To read the transactions of a dataframe
+    To read the transactions of a dataframe: the column Transactions (in any case), or the single column of a
+    frame of one column, holds a transaction in every cell, as a list of items or a string of items joined by the
+    separator; a frame of several columns without the column Transactions holds one item in every cell.
+
+    :raises ValueError: if a frame of several columns has no column Transactions and a cell holds a list, a tuple
+        or an array, which would otherwise be read as a single item
     """
     if dataFrame.empty:
         return []
@@ -231,7 +236,12 @@ def _fromDataFrame(dataFrame, sep):
         column = dataFrame.columns[0]
     if column is not None:
         return _toTransactions(dataFrame[column].tolist(), sep)
-    return [_toTransaction(row) for row in dataFrame.itertuples(index=False, name=None)]
+    rows = list(dataFrame.itertuples(index=False, name=None))
+    if any(_isListLike(value) for row in rows for value in row):
+        raise ValueError(missingColumnsMessage(
+            algorithm or 'readTransactionalDatabase', 'transactional', list(dataFrame.columns), ['Transactions'],
+            ('Transactions',), note='; a DataFrame without it must have a single column, or one item in every cell'))
+    return [_toTransaction(row) for row in rows]
 
 
 def _readText(source, sep):
@@ -295,7 +305,7 @@ _readers = {
 }
 
 
-def readTransactionalDatabase(iFile, sep='\t'):
+def readTransactionalDatabase(iFile, sep='\t', algorithm=None):
     """
     To read a transactional database. The file format is detected from the extension of the file.
 
@@ -304,11 +314,15 @@ def readTransactionalDatabase(iFile, sep='\t'):
     :param sep: separator of the items in a text file. It is also the separator of the items when a
                 column or an array stores a transaction as one string. The default separator is tab space.
     :type sep: str
+    :param algorithm: the name of the miner that reads the database, which begins the message of an error
+    :type algorithm: str
     :return: the transactions; every transaction is a list of items, and every item is a string
     :rtype: list
+    :raises ValueError: if a DataFrame of several columns has no column Transactions and holds a list, a tuple or
+        an array in a cell
     """
     if isinstance(iFile, _pd.DataFrame):
-        return _fromDataFrame(iFile, sep)
+        return _fromDataFrame(iFile, sep, algorithm)
     if isinstance(iFile, _os.PathLike):
         iFile = _os.fspath(iFile)
     if not isinstance(iFile, str):
@@ -723,17 +737,31 @@ def _hasTransactions(names):
     return any(str(name).lower() in ('transactions', 'patterns') for name in names)
 
 
-def _frameToLines(dataFrame, sep):
+def _listCellsMessage(source, names):
+    return ("%s has no column 'Transactions' (or 'Patterns', in any case); it has %r; a file of several columns "
+            "whose cells hold lists needs it, since its other columns are the sections of a line that follow the "
+            "items" % (source, names))
+
+
+def _frameToLines(dataFrame, sep, source=None):
+    """
+    To turn the rows of a dataframe into lines of the text format. ``source``, the name of the file that the frame
+    was read from, makes a frame of several columns without the column Transactions (or Patterns) an error if a
+    cell holds a list, since its cells would otherwise become items such as "['a' 'b']".
+    """
     names = list(dataFrame.columns)
     rows = dataFrame.itertuples(index=False, name=None)
     if _hasTransactions(names):
         return [_recordToLine(names, row, sep) for row in rows]
     if len(names) == 1:
         return [_joinValues(row[0], sep, True) for row in rows]
+    rows = list(rows)
+    if source is not None and any(_isListLike(value) for row in rows for value in row):
+        raise ValueError(_listCellsMessage(source, names))
     return [_joinValues(row, sep, True) for row in rows]
 
 
-def _recordsToLines(records, sep):
+def _recordsToLines(records, sep, source='the file'):
     """
     To turn the records of a json or jsonl file into lines of the text format
     """
@@ -743,6 +771,8 @@ def _recordsToLines(records, sep):
             names = list(record)
             if _hasTransactions(names):
                 lines.append(_recordToLine(names, [record[name] for name in names], sep))
+            elif len(names) > 1 and any(_isListLike(value) for value in record.values()):
+                raise ValueError(_listCellsMessage(source, names))
             else:
                 lines.append(_joinValues(list(record.values()), sep, True))
         else:
@@ -754,12 +784,13 @@ def _nativeLines(fileFormat, source, sep):
     """
     To read a parquet, feather, json, jsonl or xlsx file as the lines of the text format of PAMI
     """
+    shown = 'the file %r' % source if isinstance(source, str) else 'the %s file' % fileFormat
     if fileFormat == 'parquet':
         _require('pyarrow', fileFormat)
-        return _frameToLines(_pd.read_parquet(source), sep)
+        return _frameToLines(_pd.read_parquet(source), sep, shown)
     if fileFormat == 'feather':
         _require('pyarrow', fileFormat)
-        return _frameToLines(_pd.read_feather(source), sep)
+        return _frameToLines(_pd.read_feather(source), sep, shown)
     if fileFormat == 'json':
         if isinstance(source, str):
             with open(source, 'r', encoding='utf-8') as f:
@@ -767,15 +798,15 @@ def _nativeLines(fileFormat, source, sep):
         else:
             data = _json.loads(source.read().decode('utf-8'))
         if isinstance(data, dict):
-            return _frameToLines(_pd.DataFrame(data), sep)
-        return _recordsToLines(data, sep)
+            return _frameToLines(_pd.DataFrame(data), sep, shown)
+        return _recordsToLines(data, sep, shown)
     if fileFormat == 'jsonl':
         if isinstance(source, str):
             with open(source, 'r', encoding='utf-8') as f:
                 records = [_json.loads(line) for line in f if line.strip()]
         else:
             records = [_json.loads(line.decode('utf-8')) for line in source if line.strip()]
-        return _recordsToLines(records, sep)
+        return _recordsToLines(records, sep, shown)
     if fileFormat == 'xlsx':
         openpyxl = _require('openpyxl', fileFormat)
         workbook = openpyxl.load_workbook(source, read_only=True, data_only=True)
@@ -841,7 +872,7 @@ class _AnyCase(tuple):
 
 
 # the columns as openDatabase finds them: the timestamp and the items under these names, in any case
-TIMESTAMP = _AnyCase(('TS', 'Timestamp', 'Timestamps'), 2)
+TIMESTAMP = _AnyCase(('TS', 'Timestamp', 'Timestamps'), 3)
 TRANSACTIONS = _AnyCase(('Transactions', 'Patterns'), 1)
 # the columns of a utility database, in the order of the sections of a line, as the miners look them up
 UTILITY = (TRANSACTIONS, 'UtilitySum', 'Utilities')
@@ -882,6 +913,8 @@ def findColumn(dataFrame, column):
 
 def _columnText(column):
     if isinstance(column, _AnyCase):
+        if column.shown > 1:
+            return '%r (or %s, in any case)' % (column[0], ' or '.join(map(repr, column[1:column.shown])))
         column = column[:column.shown]
     if isinstance(column, tuple):
         return repr(column[0]) + (' (or %s)' % ' or '.join(map(repr, column[1:])) if len(column) > 1 else '')
@@ -910,8 +943,10 @@ def checkColumns(dataFrame, algorithm, database, columns=None, argument='iFile',
     :param cells: True if the miner reads the DataFrame as :func:`openDatabase` does, which turns a frame of a
         single column into one line per cell, whatever the cell holds (a whole line such as "1\\ta\\tb" or a list
         such as [1, 'a', 'b']), and a frame without the column of the items into one line per row, with one item
-        in every cell. Such a frame is then accepted if it has a single column, or if none of its cells holds a
-        list, whereas a frame of several columns that lacks a needed column and holds lists is rejected.
+        in every cell. Such a frame is then accepted if it has a single column, or if it has no column of the
+        items (Transactions or Patterns, in any case) and none of its cells holds a list, whereas a frame of several
+        columns that lacks a needed column is rejected if it holds lists or has the column of the items, since
+        :func:`openDatabase` then reads its columns as the sections of a line.
     :type cells: bool
     :param note: text appended to the message, such as another accepted layout
     :type note: str
@@ -925,8 +960,8 @@ def checkColumns(dataFrame, algorithm, database, columns=None, argument='iFile',
     missing = [column for column in columns if not _hasColumn(names, column)]
     if not missing:
         return
-    if cells and (len(names) == 1 or not any(
-            _isListLike(value) for row in dataFrame.itertuples(index=False, name=None) for value in row)):
+    if cells and (len(names) == 1 or (not _hasColumn(names, TRANSACTIONS) and not any(
+            _isListLike(value) for row in dataFrame.itertuples(index=False, name=None) for value in row))):
         return
     raise ValueError(missingColumnsMessage(algorithm, database, names, missing, columns, argument, note))
 
@@ -934,10 +969,16 @@ def checkColumns(dataFrame, algorithm, database, columns=None, argument='iFile',
 def sectionColumns(dataFrame, algorithm, database, columns, optional=(), argument='iFile', note=''):
     """
     To arrange a DataFrame given to a miner that reads it as the lines of :func:`openDatabase`, so that its columns
-    become the sections of a line in the order that the miner reads them. The columns are looked up by their names,
-    as EFIM looks them up; a DataFrame whose value columns have none of these names is read by position instead,
-    provided that it has as many columns as the miner reads, and a DataFrame of a single column is read as whole
-    lines (or lists of the values of a line). Any other input, such as the name of a file, is returned as it is.
+    become the sections of a line in the order that the miner reads them. Any other input, such as the name of a
+    file, is returned as it is, and so is a DataFrame of a single column, which is read as whole lines (or lists of
+    the values of a line).
+
+    The columns are looked up by their names, as EFIM looks them up, and a column found by its name is always read
+    as that column. If a column of ``columns`` is not found, the columns not found are read by their positions in
+    the order of ``columns`` and ``optional``, provided that the DataFrame has as many columns as the miner reads
+    (those of ``columns``, followed by some of ``optional``) and that the column at the position of every column
+    not found matches none of the names; a column named TS and a column named Transactions are thus never read as
+    another column, whatever their positions.
 
     :param dataFrame: the input of the miner
     :param algorithm: the name of the miner, which begins the message
@@ -955,8 +996,8 @@ def sectionColumns(dataFrame, algorithm, database, columns, optional=(), argumen
     :param note: text appended to the message
     :type note: str
     :return: the DataFrame with the columns in the order of ``columns`` and ``optional``, or the input itself
-    :raises ValueError: if a column of ``columns`` is missing and the DataFrame cannot be read by position, naming
-        the missing columns, those found and those expected
+    :raises ValueError: if a column of ``columns`` is missing and cannot be read by position, naming the missing
+        columns, those found and those expected
     """
     if not isinstance(dataFrame, _pd.DataFrame):
         return dataFrame
@@ -964,16 +1005,24 @@ def sectionColumns(dataFrame, algorithm, database, columns, optional=(), argumen
     if len(names) == 1:
         return dataFrame
     found = [findColumn(dataFrame, column) for column in columns]
+    extra = [findColumn(dataFrame, column) for column in optional]
     if None not in found:
-        extra = [findColumn(dataFrame, column) for column in optional]
         return dataFrame[found + [name for name in extra if name is not None]]
-    values = [column for column in tuple(columns) + tuple(optional) if column not in (TIMESTAMP, TRANSACTIONS)]
-    if len(columns) <= len(names) <= len(columns) + len(optional) and not any(
-            _hasColumn(names, column) for column in values):
-        canonical = [column[0] if isinstance(column, tuple) else column for column in tuple(columns) + tuple(optional)]
-        return dataFrame.set_axis(canonical[:len(names)], axis=1)
-    missing = [column for column, name in zip(columns, found) if name is None]
-    raise ValueError(missingColumnsMessage(algorithm, database, names, missing, columns, argument, note))
+    canonical = [column[0] if isinstance(column, tuple) else column for column in tuple(columns) + tuple(optional)]
+    matched = {name for name in found + extra if name is not None}
+    if len(columns) <= len(names) <= len(columns) + len(optional):
+        chosen = []
+        for index, name in enumerate(found + extra):
+            if name is None and index < len(names) and names[index] not in matched:
+                name = names[index]
+            if name is not None:
+                chosen.append((canonical[index], name))
+            elif index < len(columns):
+                break
+        else:
+            return dataFrame[[name for _, name in chosen]].set_axis([column for column, _ in chosen], axis=1)
+    missingColumns = [column for column, name in zip(columns, found) if name is None]
+    raise ValueError(missingColumnsMessage(algorithm, database, names, missingColumns, columns, argument, note))
 
 
 def missingColumnsMessage(algorithm, database, names, missing, columns, argument='iFile', note=''):

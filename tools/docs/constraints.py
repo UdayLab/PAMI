@@ -120,8 +120,10 @@ def page(entries):
         f"{lacking('timeout')} accepts ``timeout`` and ``memoryLimitMB`` (None or a number greater than 0); "
         f"{lacking('sep')} accepts ``sep`` (a non-empty str that does not occur inside an item); and "
         "the algorithms whose Parameters section lists it accept the flag ``verbose``. An argument marked "
-        "*(mine())* is an argument of ``mine()`` rather than of the constructor, and ``PAMI.constraints.check`` "
-        "examines it when it is passed as ``mine={...}``.", width=116,
+        "*(mine(), required)* or *(mine(), default <value>)* is an argument of ``mine()`` rather than of the "
+        "constructor, which ``mine()`` needs or which takes that default when it is omitted, and "
+        "``PAMI.constraints.check`` examines it when it is passed as ``mine={...}``, reporting a required argument "
+        "that the dict lacks; without ``mine=``, ``check`` leaves the arguments of ``mine()`` unchecked.", width=116,
         break_long_words=False, break_on_hyphens=False).splitlines() + [""]
     byFamily = {}
     for entry in entries.values():
@@ -137,8 +139,9 @@ def page(entries):
             shown = [item for item in constraints.constraints(entry["id"])
                      if item["parameter"] not in ("sep", "timeout", "memoryLimitMB", "verbose", "keepCandidates")]
             text += [f"- ``{item['parameter']}``: {item['constraint']}." for item in shown]
-            text += [f"- ``{item['parameter']}`` *(mine())*: {item['constraint']}."
-                     for item in constraints.mineArguments(entry["id"])] + [""]
+            text += [f"- ``{item['parameter']}`` *(mine(), "
+                     f"{'required' if item['default'] is None else 'default ' + item['default']})*: "
+                     f"{item['constraint']}." for item in constraints.mineArguments(entry["id"])] + [""]
     return "\n".join(text)
 
 

@@ -985,3 +985,61 @@ def test_run_muse_with_the_arguments_of_mine(tmp_path):
     assert result.run["patterns"] == 4
     result = agent.run(database=str(database), spec={"family": "uncertainGraphMining", "parameters": {"minsup": 2}})
     assert result.state == "REQUIRES_USER_INPUT" and "mine(minsup=2) is invalid" in result.reason
+
+
+def _graphFile(path, graphs, probabilities=False, seed=3):
+    """A graph database of ``graphs`` small graphs in gSpan's format, with edge probabilities for Muse."""
+    rng, lines = random.Random(seed), []
+    for g in range(graphs):
+        lines.append(f"t # {g}")
+        n = rng.randint(3, 6)
+        lines += [f"v {v} {rng.randint(1, 3)}" for v in range(n)]
+        edges = set()
+        for _ in range(n + 1):
+            a, b = sorted(rng.sample(range(n), 2))
+            if (a, b) not in edges:
+                edges.add((a, b))
+                lines.append(f"e {a} {b} {rng.randint(0, 1)}" + (" 0.9" if probabilities else ""))
+    path.write_text("\n".join(lines) + "\n")
+    return path
+
+
+def test_graph_profile_counts_graphs(tmp_path):
+    path = _graphFile(tmp_path / "g.txt", 80)
+    result = profile(path)
+    assert result["kind"] == "graph" and result["transactions"] == 80 and result["lines"] > 500
+    assert result["graph"]["graphs"] == 80 and result["items"] == 3
+
+
+def test_graph_sample_draws_whole_graphs(tmp_path):
+    from PAMI.uncertainGraphMining.muse.muse import Muse
+
+    path = _graphFile(tmp_path / "g.txt", 200, probabilities=True)
+    with open(path, "a") as file:
+        file.write("t # -1\n")                                  # gSpan's closing line stays at the end
+    samples = _profile.sample(path, tmp_path, [0.3], profile(path))
+    text = open(samples[0.3]).read()
+    assert text.count("t # ") == 61 and text.endswith("t # -1\n")
+    blocks = [block for block in text.split("t # ")[1:]]
+    original = {block.split("\n", 1)[0]: block for block in open(path).read().split("t # ")[1:]}
+    assert all(block == original[block.split("\n", 1)[0]] for block in blocks)
+    miner = Muse(samples[0.3])
+    miner.mine(minsup=0.3, seed=0, mode="exact")                 # no "edge between undeclared vertices"
+
+
+@pytest.mark.parametrize("family, parameters, probabilities", [
+    ("uncertainGraphMining", {"minsup": 0.3, "seed": 0, "mode": "exact"}, True),
+    ("subgraphMining", {"minSupport": 200}, False)])
+@pytest.mark.parametrize("graphs", [80, 1100])
+def test_graph_miners_end_to_end(tmp_path, family, parameters, probabilities, graphs):
+    path = _graphFile(tmp_path / "g.txt", graphs, probabilities)
+    agent, _ = _agent(tmp_path / "exp", autonomy="full")
+    result = agent.run(spec={"family": family, "parameters": parameters}, database=path)
+    assert result.state == "COMPLETED", result.reason
+    profiles = [json.loads(line)["result"] for line in open(result.folder / "ledger.jsonl")
+                if json.loads(line).get("action") == "profile"]
+    assert profiles[-1]["transactions"] == graphs and profiles[-1]["kind"] == "graph"
+    trials = [json.loads(line) for line in open(result.folder / "ledger.jsonl")
+              if json.loads(line).get("action") == "trial"]
+    assert all(trial["result"]["status"] == "ok" for trial in trials)
+    assert (graphs > 500) == any(trial["arguments"]["fraction"] < 1 for trial in trials)

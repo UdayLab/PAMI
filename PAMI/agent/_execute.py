@@ -69,8 +69,20 @@ try:
         started = time.perf_counter()
         miner.mine(**spec.get("mine", {}))
         seconds = time.perf_counter() - started
-    patterns = miner.getPatterns()
-    pairs = patterns.items() if isinstance(patterns, dict) else patterns
+    if hasattr(miner, "getPatterns"):
+        patterns = miner.getPatterns()
+        pairs = patterns.items() if isinstance(patterns, dict) else patterns
+    else:
+        # the subgraph miners (GSpan, TKG) give their subgraphs as text, one block per subgraph: a line
+        # "t # <id> * <support>" followed by its "v" and "e" lines; a pattern is the list of these lines
+        text = miner.getFrequentSubgraphs() if hasattr(miner, "getFrequentSubgraphs") else miner.getKSubgraphs()
+        pairs = []
+        for line in text.splitlines():
+            if line.startswith("t "):
+                pairs.append(([], [int(line.rsplit("*", 1)[1])]))
+            elif line.strip() and pairs:
+                pairs[-1][0].append(line.strip())
+        pairs = [(tuple(lines), support) for lines, support in pairs]
     count = 0
     with open(spec["output"], "w") as file:
         for key, value in pairs:

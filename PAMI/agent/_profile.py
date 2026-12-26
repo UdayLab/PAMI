@@ -18,7 +18,9 @@ The kind of a database is inferred from its lines, PAMI's file formats being
 - utility: ``items:total utility:utilities``;
 - fuzzy or uncertain: ``items:values``, with values in [0, 1]; the two cannot be told apart from the file, so the
   profile reports both and the user's request decides;
-- with a timestamp first, the temporal forms of the last three.
+- with a timestamp first, the temporal forms of the last three;
+- graph: gSpan's format, ``t # <id>`` followed by ``v <vertex> <label>`` and ``e <vertex> <vertex> <label> ...``
+  lines; a transaction is then a graph, so that the profile counts graphs and not lines.
 
 When every token is an integer, a transactional database whose first items increase looks like a temporal one: the
 profile then reports the kind as ambiguous instead of guessing.
@@ -94,6 +96,8 @@ def profile(path, sep=None, kind=None, maxLines=None):
         head = [line.rstrip("\n") for _, line in zip(range(200), file)]
     if not any(line.strip() for line in head):
         raise ProfileError(f"the database {str(path)!r} is empty")
+    if kind == "graph" or (kind is None and isGraphFormat(head)):
+        return _graphProfile(path, maxLines)
     sep = sep or detectSeparator(head)
 
     colons = Counter(line.count(":") for line in head if line.strip())
@@ -217,6 +221,86 @@ def profile(path, sep=None, kind=None, maxLines=None):
     return result
 
 
+def isGraphFormat(lines):
+    """True if ``lines`` are in the graph format of PAMI's graph miners (gSpan's format): the first non-blank line
+    starts a graph with ``t``, and every non-blank line starts with ``t`` (a graph), ``v`` (a vertex) or ``e`` (an
+    edge)."""
+    first = [line.split()[0] for line in lines if line.strip()]
+    return bool(first) and first[0] == "t" and all(token in ("t", "v", "e") for token in first)
+
+
+def _graphBlocks(lines):
+    """The lines of a graph database split into graphs: the lines before the first ``t`` line, and the list of the
+    graphs, each the list of its lines from its ``t`` line to the line before the next one."""
+    header, graphs = [], []
+    for line in lines:
+        if line.split()[:1] == ["t"]:
+            graphs.append([line])
+        elif graphs:
+            graphs[-1].append(line)
+        else:
+            header.append(line)
+    return header, graphs
+
+
+def _graphProfile(path, maxLines=None):
+    """The profile of a graph database, in which a transaction is a graph: the ``transactions`` are the graphs that
+    have at least one vertex (a ``t`` line without vertices, such as gSpan's closing ``t # -1``, is not a graph), the
+    ``items`` the distinct vertex labels, the length of a graph its number of edges, and the item supports the
+    numbers of graphs that contain a vertex of each label."""
+    lines, truncated = [], False
+    with open(path, errors="replace") as file:
+        for number, raw in enumerate(file, 1):
+            if maxLines and number > maxLines:
+                truncated = True
+                break
+            lines.append(raw.rstrip("\n").rstrip("\r"))
+    header, blocks = _graphBlocks([line for line in lines if line.strip()])
+    problems, examples = Counter(), {}
+    if header:
+        problems["lines before the first graph"] = len(header)
+    labels, edgeLabels, sizes, vertexCounts = Counter(), set(), [], []
+    for block in blocks:
+        vertices = [line.split() for line in block[1:] if line.split()[0] == "v"]
+        edges = [line.split() for line in block[1:] if line.split()[0] == "e"]
+        if not vertices:
+            continue
+        labels.update({tokens[2] for tokens in vertices if len(tokens) > 2})
+        edgeLabels.update(tokens[3] for tokens in edges if len(tokens) > 3)
+        sizes.append(len(edges))
+        vertexCounts.append(len(vertices))
+    if not sizes:
+        raise ProfileError(f"the database {str(path)!r} has no graphs")
+    n, d = len(sizes), len(labels)
+    average = sum(sizes) / n
+    supports = sorted(labels.values(), reverse=True)
+
+    def quantile(q):
+        return supports[min(len(supports) - 1, int(q * (len(supports) - 1)))] if supports else 0
+
+    blank = sum(not line.strip() for line in lines)
+    result = {
+        "file": str(path), "bytes": path.stat().st_size, "sha256": sha256(path), "separator": " ", "kind": "graph",
+        "shape": "graph", "lines": len(lines), "truncated": truncated,
+        "transactions": n, "items": d, "minLength": min(sizes), "averageLength": round(average, 4),
+        "maxLength": max(sizes), "density": round(average / d, 6) if d else 0.0,
+        "sparsity": round(1 - average / d, 6) if d else 1.0,
+        "itemSupport": {"max": supports[0] if supports else 0, "q10": quantile(0.1), "q25": quantile(0.25),
+                        "median": quantile(0.5), "q75": quantile(0.75), "min": supports[-1] if supports else 0},
+        "topItems": labels.most_common(10),
+        "graph": {"graphs": n, "vertices": sum(vertexCounts), "edges": sum(sizes),
+                  "averageVertices": round(sum(vertexCounts) / n, 4), "vertexLabels": d,
+                  "edgeLabels": len(edgeLabels)},
+        "problems": dict(problems), "problemExamples": examples,
+        # vertices and edges x about 200 bytes per object in Python
+        "estimatedMemoryMB": math.ceil((sum(vertexCounts) + sum(sizes)) * 200 / 2 ** 20) + 50,
+        "blankLines": blank, "blankLinesCounted": False,
+        "note": "a graph database: a transaction is a graph, its length the number of its edges and an item a "
+                "vertex label",
+    }
+    return result
+
+
 def isDataFrame(database):
     """True if ``database`` is a pandas DataFrame (pandas is imported only if it is already loaded)."""
     import sys
@@ -305,7 +389,9 @@ def sample(path, folder, fractions, profileOf, seed=7):
     """Write samples of the database for trial runs and return ``{fraction: path}``.
 
     A temporal database is sampled by a prefix of its transactions, which keeps the gaps between timestamps and so the
-    meaning of periodicity thresholds; any other database by a random subset of its lines with a fixed seed.
+    meaning of periodicity thresholds, and a graph database (profile kind ``graph``) by a random subset of its graphs,
+    each with all its lines, since a random subset of lines would separate edges from their vertices; any other
+    database is sampled by a random subset of its lines with a fixed seed.
     """
     import random
 
@@ -314,6 +400,8 @@ def sample(path, folder, fractions, profileOf, seed=7):
         # of empty transactions as the database
         keep = profileOf.get("blankLinesCounted", False)
         lines = [line for line in file if keep or line.strip()]
+    if profileOf.get("kind") == "graph":
+        return _sampleGraphs(lines, folder, fractions, seed)
     temporal = "temporal" in profileOf["kind"] and "temporal" in profileOf
     samples = {}
     for fraction in fractions:
@@ -323,6 +411,28 @@ def sample(path, folder, fractions, profileOf, seed=7):
         else:
             indices = sorted(random.Random(seed).sample(range(len(lines)), size))
             chosen = [lines[index] for index in indices]
+        target = Path(folder) / f"sample-{fraction:g}.txt"
+        target.write_text("".join(line if line.endswith("\n") else line + "\n" for line in chosen))
+        samples[fraction] = str(target)
+    return samples
+
+
+def _sampleGraphs(lines, folder, fractions, seed):
+    """The samples of a graph database: random subsets of its graphs, each graph with all its lines, in the order of
+    the file; a closing ``t`` line without vertices (gSpan's ``t # -1``) and the lines before the first graph are kept
+    in every sample."""
+    import random
+
+    header, blocks = _graphBlocks(lines)
+    closing = []
+    while blocks and not any(line.split()[0] == "v" for line in blocks[-1][1:]):
+        closing.insert(0, blocks.pop())
+    samples = {}
+    for fraction in fractions:
+        size = max(1, int(round(len(blocks) * fraction)))
+        indices = sorted(random.Random(seed).sample(range(len(blocks)), min(size, len(blocks))))
+        chosen = header + [line for index in indices for line in blocks[index]] + [line for block in closing
+                                                                                   for line in block]
         target = Path(folder) / f"sample-{fraction:g}.txt"
         target.write_text("".join(line if line.endswith("\n") else line + "\n" for line in chosen))
         samples[fraction] = str(target)

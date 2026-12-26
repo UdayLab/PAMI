@@ -155,7 +155,8 @@ def runAlgorithm(algorithm, database, parameters=None, timeout=RUN_TIMEOUT):
     mineArguments = {name: value for name, value in parameters.items() if name in ofMine}
     constructorArguments = {name: value for name, value in parameters.items() if name not in ofMine}
     try:                                    # the same check that users are advised to make before mine()
-        constraints.check(path, mine=mineArguments or None, **constructorArguments)
+        # mine= is always given, so that a required argument of mine(), such as minsup of Muse, is reported
+        constraints.check(path, mine=mineArguments, **constructorArguments)
     except constraints.InvalidParameterError as error:
         return {"algorithm": path, "parameters": parameters, "error": f"InvalidParameterError: {error}",
                 "constraints": constraints.describe(path, parameters=list(parameters))}

@@ -2373,13 +2373,18 @@ def _hasExample(algorithm):
 
 
 def _withExamples(algorithms):
-    """The algorithms as parameters of a test, those without an example database skipped with the reason, so that
-    a class of the registry that has none, such as GTCP (a database of graphs, and a list of patterns), cannot make
-    the collection of the tests fail."""
-    return [algorithm if _hasExample(algorithm) else
-            pytest.param(algorithm, marks=pytest.mark.skip(reason="no example database in "
-                                                                   "PAMI.extras.inputOutputExamples or _BLANK_CUSTOM"))
-            for algorithm in algorithms]
+    """The algorithms that the generic tests can run, those without an example database left out of the parameter
+    list rather than skipped, since the full CI jobs fail on a skip whose reason they do not allow; the left-out set
+    is checked by test_fix_withExamples_leavesOutOnlyGTCP, so that a new class without an example is noticed."""
+    return [algorithm for algorithm in algorithms if _hasExample(algorithm)]
+
+
+def test_fix_withExamples_leavesOutOnlyGTCP():
+    # GTCP reads a database of graphs and returns a list of patterns, so that it has no example database
+    # (the registry lacks GTCP where its dependency bitarray is not installed)
+    gtcp = "PAMI.graphTransactionalCoveragePattern.basic.GTCP.GTCP"
+    left = sorted(set(_blankAlgorithms()) - set(_withExamples(_blankAlgorithms())))
+    assert left == ([gtcp] if gtcp in _blankAlgorithms() else [])
 
 
 @pytest.mark.parametrize("algorithm", _withExamples(_blankAlgorithms()))
@@ -2586,6 +2591,12 @@ _FRAME_NAMED_COLUMNS = {'GPFPMiner.GPFPMiner', 'STEclat.STEclat'}
 # the miners whose DataFrame may lack the timestamps, which are then 1, 2, ...
 _FRAME_OPTIONAL_TS = {'UPFPGrowth.UPFPGrowth', 'UPFPGrowthPlus.UPFPGrowthPlus'}
 
+# the miners that read a column not found by name by its position (_databaseIO.sectionColumns), so that a column of
+# another name in the position of TS or Transactions is read as that column
+_FRAME_BY_POSITION = {'FPPFPMiner.FPPFPMiner', 'FPPFPTwoPhase.FPPFPTwoPhase', 'efimParallel.efimParallel',
+                      'efimparallel.efimParallel', 'HDSHUIM.HDSHUIM', 'SHUIM.SHUIM', 'TKSHUIM.TKSHUIM',
+                      'parallelRHUIM.efimParallel', 'GPUEFIM.GPUEFIM', 'cuREFIM.GPUEFIM'}
+
 
 def _frameNumber(text):
     try:
@@ -2686,12 +2697,14 @@ def test_fix_dataFrameWithoutColumn_raisesValueError(_blankDatabases, tmp_path, 
         assert _frameRun(algorithm, _blankDatabases, tmp_path, frame) == expected
     items = "Patterns" if entry.kind == "patterns" else "Transactions"
     renamed = frame.rename(columns={items: "Items"})
-    if key in _FRAME_ANY_NAME:
+    if key in _FRAME_ANY_NAME or key in _FRAME_BY_POSITION:
         assert _frameRun(algorithm, _blankDatabases, tmp_path, renamed) == expected
     else:
         with pytest.raises(ValueError, match=r"the DataFrame has no column '%s'.*; it has \[.*'Items'" % items):
             _frameRun(algorithm, _blankDatabases, tmp_path, renamed)
-    if "TS" in frame.columns and key not in _FRAME_OPTIONAL_TS and key != "F3PMiner.F3PMiner":
+    if "TS" in frame.columns and key in _FRAME_BY_POSITION and list(frame.columns).index("TS") == 0:
+        assert _frameRun(algorithm, _blankDatabases, tmp_path, frame.rename(columns={"TS": "Time"})) == expected
+    elif "TS" in frame.columns and key not in _FRAME_OPTIONAL_TS and key != "F3PMiner.F3PMiner":
         with pytest.raises(ValueError, match=r"the DataFrame has no column 'TS'.*; it has \['Time'"):
             _frameRun(algorithm, _blankDatabases, tmp_path, frame.rename(columns={"TS": "Time"}))
     if entry.kind == "temporal" and key not in _FRAME_DIFFERS and key not in _FRAME_NAMED_COLUMNS:
@@ -2715,9 +2728,10 @@ def test_fix_dataFrameWithoutColumn_message():
     assert str(error.value) == ("FFIMiner: the DataFrame has no column 'fuzzyValues'; it has ['Transactions', "
                                 "'FuzzyValues']; a fuzzy database needs the columns 'Transactions' and 'fuzzyValues'")
     miner = PFPGrowth(pd.DataFrame({"Time": [1], "Items": [["a"]]}), 1, 2)
-    with pytest.raises(ValueError, match=r"^PFPGrowth: the DataFrame has no columns 'TS' \(or 'Timestamp'\) and "
-                                         r"'Transactions'; it has \['Time', 'Items'\]; a temporal database needs the "
-                                         r"columns 'TS' \(or 'Timestamp'\) and 'Transactions'$"):
+    with pytest.raises(ValueError, match=r"^PFPGrowth: the DataFrame has no columns 'TS' \(or 'Timestamp' or "
+                                         r"'Timestamps', in any case\) and 'Transactions'; it has \['Time', "
+                                         r"'Items'\]; a temporal database needs the columns 'TS' \(or 'Timestamp' or "
+                                         r"'Timestamps', in any case\) and 'Transactions'$"):
         miner.mine()
     # a row of one item per cell, the first one the timestamp, is read as a line of the file
     miner = PFPGrowth(pd.DataFrame([[1, "a", "b"], [2, "a", None]]), 2, 2)
@@ -2865,3 +2879,102 @@ def test_fix_cuFCPGrowth_keysOfFCPGrowth(monkeypatch, tmp_path):
     miner.save(str(tmp_path / "patterns.txt"))
     assert {line.split(":")[0] for line in (tmp_path / "patterns.txt").read_text().splitlines()} == \
         set(miner.getPatterns())
+
+
+@pytest.mark.parametrize("module, name, arguments", [
+    ("PAMI.frequentPattern.basic.FPGrowth", "FPGrowth", (1,)),
+    ("PAMI.frequentPattern.closed.CHARM", "CHARM", (1,)),
+    ("PAMI.frequentPattern.maximal.MaxMiner", "MaxMiner", (1,)),
+    ("PAMI.correlatedPattern.basic.CoMine", "CoMine", (1, 0.3)),
+    ("PAMI.coveragePattern.basic.CMine", "CMine", (0.3, 0.5, 0.5)),
+    ("PAMI.relativeFrequentPattern.basic.RSFPGrowth", "RSFPGrowth", (1, 0.3))])
+def test_fix_sharedReader_listCellsWithoutTransactions(module, name, arguments):
+    # a frame of several columns without Transactions whose cells hold lists was read as one item per cell, the
+    # lists and the weights becoming items; the shared reader now names the missing column
+    import importlib
+    import pandas as pd
+    cls = getattr(importlib.import_module(module), name)
+    items = [["a", "b"], ["a"], ["b", "c"], ["a", "c"]]
+    with pytest.raises(ValueError, match=r"%s: the DataFrame has no column 'Transactions'; it has \['Items', "
+                                         r"'Weight'\]" % name):
+        cls(pd.DataFrame({"Items": items, "Weight": [1, 2, 3, 4]}), *arguments).mine()
+    # the layouts of origin/main still give the patterns of the file
+    expected = _quietForGpuFixes(cls(pd.DataFrame({"Transactions": items}), *arguments)).getPatterns()
+    cells = pd.DataFrame([row + [None] * (2 - len(row)) for row in items], columns=["i1", "i2"])
+    for frame in (pd.DataFrame({"Items": items}), cells, pd.DataFrame([row + [None] * (2 - len(row))
+                                                                        for row in items]),
+                  pd.DataFrame({"Transactions": items, "Weight": [1, 2, 3, 4]})):
+        assert _quietForGpuFixes(cls(frame, *arguments)).getPatterns() == expected
+
+
+def test_fix_checkColumns_transactionsWithoutTimestamp():
+    # a frame of several columns that has Transactions but no timestamp was accepted and read as "items:weight"
+    import pandas as pd
+    from PAMI.periodicFrequentPattern.basic.PFPGrowth import PFPGrowth
+    frame = pd.DataFrame({"Transactions": ["5\t6", "5\t6", "5", "6\t7", "5\t6"], "weight": [1] * 5})
+    with pytest.raises(ValueError, match=r"PFPGrowth: the DataFrame has no column 'TS' \(or 'Timestamp' or "
+                                         r"'Timestamps', in any case\); it has \['Transactions', 'weight'\]"):
+        PFPGrowth(frame, 1, 5).mine()
+    # a single column of whole lines and integer-named cells (one item per cell) are still accepted
+    lines = _quietForGpuFixes(PFPGrowth(pd.DataFrame({"Transactions": ["1\t5\t6", "2\t5\t6", "3\t5"]}), 1, 5))
+    assert lines.getPatterns() == {"5": [3, 1], "6": [2, 1], "6\t5": [2, 1]}
+    cells = _quietForGpuFixes(PFPGrowth(pd.DataFrame([[1, "5", "6"], [2, "5", "6"], [3, "5", None]]), 1, 5))
+    assert cells.getPatterns() == lines.getPatterns()
+
+
+def test_fix_sectionColumns_namedColumnsKeepTheirNames():
+    # explicitly named TS and Transactions columns were renamed by position when a value column had another name
+    import pandas as pd
+    from PAMI.fuzzyPartialPeriodicFrequentPattern.basic.FPPFPMiner import FPPFPMiner
+    from PAMI.fuzzyPartialPeriodicFrequentPattern.basic.FPPFPTwoPhase import FPPFPTwoPhase
+    from PAMI.relativeHighUtilityPattern.parallel.parallelRHUIM import efimParallel
+    from PAMI import _databaseIO
+    frame = pd.DataFrame({"Transactions": [["a.L", "b.H"], ["a.L"], ["a.L", "b.H"]], "TS": [1, 2, 3],
+                          "degrees": [[0.8, 0.3], [0.6], [0.8, 0.2]]})
+    for cls in (FPPFPMiner, FPPFPTwoPhase):
+        assert _quietForGpuFixes(cls(frame, 1, 1, 2)).getPatterns() == {"a.L": [2.2, 2]}       # as on origin/main
+    # Transactions stands where Utilities would be read by position: an error, not Transactions read as utilities
+    utility = pd.DataFrame({"utils": [[2, 3], [1]], "tu": [5, 1], "Transactions": [["a", "b"], ["a"]]})
+    with pytest.raises(ValueError, match=r"efimParallel: the DataFrame has no columns 'UtilitySum' and "
+                                         r"'Utilities'; it has \['utils', 'tu', 'Transactions'\]"):
+        efimParallel(utility, 1, 0.1).mine()
+    # an extra column is not taken for a missing one that is at another position
+    extra = pd.DataFrame({"id": [1], "Transactions": [["a"]], "UtilitySum": [2], "Utilities": [[2]]})
+    with pytest.raises(ValueError, match="no column 'PMUs'"):
+        _databaseIO.sectionColumns(extra, "SHUIM", "utility", _databaseIO.UTILITY + ("PMUs",))
+    # the columns not found by name are read by position when no named column stands in their place
+    positional = _databaseIO.sectionColumns(pd.DataFrame([[["a"], 2, [2]]], columns=["Transactions", "tu", "u"]),
+                                            "EFIM", "utility", _databaseIO.UTILITY)
+    assert list(positional.columns) == ["Transactions", "UtilitySum", "Utilities"]
+
+
+def test_fix_missingColumnsMessage_namesTimestamps():
+    # every name of the timestamp column that openDatabase accepts is named, with "in any case"
+    import pandas as pd
+    from PAMI import _databaseIO
+    with pytest.raises(ValueError) as error:
+        _databaseIO.checkColumns(pd.DataFrame({"Items": [["a"]], "x": [1]}), "PFPGrowth", "temporal")
+    assert "no columns 'TS' (or 'Timestamp' or 'Timestamps', in any case) and 'Transactions'" in str(error.value)
+    assert _databaseIO.findColumn(pd.DataFrame({"TIMESTAMPS": [1]}), _databaseIO.TIMESTAMP) == "TIMESTAMPS"
+
+
+def test_fix_openDatabase_fileWithListCellsWithoutTransactions(tmp_path):
+    # a parquet or json file of several columns without Transactions whose cells hold lists gave the line
+    # "['a' 'b']\t5\t[2 3]"; it is now an error that names the missing column
+    import json
+    import pandas as pd
+    from PAMI import _databaseIO
+    pytest.importorskip("pyarrow")
+    frame = pd.DataFrame({"Items": [["a", "b"]], "UtilitySum": [5], "Utilities": [[2, 3]]})
+    frame.to_parquet(tmp_path / "u.parquet")
+    (tmp_path / "u.jsonl").write_text(json.dumps({"Items": ["a", "b"], "UtilitySum": 5, "Utilities": [2, 3]}))
+    for name in ("u.parquet", "u.jsonl"):
+        with pytest.raises(ValueError, match=r"has no column 'Transactions' \(or 'Patterns', in any case\); it has "
+                                             r"\['Items', 'UtilitySum', 'Utilities'\]"):
+            _databaseIO.openDatabase(str(tmp_path / name))
+    # the layouts that were read correctly are unchanged
+    frame.rename(columns={"Items": "Transactions"}).to_parquet(tmp_path / "t.parquet")
+    pd.DataFrame({"Items": [["a", "b"]]}).to_parquet(tmp_path / "s.parquet")
+    pd.DataFrame({"i1": ["a"], "i2": ["b"]}).to_parquet(tmp_path / "c.parquet")
+    assert [_databaseIO.openDatabase(str(tmp_path / name)).read() for name in ("t.parquet", "s.parquet", "c.parquet")] \
+        == ["a\tb:5:2\t3\n", "a\tb\n", "a\tb\n"]

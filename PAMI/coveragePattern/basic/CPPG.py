@@ -236,7 +236,7 @@ class CPPG(CandidatePatternsMixin, _ab._coveragePatterns):
         self._Database = []
         if isinstance(self._iFile, _ab._pd.DataFrame):
             # the shared reader accepts a column of item lists or of strings of items joined by sep
-            self._Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
+            self._Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep, type(self).__name__)
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)

@@ -428,7 +428,7 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
         self.__Database = []
         if isinstance(self._iFile, _fp._pd.DataFrame):
             # a dataframe holds the transactions as lists of items or as strings joined by the separator
-            self.__Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep)
+            self.__Database = _dbIO.readTransactionalDatabase(self._iFile, self._sep, type(self).__name__)
         if isinstance(self._iFile, str):
             if _fp._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)

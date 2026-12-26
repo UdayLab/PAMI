@@ -147,9 +147,9 @@ Sequence database
 A sequence is an ordered list of itemsets, and a sequence database holds one sequence per line, in which the items
 of an itemset are separated by the separator and two consecutive itemsets by the token ``-1``, the default value of
 the parameter ``sepSeq`` of PrefixSpan, GSP, SPADE and SPAM; an end marker ``-2`` at the end of a line, as written by
-the Sequential Pattern Mining Framework (SPMF), is ignored. PrefixSpan also reads the files of earlier versions, whose itemsets are separated by ``:``, but only
-when ``-1`` occurs in no line of the file, whereas GSP, SPADE and SPAM read such a ``:`` as an item. The page of each
-sequential miner gives its format.
+the Sequential Pattern Mining Framework (SPMF), is ignored. PrefixSpan also reads the files of earlier versions, whose
+itemsets are separated by ``:``, but only when ``-1`` occurs in no line of the file, whereas GSP, SPADE and SPAM read
+such a ``:`` as an item. The page of each sequential miner gives its format.
 
 .. code-block:: text
 
@@ -173,16 +173,19 @@ Data frames and columnar files
 ------------------------------
 
 A parquet, feather, json or jsonl file holds a database in named columns, which PAMI turns back into the lines of the
-text format before a miner reads them: the column ``TS`` (or ``ts``, ``timestamp``, ``timestamps``) becomes the
-timestamp, which is put in front of the items wherever its column stands, whereas ``Transactions`` and every other
-column become the sections of the line in the order of the columns. In a file, therefore, ``Transactions`` must precede
-the other columns, and the order of these columns matters, whereas their names do not; a file with the columns
-``UtilitySum``, ``Transactions`` and ``Utilities``, for example, gives the line ``5:a<tab>b:2<tab>3``, whose items are
-the utility sum. The converters of PAMI write the names of the second column of the table below. A :class:`pandas.DataFrame` given to a miner, in contrast, is read
-by the miner itself, and since the miners of the uncertain and fuzzy databases look up their columns by names that
-differ from those of a file, the third column lists the names that the miners read. In both, ``Transactions`` is a
-list of items (or a string of items separated by ``sep``), ``TS`` an integer timestamp, ``UtilitySum`` a number, and
-the other columns lists of numbers.
+text format before a miner reads them. The column ``TS`` (or ``Timestamp`` or ``Timestamps``, in any case) becomes
+the timestamp, which is put in front of the items wherever its column stands, whereas ``Transactions`` (or
+``Patterns``, in any case) and every other column become the sections of the line in the order of the columns. In a
+file, therefore, ``Transactions`` must precede the other columns, and the order of these columns matters, whereas
+their names do not; a file with the columns ``UtilitySum``, ``Transactions`` and ``Utilities``, for example, gives the
+line ``5:a<tab>b:2<tab>3``, in which the utility sum 5 stands where a miner reads the items. A file of several columns
+without the column ``Transactions`` (or ``Patterns``) is read as one item in every cell, so that a list in a cell
+would become a single item such as ``['a' 'b']``; such a file therefore raises :class:`ValueError`, which names the
+missing column, when a cell holds a list. The converters of PAMI write the names of the second column of the table
+below. A :class:`pandas.DataFrame` given to a miner, in contrast, is read by the miner itself, and since the miners of
+the uncertain and fuzzy databases look up their columns by names that differ from those of a file, the third column
+lists the names that the miners read. In both, ``Transactions`` is a list of items (or a string of items separated by
+``sep``), ``TS`` an integer timestamp, ``UtilitySum`` a number, and the other columns lists of numbers.
 
 ==================  =================================================  =================================================
 Database            Columns of a file                                  Columns of a DataFrame given to a miner
@@ -201,38 +204,48 @@ fuzzy temporal      ``TS``, ``Transactions``, ``FuzzyValues``          ``TS``, `
 The miners differ from the table in the following cases, each of which was measured with this release:
 
 * **Transactional.** The miners that read a DataFrame with the shared reader of PAMI, such as FPGrowth, ECLAT,
-  CoMine, CMine, CFPGrowth and WFIM, read a DataFrame with a single column of any name, or with one item in every
-  cell of a row, as well. The georeferenced FSPGrowth, SpatialECLAT and their variants (GFPBitDFS, GeoBitGrowth, ...)
-  also accept the name ``Patterns``, whereas MSECLAT, VBFTMine, the Spark miner parallelApriori and the GPU miners
-  cuApriori, cuAprioriBit, cuEclat, cuEclatBit, cudaAprioriGCT, cudaAprioriTID and cudaEclatGCT need the column
-  ``Transactions``.
-* **Temporal.** The timestamp column may also be named ``Timestamp`` or ``Timestamps``, in any case; FPFPMiner,
-  FGPFPMiner and the GPU miners cuGPFMiner, cuGPPMiner (of partial periodic patterns), cuFPFPMiner and cuFGPFPMiner,
-  however, need the name ``TS``. GPFPMiner and STEclat need the columns ``TS`` (under any of these names) and
+  CHARM, MaxMiner, CoMine, CMine, RSFPGrowth, CFPGrowth and WFIM, also read a DataFrame with a single column of any
+  name, whose cells are lists of items or strings of items separated by ``sep``, and a DataFrame of several columns
+  without ``Transactions``, which they read as one item in every cell of a row. Since a list, a tuple or an array in
+  a cell of such a DataFrame would be read as a single item, these miners raise :class:`ValueError`, naming the
+  missing column ``Transactions``, when a cell holds one. The georeferenced FSPGrowth, SpatialECLAT and their
+  variants (GFPBitDFS, GeoBitGrowth, ...) also accept the name ``Patterns``, whereas MSECLAT, VBFTMine, the Spark
+  miner parallelApriori and the GPU miners cuApriori, cuAprioriBit, cuEclat, cuEclatBit, cudaAprioriGCT,
+  cudaAprioriTID and cudaEclatGCT need the column ``Transactions``.
+* **Temporal.** The timestamp column may also be named ``Timestamp`` or ``Timestamps``, in any case, except in
+  FPFPMiner, FGPFPMiner and the GPU miners cuGPFMiner, cuGPPMiner (of partial periodic patterns), cuFPFPMiner and
+  cuFGPFPMiner, which need the name ``TS``. These six miners, GPFPMiner and STEclat need the timestamp column and
   ``Transactions``, whereas the other miners of temporal databases, such as PFPGrowth, read a DataFrame as the lines
   of a file and therefore accept two other layouts as well: a DataFrame of a single column, whatever its name, whose
   cells are whole lines such as ``"1\ta\tb"`` or lists such as ``[1, "a", "b"]``, and a DataFrame without the
   column ``Transactions`` that holds one item in every cell of a row, the first cell being the timestamp, provided
-  that no cell holds a list.
+  that no cell holds a list. A DataFrame of several columns that has the column ``Transactions`` but no timestamp
+  column fits neither layout, and these miners reject it as well.
 * **Utility.** EFIM, HMiner, UPGrowth, HUFIM, SHUFIM, RHUIM, HUPMS and SHUGrowth look up the three names, and so do
-  efimParallel, HDSHUIM, TKSHUIM and parallelRHUIM, which read a DataFrame of a single column as whole lines and a
-  DataFrame whose value columns have none of the names ``UtilitySum`` and ``Utilities`` by position, in the order
-  ``Transactions``, ``UtilitySum``, ``Utilities``, provided that it has three columns. SHUIM, whose lines have a
-  fourth section, needs a fourth column ``PMUs``, the probable maximum utilities, which TKSHUIM reads if it is
-  present and HDSHUIM ignores.
+  efimParallel (the class of the modules efimParallel and efimparallel of high utility patterns and of the module
+  parallelRHUIM of relative high utility patterns), GPUEFIM, cuREFIM, HDSHUIM, SHUIM and TKSHUIM. These miners read
+  a DataFrame of a single column as whole lines, and a column found by its name as that column wherever it stands.
+  A column that is not found is read by its position in the order ``Transactions``, ``UtilitySum``, ``Utilities``,
+  ``PMUs``, provided that the DataFrame has as many columns as the miner reads, namely three, four for SHUIM, and
+  three or four for HDSHUIM and TKSHUIM, and that the column at that position matches none of these names;
+  otherwise the miner raises :class:`ValueError`. SHUIM, whose lines have a fourth section, thus needs a fourth
+  column ``PMUs``, the probable maximum utilities, which TKSHUIM reads if it is present and HDSHUIM ignores.
 * **Uncertain.** Without a column ``uncertain``, PUFGrowth, CUFPTree, TUFP, TubeP, TubeS, UFGrowth, UVEclat, the
   georeferenced GFPGrowth and WUFIM read every item of ``Transactions`` as ``item(probability)``. UPFPGrowth and
   UPFPGrowthPlus need the column ``uncertain`` but not the timestamp column, which they look up under the names of
   temporal databases and without which the timestamps are 1, 2, and so on.
-* **Fuzzy.** FPPFPMiner and FPPFPTwoPhase look up the columns ``TS``, ``Transactions`` and ``fuzzyValues``, and
-  read a DataFrame of three columns whose last column has another name, such as ``FuzzyValues``, by position.
+* **Fuzzy.** FPPFPMiner and FPPFPTwoPhase look up the columns ``TS`` (or ``Timestamp`` or ``Timestamps``, in any
+  case), ``Transactions`` and ``fuzzyValues``, and read a DataFrame of a single column as whole lines. A column that
+  is not found is read by its position under the rule of the utility miners, so that a DataFrame of three columns
+  whose third column has another name, such as ``degrees``, is read with that column as the fuzzy values, whatever
+  the order of ``TS`` and ``Transactions`` in the first two columns.
 
 A DataFrame that lacks a column that its miner reads makes ``mine()`` raise :class:`ValueError`, whose message names
 the missing columns, the columns of the DataFrame and the columns that the kind of database needs, as in the second
 example below. The same holds for a DataFrame given as the neighbourhood file, the weights or the minimum item
 supports, whose columns the miners look up by names such as ``items`` and ``Neighbours``, ``items`` and ``weights``
-(``weight`` in WFRIMiner), and ``items`` and ``MIS``; the message lists the names that the miner reads. In an Excel file a temporal database
-holds the timestamp in the first cell of a row and one item in every other cell.
+(``weight`` in WFRIMiner), and ``items`` and ``MIS``; the message lists the names that the miner reads. In an Excel
+file a temporal database holds the timestamp in the first cell of a row and one item in every other cell.
 
 >>> import pandas as pd
 >>> from PAMI.periodicFrequentPattern.basic.PFPGrowth import PFPGrowth
@@ -248,4 +261,4 @@ Periodic Frequent patterns were generated successfully using PFPGrowth algorithm
 Traceback (most recent call last):
     ...
 ValueError: PFPGrowth: the DataFrame has no column 'Transactions'; it has ['TS', 'Items']; a temporal database
-needs the columns 'TS' (or 'Timestamp') and 'Transactions'
+needs the columns 'TS' (or 'Timestamp' or 'Timestamps', in any case) and 'Transactions'

@@ -352,6 +352,10 @@ _INPUT = (
 )
 
 
+# the algorithms that number the rows of a DataFrame without a timestamp column 1, 2, ...
+_TIMESTAMPS_OPTIONAL = ("UPFPGrowth", "UPFPGrowthPlus")
+_OPTIONAL_TIMESTAMPS = "a DataFrame may omit the timestamp column, whose rows are then numbered 1, 2, 3 and so on"
+
 # the invariant of a database of uncertain graphs, whose edges, not items, carry the probabilities
 _UNCERTAIN_EDGES = ("every edge carries an existential probability in [0, 1], and an edge of probability 0 is "
                     "dropped")
@@ -516,6 +520,8 @@ def constraints(algorithm):
         if parameter in ("iFile", "inputFile", "iFile1", "datapath", "file_path", "filePath"):
             text += "".join(f"; {invariant}" for invariant in
                             _inputInvariants(_parameterDescription(source, name, parameter)))
+            if name in _TIMESTAMPS_OPTIONAL:
+                text += f"; {_OPTIONAL_TIMESTAMPS}"
         if parameter == "nFile":
             text += "; every line is ``item<sep>neighbour<sep>...``"
         found.append({"parameter": parameter, "kind": current.kind, "constraint": text})
@@ -584,7 +590,9 @@ def _mineArgumentText(item):
 def _shown(value):
     """The value as a message shows it: a DataFrame by its type and shape rather than by its rows."""
     if hasattr(value, "columns") and hasattr(value, "shape"):
-        return f"<{type(value).__name__} of {value.shape[0]} rows and {value.shape[1]} columns>"
+        rows, columns = value.shape[0], value.shape[1]
+        return (f"<{type(value).__name__} of {rows} row{'' if rows == 1 else 's'} and {columns} "
+                f"column{'' if columns == 1 else 's'}>")
     return repr(value)
 
 
@@ -597,7 +605,10 @@ def check(algorithm, *, mine=None, **arguments):
         The algorithm's class, its name (``"FPGrowth"``) or its full class path.
     mine : dict or None, default=None
         The arguments of ``mine()``, by name, for an algorithm whose thresholds are arguments of ``mine()`` rather
-        than of the constructor, such as Muse; they are checked against :data:`MINE_ARGUMENTS`.
+        than of the constructor, such as Muse; they are checked against :data:`MINE_ARGUMENTS`, and a required
+        argument of ``mine()`` that the dict lacks, such as ``minsup`` of Muse, is reported. With None, the
+        default, the arguments of ``mine()`` are not checked at all, so that ``check("Muse")`` checks only the
+        constructor arguments, as it did before ``mine=`` was introduced.
     **arguments
         The arguments, by the names of the constructor's parameters.
 
@@ -622,10 +633,22 @@ def check(algorithm, *, mine=None, **arguments):
     ... except constraints.InvalidParameterError as error:
     ...     print(error.problems[0])
     it has no parameter 'minsup' (its parameters are file_path, timeout, memoryLimitMB, keepCandidates); minsup is an argument of mine(): pass it as mine={'minsup': ...}
+    >>> try:
+    ...     constraints.check("Muse", mine={"mode": "exact"})
+    ... except constraints.InvalidParameterError as error:
+    ...     print(error.problems[0])
+    the required argument 'minsup' of mine() is missing: pass it as mine={'minsup': ...}
     """
-    name, _, _, parameters, _ = _algorithm(algorithm)
+    name, _, _, parameters, source = _algorithm(algorithm)
     ofMine = MINE_ARGUMENTS.get(name, {})
     problems = []
+    if mine is not None:
+        # the required arguments of mine(), those without a default, are checked when mine= is given
+        defaults = _mineDefaults(source, name)
+        for parameter in ofMine:
+            if parameter in defaults and defaults[parameter] is None and parameter not in mine:
+                problems.append(f"the required argument {parameter!r} of mine() is missing: pass it as "
+                                f"mine={{{parameter!r}: ...}}")
     for parameter, value in arguments.items():
         if parameter not in parameters:
             problem = f"it has no parameter {parameter!r} (its parameters are {', '.join(parameters)})"

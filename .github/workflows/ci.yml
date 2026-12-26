@@ -48,7 +48,8 @@ env:
 
 defaults:
   run:
-    shell: bash -el {0}            # a login shell, so that the conda environment is active
+    shell: bash -elo pipefail {0}  # a login shell, so that the conda environment is active; pipefail, so
+                                   # that a failing command before a pipe fails the step
 
 jobs:
   plan:

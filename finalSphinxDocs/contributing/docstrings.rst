@@ -32,35 +32,38 @@ The sections appear in this order, which is also the order of the right panel of
 required ones are marked. *How it works* is a PAMI section, rendered by Napoleon as a generic section
 (``napoleon_custom_sections`` in ``conf.py``).
 
-========================  ==========  ===========================================================================================
+========================  ==========  ==================================================================================
 Section                   Required    Content
-========================  ==========  ===========================================================================================
+========================  ==========  ==================================================================================
 summary line              yes         one sentence, ending with a full stop
-extended summary          yes         the problem, the idea of the algorithm, and what distinguishes it from the other members
-                                      of the family; cite the original paper as ``[1]_``
-``Parameters``            yes         every argument of the constructor, including ``verbose`` where the constructor takes it,
-                                      ``timeout``, ``memoryLimitMB`` and ``keepCandidates``; the format of the input database
-``Attributes``            yes         the public attributes of an instance: ``timeout``, ``memoryLimitMB``, ``keepCandidates``,
-                                      ``verbose`` where the constructor takes it (the miners of ``frequentPattern``), and
-                                      any attribute of the algorithm itself
+extended summary          yes         the problem, the idea of the algorithm, and what distinguishes it from the other
+                                      members of the family; cite the original paper as ``[1]_``
+``Parameters``            yes         every argument of the constructor, including ``verbose`` where the constructor
+                                      takes it, ``timeout``, ``memoryLimitMB`` and ``keepCandidates``; the format of the
+                                      input database
+``Attributes``            yes         the public attributes of an instance: ``timeout``, ``memoryLimitMB``,
+                                      ``keepCandidates``, ``verbose`` where the constructor takes it (the miners of
+                                      ``frequentPattern``), and any attribute of the algorithm itself
 ``Validity constraints``  yes         the valid values of every parameter, in an ``important`` box; generated from
-                                      ``PAMI/constraints.py`` by ``python tools/docs/constraints.py``, never written by hand
+                                      ``PAMI/constraints.py`` by ``python tools/docs/constraints.py``, never written by
+                                      hand
 ``See Also``              yes         the closest algorithms of the family, one line each
-``Notes``                 yes         the formal definitions of the measures, the thresholds and the pattern; optionally a
-                                      figure; the credits
-``How it works``          yes         the steps of the algorithm as a numbered list, with their data structures; the pruning
-                                      conditions and why they lose no desired pattern; the invariants; when the search
-                                      stops; a short trace on the running example of *Examples*
+``Notes``                 yes         the formal definitions of the measures, the thresholds and the pattern; optionally
+                                      a figure; the credits
+``How it works``          yes         the steps of the algorithm as a numbered list, with their data structures; the
+                                      pruning conditions and why they lose no desired pattern; the invariants; when the
+                                      search stops; a short trace on the running example of *Examples*
 ``References``            yes         the publication(s) of the algorithm, with a DOI or a stable URL
 ``Examples``              yes         a doctest on a small in-memory database, then the command line
-========================  ==========  ===========================================================================================
+========================  ==========  ==================================================================================
 
 The *Validity constraints* section is generated: add or change a rule in ``PAMI/constraints.py`` (``RULES`` for a
 parameter name, ``OVERRIDES`` for one algorithm that reads a parameter differently, and ``MINE_ARGUMENTS`` for the
 arguments of ``mine()`` other than ``timeout`` and ``memoryLimitMB``, such as the thresholds of Muse, which a test
-requires to be catalogued) and run ``python tools/docs/constraints.py``. The CI fails when a section is out of date. The same rules are checked by
-``PAMI.constraints.check`` before every run of PAMI.agent and PAMI.assistant, and PAMI.assistant states them when it
-explains how to run an algorithm, so a rule must say exactly what the algorithm accepts.
+requires to be catalogued) and run ``python tools/docs/constraints.py``. The CI fails when a section is out of date.
+The same rules are checked by ``PAMI.constraints.check`` before every run of PAMI.agent and PAMI.assistant, and
+PAMI.assistant states them when it explains how to run an algorithm, so a rule must say exactly what the algorithm
+accepts.
 
 Template of a class
 -------------------

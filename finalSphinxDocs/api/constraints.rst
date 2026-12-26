@@ -28,8 +28,10 @@ The lists below omit the following parameters, which most algorithms share: ever
 GFPBitDFSPlus, GFPCBitDFSPlus, GFPTidDFSPlus, PGeoBitGrowth1, parallelECLAT and parallelFPGrowth accepts ``timeout``
 and ``memoryLimitMB`` (None or a number greater than 0); every algorithm except GSpan, GTCP, Muse, PositionMining
 and TKG accepts ``sep`` (a non-empty str that does not occur inside an item); and the algorithms whose Parameters
-section lists it accept the flag ``verbose``. An argument marked *(mine())* is an argument of ``mine()`` rather than
-of the constructor, and ``PAMI.constraints.check`` examines it when it is passed as ``mine={...}``.
+section lists it accept the flag ``verbose``. An argument marked *(mine(), required)* or *(mine(), default <value>)*
+is an argument of ``mine()`` rather than of the constructor, which ``mine()`` needs or which takes that default when
+it is omitted, and ``PAMI.constraints.check`` examines it when it is passed as ``mine={...}``, reporting a required
+argument that the dict lacks; without ``mine=``, ``check`` leaves the arguments of ``mine()`` unchecked.
 
 Frequent patterns
 -----------------
@@ -41,7 +43,7 @@ Apriori (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``memorySaver`` *(mine())*: True or False; kept for compatibility; it has no effect.
+- ``memorySaver`` *(mine(), default True)*: True or False; kept for compatibility; it has no effect.
 
 Aprioribitset (basic)
 ~~~~~~~~~~~~~~~~~~~~~
@@ -50,7 +52,7 @@ Aprioribitset (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``memorySaver`` *(mine())*: True or False; True keeps fewer intermediate vectors or tid-sets; both settings give the same patterns.
+- ``memorySaver`` *(mine(), default True)*: True or False; True keeps fewer intermediate vectors or tid-sets; both settings give the same patterns.
 
 ECLAT (basic)
 ~~~~~~~~~~~~~
@@ -59,7 +61,7 @@ ECLAT (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``memorySaver`` *(mine())*: True or False; True keeps fewer intermediate vectors or tid-sets; both settings give the same patterns.
+- ``memorySaver`` *(mine(), default True)*: True or False; True keeps fewer intermediate vectors or tid-sets; both settings give the same patterns.
 
 ECLATDiffset (basic)
 ~~~~~~~~~~~~~~~~~~~~
@@ -76,7 +78,7 @@ ECLATbitset (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``memorySaver`` *(mine())*: True or False; True keeps fewer intermediate vectors or tid-sets; both settings give the same patterns.
+- ``memorySaver`` *(mine(), default True)*: True or False; True keeps fewer intermediate vectors or tid-sets; both settings give the same patterns.
 
 FPGrowth (basic)
 ~~~~~~~~~~~~~~~~
@@ -1500,7 +1502,7 @@ UPFPGrowth (basic)
 
 :class:`PAMI.uncertainPeriodicFrequentPattern.basic.UPFPGrowth.UPFPGrowth`
 
-- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in [0, 1], and an item of probability 0 does not occur; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in [0, 1], and an item of probability 0 does not occur; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next; a DataFrame may omit the timestamp column, whose rows are then numbered 1, 2, 3 and so on.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 
@@ -1509,7 +1511,7 @@ UPFPGrowthPlus (basic)
 
 :class:`PAMI.uncertainPeriodicFrequentPattern.basic.UPFPGrowthPlus.UPFPGrowthPlus`
 
-- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in [0, 1], and an item of probability 0 does not occur; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in [0, 1], and an item of probability 0 does not occur; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next; a DataFrame may omit the timestamp column, whose rows are then numbered 1, 2, 3 and so on.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 
@@ -1682,11 +1684,11 @@ Muse (muse)
 :class:`PAMI.uncertainGraphMining.muse.muse.Muse`
 
 - ``file_path``: the name of an existing local file (a str or os.PathLike), in the format described under Parameters; a URL or a pandas DataFrame is not accepted; every edge carries an existential probability in [0, 1], and an edge of probability 0 is dropped.
-- ``minsup`` *(mine())*: a number in [0, 1] (the minimum expected support, a proportion of the graphs).
-- ``epsilon`` *(mine())*: a number in [0, 1] (the relative error tolerance).
-- ``delta`` *(mine())*: a number in [0, 1] (the probability that a Monte-Carlo interval misses the occurrence probability).
-- ``mode`` *(mine())*: one of 'auto', 'exact' or 'approximate'.
-- ``seed`` *(mine())*: None or an int of at least 0; None draws a new seed in every call.
+- ``minsup`` *(mine(), required)*: a number in [0, 1] (the minimum expected support, a proportion of the graphs).
+- ``epsilon`` *(mine(), default 0.1)*: a number in [0, 1] (the relative error tolerance).
+- ``delta`` *(mine(), default 0.1)*: a number in [0, 1] (the probability that a Monte-Carlo interval misses the occurrence probability).
+- ``mode`` *(mine(), default 'auto')*: one of 'auto', 'exact' or 'approximate'.
+- ``seed`` *(mine(), default None)*: None or an int of at least 0; None draws a new seed in every call.
 
 Graph transactional coverage patterns
 -------------------------------------

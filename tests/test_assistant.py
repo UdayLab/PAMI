@@ -76,6 +76,14 @@ def test_tools_run_muse_with_the_arguments_of_mine():
     assert "(argument of mine(), required)" in invalid["constraints"]
 
 
+def test_tools_report_a_missing_required_argument_of_mine():
+    """run_algorithm('Muse', ..., {}) called mine() without minsup and returned the raw TypeError; the constraint
+    check now names the missing argument before any run."""
+    result = _tools.call("run_algorithm", {"algorithm": "Muse", "database": _GRAPHS, "parameters": {}})
+    assert result["error"].startswith("InvalidParameterError: Muse: the required argument 'minsup' of mine() is "
+                                      "missing"), result
+
+
 def test_tools_run_pami():
     result = _tools.call("run_algorithm", {"algorithm": "FPGrowth", "database": DATABASE,
                                            "parameters": {"minSup": 3}})

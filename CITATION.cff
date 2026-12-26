@@ -19,7 +19,7 @@ authors:
 repository-code: "https://github.com/UdayLab/PAMI"
 url: "https://pami-1.readthedocs.io"
 license: GPL-3.0-or-later
-version: "2026.12.25.3"
+version: "2026.12.26.1"
 keywords:
   - pattern mining
   - data mining

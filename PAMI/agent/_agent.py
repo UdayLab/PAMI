@@ -504,6 +504,19 @@ class PAMIAgent:
                                         "reason": f"the kind was ambiguous (transactional or temporal) and {family} "
                                                   "reads temporal databases, whose first column is the timestamp"},
                 profileOf)
+        if (databaseKind == "graph") != (profileOf["kind"] == "graph"):
+            if databaseKind != "graph":
+                return self._stop(experiment, "REQUIRES_USER_INPUT", f"{family} reads {databaseKind} databases, but "
+                                  "the database is a graph database", spec=spec)
+            # a graph miner reads the file as graphs: the profile counts the graphs, and the samples are whole graphs
+            try:
+                profileOf = _profile.profile(database, kind="graph")
+            except _profile.ProfileError as error:
+                return self._stop(experiment, "FAILED", f"{family} reads graph databases: {error}", spec=spec)
+            profileEntry = experiment.ledger.record(
+                "profiler", "profile", {"database": str(database), "kind": "graph",
+                                        "reason": f"{family} reads graph databases"}, profileOf)
+            separator = profileOf["separator"]
         # the transactions as the miners of the family count them: a transactional miner counts a blank line
         counted = _profile.countedAs(profileOf, databaseKind, output)
         if counted is not profileOf:

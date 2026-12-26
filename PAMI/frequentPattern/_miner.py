@@ -168,7 +168,7 @@ class FrequentPatternMiner(CandidatePatternsMixin, _abstract._frequentPatterns):
 
         :func:`PAMI._databaseIO.readTransactionalDatabase` keeps every item of a transaction once already.
         """
-        return _dbIO.readTransactionalDatabase(self._iFile, self._sep)
+        return _dbIO.readTransactionalDatabase(self._iFile, self._sep, type(self).__name__)
 
     def _convertThreshold(self, value, numberOfTransactions: int):
         """Convert the user-specified threshold; by default a minimum support (see :func:`convertMinSup`)."""

@@ -376,14 +376,17 @@ prints them.
    * - a DataFrame that lacks a column that the miner reads (:ref:`databases-columns`), here the PFP database
        with the column ``Transactions`` named ``Items``
      - ``mine()`` of PFP raises ``ValueError: PFPGrowth: the DataFrame has no column 'Transactions'; it has ['TS',
-       'Items']; a temporal database needs the columns 'TS' (or 'Timestamp') and 'Transactions'``, and every miner
-       raises such an error when a column that it looks up by name is missing and the DataFrame fits none of the
-       other layouts that the miner reads, whereas about 45 miners of the previous release returned no pattern. These
-       layouts are a DataFrame of a single column whatever its name, which FPG reads as the items and PFP as whole
-       lines or lists (so that FPG finds the same patterns as from ``Transactions``), a DataFrame of one item in every
-       cell, which the transactional and temporal miners that read a DataFrame as the lines of a file accept, and a
-       DataFrame whose value columns have other names, which efimParallel, HDSHUIM, SHUIM, TKSHUIM, parallelRHUIM,
-       FPPFPMiner and FPPFPTwoPhase read by position (:ref:`databases-columns`)
+       'Items']; a temporal database needs the columns 'TS' (or 'Timestamp' or 'Timestamps', in any case) and
+       'Transactions'``, whereas about 45 miners of the previous release returned no pattern. Every miner raises such
+       an error when a column that it looks up by name is missing and the DataFrame fits none of the other layouts
+       that the miner reads. The first of these layouts is a DataFrame of a single column whatever its name, which
+       FPG reads as the items and PFP as whole lines or lists, so that FPG finds the same patterns as from
+       ``Transactions``. The second is a DataFrame of one item in every cell, which FPG and PFP accept unless a cell
+       holds a list, a tuple or an array, whereas PFP also rejects a DataFrame of several columns that has
+       ``Transactions`` but no timestamp column. In the third, efimParallel, GPUEFIM, cuREFIM, HDSHUIM, SHUIM,
+       TKSHUIM, FPPFPMiner and FPPFPTwoPhase read a column that they do not find by name by its position, provided
+       that the DataFrame has as many columns as the miner reads (three, four for SHUIM, and three or four for HDSHUIM
+       and TKSHUIM) and that the column at that position matches none of the names (:ref:`databases-columns`)
      - accepted
    * - a wrong number of constructor arguments
      - Python raises :class:`TypeError`, for example ``FrequentPatternMiner.__init__() missing 1 required positional

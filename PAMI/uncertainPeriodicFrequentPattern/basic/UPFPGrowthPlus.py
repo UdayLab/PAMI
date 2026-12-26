@@ -390,7 +390,8 @@ class UPFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         timestamp. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from its
         extension; any other extension is read as text. A data frame has the columns ``Transactions`` (the items)
         and ``uncertain`` (their probabilities), each cell a list or a str of values separated by ``sep``, and may
-        have a column ``TS`` (or ``Timestamp``, in any case) of the timestamps, which are 1, 2, ... without it.
+        have a column ``TS`` (or ``Timestamp`` or ``Timestamps``, in any case) of the timestamps, which are 1, 2,
+        ... without it.
     minSup : int, float or str
         Minimum expected support (minSup). An int is an expected support, and a float is a proportion of the number of
         transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
@@ -433,7 +434,7 @@ class UPFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every item carries an existential probability in [0, 1], and an item of probability 0 does not
          occur; every line starts with an int timestamp, and the timestamps should not decrease from one line to the
-         next.
+         next; a DataFrame may omit the timestamp column, whose rows are then numbered 1, 2, 3 and so on.
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
          largest timestamp); a str is read as a number.

@@ -4,10 +4,12 @@
     Run only the tests of one data group (transactional, temporal, geo, utility, fuzzy, uncertain, sequence, graph,
     rules or general). Every test belongs to exactly one group, so running every group runs every test.
 ``--pami-groups``
-    Print how many tests each group has, and fail if a test cannot be assigned.
+    Print how many tests each group has; a test that no rule assigns to a data group is counted in general.
 ``--pami-allowed-skips=<regex>``
-    Fail the run if a test is skipped for a reason that does not match the regular expression, so that a missing
-    dependency cannot silently remove tests from a job that is meant to run them all.
+    Fail the run if a test, or a whole test module at its collection (``pytest.importorskip`` at module level), is
+    skipped for a reason that does not match the regular expression, so that a missing dependency cannot silently
+    remove tests from a job that is meant to run them all. A skipped module is reported in every job, whatever
+    group its tests would have belonged to, since its tests are not collected and so have no group.
 ``--run-gpu``
     Run the tests marked ``gpu``, which need a real NVIDIA GPU; they are skipped otherwise.
 """
@@ -113,6 +115,16 @@ def pytest_runtest_logreport(report):
             reason = report.longrepr[2] if isinstance(report.longrepr, tuple) else str(report.longrepr)
             if not re.search(pattern, reason):
                 config._pamiBadSkips.append(f"{report.nodeid}: {reason}")
+
+
+def pytest_collectreport(report):
+    if report.skipped:
+        config = _CONFIG.get("config")
+        pattern = config.getoption("--pami-allowed-skips") if config else None
+        if pattern:
+            reason = report.longrepr[2] if isinstance(report.longrepr, tuple) else str(report.longrepr)
+            if not re.search(pattern, reason):
+                config._pamiBadSkips.append(f"{report.nodeid} (module skipped at collection): {reason}")
 
 
 _CONFIG = {}

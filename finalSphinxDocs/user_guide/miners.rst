@@ -54,7 +54,8 @@ which refers to the last call of ``mine()``.
    * - ``mine()``
      - ``None``; discovers the complete set of patterns, replacing the results of any earlier call
    * - ``getPatterns()``
-     - ``dict`` mapping each pattern to its measures
+     - ``dict`` mapping each pattern to its measures in most miners; GTCP returns a ``list`` of (graphs, coverage)
+       pairs, whereas GSpan and TKG have no ``getPatterns()`` (see :ref:`miners-keys`)
    * - ``getPatternsAsDataFrame()``
      - :class:`pandas.DataFrame` with a column ``Patterns`` and one column per measure, such as ``Support``
    * - ``save(outFile)``
@@ -84,10 +85,12 @@ value is either a number or a list of measures, as in ``{'a\tb': [5, 3]}`` of PF
 well, and not only between families: the basic and binary miners of :doc:`../api/frequentPattern` use tuples of
 items, as in ``{('a', 'b'): 5}``, whereas its closed, maximal and top-k miners, like most other families, use a string
 of items. Such a string joins the items by a tab or by a space, and some miners append the separator after the last
-item as well, which ``key.split()`` removes but ``key.split('\t')`` returns as an empty item. The table below lists
-the five forms, as measured on the example database of every CPU miner of the registry with ``sep='\t'``. The
-*Returns* section of ``getPatterns`` on the page of each algorithm states the exact types, and
-``getPatternsAsDataFrame()`` is the representation that is uniform across the library.
+item as well, which ``key.split()`` removes but ``key.split('\t')`` returns as an empty item. The sequential miners,
+in contrast, mostly use the ``str`` of a Python list or tuple that holds the items together with the separator of the
+itemsets, which ``ast.literal_eval`` turns back into the list or tuple. The table below lists the forms, as measured
+on the example database of every CPU miner of the registry with ``sep='\t'``. The *Returns* section of
+``getPatterns`` on the page of each algorithm states the exact types, and ``getPatternsAsDataFrame()`` is the
+representation that is uniform across the library.
 
 .. _miners-keys:
 
@@ -99,11 +102,14 @@ the five forms, as measured on the example database of every CPU miner of the re
      - Example
      - Miners
    * - tuple of items
-     - ``('a', 'b')``
+     - ``('a', 'b')``, ``('a',)``
      - Apriori, Aprioribitset, ECLAT, ECLATDiffset, ECLATbitset, FPGrowth, BinaryApriori, BinaryECLAT,
        BinaryFPGrowth, CoMine, CoMinePlus, CorrelatedECLAT, FTApriori, FTECLAT, FTFPGrowth, FuzzyCMine, FFIMiner,
-       MFFIMiner, GPFPMiner, SpatialECLAT, STEclat, HUPMS, SHUGrowth, LPPGrowth, LPPMBreadth, LPPMDepth, GSP,
-       VBFTMine
+       MFFIMiner, GPFPMiner, SpatialECLAT, STEclat and VBFTMine
+   * - tuple of items, but a plain string for a pattern of one item
+     - ``('b', 'd')``, ``'b'``
+     - LPPGrowth, LPPMBreadth and LPPMDepth, and GSP, whose tuples hold the separator ``'-1'`` between
+       consecutive itemsets, as in ``('e', '-1', 'd')``
    * - items joined by a tab
      - ``'a\tb'``
      - GenMax, MaxMiner and FAE of frequentPattern, and the miners of the other families that this table does not
@@ -113,15 +119,34 @@ the five forms, as measured on the example database of every CPU miner of the re
      - ``'a\tb\t'``, ``'a\t'``
      - CHARM, MaxFPGrowth, CFPGrowth, CFPGrowthPlus, RSFPGrowth, WFIM, UPGrowth, PFPGrowthPlus, PSGrowth, RPGrowth,
        EPCPGrowth, PPPClose, Max3PGrowth, PPGrowth, and SPPGrowth of ``stablePeriodicFrequentPattern.basic.SPPGrowth``
+   * - items and separators joined by a tab
+     - ``'e\t-1\td\t-1\t-2'``, ``'e\t-2'``
+     - SPAM, which writes ``-1`` after every itemset and ``-2`` at the end of the sequence
    * - items joined by a space
      - ``'a b'``
-     - CPPG, TUFP, UPFPGrowthPlus, and the sequential miners PrefixSpan, PrefixSpanPlus, SPADE, SPADEPlus, bitSPADE,
-       spatialPrefixSpan, MMSBprefixSpan, GFSP_Miner and GFSPminer
+     - CPPG, TUFP and UPFPGrowthPlus
    * - items joined by a space, with a trailing space
      - ``'a b '``, ``'a '``
      - CPFPMiner, MaxPFGrowth, GThreePGrowth, TSPIN, and SPPGrowth of
        ``stablePeriodicFrequentPattern.basic.SPPGrowthDump``; TopkPFPGrowth and kPFPMiner append the space to the
        patterns of two or more items only (``'a b '``, but ``'a'``)
+   * - ``str`` of a Python list
+     - ``"['a', ':', 'd', ':']"``
+     - PrefixSpan, whose separator is ``':'``; PrefixSpanPlus, as in ``"['a', '-1', 'd', '-1']"``; and
+       MMSBprefixSpan and spatialPrefixSpan, whose separator is the integer ``-1``, as in ``"['a', -1, 'd', -1]"``
+   * - ``str`` of a Python tuple
+     - ``"('e', '-1', 'd', '-1')"``, ``'e'``
+     - SPADE, SPADEPlus and bitSPADE, which give the plain item for a sequence of one item; and GFSPminer, whose
+       separator is the integer ``-1`` and whose keys are tuples for one item as well, as in ``"('a', -1)"``
+   * - window, a tuple ``(start, end)`` of transaction indices
+     - ``(0, 15)``
+     - HUPMS and SHUGrowth, which map each window to a list of ``[items, utility]`` pairs, such as
+       ``[['h', 'd'], 55.0]``, instead of mapping a pattern to its measures
+
+The miners of graphs differ further: GSpan and TKG have no ``getPatterns()`` and return their subgraphs as text
+through ``getFrequentSubgraphs()`` and ``getKSubgraphs()`` respectively, whereas GTCP returns a list of pairs of a list
+of graph identifiers and its coverage, such as ``[([0, 2], 1.0)]``, and Muse maps the tuple of the edges of the
+minimum DFS code of a subgraph, such as ``((0, 1, 1, 2, 1),)``, to its estimated expected support.
 
 On the running example the interface is exercised as follows.
 
