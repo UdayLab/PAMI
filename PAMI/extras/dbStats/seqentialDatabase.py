@@ -164,9 +164,8 @@ class sequentialDatabase:
                 try:
                     with open(self.inputFile, 'r', encoding='utf-8') as f:
                         lines = f.readlines()
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except IOError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
             for line in lines:
                 numberOfTransaction += 1
                 seqlist, NumOfSeq = _splitSequence(line.split(self.sep), '-1')

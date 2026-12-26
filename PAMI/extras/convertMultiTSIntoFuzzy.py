@@ -110,9 +110,8 @@ class convertMultipleTSIntoFuzzy:
                             self._LabelKey[ub_Label.capitalize()] = count
                             count += 1
             self._LabelKeyOne = {v:k for k,v in self._LabelKey.items()}
-        except IOError:
-            print("File Not Found")
-            quit()
+        except IOError as error:
+            raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _creatingItemSets(self) -> None:
         self._transactionsDB, self._fuzzyValuesDB, self._timeEvents = [], [], []
@@ -133,9 +132,8 @@ class convertMultipleTSIntoFuzzy:
                     self._timeEvents.append([x for x in times if x])
                     self._transactionsDB.append([x for x in items if x])
                     self._fuzzyValuesDB.append([x for x in quantities if x])
-        except IOError:
-            print("File Not Found")
-            quit()
+        except IOError as error:
+            raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _Regions(self, quantity: float) -> None:
 

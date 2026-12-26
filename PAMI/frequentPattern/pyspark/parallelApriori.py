@@ -242,9 +242,8 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
                             temp = [x for x in temp if x]
                             #print(line)
                             self._Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except IOError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
     def getMemoryUSS(self):
         """Return the unique set size (USS) memory of the process after the last mining run.
 

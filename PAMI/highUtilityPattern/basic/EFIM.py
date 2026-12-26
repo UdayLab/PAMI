@@ -225,9 +225,8 @@ class _Dataset:
                             self.transactions.append(
                                 self.createTransaction(itemsString, utilityString, transactionUtility))
 
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except IOError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def createTransaction(self, itemsString: list, utilityString: list, transactionUtility: int) -> '_Transaction':
         """

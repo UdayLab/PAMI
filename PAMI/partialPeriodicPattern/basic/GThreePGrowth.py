@@ -490,9 +490,8 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
                             if temp:
                                 self._Database.append(temp)
                     self._lno = len(self._Database)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except IOError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _partialPeriodicOneItem(self) -> Tuple[dict, List[str]]:
         """

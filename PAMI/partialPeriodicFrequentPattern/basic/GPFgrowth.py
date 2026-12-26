@@ -333,9 +333,8 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
                             temp = [i.rstrip() for i in line.split(self._partialPeriodicPatterns__sep)]
                             temp = [x for x in temp if x]
                             self.__Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except IOError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
         # an item counts once per transaction: keep only the first occurrence of a repeated item in a line
         self.__Database = [line[:1] + list(dict.fromkeys(line[1:])) for line in self.__Database]
 

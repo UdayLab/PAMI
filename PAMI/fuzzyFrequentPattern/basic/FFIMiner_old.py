@@ -418,9 +418,8 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
             print(self._LabelKeyOne)
             print(self._RegionsLabel)
             print(self._RegionsCal)
-        except IOError:
-            print("File Not Found")
-            quit()
+        except IOError as error:
+            raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _creatingItemsets(self) -> None:
         """
@@ -461,9 +460,8 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
                             quantities = parts[2].split(self._sep)
                             self._transactions.append([x for x in items])
                             self._fuzzyValues.append([x for x in quantities])
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except IOError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _Regions(self, quantity: float) -> None:
         """

@@ -322,9 +322,8 @@ class PFPMC(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                             temp = [x for x in temp if x]
                             if temp:
                                 Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except IOError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
         #tid = 0
         self._tidSet = set()
         self._tids = {}  # {key: pattern, value: set of tids}; the diffset of a pattern is its complement in _tidSet

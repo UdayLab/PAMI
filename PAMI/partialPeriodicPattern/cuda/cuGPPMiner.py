@@ -325,9 +325,8 @@ class cuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
                             temp = [x for x in temp if x]
                             if temp:
                                 Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except IOError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
         # one bit per transaction, in the order of timestamps: transactions with one timestamp stay distinct
         timeStamps, ArraysAndItems, maxTID = _tb.orderTransactions(Database)

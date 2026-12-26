@@ -433,9 +433,8 @@ class RuleMiner(CandidatePatternsMixin):
                                     k.append(j)
                             s = '\t'.join(s)
                             self._frequentPatterns[s.strip()] = int(line[1])
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except IOError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
         return k
 
     @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")

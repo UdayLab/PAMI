@@ -352,9 +352,8 @@ class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                             self._ts.append(int(items[0]))
                             self._transactions.append(items[1:])
                             self._fuzzyValues.append(quantities)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except IOError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _mapNeighbours(self):
         """
@@ -389,9 +388,8 @@ class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                             parts = [i.rstrip() for i in line.split(self._sep)]
                             item = parts[0]
                             self._mapItemNeighbours[item] = parts[1:]
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except IOError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _convert(self, value):
         """

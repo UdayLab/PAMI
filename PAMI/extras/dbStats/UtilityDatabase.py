@@ -173,9 +173,8 @@ class UtilityDatabase:
                             self.Database.append([x for x in transaction if x])
                             utilities = [int(s) for s in temp[2].split(self.sep) if s.strip()]
                             self.utilityValues.append(utilities)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except IOError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def readDatabase(self) -> None:
         """Read the input database and compute the total utility of every item.

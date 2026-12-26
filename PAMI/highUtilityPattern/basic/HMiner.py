@@ -414,9 +414,8 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
                             utilities = parts[2].split(self._sep)
                             self._utilities.append(utilities)
                             self._utilitySum.append(int(parts[1]))
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except IOError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self):

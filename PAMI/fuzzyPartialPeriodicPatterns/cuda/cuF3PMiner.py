@@ -248,9 +248,8 @@ class cuF3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
                             self._ts.append(times)
                             self._transactions.append(tempList)
                             self._fuzzyValues.append(quantities)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except IOError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _convert(self, value):
         """

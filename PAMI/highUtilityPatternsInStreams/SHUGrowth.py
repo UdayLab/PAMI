@@ -704,9 +704,8 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
                             utilities = [float(x) for x in utilities]
                             self._utilities.append(utilities)
                             self._utilitySum.append(float(parts[1]))
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except IOError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def minPathUtil(self, nodeIndex, stack, batches):
         """

@@ -404,9 +404,8 @@ class FFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                             quantities = parts[1].split(self._sep)
                             self._transactions.append([x for x in items])
                             self._fuzzyValues.append([float(x) for x in quantities])
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except IOError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _mapNeighbours(self) -> None:
         self._mapItemNeighbours = {}
@@ -447,9 +446,8 @@ class FFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                             for i in range(1, len(parts)):
                                 neigh1.append(parts[i])
                             self._mapItemNeighbours[item] = neigh1
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except IOError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self) -> None:

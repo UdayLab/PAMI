@@ -541,9 +541,8 @@ class TSPIN(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [item for item in temp if item]
                             self._Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except IOError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
         # every line is one transaction: drop the empty lines and the repeated items of a line, and order the
         # transactions by timestamp (a stable sort keeps the order of the lines that share a timestamp)
         self._Database = [[row[0]] + list(dict.fromkeys(row[1:])) for row in self._Database if row]

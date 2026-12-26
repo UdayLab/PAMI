@@ -61,10 +61,15 @@ def checkThreshold(name, value, algorithm='The algorithm'):
     if isinstance(value, bool):
         raise InvalidThresholdError(f"{algorithm}: {name} must be a number, but {value!r} was given.", algorithm)
     try:
-        if isinstance(value, str) and value.strip().endswith('%'):       # a percentage, as GThreePGrowth accepts
-            number = float(value.strip()[:-1]) / 100
+        text = value.strip() if isinstance(value, str) else None
+        if text is not None and text.endswith('%'):                     # a percentage, as GThreePGrowth accepts
+            number = float(text[:-1]) / 100
+        elif text is not None:
+            # read as the algorithms read it: a float if it has a decimal point (or is inf), otherwise an int, so that
+            # "1e-1", which their int() cannot read, is rejected here rather than inside mine()
+            number = float(text) if '.' in text or text.lower().lstrip('+') in ('inf', 'infinity') else int(text)
         else:
-            number = float(value.strip()) if isinstance(value, str) else float(value)
+            number = float(value)
     except (TypeError, ValueError):
         raise InvalidThresholdError(f"{algorithm}: {name} must be a number, but {value!r} was given.",
                                     algorithm) from None
@@ -86,7 +91,8 @@ def _plain(value):
     """A NumPy number as the Python int or float it stands for, since the algorithms test ``type(value) is int`` or
     ``isinstance(value, float)`` and would otherwise read ``numpy.float64(0.4)`` as a count; other values unchanged."""
     if type(value).__module__ == "numpy" and hasattr(value, "item"):
-        plain = value.item()
+        # via str for floats, so that numpy.float32(0.4) becomes 0.4 and not 0.4000000059604645
+        plain = float(str(value)) if "float" in type(value).__name__ else value.item()
         if isinstance(plain, (int, float)) and not isinstance(plain, bool):
             return plain
     return value
@@ -107,6 +113,8 @@ def checkingThresholds(init, names=None):
     explicit = names is not None
     if not explicit:
         names = [p.name for p in signature.parameters.values() if isThreshold(p.name)]
+    # a threshold without a default value must be given: None is accepted only where the algorithm offers it
+    required = {p.name for p in signature.parameters.values() if p.default is inspect.Parameter.empty}
     keywords = not explicit and any(p.kind is inspect.Parameter.VAR_KEYWORD for p in signature.parameters.values())
 
     @functools.wraps(init)
@@ -121,6 +129,9 @@ def checkingThresholds(init, names=None):
                 algorithm = type(self).__name__
                 for name in names:
                     if name in bound.arguments:
+                        if bound.arguments[name] is None and name in required:
+                            raise InvalidThresholdError(f"{algorithm}: {name} is required, but None was given.",
+                                                        algorithm)
                         checkThreshold(name, bound.arguments[name], algorithm)
                         plain = _plain(bound.arguments[name])
                         if plain is not bound.arguments[name]:

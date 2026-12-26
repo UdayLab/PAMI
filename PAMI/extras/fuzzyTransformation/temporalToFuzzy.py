@@ -139,9 +139,8 @@ class temporalToFuzzy(_ab._convert):
                     with open(self._iFile, 'r', encoding='utf-8') as f:
                         for line in f:
                             self._parseLine(line)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except IOError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _fuzzyMembershipFunc(self) -> None:
         """
@@ -167,9 +166,8 @@ class temporalToFuzzy(_ab._convert):
                             self._LabelKey[label] = count
                             count += 1
             self._LabelKeyOne = {v: k for k, v in self._LabelKey.items()}
-        except IOError:
-            print("File Not Found")
-            quit()
+        except IOError as error:
+            raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _Regions(self, quantity: float) -> None:
         """

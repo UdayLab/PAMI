@@ -346,9 +346,8 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                         if ub_Label.capitalize() not in self._LabelKey:
                             self._LabelKey[ub_Label.capitalize()] = count
                             count += 1
-        except IOError:
-            print("File Not Found")
-            quit()
+        except IOError as error:
+            raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _creatingItemSets(self):
         """
@@ -387,9 +386,8 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                             quantities = parts[2].split(self._sep)
                             self._transactionsDB.append([x for x in items])
                             self._fuzzyValuesDB.append([x for x in quantities])
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except IOError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _mapNeighbours(self):
         """
@@ -433,10 +431,8 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                             for i in range(1, len(parts)):
                                 neigh1.append(parts[i])
                             self._mapItemNeighbours[item] = neigh1
-                except IOError:
-                    print(self._nFile)
-                    print("File Not Found")
-                    quit()
+                except IOError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _Regions(self, quantity):
         """

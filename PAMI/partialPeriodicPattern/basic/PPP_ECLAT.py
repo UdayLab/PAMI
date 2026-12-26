@@ -291,9 +291,8 @@ class PPP_ECLAT(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
                             temp = [x for x in temp if x]
                             if temp:
                                 self._Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except IOError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     @deprecated("It is recommended to use mine() instead of startMine() for mining process")
     def startMine(self) -> None:

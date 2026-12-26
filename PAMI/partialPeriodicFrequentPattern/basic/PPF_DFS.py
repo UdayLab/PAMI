@@ -260,9 +260,8 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
                             temp = [i.rstrip() for i in line.split(self._partialPeriodicPatterns__sep)]
                             temp = [x for x in temp if x]
                             self._Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except IOError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
                     
 
     def _partialPeriodicPatterns__getPerSup(self, tids):

@@ -319,9 +319,8 @@ class cuFPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
                             self._ts.append(int(items[0]))
                             self._transactions.append(items[1:])
                             self._fuzzyValues.append(quantities)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except IOError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _convert(self, value):
         """

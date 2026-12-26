@@ -255,9 +255,8 @@ class cuFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
                             quantities = parts[1].split(self._sep)
                             self._transactions.append([x for x in items if x])
                             self._fuzzyValues.append([float(x) for x in quantities if x])
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except IOError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def _convert(self, value):
         """

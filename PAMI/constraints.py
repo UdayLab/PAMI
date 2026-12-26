@@ -6,7 +6,7 @@ period is a positive duration in the unit of the timestamps, and so on. The cons
 threshold (a parameter named ``min...`` or ``max...``) that is 0, negative or not a number, with
 :class:`PAMI.InvalidThresholdError`, a subclass of :class:`InvalidParameterError`. It does not reject every value
 outside the ranges below, however: FPGrowth accepts ``minSup=1.5`` and finds no pattern, and PFPGrowth reads
-``maxPer=1.5`` as 1.5 times the database size. Check the values with :func:`check` before calling ``mine()``;
+``maxPer=1.5`` as 1.5 times the largest timestamp. Check the values with :func:`check` before calling ``mine()``;
 PAMI.agent and PAMI.assistant do so before every run. Every rule is at least as strict as the constructor, so that
 values that pass :func:`check` are never rejected by it.
 

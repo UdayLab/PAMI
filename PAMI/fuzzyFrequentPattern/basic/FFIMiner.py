@@ -287,9 +287,8 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
                             quantities = parts[1].split(self._sep)
                             self._transactions.append([x for x in items])
                             self._fuzzyValues.append([float(x) for x in quantities])
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except IOError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self) -> None:

@@ -562,9 +562,8 @@ class UPGrowth(CandidatePatternsMixin, _ab._utilityPatterns):
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
                             self._Database.append(line)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except IOError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     @deprecated("It is recommended to use 'mine()' instead of 'startMine()' for mining process. Starting from January 2025, 'startMine()' will be completely terminated.")
     def startMine(self) -> None:

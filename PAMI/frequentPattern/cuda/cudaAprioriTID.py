@@ -289,9 +289,8 @@ class cudaAprioriTID(CandidatePatternsMixin):
                         for line in f:
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             transactions.append([x for x in temp if x])
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except IOError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
         for transaction in transactions:
             self._lno += 1
             for item in set(transaction):

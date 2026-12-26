@@ -138,7 +138,7 @@ def test_numpy_thresholds_are_read_as_python_numbers():
     from PAMI.frequentPattern.basic.FPGrowth import FPGrowth
 
     miner = FPGrowth("missing.txt", numpy.float32(0.4))
-    assert type(miner._minSupInput) is float and abs(miner._minSupInput - 0.4) < 1e-6
+    assert type(miner._minSupInput) is float and miner._minSupInput == 0.4
     assert type(FPGrowth("missing.txt", numpy.int64(3))._minSupInput) is int
 
 
@@ -146,3 +146,16 @@ def test_strings_are_read_as_the_algorithms_read_them():
     with pytest.raises(constraints.InvalidParameterError):
         constraints.check("FPGrowth", minSup="1e-1")
     assert constraints.check("FPGrowth", minSup="0.1") == {"minSup": "0.1"}
+
+
+def test_constructor_rejects_what_mine_cannot_read(tmp_path):
+    from PAMI import InvalidThresholdError
+    from PAMI.frequentPattern.basic.FPGrowth import FPGrowth
+    from PAMI.periodicFrequentPattern.basic.PFPGrowth import PFPGrowth
+
+    with pytest.raises(InvalidThresholdError, match="must be a number"):
+        FPGrowth("missing.txt", "1e-1")
+    with pytest.raises(InvalidThresholdError, match="minSup is required"):
+        FPGrowth("missing.txt", None)
+    with pytest.raises(FileNotFoundError, match="missing.txt"):
+        PFPGrowth(str(tmp_path / "missing.txt"), 2, 3).mine()

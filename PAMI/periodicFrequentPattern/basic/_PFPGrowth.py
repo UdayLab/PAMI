@@ -462,9 +462,8 @@ class PFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                             temp = [i.rstrip() for i in line.split(self._sep)]
                             temp = [x for x in temp if x]
                             self._Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except IOError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
 
     def _periodicFrequentOneItem(self) -> Tuple[Dict[str, List[int]], List[str]]:

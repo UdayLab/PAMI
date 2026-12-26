@@ -245,9 +245,8 @@ class _Dataset:
                                 pmuString = [x for x in pmuString if x]
                             self.transactions.append(
                                 self.createTransaction(itemsString, utilityString, transactionUtility, pmuString))
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except IOError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
     def createTransaction(self, items, utilities, utilitySum, pmustring):
         """

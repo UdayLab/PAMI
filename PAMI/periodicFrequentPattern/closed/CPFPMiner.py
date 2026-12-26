@@ -272,9 +272,8 @@ class CPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                             temp = [x for x in temp if x]
                             if temp:
                                 Database.append(temp)
-                except IOError:
-                    print("File Not Found")
-                    quit()
+                except IOError as error:
+                    raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
         self._tidList = {}
         self._mapSupport = {}
         self._stamps = [int(line[0]) for line in Database]
