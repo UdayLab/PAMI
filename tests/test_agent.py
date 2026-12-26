@@ -6,7 +6,7 @@ import random
 import pytest
 
 from PAMI.agent import ModelProvider, PAMIAgent, Policy, ProviderError, profile
-from PAMI.agent import _execute, _validate
+from PAMI.agent import _execute, _profile, _validate
 from PAMI.agent.__main__ import main
 from PAMI.agent._providers import _firstJson, validate
 from PAMI.agent._state import Experiment, Ledger
@@ -712,3 +712,158 @@ def test_terminal_help_names_every_gated_step(capsys):
     text = " ".join(capsys.readouterr().out.split())
     assert "approve every gated step: the plan, the trial and validation runs of --autonomy manual" in text
     assert "allow CUDA algorithms (approved once, in every mode, before their first run)" in text
+
+
+@pytest.mark.parametrize("minSup", [401, 10 ** 12])
+def test_a_minsup_above_the_number_of_transactions_is_validated(tmp_path, database, minSup):
+    agent, _ = _agent(tmp_path, autonomy="full")
+    result = agent.run(database=database, spec={"family": "frequentPattern", "parameters": {"minSup": minSup}})
+    assert result.state == "COMPLETED" and result.run["patterns"] == 0, result.reason
+    assert result.validation["status"] == "validated"
+    check = next(c for c in result.validation["checks"] if c["check"] == "completeness")
+    assert check["parameters"]["minSup"] == 301         # a count above the sub-database of 300 transactions
+    assert _validate.subMinSup(0.25, 400, 100) == 0.25 and _validate.subMinSup(2, 400, 100) == 0.01
+
+
+def test_a_rejected_run_on_the_sub_database_skips_the_completeness_check(tmp_path, database):
+    rows = _validate.readDatabase(database, False)
+
+    def execute(*args):
+        raise _execute.ExecutionError("rejected")
+
+    check = _validate.completeness("PAMI.frequentPattern.basic.FPGrowth.FPGrowth", {"minSup": 0.3}, rows, "frequent",
+                                   tmp_path, execute)
+    assert check["passed"] and check["skipped"] and "rejected" in check["details"]
+
+
+@pytest.mark.parametrize("kind", ["int64", "int32", "float32", "float64"])
+def test_numpy_thresholds_are_plain_numbers(tmp_path, database, kind):
+    import numpy
+
+    value = getattr(numpy, kind)(120 if kind.startswith("int") else 0.3)
+    agent, _ = _agent(tmp_path, autonomy="full")
+    result = agent.run(database=database, spec={"family": "frequentPattern", "parameters": {"minSup": value}})
+    assert result.state == "COMPLETED", result.reason
+    assert type(result.spec["parameters"]["minSup"]) is (int if kind.startswith("int") else float)
+    assert result.spec["parameters"]["minSup"] == (120 if kind.startswith("int") else 0.3)
+
+
+def test_an_interruption_stops_the_child_and_cancels_the_experiment(tmp_path, database, monkeypatch):
+    import subprocess
+
+    import psutil
+
+    started = []
+    popen = subprocess.Popen
+
+    def recording(*args, **keywords):
+        started.append(popen(*args, **keywords))
+        return started[-1]
+
+    def interrupt(seconds):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(_execute, "_CHILD", "import time\ntime.sleep(60)\n")
+    monkeypatch.setattr(_execute.subprocess, "Popen", recording)
+    monkeypatch.setattr(_execute.time, "sleep", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        _execute.run("PAMI.frequentPattern.basic.FPGrowth.FPGrowth", database, {"minSup": 0.5}, tmp_path / "o.jsonl")
+    # the child was killed and reaped, not left running
+    assert started and started[-1].poll() is not None and not psutil.pid_exists(started[-1].pid)
+    monkeypatch.undo()
+
+    def interrupted(request):
+        raise KeyboardInterrupt
+
+    agent = PAMIAgent(policy=Policy(trialSeconds=60), folder=tmp_path / "agent", approve=interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        agent.run(database=database, spec={"family": "frequentPattern", "parameters": {"minSup": 0.3}})
+    folder = next((tmp_path / "agent").iterdir())
+    assert json.loads((folder / "state.json").read_text())["state"] == "CANCELLED"
+    ledger = Ledger(folder / "ledger.jsonl")
+    assert ledger.verify() and ledger.entries[-1]["action"] == "interrupted"
+
+
+def test_every_state_that_is_not_final_can_be_cancelled():
+    from PAMI.agent._state import FINAL, TRANSITIONS
+
+    assert all("CANCELLED" in following for state, following in TRANSITIONS.items() if state not in FINAL)
+
+
+@pytest.mark.parametrize("given", [{"maxSeconds": 0}, {"maxMemoryMB": 0}, {"maxSeconds": -1}, {"maxMemoryMB": -5},
+                                   {"trialSeconds": 0}, {"trialSeconds": None}, {"maxSeconds": "10"},
+                                   {"maxSeconds": float("nan")}, {"targetPatterns": (0, 10)},
+                                   {"targetPatterns": (10, 5)}, {"targetPatterns": (5,)}, {"autonomy": "auto"},
+                                   {"backends": ("cpu", "tpu")}, {"backends": ()}])
+def test_invalid_policies_are_rejected(given):
+    with pytest.raises(ValueError, match="is invalid"):
+        Policy(**given)
+
+
+def test_a_policy_without_limits_runs(tmp_path, database):
+    agent, asked = _agent(tmp_path, maxSeconds=None, maxMemoryMB=None)
+    result = agent.run(database=database, spec={"family": "frequentPattern", "parameters": {"minSup": 0.3}})
+    assert result.state == "COMPLETED", result.reason
+    assert "no time limit and no memory limit" in asked[-1]["summary"]
+
+
+@pytest.mark.parametrize("option", ["--max-seconds", "--max-memory"])
+def test_terminal_rejects_a_limit_of_zero(tmp_path, database, option, capsys):
+    with pytest.raises(SystemExit) as stopped:
+        main(["--database", database, "--family", "frequentPattern", option, "0", "--minSup", "0.3"])
+    assert stopped.value.code == 2 and f"{option} 0.0 is invalid" in capsys.readouterr().err
+
+
+def test_blank_lines_are_counted_as_the_miners_count_them(tmp_path):
+    rng = random.Random(9)
+    rows = [sorted({f"i{rng.randint(1, 10)}" for _ in range(rng.randint(2, 5))}) for _ in range(300)]
+    plain, timed = tmp_path / "blank.txt", tmp_path / "blankTemporal.txt"
+    plain.write_text("".join("\t".join(row) + "\n" + ("\n" if index % 3 == 0 else "")
+                             for index, row in enumerate(rows)))
+    timed.write_text("".join(f"{index + 1}\t" + "\t".join(row) + "\n" + ("\n" if index % 3 == 0 else "")
+                             for index, row in enumerate(rows)))
+    found = profile(plain)
+    assert found["blankLines"] == 100 and found["transactions"] == 400 and found["blankLinesCounted"]
+    assert len(_validate.readDatabase(plain, False)) == 400
+    found = profile(timed)
+    assert found["blankLines"] == 100 and found["transactions"] == 300 and not found["blankLinesCounted"]
+    assert len(_validate.readDatabase(timed, True)) == 300
+    # FPGrowth reads 400 transactions, so that minSup=0.1 is a count of 40; PFPGrowth reads 300
+    from PAMI.frequentPattern.basic.FPGrowth import FPGrowth
+    from PAMI.periodicFrequentPattern.basic.PFPGrowth import PFPGrowth
+
+    miner = FPGrowth(str(plain), 0.1, "\t")
+    miner.mine()
+    assert miner._minSup == 40
+    miner = PFPGrowth(str(timed), 0.1, 0.5, "\t")
+    miner.mine()
+    assert miner._minSup == 30
+    agent, asked = _agent(tmp_path / "agent")
+    for path, spec in ((plain, {"family": "frequentPattern", "parameters": {"minSup": 0.1}}),
+                       (timed, {"family": "periodicFrequentPattern", "parameters": {"minSup": 0.1, "maxPer": 0.5}})):
+        result = agent.run(database=str(path), spec=spec)
+        assert result.state == "COMPLETED" and result.validation["status"] == "validated", result.reason
+        assert "Blank lines: 100 blank lines" in asked[-1]["summary"]
+        assert "- Blank lines: 100 blank lines" in open(result.report).read()
+
+
+def test_a_dataframe_is_written_to_the_experiment_folder(tmp_path, database, temporal):
+    import pandas
+
+    frame = pandas.DataFrame({"Transactions": [line.split("\t") for line in open(database).read().splitlines()]})
+    agent, _ = _agent(tmp_path, autonomy="full")
+    result = agent.run(database=frame, spec={"family": "frequentPattern", "parameters": {"minSup": 0.3}})
+    assert result.state == "COMPLETED" and result.validation["status"] == "validated", result.reason
+    assert (result.folder / "database.txt").read_text() == open(database).read()
+    entries = result.experiment.ledger.entries
+    assert entries[0]["arguments"]["database"] == {"type": "pandas.DataFrame", "rows": 400,
+                                                   "columns": ["Transactions"]}
+    assert entries[1]["action"] == "dataFrame"
+    rows = [line.split("\t") for line in open(temporal).read().splitlines()]
+    frame = pandas.DataFrame({"TS": [int(row[0]) for row in rows], "Transactions": [row[1:] for row in rows]})
+    result = agent.run(database=frame, spec={"family": "periodicFrequentPattern",
+                                             "parameters": {"minSup": 10, "maxPer": 20}})
+    assert result.state == "COMPLETED" and result.validation["status"] == "validated", result.reason
+    assert (result.folder / "database.txt").read_text() == open(temporal).read()
+    with pytest.raises(_profile.ProfileError, match="DataFrame"):
+        profile(frame)

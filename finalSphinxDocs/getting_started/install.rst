@@ -88,7 +88,8 @@ Optional dependencies are installed with *extras*, several of which can be combi
      - the packages that the test suite needs (``pytest``, ``pyspark``, ``openpyxl``, ``bitarray``); the Spark tests
        also need a Java runtime
    * - ``pip install 'pami[dev]'``
-     - building and publishing the package (``twine``, ``setuptools``, ``build``)
+     - building and publishing the package (``twine``, ``setuptools``, ``build``) and the checks of ``tools/ci``,
+       which read the environment files (``pyyaml``)
    * - ``pip install 'pami[agent]'``
      - Claude as the language model of :doc:`../user_guide/agent` (``AnthropicProvider``; ``anthropic``); the local
        open-weight model needs no Python package, since llama-server is downloaded as a binary on first use

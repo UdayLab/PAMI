@@ -8,7 +8,7 @@ satisfies a user-specified threshold. Frequent pattern mining, the most studied 
 (or itemsets) that occur together in at least a user-specified number of transactions of a transactional database.
 Its two classical algorithms are Apriori [AS94]_, which generates candidates level by level, and frequent-pattern
 growth (FP-growth) [HPY00]_, which compresses the database into a prefix tree and grows the patterns from it without
-generating candidates. The generalisations of frequent pattern mining attach timestamps, utilities (or profits),
+generating candidates level by level. The generalisations of frequent pattern mining attach timestamps, utilities (or profits),
 fuzzy memberships, existential probabilities, spatial neighbourhoods or a sequential order to the data, replacing
 the support by the measure that the application requires. This page defines the terms that the rest of the user
 guide uses, in the notation of frequent pattern mining, and introduces the running example database on which every
@@ -162,24 +162,26 @@ transaction :math:`(tid, ts, Y)` also carries a timestamp :math:`ts`, and the ti
 transaction to the next. Let :math:`ts_1 \leq ts_2 \leq \cdots \leq ts_k` be the timestamps of the
 :math:`k = sup(X)` transactions that contain a pattern :math:`X`, listed with repetition, so that two transactions
 with one timestamp contribute that timestamp twice, and let :math:`ts_{max}` be the largest timestamp of the database.
-The periods of :math:`X` are :math:`ts_1 - 0`, in which 0 is taken as the start of the database, :math:`ts_{j+1} -
-ts_j` for :math:`1 \leq j < k`, and :math:`ts_{max} - ts_k`, so that a repeated timestamp yields a period of 0, and
-its periodicity :math:`per(X)` is the
-largest of its periods. Given a user-specified maximum periodicity (*maxPer*), a frequent pattern
-:math:`X` is a periodic-frequent pattern if :math:`per(X) \leq maxPer` [TAJL09]_. A duration threshold such as
-*maxPer* is converted as in Definition 4, except that the size by which a ``float`` is multiplied depends on the
-family of the algorithm: the miners of periodic-frequent, partial periodic and uncertain periodic-frequent patterns,
-PFP-growth among them, multiply it by :math:`ts_{max}`, whereas the miners of most other temporal families, such as
-partial periodic-frequent, local periodic, recurring and stable periodic-frequent patterns, multiply it by
-:math:`|TDB|`, and the fuzzy partial periodic-frequent miners read a ``float`` *maxIAT* as a duration in the unit of
-the timestamps. The *Validity constraints* section of every algorithm states its base, which
-:func:`PAMI.constraints.durationBase` returns. The two sizes coincide on the running example, whose timestamps are 1, 2,
-..., 10, but differ whenever the timestamps are not the line numbers.
+The periods of :math:`X` are :math:`ts_1 - 0`, where 0 is taken as the start of the database,
+:math:`ts_{j+1} - ts_j` for :math:`1 \leq j < k`, and :math:`ts_{max} - ts_k`, so that a repeated timestamp yields a
+period of 0. The periodicity :math:`per(X)` of :math:`X` is the largest of its periods. Given a user-specified maximum
+periodicity (*maxPer*), a frequent pattern :math:`X` is a periodic-frequent pattern if :math:`per(X) \leq maxPer`
+[TAJL09]_.
+
+A duration threshold such as *maxPer* is converted as in Definition 4, except that the size by which a ``float`` is
+multiplied depends on the family of the algorithm. The miners of periodic-frequent, partial periodic and uncertain
+periodic-frequent patterns, among them periodic-frequent pattern growth (PFP-growth) [TAJL09]_, multiply it by
+:math:`ts_{max}`, whereas the miners of most other temporal families, such as those of partial periodic-frequent,
+local periodic, recurring and stable periodic-frequent patterns, multiply it by :math:`|TDB|`. The fuzzy partial
+periodic-frequent miners, in contrast, read a ``float`` *maxIAT* as a duration in the unit of the timestamps. Since
+the *Validity constraints* section of every algorithm states its base, which :func:`PAMI.constraints.durationBase`
+returns, the base need not be inferred from the family. The two sizes coincide on the running example, whose
+timestamps are 1, 2, ..., 10, but differ whenever the timestamps are not the line numbers.
 
 **Example 5.** With the timestamps of the running example, the item :math:`e` occurs at the timestamps 4, 5, 9 and
 10, so that its periods are 4, 1, 4, 1 and 0 and :math:`per(\{e\}) = 4`. At :math:`minSup = 4` and
-:math:`maxPer = 3`, or equivalently :math:`maxPer = 0.3`, which is :math:`0.3 \times ts_{max} = 3`, periodic-frequent
-pattern growth (PFP-growth) [TAJL09]_, implemented by the class :class:`~PAMI.periodicFrequentPattern.basic.PFPGrowth.PFPGrowth`,
+:math:`maxPer = 3`, or equivalently :math:`maxPer = 0.3`, which is :math:`0.3 \times ts_{max} = 3`, PFP-growth,
+implemented by the class :class:`~PAMI.periodicFrequentPattern.basic.PFPGrowth.PFPGrowth`,
 returns six periodic-frequent patterns, namely :math:`\{a\}`, :math:`\{b\}` and :math:`\{c\}` with periodicity 2 and
 :math:`\{a, b\}`, :math:`\{a, c\}` and :math:`\{b, c\}` with periodicity 3, and it excludes :math:`\{e\}`. In a
 file, the timestamp is the first value of a line (``1<tab>a<tab>b<tab>c``).

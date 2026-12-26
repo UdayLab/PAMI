@@ -103,6 +103,8 @@ def write(experiment, profile, spec, parameters, selection, algorithm, run, eval
              f"{profile['maxLength']}; density {profile['density']}"]
     if profile.get("problems"):
         lines.append("- Problems found: " + ", ".join(f"{k} ({v})" for k, v in profile["problems"].items()))
+    if profile.get("blankLinesNote"):
+        lines.append(f"- Blank lines: {profile['blankLinesNote']}")
     lines += ["", "## Plan " + cite("selection"), "",
               f"- Patterns: {spec['output']} patterns of the family {spec['family']}, with {parameters}",
               f"- Candidates measured on samples: {len(selection['candidates'])}; the choice optimises "

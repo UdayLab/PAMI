@@ -128,32 +128,34 @@ Package layout
 
 Almost every algorithm is a class in a module of the form ``PAMI/<family>/<variant>/<Algorithm>.py``, so that
 FP-growth is the class ``FPGrowth`` of the module ``PAMI.frequentPattern.basic.FPGrowth``. Six of the 159 algorithm
-classes lie elsewhere: the modules of HUPMS and SHUGrowth (``highUtilityPatternsInStreams``), of PPGrowth
+classes lie elsewhere. The modules of HUPMS and SHUGrowth (``highUtilityPatternsInStreams``), of PPGrowth
 (``partialPeriodicPatternInMultipleTimeSeries``) and of VBFTMine (``uncertainFaultTolerantFrequentPattern``) lie
 directly in the folder of their family, which has no variant folder and which the registry of :doc:`agent` treats as
 the variant ``basic``, whereas TopkPFPGrowth and kPFPMiner lie one level deeper, in
-``periodicFrequentPattern/topk/TopkPFP/TopkPFP.py`` and ``periodicFrequentPattern/topk/kPFPMiner/kPFPMiner.py``. A
-class usually bears the name of its module; the exceptions include ``GSpan`` in ``subgraphMining/basic/gspan.py``,
+``periodicFrequentPattern/topk/TopkPFP/TopkPFP.py`` and ``periodicFrequentPattern/topk/kPFPMiner/kPFPMiner.py``.
+
+A class usually bears the name of its module; the exceptions include ``GSpan`` in ``subgraphMining/basic/gspan.py``,
 ``TKG`` in ``subgraphMining/topK/tkg.py``, ``UVEclat`` in ``uncertainFrequentPattern/basic/UVECLAT.py``,
 ``TopkPFPGrowth`` in ``TopkPFP.py`` and the second classes of a module, such as ``SpatialFPGrowth`` in
-``georeferencedFrequentPattern/basic/FSPGrowth.py``. The *family* (for example ``frequentPattern``, ``periodicFrequentPattern``
-or ``highUtilityPattern``) names the kind of pattern, whereas the *variant* names either the subset of the patterns
-that is returned or the platform on which the algorithm runs: ``basic`` (the complete set), ``closed``, ``maximal``,
-``topk`` or ``topK`` (the *k* patterns with the largest measure), ``cuda`` (GPUs), ``pyspark`` (Apache Spark
-clusters), ``parallel``, ``binary`` and ``muse``. A variant folder usually holds a module ``abstract.py`` with the
-abstract base class of that folder, although ``frequentPattern/binary``, ``partialPeriodicFrequentPattern/cuda`` and
-``relativeHighUtilityPattern/parallel`` have none, since their algorithms derive from ``FrequentPatternMiner`` or
-from the abstract base class of the variant ``basic`` of their family, or implement the interface themselves, and
-the two subfolders of ``periodicFrequentPattern/topk`` hold one ``abstract.py`` each.
+``georeferencedFrequentPattern/basic/FSPGrowth.py``. The *family* (for example ``frequentPattern``,
+``periodicFrequentPattern`` or ``highUtilityPattern``) names the kind of pattern, whereas the *variant* names either
+the subset of the patterns that is returned or the platform on which the algorithm runs, namely ``basic`` (the
+complete set), ``closed``, ``maximal``, ``topk`` or ``topK`` (the *k* patterns with the largest measure), ``cuda``
+(GPUs), ``pyspark`` (Apache Spark clusters), ``parallel``, ``binary`` and ``muse``.
+
+A variant folder usually holds a module ``abstract.py`` with the abstract base class of that folder. The folders
+``frequentPattern/binary``, ``partialPeriodicFrequentPattern/cuda`` and ``relativeHighUtilityPattern/parallel`` have
+none, since their algorithms derive from ``FrequentPatternMiner`` or from the abstract base class of the variant
+``basic`` of their family, or implement the interface themselves, whereas the two subfolders of
+``periodicFrequentPattern/topk`` hold one ``abstract.py`` each.
 
 The module ``PAMI/_families.py`` is the registry of the families, from which the API reference, the test groups of
 the continuous integration, the validity constraints and the registry of :doc:`agent` are built. Its variable
 ``DATABASES`` describes the nine kinds of input database, ``FAMILIES`` maps each of the 47 family names to its title,
 its kind of database and its definition, and ``VARIANTS`` maps each variant folder to its title. The function
 ``algorithms(path)`` takes a source file as a :class:`pathlib.Path` and returns the names of its public algorithm
-classes, which it finds by parsing the file without importing it, a
-public class being an algorithm if it, or one of its base classes, defines a mining entry point (``mine``,
-``startMine``, ``Mine`` or ``run``). In this version the registry of :doc:`agent`, which applies this function to
+classes, which it finds by parsing the file without importing it; a public class is an algorithm if it, or one of
+its base classes, defines a mining entry point (``mine``, ``startMine``, ``Mine`` or ``run``). In this version the registry of :doc:`agent`, which applies this function to
 every family, finds 159 algorithm classes, of which 108 belong to the variant ``basic``, 22 to ``cuda`` and 6 to
 ``pyspark``.
 

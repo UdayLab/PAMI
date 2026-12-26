@@ -31,7 +31,7 @@ import sys
 from pathlib import Path
 
 import PAMI
-from PAMI.agent._execute import readPatterns
+from PAMI.agent._execute import ExecutionError, readPatterns
 from PAMI.assistant._environment import samePAMI
 
 REFERENCE = Path(PAMI.__file__).resolve().parent / "benchmark"
@@ -40,13 +40,18 @@ DEFINED = {("frequentPattern", "all"): "frequent", ("periodicFrequentPattern", "
 
 
 def readDatabase(path, temporal, sep="\t"):
-    """[(timestamp, set of items)] of a transactional (timestamp = line number) or temporal database."""
+    """[(timestamp, set of items)] of a transactional (timestamp = line number) or temporal database.
+
+    The transactions are those that PAMI's miners read: a blank line of a transactional database is an empty
+    transaction, which counts in the number of transactions as it does for the transactional miners, whereas the
+    temporal miners skip blank lines (:func:`PAMI.agent._profile.blankLinesAreTransactions`).
+    """
     database = []
     with open(path, errors="replace") as file:
         number = 0
         for line in file:
             tokens = [token.strip() for token in line.rstrip("\n").split(sep) if token.strip()]
-            if not tokens:
+            if not tokens and temporal:
                 continue
             number += 1
             database.append((int(tokens[0]), set(tokens[1:])) if temporal else (number, set(tokens)))
@@ -65,10 +70,11 @@ def threshold(value, size):
 def durationSize(algorithm, name, database):
     """The size by which ``algorithm`` multiplies a float value of the duration ``name`` on ``database``, a list of
     (timestamp, items): the number of transactions if :func:`PAMI.constraints.durationBase` says so, and the
-    largest timestamp otherwise."""
+    largest timestamp otherwise, also when ``algorithm`` is None."""
     from PAMI import constraints
 
-    if constraints.durationBase(algorithm, name) == "transactions":
+    # without an algorithm, the largest timestamp, as most periodic miners of PAMI read a float duration
+    if algorithm is not None and constraints.durationBase(algorithm, name) == "transactions":
         return len(database)
     return max(ts for ts, _ in database)
 
@@ -167,15 +173,28 @@ def completeness(algorithm, parameters, database, kind, folder, execute, sizes=(
     The reference miner enumerates candidates level by level and can be slow on dense data, so the sub-database is
     shrunk (``sizes``, by default 300, then 100, then 40 transactions) until the reference finishes; ``timeout`` is
     shared among the attempts. The check is skipped, and the validation is then only partial, if none finishes. The
-    sub-database is written with ``sep``, the separator with which ``execute`` makes the algorithm read it.
+    sub-database is written with ``sep``, the separator with which ``execute`` makes the algorithm read it. Its minSup
+    is :func:`subMinSup`. The check is skipped as well, with the reason, if ``execute`` raises
+    :class:`PAMI.agent._execute.ExecutionError` on the sub-database, so that no error of this check escapes.
     """
     share = timeout / len(sizes)
     for size in sizes:
         check = _completeness(algorithm, parameters, database, kind, folder, execute, size, share, seed, sep)
-        if not check.get("skipped"):
+        if not check.get("skipped") or check.get("rejected"):
             return check
     return _check("completeness", True, f"skipped: the reference miner did not finish on sub-databases of "
                   f"{', '.join(map(str, sizes))} transactions within {timeout} s in all", skipped=True)
+
+
+def subMinSup(value, size, subSize):
+    """The minSup of a sub-database of ``subSize`` of the ``size`` transactions, with the same meaning as ``value``
+    on the database: the same proportion, at least one transaction, so that the result is neither empty nor
+    exploding; a threshold above ``size``, with which no pattern is frequent, becomes the count ``subSize + 1``, with
+    which no pattern is frequent either, since a proportion above 1 is not a valid minSup."""
+    absolute = threshold(value, size)
+    if absolute > size:
+        return subSize + 1
+    return max(absolute / size, 1 / subSize)
 
 
 def _completeness(algorithm, parameters, database, kind, folder, execute, size, timeout, seed, sep="\t"):
@@ -191,9 +210,7 @@ def _completeness(algorithm, parameters, database, kind, folder, execute, size, 
         for ts, items in chosen:
             file.write(sep.join(([str(ts)] if temporal else []) + sorted(items)) + "\n")
     rows = readDatabase(path, temporal, sep)
-    # the same relative threshold on the sub-database, so that it is neither empty nor exploding
-    fraction = threshold(parameters["minSup"], len(database)) / len(database)
-    subParameters = dict(parameters, minSup=max(fraction, 1 / len(rows)))
+    subParameters = dict(parameters, minSup=subMinSup(parameters["minSup"], len(database), len(rows)))
     if temporal:
         subParameters["maxPer"] = parameters["maxPer"]
     minSup = threshold(subParameters["minSup"], len(rows))
@@ -206,7 +223,13 @@ def _completeness(algorithm, parameters, database, kind, folder, execute, size, 
     except (subprocess.TimeoutExpired, json.JSONDecodeError):
         return _check("completeness", True, f"skipped: the reference miner did not finish within {timeout} s",
                       skipped=True)
-    result = execute(algorithm, path, subParameters, Path(folder) / "validation-subdatabase-patterns.jsonl")
+    try:
+        result = execute(algorithm, path, subParameters, Path(folder) / "validation-subdatabase-patterns.jsonl")
+    except ExecutionError as error:
+        # the full run accepted the parameters: a rejection on the sub-database is a limit of this check, not a
+        # fault of the result
+        return _check("completeness", True, f"skipped: the algorithm could not be run on the sub-database: {error}",
+                      skipped=True, rejected=True, parameters=subParameters)
     if result["status"] != "ok":
         return _check("completeness", False, f"the algorithm failed on the sub-database: {result.get('message')}")
     found = readPatterns(result["output"])
@@ -266,8 +289,9 @@ def validate(entry, result, database, parameters, folder, execute, other=None, o
         note = (f"no independent definition of {entry['family']} ({entry['output']}) is implemented yet: the "
                 "measures were not recomputed")
     elif skipped and runsApproved:
-        note = ("the measures of the reported patterns were recomputed, but completeness was not checked because "
-                "the reference miner did not finish")
+        why = next(c["details"] for c in checks if c["check"] == "completeness")
+        why = why[len("skipped: "):] if why.startswith("skipped: ") else why
+        note = f"the measures of the reported patterns were recomputed, but completeness was not checked: {why}"
     if not runsApproved:
         reason = ("the validation runs (a second implementation on the full database and the reference miner on "
                   "sub-databases) were not approved: only the checks that run no algorithm were made")

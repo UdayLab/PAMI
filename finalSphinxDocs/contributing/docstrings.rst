@@ -87,9 +87,10 @@ Template of a class
            Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. ...
        memoryLimitMB : float or None, default=None
            Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
-       keepCandidates : bool, default=False
-           Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them;
-           their number, :meth:`getNumberOfCandidates`, is counted in either case.
+       keepCandidates : bool or None, default=None
+           True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return
+           them, and False does not keep them; None, the default, takes the class attribute ``keepCandidates``,
+           which is False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
 
        Validity constraints
        --------------------

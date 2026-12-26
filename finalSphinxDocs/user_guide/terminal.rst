@@ -82,7 +82,7 @@ the start of the interpreter and native code. Its help is
    $ python -m PAMI --help
    usage: __main__.py [-h] [--timeout SECONDS|none] [--memory-limit-mb MiB] module ...
 
-   Run an existing PAMI miner CLI under a process-level time and memory limits.
+   Run an existing PAMI miner CLI under process-level time and memory limits.
 
    positional arguments:
      module                Fully qualified PAMI miner module
@@ -91,14 +91,16 @@ the start of the interpreter and native code. Its help is
    options:
      -h, --help            show this help message and exit
      --timeout SECONDS|none
+                           Maximum wall-clock time of the miner process in seconds, or none for no
+                           limit (default: 2700)
      --memory-limit-mb MiB
-                           Maximum resident memory of the miner process
+                           Maximum resident memory of the miner process in MiB (default: no limit)
 
 The arguments after the module are those of the module itself. The default timeout is 2700 seconds, ``none``
 disables it, and the memory is sampled every 50 ms. A run that exceeds a limit is killed, together with its process
-group, and the module prints the reason and exits with status 124 for the time limit and 125 for the memory limit;
-a limit that is not positive, and a module whose name does not start with ``PAMI.``, are rejected with exit status 2. On a synthetic dense database of 60 transactions with 25
-of 40 items each, for example,
+group, and the module prints the reason and exits with status 124 for the time limit and 125 for the memory limit,
+whereas a limit that is not positive and a module whose name does not start with ``PAMI.`` are rejected with exit
+status 2. On a synthetic dense database of 60 transactions with 25 of 40 items each, for example,
 
 .. code-block:: console
 
@@ -179,12 +181,15 @@ language they are passed to :meth:`PAMIAgent.run <PAMI.agent.PAMIAgent.run>` as 
 values that the language model reads from the request. The options ``--output`` and ``--memory`` apply only with
 ``--family``: with a request in natural language they are rejected with exit status 2 and the message "--output and
 --memory apply only with --family; with a request in natural language, state the output (closed, maximal, ...) and
-the preference for memory in the request". Since the help does not show the defaults, they are stated here:
-``--autonomy`` is ``semi``, so that the plan must be approved before the full run; ``--yes`` is off, so that every
-gated step is asked in the terminal and refused when no one can answer, whereas ``--yes`` approves every gated step,
-namely the plan, the trial and validation runs of ``--autonomy manual`` and the GPU or Spark algorithms, which
-``--gpu`` and ``--spark`` allow and which are approved once, in every mode, before their first run;
-``--max-seconds`` is 300 and ``--max-memory`` is 4096 (MB), the limits of the full run; and ``--output`` is ``all``.
+the preference for memory in the request".
+
+Since the help does not show the defaults, they are stated here. ``--autonomy`` is ``semi``, so that the plan must be
+approved before the full run, and ``--output`` is ``all``. Without ``--yes``, every gated step is asked in the
+terminal and refused when no one can answer, whereas ``--yes`` approves every gated step, namely the plan, the trial
+and validation runs of ``--autonomy manual`` and the GPU or Spark algorithms. These algorithms are allowed only by
+``--gpu`` and ``--spark``, and they are approved once, in every mode, before their first run. The limits of the full
+run are ``--max-seconds``, 300 by default, and ``--max-memory``, 4096 MB by default, each of which must be greater
+than 0, since another value is rejected with exit status 2.
 The command exits with status 0 if the experiment ends ``COMPLETED`` and with status 1 in every other final state,
 such as ``REQUIRES_USER_INPUT`` or ``VALIDATION_FAILED``.
 
@@ -200,7 +205,7 @@ exits with status 0, or prints the error and exits with status 2 for an unknown 
    - ``verbose``: True or False.
    - ``timeout``: None (no limit) or a number greater than 0 (seconds).
    - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
-   - ``keepCandidates``: True or False.
+   - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
    $ python -m PAMI.agent --constraints NoSuch
    NoSuch: PAMI has no algorithm of that name.
 
@@ -232,8 +237,8 @@ the same source.
    - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
    - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 
-whereas the same call for GPFgrowth states that a ``float`` maxPer is a proportion of the number of transactions,
-since GPF-growth multiplies it by :math:`|TDB|` rather than by the largest timestamp (Definition 5 of :doc:`model`).
+whereas the same call for GPFgrowth, the class of the partial periodic-frequent pattern miner GPF-growth, states
+that a ``float`` maxPer is a proportion of the number of transactions, since GPF-growth multiplies it by :math:`|TDB|` rather than by the largest timestamp (Definition 5 of :doc:`model`).
 
 In addition, ``python -m PAMI.assistant`` answers questions on pattern mining and on PAMI with a local language model
 whose answers are grounded in these docstrings, as :doc:`agent` describes.

@@ -2,16 +2,16 @@
 
 Every algorithm takes an input database and thresholds whose valid values follow from the definitions of its
 patterns: a minimum support is a count of at least 1 or a proportion in (0, 1], a fuzzy membership lies in [0, 1], a
-period is a positive duration in the unit of the timestamps, and so on. The constructor of every algorithm rejects a
-threshold (a parameter named ``min...`` or ``max...``) that is 0, negative, not a number or, for a ratio such as
-``minAllConf``, above 1, with
-:class:`PAMI.InvalidThresholdError`, a subclass of :class:`InvalidParameterError`. It does not reject every value
-outside the ranges below, however: FPGrowth accepts ``minSup=1.5`` and finds no pattern, and PFPGrowth reads
-``maxPer=1.5`` as 1.5 times the largest timestamp. Check the values with :func:`check` before calling ``mine()``;
-PAMI.agent and PAMI.assistant do so before every run. Every catalogued rule is at least as strict as the
-constructor, so that values that pass :func:`check` are not rejected by it; the exception is the parameters of kind
-``free``, such as the tuning options ``maxRetries`` and ``maxSubSplits`` of the Spark miners, which :func:`check`
-does not examine.
+period is a positive duration in the unit of the timestamps, and so on. The constructor rejects only a parameter
+named ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1, such as ``minAllConf=1.5``,
+with :class:`PAMI.InvalidThresholdError`, a subclass of :class:`InvalidParameterError`. Every other threshold, such
+as ``period``, ``k`` or ``periodicSupport``, and any other value outside the ranges below can make the result empty
+or wrong without an error: PPPGrowth accepts ``period=0`` and finds no pattern, FPGrowth accepts ``minSup=1.5`` and
+finds no pattern, and PFPGrowth reads ``maxPer=1.5`` as 1.5 times the largest timestamp. Check the values with
+:func:`check` before calling ``mine()``, as PAMI.agent and PAMI.assistant do before every run. Every catalogued
+rule is at least as strict as the constructor, so that values that pass :func:`check` are not rejected by it; the
+exception is the parameters of kind ``free``, such as the tuning options ``maxRetries`` and ``maxSubSplits`` of the
+Spark miners, which :func:`check` does not examine.
 
 A duration given as a float is a proportion of a size of the database that differs between the algorithms: most
 periodic-frequent and partial periodic miners, such as PFPGrowth, multiply it by the largest timestamp, whereas
@@ -88,7 +88,8 @@ class Rule:
     """The validity constraint of one parameter.
 
     ``kind`` is one of countOrFraction, duration, proportion, positiveInt, nonNegativeInt, optionalPositiveInt,
-    optionalNonNegativeInt, positive, range, file, separator, limit, flag, or free (not checked). ``low`` and ``high``
+    optionalNonNegativeInt, positiveIntOrInf, positive, range, file, separator, limit, flag, optionalFlag, or free
+    (not checked). ``low`` and ``high``
     bound a range; ``lowOpen`` and ``highOpen`` say whether a bound is excluded. ``unit`` names what a count or a
     duration counts. ``base`` applies to a duration only and names the quantity of which a float duration is a
     proportion, since the algorithms differ in it: ``"timestamp"``, the largest timestamp :math:`ts_{max}` of the
@@ -388,19 +389,26 @@ def durationBase(algorithm, name):
     -------
     str or None
         ``"timestamp"`` if a float is a proportion of the largest timestamp, ``"transactions"`` if it is a
-        proportion of the number of transactions, and None if the parameter is not a duration of the algorithm.
+        proportion of the number of transactions, and None if the algorithm has no parameter ``name`` or that
+        parameter is not a duration.
+
+    Raises
+    ------
+    InvalidParameterError
+        If PAMI has no algorithm of that name or the name is ambiguous, as in :func:`check`.
 
     Examples
     --------
     >>> from PAMI import constraints
     >>> constraints.durationBase("PFPGrowth", "maxPer"), constraints.durationBase("GPFgrowth", "maxPer")
     ('timestamp', 'transactions')
-    >>> print(constraints.durationBase("FPGrowth", "minSup"))
-    None
+    >>> print(constraints.durationBase("FPGrowth", "minSup"), constraints.durationBase("FPGrowth", "maxPer"))
+    None None
     """
-    if isinstance(algorithm, type):
-        algorithm = algorithm.__name__
-    current = rule(str(algorithm).rsplit(".", 1)[-1], name)
+    algorithm, _, _, parameters, _ = _algorithm(algorithm)
+    if name not in parameters:
+        return None
+    current = rule(algorithm, name)
     return current.base if current.kind == "duration" else None
 
 
@@ -497,11 +505,11 @@ def docstringSection(algorithm):
 
     intro = textwrap.fill(
         f"Check these constraints before calling ``mine()``, with ``PAMI.constraints.check(\"{name}\", ...)``, "
-        "which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a threshold that "
-        "is 0, negative, not a number or a ratio above 1 (:class:`PAMI.InvalidThresholdError`); another value outside "
-        "these "
-        "constraints can make the result empty or wrong without an error. PAMI.agent and PAMI.assistant check them "
-        "before every run.", width=108, break_long_words=False, break_on_hyphens=False)
+        "which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter "
+        "named ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1 "
+        "(:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or "
+        "``periodicSupport``, and any other value outside these constraints can make the result empty or wrong "
+        "without an error. PAMI.agent and PAMI.assistant check them before every run.", width=108, break_long_words=False, break_on_hyphens=False)
     return ("Validity constraints\n"
             "--------------------\n"
             ".. important::\n\n"

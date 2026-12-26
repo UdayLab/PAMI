@@ -17,6 +17,7 @@ import time
 from pathlib import Path
 
 from PAMI import constraints
+from PAMI._thresholds import _plain
 from PAMI.agent._registry import registry
 from PAMI.assistant._environment import samePAMI
 
@@ -104,7 +105,8 @@ def arguments(entry, database, parameters, sep="\t", timeout=None, memoryLimitMB
         (:func:`PAMI.constraints.check`).
     """
     names = {p["name"]: p for p in entry["parameters"]}
-    given = dict(parameters)
+    # NumPy numbers as Python numbers, as the algorithms read them, so that the run can pass them as JSON
+    given = {name: _plain(value) for name, value in parameters.items()}
     reserved = sorted(name for name in given if name in DATABASE_PARAMETERS or name == "sep")
     if reserved:
         raise ExecutionError(f"the parameters may not set {reserved}: the database and its separator are those of "
@@ -120,9 +122,9 @@ def arguments(entry, database, parameters, sep="\t", timeout=None, memoryLimitMB
         result["sep"] = sep
     result.update(given)
     # the limits are passed as floats: int() would turn a limit below 1 into 0, which the constructors reject
-    if timeout and "timeout" in names:
+    if timeout is not None and "timeout" in names:
         result["timeout"] = float(timeout)
-    if memoryLimitMB and "memoryLimitMB" in names:
+    if memoryLimitMB is not None and "memoryLimitMB" in names:
         result["memoryLimitMB"] = float(memoryLimitMB)
     missing = [name for name, p in names.items() if p["required"] and name not in result]
     if missing:
@@ -173,23 +175,29 @@ def run(algorithm, database, parameters, output, sep="\t", timeout=300, memoryLi
         except psutil.Error:
             watched = None
         peak, stopped = 0, None
-        while process.poll() is None:
-            try:
-                if watched is not None:
-                    rss = watched.memory_info().rss + sum(child.memory_info().rss
-                                                          for child in watched.children(True))
-                    peak = max(peak, rss)
-            except psutil.Error:
-                pass
-            if memoryLimitMB and peak > memoryLimitMB * 2 ** 20:
-                stopped = "memory"
-            elif timeout and time.time() - started > timeout:
-                stopped = "timeout"
-            if stopped:
-                _kill(process, watched)
-                break
-            time.sleep(poll)
-        process.wait()
+        try:
+            while process.poll() is None:
+                try:
+                    if watched is not None:
+                        rss = watched.memory_info().rss + sum(child.memory_info().rss
+                                                              for child in watched.children(True))
+                        peak = max(peak, rss)
+                except psutil.Error:
+                    pass
+                if memoryLimitMB is not None and peak > memoryLimitMB * 2 ** 20:
+                    stopped = "memory"
+                elif timeout is not None and time.time() - started > timeout:
+                    stopped = "timeout"
+                if stopped:
+                    _kill(process, watched)
+                    break
+                time.sleep(poll)
+            process.wait()
+        except BaseException:
+            # an interruption of this process (KeyboardInterrupt, SystemExit) must not leave the child running
+            _kill(process, watched)
+            process.wait()
+            raise
         out.seek(0)
         err.seek(0)
         stdout, stderr = out.read(), err.read()

@@ -3,9 +3,10 @@ Validity constraints of all algorithms
 
 .. important::
 
-   The constructor of an algorithm rejects a threshold that is 0, negative, not a number or a ratio above 1
-   (``PAMI.InvalidThresholdError``), but not every other value outside its valid range: ``minSup=1.5``, for
-   example, makes the result of FPGrowth empty without an error. Check the values with
+   The constructor rejects only a parameter named ``min...`` or ``max...`` that is 0, negative, not a number
+   or a ratio above 1 (``PAMI.InvalidThresholdError``). Every other threshold, such as ``period``, ``k`` or
+   ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
+   without an error; ``minSup=1.5``, for example, makes the result of FPGrowth empty. Check the values with
    ``PAMI.constraints.check`` before calling ``mine()``, as PAMI.agent and PAMI.assistant do before every run:
 
    .. code-block:: python
@@ -1715,6 +1716,9 @@ lift (basic)
 - ``dbLen``: None or an int of at least 1 (transactions; None counts the lines of dbFile).
 - ``dbFile``: a file name or URL, used only when dbLen is None.
 
-Every algorithm also accepts ``sep`` (a non-empty str that does not occur inside an item), ``timeout`` and
-``memoryLimitMB`` (None or a number greater than 0), and the flags ``verbose`` and ``keepCandidates``
-where it has them.
+The lists above omit the following parameters, which most algorithms share: every algorithm accepts
+``keepCandidates`` (True, False or None, where None takes the default of the class); every algorithm except
+GFPBitDFSPlus, GFPCBitDFSPlus, GFPTidDFSPlus, PGeoBitGrowth1, parallelECLAT and parallelFPGrowth accepts ``timeout``
+and ``memoryLimitMB`` (None or a number greater than 0); every algorithm except GSpan, GTCP, Muse, PositionMining
+and TKG accepts ``sep`` (a non-empty str that does not occur inside an item); and the algorithms whose Parameters
+section lists it accept the flag ``verbose``.

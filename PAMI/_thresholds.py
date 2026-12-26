@@ -85,9 +85,26 @@ def checkThreshold(name, value, algorithm='The algorithm'):
                 f"most 1, but {value!r} was given.", algorithm)
     elif number <= 0:
         raise InvalidThresholdError(
-            f"{algorithm}: {name} must be greater than 0, but {value!r} was given. Use a value of at least 1, "
-            f"or, where {algorithm} reads {name} as a proportion, a decimal number between 0 and 1.",
+            f"{algorithm}: {name} must be greater than 0, but {value!r} was given.{_hint(algorithm, name)}",
             algorithm)
+
+
+def _hint(algorithm, name):
+    """The advice that follows the message on a threshold that is not greater than 0, which depends on the rule of
+    the parameter (:func:`PAMI.constraints.rule`): a proportion is never advised to be a count."""
+    from PAMI.constraints import rule
+
+    current = rule(algorithm, name)
+    if current.kind == "proportion":
+        return " Use a number in (0, 1]."
+    if current.kind in ("positiveInt", "optionalPositiveInt", "positiveIntOrInf", "free"):
+        return " Use an int of at least 1."
+    if current.kind == "range" and current._interval() != "(0, inf)":
+        return f" Use a number in {current._interval()}."
+    if current.kind in ("positive", "range"):
+        return ""
+    return (f" Use a value of at least 1, or, where {algorithm} reads {name} as a proportion, a decimal number "
+            f"between 0 and 1.")
 
 
 def _plain(value):

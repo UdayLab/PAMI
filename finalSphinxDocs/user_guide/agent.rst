@@ -32,7 +32,9 @@ following steps.
    (transactional, temporal, utility, fuzzy or uncertain), the numbers of transactions and of distinct items, the
    minimum, average and maximum transaction length, the density, that is, the average transaction length divided by
    the number of distinct items, the temporal features and the data-quality problems, such as empty transactions or
-   timestamps out of order.
+   timestamps out of order. The transactions are counted as PAMI's miners count them: a blank line is an empty
+   transaction of a transactional database, since the transactional miners count it, whereas the temporal miners
+   skip it; the profile reports the number of blank lines, and the plan and the report state how they were counted.
 #. **Specification.** The request becomes a mining specification with the keys ``family``, ``output`` (``all``,
    ``closed``, ``maximal`` or ``topk``), ``parameters`` and ``primary`` (``runtime`` or ``memory``). It is given by
    the user (``spec=`` or ``--family``) or derived by a language model, whose answer must satisfy a JSON schema built
@@ -47,11 +49,10 @@ following steps.
    sample, so that the number of patterns lies in a target range (by default 100 to 10,000), since the number of
    frequent patterns does not increase when minSup increases; any other missing threshold stops the experiment. All
    thresholds are then checked with :func:`PAMI.constraints.check` (see :ref:`parameters-constraints`) against every
-   candidate, before any run: a candidate whose constructor lacks a given parameter, needs one that is not given, or
-   rejects a value is excluded and the reason recorded in the ledger, the file ``ledger.jsonl`` of the experiment
-   in which every tool call and every decision is recorded (see the step Report), and when no candidate remains the
-   experiment
-   stops in ``REQUIRES_USER_INPUT`` with these reasons. A probe of the advice that ends in an error, rather than a
+   candidate, before any run. A candidate whose constructor lacks a given parameter, needs one that is not given, or
+   rejects a value is excluded, and the reason is recorded in the ledger, the file ``ledger.jsonl`` of the experiment
+   in which every tool call and every decision is recorded (see the step Report). When no candidate remains, the
+   experiment stops in ``REQUIRES_USER_INPUT`` with these reasons. A probe of the advice that ends in an error, rather than a
    time or memory limit, stops the experiment in ``FAILED``, since it says nothing about the number of patterns.
 #. **Trials on samples.** The Optimization agent runs every candidate algorithm on a small sample and applies
    successive halving, in which the faster half moves on to a sample twice as large until the largest sample, which
@@ -77,8 +78,10 @@ following steps.
 #. **Execution with limits.** The Execution agent runs only registered algorithms, with arguments matched against the
    constructor, so that no code written by a language model is executed. The run takes place in a separate Python
    process whose resident memory is sampled every 50 ms, and the process is stopped when it exceeds
-   ``Policy.maxMemoryMB`` (default 4096) or ``Policy.maxSeconds`` (default 300). The patterns are written in a
-   normalised form, one JSON object per line.
+   ``Policy.maxMemoryMB`` (default 4096) or ``Policy.maxSeconds`` (default 300). Each limit must be greater than
+   0, or None for no limit, and ``Policy`` raises ``ValueError`` for another value, as it does for an unknown
+   ``autonomy`` or backend and for a ``targetPatterns`` that is not a pair ``(low, high)`` with ``1 <= low <= high``.
+   The patterns are written in a normalised form, one JSON object per line.
 #. **Validation.** The Validation agent checks the result independently of the algorithm and of the language model,
    by (i) the schema of the patterns; (ii) the measures, recomputed from the database with tid-sets, where the
    tid-set of an item is the set of the indices of the transactions (lines) that contain it, so that the support of

@@ -113,3 +113,19 @@ def test_absolute_maxIAT_of_the_fuzzy_partial_periodic_miners():
         assert constraints.durationBase(name, "maxIAT") is None
         assert constraints.check(name, maxIAT=0.5) == {"maxIAT": 0.5}
         assert constraints.check(name, maxIAT=2.5) == {"maxIAT": 2.5}
+
+
+def test_durationBase_is_None_for_a_parameter_the_algorithm_does_not_have():
+    # the base is looked up for the resolved algorithm, not by the parameter name alone: FPGrowth has no maxPer, and
+    # PFPGrowth has a maxPer but no period
+    from PAMI.periodicFrequentPattern.basic.PFPGrowth import PFPGrowth
+
+    assert constraints.durationBase("FPGrowth", "maxPer") is None
+    assert constraints.durationBase("PFPGrowth", "period") is None
+    assert constraints.durationBase("PFPGrowth", "minSup") is None
+    assert constraints.durationBase("PFPGrowth", "maxPer") == "timestamp"
+    assert constraints.durationBase(PFPGrowth, "maxPer") == "timestamp"
+    assert constraints.durationBase("PAMI.periodicFrequentPattern.basic.PFPGrowth.PFPGrowth", "maxPer") == "timestamp"
+    assert constraints.durationBase("GPFgrowth", "maxPer") == "transactions"
+    with pytest.raises(constraints.InvalidParameterError):
+        constraints.durationBase("NoSuchMiner", "maxPer")

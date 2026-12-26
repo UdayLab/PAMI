@@ -333,7 +333,7 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
         transactions (lines) of the database. A str is read as a float if it contains a decimal point and as an int
         otherwise.
     regularity : int, float or str
-        Maximum periodicity (regularity) (regularity), in units of the timestamps. An int is used as it is, and a
+        Maximum periodicity (regularity), in units of the timestamps. An int is used as it is, and a
         float is multiplied by the number of transactions (lines) of the database, not by the largest timestamp. A
         str is read as a float if it contains a decimal point and as an int otherwise.
     sep : str, default='\t'
@@ -343,9 +343,10 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
         environment variable ``PAMI_MINING_TIMEOUT`` is set, its value is the default.
     memoryLimitMB : float or None, default=None
         Maximum resident memory of the process during :meth:`mine`, in mebibytes; None disables the limit.
-    keepCandidates : bool, default=False
-        Keep the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them; their
-        number, :meth:`getNumberOfCandidates`, is counted in either case.
+    keepCandidates : bool or None, default=None
+        True keeps the candidates tested by :meth:`mine`, so that :meth:`getCandidatePatterns` can return them,
+        and False does not keep them; None, the default, takes the class attribute ``keepCandidates``, which is
+        False. Their number, :meth:`getNumberOfCandidates`, is counted in either case.
 
     Attributes
     ----------
@@ -362,10 +363,11 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
     .. important::
 
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("WFRIMiner", ...)``, which
-       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a threshold that is 0,
-       negative, not a number or a ratio above 1 (:class:`PAMI.InvalidThresholdError`); another value outside these
-       constraints can make the result empty or wrong without an error. PAMI.agent and PAMI.assistant check them
-       before every run.
+       raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
+       ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
+       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
+       without an error. PAMI.agent and PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to

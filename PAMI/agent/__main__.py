@@ -105,8 +105,12 @@ def main(argv=None):
             parser.error("--output and --memory apply only with --family; with a request in natural language, state "
                          "the output (closed, maximal, ...) and the preference for memory in the request")
     backends = ("cpu",) + (("cuda",) if args.gpu else ()) + (("spark",) if args.spark else ())
-    policy = Policy(autonomy=args.autonomy, maxSeconds=args.max_seconds, maxMemoryMB=args.max_memory,
-                    backends=backends)
+    try:
+        policy = Policy(autonomy=args.autonomy, maxSeconds=args.max_seconds, maxMemoryMB=args.max_memory,
+                        backends=backends)
+    except ValueError as error:
+        parser.error(str(error).replace("maxSeconds=", "--max-seconds ").replace("maxMemoryMB=", "--max-memory ")
+                     .replace(" (or None for no limit)", ""))
     approve = (lambda request: print("\n" + request["summary"] + "\nApproved by --yes.") or True) if args.yes \
         else terminalApproval
     agent = PAMIAgent(provider, policy, approve, args.folder)

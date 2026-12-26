@@ -31,6 +31,29 @@ def test_zero_and_negative_values_are_rejected(value):
         FPGrowth("missing.txt", value)
 
 
+@pytest.mark.parametrize("algorithm, name, hint", [
+    ("FPGrowth", "minSup", "Use a value of at least 1, or, where FPGrowth reads minSup as a proportion, a decimal "
+                           "number between 0 and 1."),
+    ("PFPGrowth", "maxPer", "Use a value of at least 1, or, where PFPGrowth reads maxPer as a proportion"),
+    ("FuzzyCMine", "minRF", "Use a number in (0, 1]."),           # a proportion only: no count is suggested
+    ("FuzzyCMine", "minCS", "Use a number in (0, 1]."),
+    ("TKG", "maxNumberOfEdges", "Use an int of at least 1."),
+    ("RPGrowth", "minRec", "Use a number in [1, inf)."),
+])
+def test_the_hint_depends_on_the_rule_of_the_parameter(algorithm, name, hint):
+    with pytest.raises(InvalidThresholdError) as error:
+        checkThreshold(name, 0, algorithm)
+    assert hint in str(error.value)
+    if "(0, 1]" in hint:
+        assert "at least 1" not in str(error.value)
+
+
+def test_no_hint_for_an_absolute_measure():
+    with pytest.raises(InvalidThresholdError) as error:
+        EFIM("missing.txt", minUtil=0)
+    assert str(error.value) == "EFIM: minUtil must be greater than 0, but 0 was given."
+
+
 @pytest.mark.parametrize("value", ["abc", "", True, False, math.nan, [1], {"a": 1}])
 def test_values_that_are_not_numbers_are_rejected(value):
     with pytest.raises(InvalidThresholdError, match="minSup must be a number"):

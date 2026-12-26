@@ -6,6 +6,10 @@ temporal features (timestamps, gaps, order) and the data-quality problems (empty
 transaction, timestamps out of order, malformed lines). It also holds the item supports at a few quantiles, from which
 the Parameter Advisor starts its threshold search.
 
+The transactions are counted as PAMI's miners count them (:func:`blankLinesAreTransactions`): a blank line is an empty
+transaction of a transactional database, whereas the temporal miners skip it. The profile reports the number of blank
+lines (``blankLines``), whether they are counted (``blankLinesCounted``) and a note that says so (``blankLinesNote``).
+
 The kind of a database is inferred from its lines, PAMI's file formats being
 
 - transactional: ``item<sep>item<sep>...``;
@@ -76,7 +80,13 @@ def profile(path, sep=None, kind=None, maxLines=None):
     ProfileError
         If the file does not exist or is empty.
     """
-    path = Path(path)
+    if isDataFrame(path):
+        raise ProfileError("a DataFrame is profiled through PAMIAgent.run, which writes it to the experiment folder "
+                           "first, or after writeDataFrame(frame, path)")
+    try:
+        path = Path(path)
+    except TypeError:
+        raise ProfileError(f"the database must be a file name, not a {type(path).__name__}") from None
     if not path.is_file():
         raise ProfileError(f"the database {str(path)!r} does not exist")
     with open(path, errors="replace") as file:
@@ -95,7 +105,7 @@ def profile(path, sep=None, kind=None, maxLines=None):
     examples = {}
     allIntegers = True
     valuesInUnit = True
-    lines = 0
+    lines = blank = 0
     truncated = False
     with open(path, errors="replace") as file:
         for number, raw in enumerate(file, 1):
@@ -105,7 +115,7 @@ def profile(path, sep=None, kind=None, maxLines=None):
             line = raw.rstrip("\n").rstrip("\r")
             lines += 1
             if not line.strip():
-                problems["blank lines"] += 1
+                blank += 1
                 continue
             parts = line.split(":")
             if (shape == "utility" and len(parts) != 3) or (shape == "valued" and len(parts) != 2):
@@ -125,6 +135,8 @@ def profile(path, sep=None, kind=None, maxLines=None):
             lengths.append(tokens)
     if not lengths:
         raise ProfileError(f"the database {str(path)!r} has no transactions")
+    if blank:
+        problems["blank lines"] = blank
 
     firstIsTime = all(ts is not None for ts in timestamps)
     increasing = firstIsTime and all(a <= b for a, b in zip(timestamps, timestamps[1:]))
@@ -181,6 +193,12 @@ def profile(path, sep=None, kind=None, maxLines=None):
         # transactions x average length x about 100 bytes per item in Python lists and dictionaries
         "estimatedMemoryMB": math.ceil(n * max(average, 1) * 100 / 2 ** 20) + 50,
     }
+    result["blankLines"] = blank
+    result["blankLinesCounted"] = False
+    if blank:
+        result["blankLinesNote"] = _blankNote(blank, False)
+    if blankLinesAreTransactions(kind):
+        result = countedAs(result, kind)
     if timestamps:
         gaps = [b - a for a, b in zip(timestamps, timestamps[1:])]
         result["temporal"] = {
@@ -198,6 +216,79 @@ def profile(path, sep=None, kind=None, maxLines=None):
     return result
 
 
+def isDataFrame(database):
+    """True if ``database`` is a pandas DataFrame (pandas is imported only if it is already loaded)."""
+    import sys
+
+    pandas = sys.modules.get("pandas")
+    return pandas is not None and isinstance(database, pandas.DataFrame)
+
+
+def describeDataFrame(frame):
+    """A short description of a DataFrame for the ledger: its shape and its columns, not its content."""
+    return {"type": "pandas.DataFrame", "rows": int(frame.shape[0]), "columns": [str(c) for c in frame.columns]}
+
+
+def writeDataFrame(frame, path, sep="\t"):
+    """Write a DataFrame as a database file in PAMI's text format, with the conversion that the miners apply to a
+    DataFrame (:func:`PAMI._databaseIO.openDatabase`): a column ``TS`` (or ``ts``, ``timestamp``) is put in front of
+    the items, the column ``Transactions`` may hold lists of items or strings of items joined by ``sep``, and every
+    other column becomes one section of the line, separated by ``:``; returns ``path``.
+
+    Raises
+    ------
+    ValueError
+        If the DataFrame has no rows.
+    """
+    from PAMI import _databaseIO
+
+    if frame.empty:
+        raise ValueError("the DataFrame has no rows")
+    with _databaseIO.openDatabase(frame, sep) as lines, open(path, "w") as file:
+        for line in lines:
+            file.write(line)
+    return path
+
+
+def blankLinesAreTransactions(kind):
+    """True if the miners of databases of ``kind`` count a blank line as a transaction.
+
+    The transactional miners of PAMI (FPGrowth, Apriori, ECLAT, CHARM, ...) read every line as a transaction, so
+    that a blank line is an empty transaction that counts in the number of transactions, and so in a minSup given as
+    a proportion; the temporal miners (PFPGrowth, PFECLAT, PSGrowth, ...) skip blank lines, and the miners of the
+    other kinds skip them or fail on them.
+    """
+    return kind == "transactional"
+
+
+def _blankNote(blank, counted):
+    if counted:
+        return (f"{blank} blank lines are counted as empty transactions, since the transactional miners count them, "
+                "whereas the temporal miners skip them")
+    return (f"{blank} blank lines are not counted as transactions, since the miners of this kind of database skip "
+            "them, whereas the transactional miners count them as empty transactions")
+
+
+def countedAs(profileOf, kind):
+    """The profile with the number of transactions and the transaction lengths counted as the miners of databases of
+    ``kind`` count them (:func:`blankLinesAreTransactions`); the profile itself if nothing changes.
+
+    The profile counts blank lines as transactions when it infers or is given the kind transactional; for another
+    kind, such as the ambiguous kind ``transactional or temporal``, the agent calls this function once the family of
+    patterns, and so the kind of database that its miners read, is known.
+    """
+    blank = profileOf.get("blankLines", 0)
+    if not blank or profileOf.get("blankLinesCounted") or not blankLinesAreTransactions(kind):
+        return profileOf
+    n = profileOf["transactions"]
+    average = profileOf["averageLength"] * n / (n + blank)
+    d = profileOf["items"]
+    return dict(profileOf, transactions=n + blank, minLength=0, averageLength=round(average, 4),
+                density=round(average / d, 6) if d else 0.0, sparsity=round(1 - average / d, 6) if d else 1.0,
+                blankLinesCounted=True, blankLinesNote=_blankNote(blank, True),
+                estimatedMemoryMB=math.ceil((n + blank) * max(average, 1) * 100 / 2 ** 20) + 50)
+
+
 def sample(path, folder, fractions, profileOf, seed=7):
     """Write samples of the database for trial runs and return ``{fraction: path}``.
 
@@ -207,7 +298,10 @@ def sample(path, folder, fractions, profileOf, seed=7):
     import random
 
     with open(path, errors="replace") as file:
-        lines = [line for line in file if line.strip()]
+        # blank lines are kept where the miners count them as transactions, so that a sample has the same proportion
+        # of empty transactions as the database
+        keep = profileOf.get("blankLinesCounted", False)
+        lines = [line for line in file if keep or line.strip()]
     temporal = "temporal" in profileOf["kind"] and "temporal" in profileOf
     samples = {}
     for fraction in fractions:

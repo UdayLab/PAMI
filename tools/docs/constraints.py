@@ -89,9 +89,10 @@ def page(entries):
     text = [
         "Validity constraints of all algorithms", "======================================", "",
         ".. important::", "",
-        "   The constructor of an algorithm rejects a threshold that is 0, negative, not a number or a ratio above 1",
-        "   (``PAMI.InvalidThresholdError``), but not every other value outside its valid range: ``minSup=1.5``, for",
-        "   example, makes the result of FPGrowth empty without an error. Check the values with",
+        "   The constructor rejects only a parameter named ``min...`` or ``max...`` that is 0, negative, not a number",
+        "   or a ratio above 1 (``PAMI.InvalidThresholdError``). Every other threshold, such as ``period``, ``k`` or",
+        "   ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong",
+        "   without an error; ``minSup=1.5``, for example, makes the result of FPGrowth empty. Check the values with",
         "   ``PAMI.constraints.check`` before calling ``mine()``, as PAMI.agent and PAMI.assistant do before every run:",
         "",
         "   .. code-block:: python", "",
@@ -119,9 +120,17 @@ def page(entries):
             shown = [item for item in constraints.constraints(entry["id"])
                      if item["parameter"] not in ("sep", "timeout", "memoryLimitMB", "verbose", "keepCandidates")]
             text += [f"- ``{item['parameter']}``: {item['constraint']}." for item in shown] + [""]
-    text += ["Every algorithm also accepts ``sep`` (a non-empty str that does not occur inside an item), ``timeout`` and",
-             "``memoryLimitMB`` (None or a number greater than 0), and the flags ``verbose`` and ``keepCandidates``",
-             "where it has them.", ""]
+    def lacking(parameter):
+        names = sorted({e["name"] for e in entries.values() if parameter not in [p["name"] for p in e["parameters"]]})
+        return ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else "".join(names)
+
+    text += textwrap.fill(
+        "The lists above omit the following parameters, which most algorithms share: every algorithm accepts "
+        "``keepCandidates`` (True, False or None, where None takes the default of the class); every algorithm except "
+        f"{lacking('timeout')} accepts ``timeout`` and ``memoryLimitMB`` (None or a number greater than 0); every "
+        f"algorithm except {lacking('sep')} accepts ``sep`` (a non-empty str that does not occur inside an item); and "
+        "the algorithms whose Parameters section lists it accept the flag ``verbose``.", width=116,
+        break_long_words=False, break_on_hyphens=False).splitlines() + [""]
     return "\n".join(text)
 
 

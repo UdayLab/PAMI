@@ -28,9 +28,10 @@ from pathlib import Path
 
 from PAMI import constraints
 from PAMI._families import FAMILIES
+from PAMI._thresholds import _plain
 from PAMI.agent import _execute, _profile, _report, _select, _validate
 from PAMI.agent._registry import compatible, registry
-from PAMI.agent._state import FINAL, Experiment, Message, now
+from PAMI.agent._state import FINAL, TRANSITIONS, Experiment, Message, now
 from PAMI.assistant._download import cacheFolder
 
 # kind of database of a family -> kinds of the profile it can read
@@ -43,6 +44,10 @@ _READABLE = {
 }
 
 
+AUTONOMY = ("semi", "full", "manual")
+BACKENDS = ("cpu", "cuda", "spark")
+
+
 @dataclass
 class Policy:
     """What the agents may do without asking.
@@ -52,10 +57,10 @@ class Policy:
     autonomy : str
         ``'semi'`` (default): the plan is approved before the full run; ``'full'``: runs within the budget start
         without approval; ``'manual'``: every run, trial runs included, needs approval.
-    maxSeconds : float
-        Time limit of one run without approval.
-    maxMemoryMB : float
-        Memory limit of one run without approval.
+    maxSeconds : float or None
+        Time limit of one run without approval, greater than 0; None sets no limit.
+    maxMemoryMB : float or None
+        Memory limit of one run without approval, greater than 0; None sets no limit.
     backends : tuple of str
         Backends that may be used (cpu, cuda, spark); GPU and Spark runs need approval in every mode: the user is asked
         once before the first such run, and the GPU and Spark algorithms are left out if the user refuses.
@@ -65,9 +70,16 @@ class Policy:
         Run the Validation agent (always recommended). Without it the experiment still ends COMPLETED, but its
         reason, :meth:`Result.summary` and the report say that the result was not validated.
     trialSeconds : float
-        Time limit, 60 s by default, of each of the short runs that precede or check the full run: a trial run of a
-        candidate on a sample, a run of the Parameter Advisor that probes a minSup, and a run of the chosen
-        algorithm on the sub-database of the completeness check.
+        Time limit, 60 s by default and greater than 0, of each of the short runs that precede or check the full run:
+        a trial run of a candidate on a sample, a run of the Parameter Advisor that probes a minSup, and a run of the
+        chosen algorithm on the sub-database of the completeness check.
+
+    Raises
+    ------
+    ValueError
+        If ``autonomy`` is not semi, full or manual, a limit is not a number greater than 0 (or None for
+        ``maxSeconds`` and ``maxMemoryMB``), ``backends`` is empty or names another backend than cpu, cuda and
+        spark, or ``targetPatterns`` is not a pair of ints ``(low, high)`` with ``1 <= low <= high``.
     """
 
     autonomy: str = "semi"
@@ -77,6 +89,29 @@ class Policy:
     targetPatterns: tuple = (100, 10000)
     validate: bool = True
     trialSeconds: float = 60
+
+    def __post_init__(self):
+        if self.autonomy not in AUTONOMY:
+            raise ValueError(f"autonomy={self.autonomy!r} is invalid: it must be one of {', '.join(AUTONOMY)}")
+        for name, optional in (("maxSeconds", True), ("maxMemoryMB", True), ("trialSeconds", False)):
+            value = getattr(self, name)
+            if value is None and optional:
+                continue
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not value > 0:
+                raise ValueError(f"{name}={value!r} is invalid: it must be a number greater than 0"
+                                 + (" (or None for no limit)" if optional else ""))
+        backends = (self.backends,) if isinstance(self.backends, str) else tuple(self.backends)
+        if not backends or set(backends) - set(BACKENDS):
+            raise ValueError(f"backends={self.backends!r} is invalid: it must name one or more of "
+                             f"{', '.join(BACKENDS)}")
+        self.backends = backends
+        target = self.targetPatterns
+        if not (isinstance(target, (tuple, list)) and len(target) == 2
+                and all(isinstance(v, int) and not isinstance(v, bool) for v in target)
+                and 1 <= target[0] <= target[1]):
+            raise ValueError(f"targetPatterns={target!r} is invalid: it must be a pair (low, high) of ints with "
+                             "1 <= low <= high")
+        self.targetPatterns = tuple(target)
 
 
 def terminalApproval(request):
@@ -235,6 +270,13 @@ def specParameters(parameters):
     return found
 
 
+def plainParameters(parameters):
+    """The thresholds with every NumPy number (``numpy.int64``, ``numpy.float32``, ...) replaced by the Python int or
+    float it stands for, as the algorithms read it (:func:`PAMI._thresholds._plain`), so that the specification can
+    be checked, recorded and passed to the run as JSON."""
+    return {name: _plain(value) for name, value in parameters.items()}
+
+
 def _userSpecSchema():
     """The schema of a specification given by the user, whose thresholds may also be a dict."""
     schema = specSchema()
@@ -316,8 +358,14 @@ class PAMIAgent:
     def _specification(self, experiment, objective, spec, profileOf, overrides=None):
         """The mining specification: the user's, or one the model derives from the request; the thresholds of
         ``overrides`` replace those of the model."""
+        overrides = plainParameters(overrides) if overrides else overrides
         if spec is not None:
             spec = dict({"output": "all", "parameters": {}, "primary": "runtime", "missing": []}, **spec)
+            if isinstance(spec["parameters"], dict):
+                spec["parameters"] = plainParameters(spec["parameters"])
+            else:
+                spec["parameters"] = [dict(item, value=_plain(item["value"])) if isinstance(item, dict) else item
+                                      for item in spec["parameters"]]
             problems = _providersValidate(spec, _userSpecSchema())
             if problems:
                 raise ValueError("invalid specification: " + "; ".join(problems))
@@ -334,7 +382,7 @@ class PAMIAgent:
                                          specSchema(), system=_SPEC_SYSTEM)
         experiment.ledger.record("planner", "specification", {"request": objective, "provider":
                                  self.provider.metadata()}, found)
-        found = dict(found, parameters=specParameters(found["parameters"]))
+        found = dict(found, parameters=plainParameters(specParameters(found["parameters"])))
         if overrides:
             found["parameters"].update(overrides)
             found["missing"] = [name for name in found.get("missing", []) if name not in overrides]
@@ -346,14 +394,19 @@ class PAMIAgent:
         """Run an experiment; returns a :class:`Result` whatever its outcome.
 
         An unexpected error in any step (from an algorithm, a provider or the approval function) does not propagate:
-        it moves the experiment to FAILED, with the type and message of the error as the reason.
+        it moves the experiment to FAILED, with the type and message of the error as the reason. An interruption
+        (``KeyboardInterrupt``, ``SystemExit``) is recorded in the ledger, moves the experiment to CANCELLED and is
+        raised again; a run in progress is stopped first.
 
         Parameters
         ----------
         objective : str or None
             The request in natural language.
-        database : str
-            The database file.
+        database : str, pathlib.Path or pandas.DataFrame
+            The database file, or a DataFrame in the form that PAMI's miners read (a column ``Transactions`` of
+            lists of items or of strings of items joined by ``sep``, and a column ``TS`` for a temporal database),
+            which is written to ``database.txt`` in the experiment folder with ``sep`` (tab by default) and used
+            from there; the ledger records that it came from a DataFrame.
         spec : dict or None
             The mining specification, instead of a request: ``family`` (e.g. ``'frequentPattern'``), ``output``
             (``'all'`` by default), ``parameters`` (thresholds, as a dict; a missing minSup is advised), ``primary``
@@ -374,6 +427,12 @@ class PAMIAgent:
                 experiment.ledger.record("orchestrator", "error", {"state": experiment.state}, {"reason": reason})
                 return Result(experiment, experiment.state, reason=reason)
             return self._stop(experiment, "FAILED", reason)
+        except BaseException as error:              # KeyboardInterrupt, SystemExit: recorded, then propagated
+            reason = f"interrupted: {type(error).__name__}"
+            experiment.ledger.record("orchestrator", "interrupted", {"state": experiment.state}, {"reason": reason})
+            if "CANCELLED" in TRANSITIONS.get(experiment.state, ()):
+                experiment.move("CANCELLED", reason)
+            raise
 
     def _usable(self, experiment, candidates, database, parameters, separator):
         """The candidates whose constructor accepts ``parameters``; the others are recorded in the ledger."""
@@ -390,12 +449,24 @@ class PAMIAgent:
         return usable, excluded
 
     def _run(self, experiment, objective, database, spec, sep, kind, overrides=None):
-        experiment.ledger.record("user", "request", {"objective": objective, "database": str(database),
-                                                     "spec": spec, "parameters": overrides,
-                                                     "policy": self.policy.__dict__}, None)
+        frame = _profile.isDataFrame(database)
+        experiment.ledger.record("user", "request", {"objective": objective, "database": _profile.describeDataFrame(
+                                 database) if frame else str(database), "spec": spec, "parameters": overrides,
+                                 "policy": self.policy.__dict__}, None)
         # profile
         if database is None:
             return self._stop(experiment, "FAILED", "no database was given")
+        if frame:
+            # a DataFrame is written in PAMI's text format, which every miner reads, and that file is profiled
+            path = experiment.path("database.txt")
+            sep = sep or "\t"
+            try:
+                _profile.writeDataFrame(database, path, sep)
+            except (TypeError, ValueError) as error:
+                return self._stop(experiment, "FAILED", f"the DataFrame cannot be written as a PAMI database: {error}")
+            experiment.ledger.record("orchestrator", "dataFrame", {"dataFrame": _profile.describeDataFrame(database),
+                                                                    "sep": sep}, {"database": str(path)})
+            database = path
         try:
             profileOf = _profile.profile(database, sep=sep, kind=kind)
         except _profile.ProfileError as error:
@@ -412,6 +483,16 @@ class PAMIAgent:
         experiment.move("PROFILED")
         family, output, parameters = spec["family"], spec["output"], dict(spec["parameters"])
         databaseKind = FAMILIES[family][1]
+        # the transactions as the miners of the family count them: a transactional miner counts a blank line
+        counted = _profile.countedAs(profileOf, databaseKind)
+        if counted is not profileOf:
+            profileOf = counted
+            profileEntry = experiment.ledger.record("profiler", "profile", {"database": str(database),
+                                                                            "countedAs": databaseKind}, profileOf)
+        if profileOf.get("blankLinesNote"):
+            experiment.ledger.record("profiler", "blankLines", {"kind": databaseKind},
+                                     {"blankLines": profileOf["blankLines"], "note": profileOf["blankLinesNote"],
+                                      "transactions": profileOf["transactions"]})
         readable = _READABLE.get(databaseKind)
         if readable and profileOf["kind"] not in readable:
             return self._stop(experiment, "REQUIRES_USER_INPUT",
@@ -498,8 +579,12 @@ class PAMIAgent:
         # a GPU or Spark algorithm was approved, for every run, before the trials: in full mode nothing is asked
         if self.policy.autonomy in ("semi", "manual"):
             experiment.move("AWAITING_APPROVAL")
+            seconds = "no time limit" if self.policy.maxSeconds is None else f"at most {self.policy.maxSeconds} s"
+            memory = "no memory limit" if self.policy.maxMemoryMB is None else f"at most {self.policy.maxMemoryMB} MB"
             summary = (f"Plan: run {chosen} on {database} ({profileOf['transactions']} transactions) with "
-                       f"{parameters}, at most {self.policy.maxSeconds} s and {self.policy.maxMemoryMB} MB.")
+                       f"{parameters}, {seconds} and {memory}.")
+            if profileOf.get("blankLinesNote"):
+                summary += f" Blank lines: {profileOf['blankLinesNote']}."
             if validationRuns:
                 summary += (f" The validation then runs {validationRuns}"
                             + (", after a separate approval." if self.policy.autonomy == "manual" else "."))
@@ -528,8 +613,12 @@ class PAMIAgent:
                                           {"validationRuns": validationRuns, "second": others[:1]})
             other = otherName = None
             if others and runsApproved:
-                second = _execute.run(others[0], database, parameters, workDir / "agreement.jsonl", separator,
-                                      self.policy.maxSeconds, self.policy.maxMemoryMB)
+                try:
+                    second = _execute.run(others[0], database, parameters, workDir / "agreement.jsonl", separator,
+                                          self.policy.maxSeconds, self.policy.maxMemoryMB)
+                except _execute.ExecutionError as error:
+                    # the agreement check is then skipped, with the reason in the ledger
+                    second = {"status": "error", "error": "ExecutionError", "message": str(error)}
                 experiment.ledger.record("validator", "secondRun", {"algorithm": others[0]}, second)
                 if second["status"] == "ok":
                     other, otherName = _execute.readPatterns(second["output"]), others[0]

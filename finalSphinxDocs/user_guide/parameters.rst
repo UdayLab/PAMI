@@ -31,7 +31,7 @@ database has been read.
 #. **Counts** (``minSup``, ``minPS``, ``minSupport``, ``expSup``, ...). An ``int`` is a number of transactions (or of
    sequences or graphs), and a ``float`` is a proportion of the number of transactions, so that its internal value is
    :math:`v \times |TDB|`. A ``str`` is read as a ``float`` if it contains a decimal point and as an ``int``
-   otherwise. The method ``_convert`` of PFP-growth, for example, is
+   otherwise. The method ``_convert`` of PFP-growth (Example 5 of :doc:`model`), for example, is
 
    .. code-block:: python
 
@@ -42,15 +42,17 @@ database has been read.
 
    where ``size`` is the number of transactions.
 #. **Durations** (``maxPer``, ``period``, ``maxIAT``, ``maxSoPer``, ``minDur``, ...). An ``int`` is in the unit of
-   the timestamps, whereas a ``float`` is a proportion of a size of the database that depends on the algorithm,
-   namely the largest timestamp :math:`ts_{max}`, which PFP-growth and the other miners of periodic-frequent, partial
-   periodic and uncertain periodic-frequent patterns pass to ``_convert`` as ``size``, or the number of transactions
-   :math:`|TDB|`, which GPF-growth, the local periodic, recurring and stable periodic-frequent miners and most other
-   temporal miners use. On the running example, whose timestamps are the line numbers, both sizes are 10, so that
-   ``maxPer=0.3`` is :math:`0.3 \times 10 = 3` timestamps (Example 5 of :doc:`model`); on a database with the
-   timestamps 2, 4, ..., 20, however, it is 6 timestamps for PFP-growth and 3 for GPF-growth. The fuzzy partial
-   periodic-frequent miners FPPFPMiner and FPPFPTwoPhase read ``maxIAT`` as a duration in the unit of the timestamps
-   even when it is a ``float``. :func:`PAMI.constraints.durationBase` returns the base of a duration of an algorithm.
+   the timestamps, whereas a ``float`` is a proportion of a size of the database that depends on the algorithm. That
+   size is either the largest timestamp :math:`ts_{max}`, which PFP-growth and the other miners of periodic-frequent,
+   partial periodic and uncertain periodic-frequent patterns pass to ``_convert`` as ``size``, or the number of
+   transactions :math:`|TDB|`, which most other temporal miners use, among them the partial periodic-frequent
+   pattern miner GPF-growth (class GPFgrowth) and the local periodic, recurring and stable periodic-frequent miners.
+   On the running example, whose timestamps are the line numbers, both sizes are 10, so that ``maxPer=0.3`` is
+   :math:`0.3 \times 10 = 3` timestamps (Example 5 of :doc:`model`). On a database with the timestamps 2, 4, ..., 20,
+   however, the same value is 6 timestamps for PFP-growth and 3 for GPF-growth. The fuzzy partial periodic-frequent
+   pattern miner FPPFP-Miner (class FPPFPMiner) and its two-phase baseline FPPFPTwoPhase, in contrast, read
+   ``maxIAT`` as a duration in the unit of the timestamps even when it is a ``float``, and
+   :func:`PAMI.constraints.durationBase` returns the base of a duration of any algorithm.
 #. **Ratios** (``minAllConf``, ``minRS``, ``minPR``, ``maxOR``, ``minConf``, ...), which are numbers in (0, 1] by
    definition and are not converted.
 #. **Absolute measures** (``minUtil``, ``minWeight``, ``minWS``). A minimum utility is a utility, for example a
@@ -80,11 +82,14 @@ algorithm's page, and the page :doc:`../api/constraints` that lists them for all
 
 .. important::
 
-   The constructor of every algorithm rejects a threshold that is 0, negative, not a number, or, for a ratio such as
-   ``minAllConf``, above 1 (see :ref:`parameters-errors`), but it does not reject every value outside the valid
-   range: FP-growth accepts ``minSup=1.5`` and returns no pattern, and PFP-growth reads ``maxPer=1.5`` as 1.5 times
-   the largest timestamp of the database and returns a pattern whose periodicity exceeds the one intended. Check the
-   values with :func:`PAMI.constraints.check` before calling ``mine()``, as :doc:`agent` does before every run:
+   The constructor rejects only a parameter named ``min...`` or ``max...`` that is 0, negative, not a number or a
+   ratio above 1, such as ``minAllConf=1.5`` (:class:`PAMI.InvalidThresholdError`, see :ref:`parameters-errors`).
+   Every other threshold, such as ``period``, ``k`` or ``periodicSupport``, and any other value outside these
+   constraints can make the result empty or wrong without an error: 3P-growth (PPPGrowth) accepts ``period=0`` and
+   returns no pattern, FP-growth accepts ``minSup=1.5`` and returns no pattern, and PFP-growth reads ``maxPer=1.5``
+   as 1.5 times the largest timestamp of the database, so that it returns a pattern whose periodicity exceeds the one
+   intended. Check the values with :func:`PAMI.constraints.check` before calling ``mine()``, as :doc:`agent` does
+   before every run:
 
    .. code-block:: python
 
@@ -113,7 +118,8 @@ The module defines the following names, which :doc:`../api/agent` documents toge
 * ``rule(algorithm, parameter)`` returns the rule that applies, and ``Rule("free")`` if none is catalogued.
 * ``durationBase(algorithm, name)`` returns ``"timestamp"`` if the algorithm multiplies a ``float`` value of the
   duration ``name`` by the largest timestamp, ``"transactions"`` if it multiplies it by the number of transactions,
-  and ``None`` if the parameter is not a duration of the algorithm.
+  and ``None`` if the algorithm has no parameter ``name`` or that parameter is not a duration; the algorithm is
+  resolved as in ``check``, so that ``durationBase("FPGrowth", "maxPer")`` is ``None``.
 * ``constraints(algorithm)`` returns, for every constructor parameter, a dictionary with the keys ``parameter``,
   ``kind`` and ``constraint``; the constraint of the input file also states the invariant of its lines, for example
   that every line of a temporal database starts with an integer timestamp.
@@ -144,6 +150,8 @@ Every rule has one of the following kinds.
        top-*k* miners read ``k=3.0`` as a proportion of the database
    * - ``optionalPositiveInt``, ``optionalNonNegativeInt``
      - ``None`` or an ``int`` of at least 1, respectively of at least 0
+   * - ``positiveIntOrInf``
+     - an ``int`` of at least 1, or ``inf`` (no limit)
    * - ``positive``
      - a number greater than 0
    * - ``limit``
@@ -155,6 +163,9 @@ Every rule has one of the following kinds.
      - a non-empty ``str``
    * - ``flag``
      - ``True`` or ``False``, or the numbers 0 and 1
+   * - ``optionalFlag``
+     - ``True``, ``False`` or ``None``, where ``None`` takes the default of the class; the numbers 0 and 1 are also
+       accepted
    * - ``free``
      - not checked; the valid values are given under *Parameters* on the page of the algorithm
 
@@ -177,9 +188,10 @@ every algorithm.
    * - ``maxPer``, ``period``, ``maxIAT``, ``maxSoPer``, ``minDur``, ``maxLa``, ``maxLA``, ``regularity``,
        ``maxPeriod``
      - an ``int`` of at least 1 (in the unit of the timestamps) or a ``float`` in (0, 1], a proportion of
-       :math:`ts_{max}` or, for the algorithms listed in ``OVERRIDES``, such as GPFgrowth, LPPGrowth, RPGrowth and
-       SPPGrowth, of :math:`|TDB|`; ``maxIAT`` of FPPFPMiner and FPPFPTwoPhase is any number greater than 0, in the
-       unit of the timestamps
+       :math:`ts_{max}` or, for the algorithms listed in ``OVERRIDES``, of :math:`|TDB|`; these include GPFgrowth,
+       the local periodic pattern miner LPP-Growth (LPPGrowth), the recurring pattern miner RP-growth (RPGrowth) and
+       the stable periodic-frequent pattern miner SPP-growth (SPPGrowth). ``maxIAT`` of FPPFPMiner and
+       FPPFPTwoPhase is any number greater than 0, in the unit of the timestamps
    * - ``minAllConf``, ``minRS``, ``minPR``, ``maxOR``, ``relativePS``, ``minConf``, ``minGTC``, ``minGTPC``,
        ``ratio`` (efimParallel, GPUEFIM); ``minRF`` and ``minCS`` of FuzzyCMine
      - a number in (0, 1]
@@ -193,16 +205,18 @@ every algorithm.
      - a number of at least 1 (periodic intervals; not a proportion)
    * - ``maxPerAllConf``
      - a number of at least 1
-   * - ``k``, ``minLength``, ``maxlen``, ``maxlength``, ``maxGap``, ``numWorkers``, ``numWorker``, ``batchSize``,
+   * - ``k``, ``minLength``, ``maxlength`` (PositionMining), ``numWorkers``, ``numWorker``, ``batchSize``, and
        ``windowSize`` and ``paneSize`` (HUPMS, SHUGrowth)
      - an integer of at least 1
+   * - ``maxlen`` and ``maxGap`` (PrefixSpanPlus, SPADEPlus, MMSBprefixSpan, spatialPrefixSpan)
+     - an integer of at least 1, or ``inf``, the default (no limit)
    * - ``k`` of the fuzzy miners FFIMiner, FCPGrowth, FPFPMiner, F3PMiner, FFSPMiner, FGPFPMiner and cuFGPFPMiner
      - an integer of at least 0, the number of fuzzy regions kept per item, where 0 keeps every region (and, for
        cuFGPFPMiner, also ``None``, which is its default)
    * - ``maxNumberOfEdges`` (GSpan, TKG)
-     - a number of at least 1, the largest number of edges of a reported subgraph; ``inf``, the default, sets no
-       limit
-   * - ``minsup`` of the sequence miners
+     - an integer of at least 1, the largest number of edges of a reported subgraph, or ``inf``, the default (no
+       limit)
+   * - ``minsup`` of PositionMining (contiguous frequent patterns)
      - an integer of at least 1 (start positions; no proportion is accepted)
    * - ``minsup`` of GTCP
      - an ``int`` of at least 1 (a count of graphs) or a ``float`` in (0, 1] (a proportion)
@@ -212,8 +226,10 @@ every algorithm.
      - ``None`` or an integer of at least 1
    * - ``timeout``, ``memoryLimitMB``
      - ``None`` or a number greater than 0 (seconds, mebibytes)
-   * - ``verbose``, ``keepCandidates``, ``fastio``, ``outputSingleVertices``, ``outputGraphIds``
+   * - ``verbose``, ``fastio``, ``outputSingleVertices``, ``outputGraphIds``
      - ``True`` or ``False``
+   * - ``keepCandidates``
+     - ``True``, ``False`` or ``None`` (the class default)
    * - ``oFile``, ``dbFile``, ``termOrder`` and the tuning options of the Spark miners
      - not checked (kind ``free``)
 
@@ -225,27 +241,34 @@ the proportions in (0, 1] for a minimum support. A set of arguments of :math:`A`
 for each argument independently.
 
 **Example 7.** For the running example, ``check("FPGrowth", iFile="sample.txt", minSup=4)`` and
-``check("FPGrowth", minSup="0.4")`` return their arguments, whereas each of the following calls raises
-:class:`~PAMI.constraints.InvalidParameterError` with the message shown after it.
+``check("FPGrowth", minSup="0.4")`` return their arguments, whereas each of the other calls below raises
+:class:`~PAMI.constraints.InvalidParameterError`, whose message the function ``show`` prints.
 
 .. code-block:: pycon
 
-   >>> from PAMI.constraints import check
-   >>> check("FPGrowth", minSup=0)
+   >>> from PAMI.constraints import check, InvalidParameterError
+   >>> def show(algorithm, **arguments):
+   ...     try:
+   ...         return check(algorithm, **arguments)
+   ...     except InvalidParameterError as error:
+   ...         print(error)
+   >>> show("FPGrowth", minSup="0.4")
+   {'minSup': '0.4'}
+   >>> show("FPGrowth", minSup=0)
    FPGrowth: minSup=0 is invalid: it must be an int of at least 1 (a count) or a float in (0, 1] (a proportion).
-   >>> check("FPGrowth", minSup=1.5)
+   >>> show("FPGrowth", minSup=1.5)
    FPGrowth: minSup=1.5 is invalid: it must be an int of at least 1 (a count) or a float in (0, 1] (a proportion).
-   >>> check("FPGrowth", minSup="abc")
+   >>> show("FPGrowth", minSup="abc")
    FPGrowth: minSup='abc' is invalid: it is not a number.
-   >>> check("FPGrowth", minSup=None)
+   >>> show("FPGrowth", minSup=None)
    FPGrowth: minSup=None is invalid: it is not a number.
-   >>> check("FPGrowth", minSup="1e-1")
+   >>> show("FPGrowth", minSup="1e-1")
    FPGrowth: minSup='1e-1' is invalid: it is not a number.
-   >>> check("FPGrowth", iFile="nofile.txt", minSup=4)
+   >>> show("FPGrowth", iFile="nofile.txt", minSup=4)
    FPGrowth: iFile='nofile.txt' is invalid: the file 'nofile.txt' does not exist.
-   >>> check("FPGrowth", minsup=4)
+   >>> show("FPGrowth", minsup=4)
    FPGrowth: it has no parameter 'minsup' (its parameters are iFile, minSup, sep, verbose, timeout, memoryLimitMB, keepCandidates).
-   >>> check("PFPGrowth", maxPer=1.5)
+   >>> show("PFPGrowth", maxPer=1.5)
    PFPGrowth: maxPer=1.5 is invalid: it must be an int of at least 1 (a duration in the unit of the timestamps) or a float in (0, 1] (a proportion of the largest timestamp).
 
 The function :func:`~PAMI.constraints.check` verifies the range of each value independently of the others and of the
@@ -274,10 +297,16 @@ starts with ``min`` or ``max`` before any data is read, and raises :class:`~PAMI
 
 #. not a number, including a ``bool`` and a NaN; a string is read as a :class:`float` if it contains a decimal point
    and with :class:`int` otherwise, as the algorithms read it, so that ``"1e-1"`` is rejected;
-#. 0 or negative; or
+#. 0 or negative, in which case the message ends with advice that follows the rule of the parameter, so that a
+   proportion such as ``minRF`` of FuzzyCMine is advised to lie in (0, 1], whereas a support such as ``minSup`` of
+   FP-growth is advised to be a count of at least 1 or a proportion; or
 #. for a ratio (``minAllConf``, ``minPR``, ``minConf``, ``minRS``, ``maxOR``, ``minGTC``, ``minGTPC``), outside the
    range (0, 1].
 
+The wrapper does not examine a threshold whose name does not start with ``min`` or ``max``, such as ``period``,
+``k`` or ``periodicSupport``, so that 3P-growth accepts ``period=0`` and returns no pattern, and the top-*k*
+periodic-frequent miner TopkPFPGrowth accepts ``k=0`` and returns no pattern; only
+:func:`~PAMI.constraints.check` rejects these values.
 A percentage string such as ``"40%"`` passes this check, which reads it as 0.4, although
 :func:`~PAMI.constraints.check` rejects it as not a number and most algorithms then fail in ``mine()``; FP-growth,
 for example, raises ``ValueError: invalid literal for int() with base 10: '40%'``. The parameter ``minLev`` is
