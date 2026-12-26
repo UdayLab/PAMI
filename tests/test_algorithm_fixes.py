@@ -26,7 +26,10 @@ def test_fix_GSpan_maxNumberOfEdges(tmp_path):
     vertices = [(('1',), 0, 2), (('2',), 0, 2), (('3',), 0, 2)]
     edges = [(('1', '2'), 1, 2), (('2', '3'), 1, 2)]
     pathPattern = [(('1', '2', '3'), 2, 2)]
-    for maxEdges, expected in ((0, vertices), (1, vertices + edges), (2, vertices + edges + pathPattern),
+    from PAMI import InvalidThresholdError
+    with pytest.raises(InvalidThresholdError, match="maxNumberOfEdges"):      # 0 is rejected since #683
+        GSpan(str(path), 2, maxNumberOfEdges=0)
+    for maxEdges, expected in ((1, vertices + edges), (2, vertices + edges + pathPattern),
                                (float('inf'), vertices + edges + pathPattern)):
         miner = GSpan(str(path), 2, maxNumberOfEdges=maxEdges)
         miner.mine()
@@ -42,7 +45,10 @@ def test_fix_TKG_maxNumberOfEdges(tmp_path):
     vertices = [(('1',), 0, 2), (('2',), 0, 2), (('3',), 0, 2)]
     edges = [(('1', '2'), 1, 2), (('2', '3'), 1, 2)]
     pathPattern = [(('1', '2', '3'), 2, 2)]
-    for maxEdges, expected in ((0, vertices), (1, vertices + edges), (2, vertices + edges + pathPattern)):
+    from PAMI import InvalidThresholdError
+    with pytest.raises(InvalidThresholdError, match="maxNumberOfEdges"):      # 0 is rejected since #683
+        TKG(str(path), 10, maxNumberOfEdges=0)
+    for maxEdges, expected in ((1, vertices + edges), (2, vertices + edges + pathPattern)):
         miner = TKG(str(path), 10, maxNumberOfEdges=maxEdges)
         miner.mine()
         assert _subgraphBlocksForGraphFixes(miner.getKSubgraphs()) == sorted(expected), maxEdges
@@ -344,7 +350,7 @@ def test_fix_UPGrowth_localCounts(tmp_path):
 def _checkRelativeMinerForUtilityFixes(cls, tmp_path, seed, percent):
     path = tmp_path / 'db.txt'
     for db, _, minUtil, rng in _utilityDatabasesForUtilityFixes(seed, 60):
-        ratio = rng.choice([0.0, 0.5, 0.7, 0.9, 1.0, 1.5])
+        ratio = rng.choice([0.01, 0.5, 0.7, 0.9, 1.0, 1.5])
         _writeUtilityDatabaseForUtilityFixes(path, db)
         if percent:
             miner = cls(str(path), minUtil=minUtil, minUR=ratio * 100, sep=' ')
@@ -1499,9 +1505,9 @@ def test_fix_STEclat_sharedTimestamps(tmp_path):
     db.write_text("2\tb\tc\n2\tb\tc\n3\tb\tc\n")
     got = {frozenset(k): v for k, v in _mineQuietlyForGroup5(STEclat(str(db), str(nb), 1, 1)).getPatterns().items()}
     assert got == {frozenset('b'): 2, frozenset('c'): 2, frozenset('bc'): 2}
-    db.write_text("1\tb\n2\tc\n")
-    got = {frozenset(k): v for k, v in _mineQuietlyForGroup5(STEclat(str(db), str(nb), 0, 1)).getPatterns().items()}
-    assert got == {frozenset('b'): 0, frozenset('c'): 0}
+    from PAMI import InvalidThresholdError
+    with pytest.raises(InvalidThresholdError, match="minPS"):                 # 0 is rejected since #683
+        STEclat(str(db), str(nb), 0, 1)
     rnd = random.Random(31)
     for _ in range(80):
         items = 'abcde'[:rnd.randint(1, 5)]
@@ -1519,7 +1525,7 @@ def test_fix_STEclat_sharedTimestamps(tmp_path):
                 ts += rnd.randint(1, 3)
             rows.append((ts, rnd.sample(items, rnd.randint(1, len(items)))))
         rnd.shuffle(rows)                     # the lines need not be sorted by timestamp
-        minPS, maxIAT = rnd.randint(0, 3), rnd.randint(0, 3)
+        minPS, maxIAT = rnd.randint(1, 3), rnd.randint(1, 3)   # greater than 0 since #683
         db.write_text(''.join('\t'.join([str(t0)] + t) + '\n' for t0, t in rows))
         nb.write_text(''.join('\t'.join([i] + sorted(v)) + '\n' for i, v in neighbours.items()))
         got = {frozenset(k): v for k, v in
@@ -1892,8 +1898,9 @@ def test_fix_GPUTemporalMiners_randomDatabases(monkeypatch, tmp_path, key):
         db = [(t, rng.sample(items, rng.randint(1, len(items)))) for t in ts]
         if trial % 3 == 0:
             rng.shuffle(db)
-        a, b = rng.choice([1, 2, 3]), rng.choice([0, 1, 2, 5])
-        c = rng.choice([0.0, 0.5, 0.75, 1.0]) if family == "ppf" else None
+        # thresholds are greater than 0 since #683
+        a, b = rng.choice([1, 2, 3]), rng.choice([1, 2, 5])
+        c = rng.choice([1e-9, 0.5, 0.75, 1.0]) if family == "ppf" else None
         got = _runForTimestampFixes(cls, family, db, a, b, c, tmp_path, frame=trial % 2 == 1)
         assert _sameForTimestampFixes(got, _bruteForTimestampFixes(db, family, a, b, c)), (db, a, b, c)
 
@@ -1963,7 +1970,7 @@ def test_fix_GPUTemporalMiners_pruneStep(monkeypatch, tmp_path, key):
     # {b, c} fails, so that {a, b, c}, the join of {a, b} and {a, c}, is pruned
     db = [(1, ["a", "b"]), (2, ["a", "c"]), (3, ["a", "b"]), (4, ["a", "c"]), (5, ["a", "b", "c"]), (6, ["a", "b"]),
           (7, ["a", "c"]), (8, ["b"]), (9, ["c"])]
-    a, b, c = {"pf": (3, 3, None), "pp": (2, 2, None), "ppf": (3, 3, 0.0)}[family]
+    a, b, c = {"pf": (3, 3, None), "pp": (2, 2, None), "ppf": (3, 3, 1e-9)}[family]
     path = tmp_path / "prune.txt"
     path.write_text("".join("\t".join([str(t)] + its) + "\n" for t, its in db))
     miner = _quietForGpuFixes(cls(str(path), a, b, c) if family == "ppf" else cls(str(path), a, b))
@@ -1977,7 +1984,7 @@ def test_fix_GPUTemporalMiners_pruneStep(monkeypatch, tmp_path, key):
             ts.append(cur)
         db = [(t, rng.sample(items, rng.randint(1, len(items)))) for t in ts]
         a, b = rng.choice([1, 2, 3]), rng.choice([1, 2, 5])
-        c = rng.choice([0.0, 0.5, 0.75]) if family == "ppf" else None
+        c = rng.choice([1e-9, 0.5, 0.75]) if family == "ppf" else None
         path.write_text("".join("\t".join([str(t)] + its) + "\n" for t, its in db))
         miner = _quietForGpuFixes(cls(str(path), a, b, c) if family == "ppf" else cls(str(path), a, b))
         assert miner.getNumberOfCandidates() == _aprioriCountForTimestampFixes(db, family, a, b, c), (db, a, b, c)
@@ -2089,7 +2096,7 @@ def test_fix_cuFCPGrowth_float64Boundary(monkeypatch):
     import pandas as pd
     cls = _fuzzyShimForFixes(monkeypatch, "PAMI.fuzzyCorrelatedPattern.cuda.cuFCPGrowth")
     db = pd.DataFrame({"Transactions": [["a", "b"]] * 3, "fuzzyValues": [[1, 1], [1, 1], [4, 4]]})
-    miner = _quietForGpuFixes(cls(db, 0.8, 0.0))
+    miner = _quietForGpuFixes(cls(db, 0.8, 1e-9))
     got = {k: [round(float(x), 12) for x in v] for k, v in miner.getPatterns().items()}
     assert got == {(("a", "L"),): [2.4, 0.8], (("b", "L"),): [2.4, 0.8], (("a", "L"), ("b", "L")): [2.4, 0.8]}
 
@@ -2106,7 +2113,7 @@ def test_fix_fuzzyGPUMiners_pruneStep(monkeypatch, key):
     if key == "cuFCPGrowth":
         db = pd.DataFrame({"Transactions": [[x.split(".")[0] for x in t] for t in T],
                            "fuzzyValues": [[1 if v == 1.0 else 3 for v in f] for f in F]})
-        miner = _quietForGpuFixes(cls(db, 1, 0.0, keepCandidates=True))
+        miner = _quietForGpuFixes(cls(db, 1, 1e-9, keepCandidates=True))
     else:
         miner = _fuzzyMinerForFixes(cls, T, F, [1, 2, 3, 4, 5], 1)
     # three items, three pairs, and no triple
@@ -2127,7 +2134,7 @@ def test_fix_cuCMine_pruneStep(monkeypatch):
         items = "abcdef"[:rng.randint(1, 6)]
         db = pd.DataFrame({"Transactions": [rng.sample(items, rng.randint(1, len(items)))
                                             for _ in range(rng.randint(1, 10))]})
-        args = (rng.choice([0.0, 0.2]), rng.choice([0.2, 0.5, 0.8]), rng.choice([0.0, 0.34, 0.5, 0.7, 1.0]))
+        args = (rng.choice([1e-9, 0.2]), rng.choice([0.2, 0.5, 0.8]), rng.choice([1e-9, 0.34, 0.5, 0.7, 1.0]))
         gpu = _quietForGpuFixes(cls(db, *args))
         cpu = _quietForGpuFixes(CMine(db, *args))
         assert {k: int(v) for k, v in gpu.getPatterns().items()} == {k: int(v) for k, v in cpu.getPatterns().items()}
