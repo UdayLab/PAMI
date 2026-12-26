@@ -294,10 +294,10 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
     High Utility patterns were generated successfully using HMiner algorithm
     >>> for pattern, utility in sorted(miner.getPatterns().items()):
     ...     print(repr(pattern), repr(utility))
-    'butter\tbread' '21'
-    'butter\tmilk' '22'
-    'butter\tmilk\tbread' '25'
-    'milk\tbread' '21'
+    'butter\tbread' 21
+    'butter\tmilk' 22
+    'butter\tmilk\tbread' 25
+    'milk\tbread' 21
 
     The same database can be given as a data frame with the columns ``Transactions``, ``Utilities`` and
     ``UtilitySum``. The patterns can be written to a file, or returned as a data frame with the columns ``Patterns`` and
@@ -398,6 +398,8 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
                 #print("hey")
                 data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
+                    if not line.strip():
+                        continue
                     line = line.decode("utf-8")
                     line = line.split("\n")[0]
                     parts = line.split(":")
@@ -410,6 +412,8 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
+                            if not line.strip():
+                                continue
                             line = line.split("\n")[0]
                             parts = line.split(":")
                             items = parts[0].split(self._sep)
@@ -738,7 +742,7 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
         for i in range(0, prefixLen):
             res += str(prefix[i]) + "\t"
         res += str(item)
-        self._finalPatterns[str(res)] = str(utility)
+        self._finalPatterns[str(res)] = utility
 
     def getPatternsAsDataFrame(self):
         """Return the high utility patterns as a data frame, one row per pattern.
@@ -748,7 +752,7 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
         pandas.DataFrame
             Columns ``Patterns`` (the items of the pattern joined by a space) and ``Utility``:
 
-            * ``Utility`` (str) -- utility of the pattern
+            * ``Utility`` (int) -- utility of the pattern
         """
 
         dataFrame = {}
@@ -764,7 +768,7 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
         Returns
         -------
         dict
-            Maps each pattern (str, the items of the pattern joined by a tab character) to the utility of the pattern (str).
+            Maps each pattern (str, the items of the pattern joined by a tab character) to the utility of the pattern (int).
         """
         return self._finalPatterns
 

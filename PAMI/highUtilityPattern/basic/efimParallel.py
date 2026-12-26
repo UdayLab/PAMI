@@ -278,6 +278,8 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
 
         with _dbIO.openDatabase(self.inputFile, self.sep) as f:
             for line in f:
+                if not line.strip():
+                    continue
                 line = line.strip().split(":")
                 
                 # Parse and process the line

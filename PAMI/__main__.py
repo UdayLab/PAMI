@@ -11,7 +11,7 @@ from PAMI._miningTimeout import DEFAULT_TIMEOUT, _MEMORY_INTERVAL, _memory_limit
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(prog="python -m PAMI", description=__doc__)
     parser.add_argument('--timeout', default=str(DEFAULT_TIMEOUT), metavar='SECONDS|none',
                         help=f'Maximum wall-clock time of the miner process in seconds, or none for no limit '
                              f'(default: {DEFAULT_TIMEOUT:g})')

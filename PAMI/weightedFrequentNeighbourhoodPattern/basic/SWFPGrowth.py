@@ -726,10 +726,7 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
         :return: patterns with original item names.
 
         """
-        temp = str()
-        for i in itemSet:
-            temp = temp + self.__rankDup[i] + "\t"
-        return temp
+        return "\t".join(self.__rankDup[i] for i in itemSet)
 
     @deprecated(
          "'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
@@ -882,7 +879,7 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
         Returns
         -------
         dict
-            Maps each pattern (str, the items of the pattern, each followed by a tab) to the weighted sum of the pattern (int, or float for fractional weights).
+            Maps each pattern (str, the items of the pattern joined by a tab) to the weighted sum of the pattern (int, or float for fractional weights).
         """
         return self.__finalPatterns
 

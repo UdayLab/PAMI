@@ -51,8 +51,9 @@ database has been read.
    :math:`0.3 \times 10 = 3` timestamps (Example 5 of :doc:`model`). On a database with the timestamps 2, 4, ..., 20,
    however, the same value is 6 timestamps for PFP-growth and 3 for GPF-growth. The fuzzy partial periodic-frequent
    pattern miner FPPFP-Miner (class FPPFPMiner) and its two-phase baseline FPPFPTwoPhase, in contrast, read
-   ``maxIAT`` as a duration in the unit of the timestamps even when it is a ``float``, and
-   :func:`PAMI.constraints.durationBase` returns the base of a duration of any algorithm.
+   ``maxIAT`` as a duration in the unit of the timestamps even when it is a ``float``. Accordingly,
+   :func:`PAMI.constraints.durationBase` returns the base of every duration that accepts a proportion, and ``None``
+   for this ``maxIAT``.
 #. **Ratios** (``minAllConf``, ``minRS``, ``minPR``, ``maxOR``, ``minConf``, ...), which are numbers in (0, 1] by
    definition and are not converted.
 #. **Absolute measures** (``minUtil``, ``minWeight``, ``minWS``). A minimum utility is a utility, for example a
@@ -106,7 +107,8 @@ The module defines the following names, which :doc:`../api/agent` documents toge
   the name of the algorithm and its attribute ``problems`` a list with one message per invalid argument, so that all
   problems are reported at once.
 * ``Rule`` is a frozen data class that holds the constraint of one parameter, namely its ``kind``, an optional
-  ``unit``, the bounds ``low`` and ``high`` with the flags ``lowOpen`` and ``highOpen``, a ``note`` and, for a
+  ``unit``, the bounds ``low`` and ``high`` with the flags ``lowOpen`` and ``highOpen``, the ``choices`` of a
+  parameter of kind ``choice``, a ``note`` and, for a
   duration, the ``base`` of a ``float`` value (``"timestamp"`` or ``"transactions"``). Its method
   ``text()`` states the constraint in words, and ``problem(value)`` returns ``None`` for a valid value and the reason
   otherwise.
@@ -115,7 +117,9 @@ The module defines the following names, which :doc:`../api/agent` documents toge
   example, ``k`` of FGPFPMiner is the number of fuzzy regions kept per item, ``minsup`` of GTCP is a count of
   graphs or a proportion, and ``maxPer`` of GPFgrowth is a duration whose ``float`` value is a proportion of the
   number of transactions.
-* ``rule(algorithm, parameter)`` returns the rule that applies, and ``Rule("free")`` if none is catalogued.
+* ``rule(algorithm, parameter)`` returns the rule that applies, and ``Rule("free")`` if none is catalogued; the
+  algorithm is given, as in ``check``, by its class, its name or its class path, so that
+  ``rule(GPFgrowth, "maxPer").base`` is ``"transactions"``.
 * ``durationBase(algorithm, name)`` returns ``"timestamp"`` if the algorithm multiplies a ``float`` value of the
   duration ``name`` by the largest timestamp, ``"transactions"`` if it multiplies it by the number of transactions,
   and ``None`` if the algorithm has no parameter ``name`` or that parameter is not a duration; the algorithm is
@@ -123,10 +127,17 @@ The module defines the following names, which :doc:`../api/agent` documents toge
 * ``constraints(algorithm)`` returns, for every constructor parameter, a dictionary with the keys ``parameter``,
   ``kind`` and ``constraint``; the constraint of the input file also states the invariant of its lines, for example
   that every line of a temporal database starts with an integer timestamp.
-* ``check(algorithm, **arguments)`` checks the arguments and returns them unchanged, or
+* ``check(algorithm, *, mine=None, **arguments)`` checks the arguments and returns them unchanged, or
   raises :class:`~PAMI.constraints.InvalidParameterError`. The algorithm is given by its class, its name
   (``"FPGrowth"``) or its full class path; a name shared by several families, such as cuGPPMiner, must be given as a
   class path, whereas a name shared by several variants of one family resolves to the variant ``basic``.
+* ``MINE_ARGUMENTS`` maps the name of an algorithm whose ``mine()`` takes arguments, other than the limits
+  ``timeout`` and ``memoryLimitMB`` that every ``mine()`` accepts, to the rules of these arguments. The thresholds of
+  the uncertain-graph miner Muse (``minsup``, ``epsilon``, ``delta``, ``mode`` and ``seed``) are such arguments, and
+  so is the option ``memorySaver`` of Apriori, Aprioribitset, ECLAT and ECLATbitset. Since the constructor does not
+  take them, ``check`` examines them only when they are passed as ``mine={...}``, as in
+  ``check("Muse", mine={"minsup": 0.5})``, and ``mineArguments(algorithm)`` lists them in the form of
+  ``constraints(algorithm)``.
 * ``describe(algorithm, parameters=None)`` returns the constraints as a bullet list, and
   ``docstringSection(algorithm)`` the *Validity constraints* section of a docstring.
 
@@ -259,11 +270,11 @@ for each argument independently.
    >>> show("FPGrowth", minSup=1.5)
    FPGrowth: minSup=1.5 is invalid: it must be an int of at least 1 (a count) or a float in (0, 1] (a proportion).
    >>> show("FPGrowth", minSup="abc")
-   FPGrowth: minSup='abc' is invalid: it is not a number.
+   FPGrowth: minSup='abc' is invalid: it must be an int or a number with a decimal point.
    >>> show("FPGrowth", minSup=None)
    FPGrowth: minSup=None is invalid: it is not a number.
    >>> show("FPGrowth", minSup="1e-1")
-   FPGrowth: minSup='1e-1' is invalid: it is not a number.
+   FPGrowth: minSup='1e-1' is invalid: it must be an int or a number with a decimal point.
    >>> show("FPGrowth", iFile="nofile.txt", minSup=4)
    FPGrowth: iFile='nofile.txt' is invalid: the file 'nofile.txt' does not exist.
    >>> show("FPGrowth", minsup=4)
@@ -305,16 +316,19 @@ starts with ``min`` or ``max`` before any data is read, and raises :class:`~PAMI
 
 The wrapper does not examine a threshold whose name does not start with ``min`` or ``max``, such as ``period``,
 ``k`` or ``periodicSupport``, so that 3P-growth accepts ``period=0`` and returns no pattern, and the top-*k*
-periodic-frequent miner TopkPFPGrowth accepts ``k=0`` and returns no pattern; only
-:func:`~PAMI.constraints.check` rejects these values.
-A percentage string such as ``"40%"`` passes this check, which reads it as 0.4, although
-:func:`~PAMI.constraints.check` rejects it as not a number and most algorithms then fail in ``mine()``; FP-growth,
-for example, raises ``ValueError: invalid literal for int() with base 10: '40%'``. The parameter ``minLev`` is
-exempt, since a leverage lies in [-0.25, 0.25] and 0 means independence, and ``None`` is accepted only for a
-threshold that has a default value, so that an algorithm may leave such a threshold optional, whereas ``None`` for a
-required threshold raises ``InvalidThresholdError: FPGrowth: minSup is required, but None was given.`` The wrapper
-does not compare a value with the size of the database, which it has not read, and it therefore accepts a support given as
-a proportion above 1. The table below lists what FP-growth and PFP-growth do for each kind of invalid input; every
+periodic-frequent miner TopkPFPGrowth accepts ``k=0`` and returns no pattern; only :func:`~PAMI.constraints.check`
+rejects these values. Conversely, a percentage string such as ``"40%"`` passes the wrapper, which reads it as 0.4,
+although :func:`~PAMI.constraints.check` rejects it and most algorithms then fail in ``mine()``; FP-growth, for
+example, raises ``ValueError: invalid literal for int() with base 10: '40%'``.
+
+The wrapper makes two exceptions to its rule. The minimum leverage ``minLev`` may be 0 or negative, since a leverage
+lies in [-0.25, 0.25] and 0 means independence, and ``None`` is accepted for a threshold that has a default value, so
+that an algorithm may leave such a threshold optional, whereas ``None`` for a required threshold raises
+``InvalidThresholdError: FPGrowth: minSup is required, but None was given.``
+
+The wrapper, finally, does not compare a value with the size of the database, which it has not read, and it
+therefore accepts a support given as a proportion above 1. The table below lists what FP-growth and PFP-growth do
+for each kind of invalid input; every
 entry was measured on the running example with the library of this version, and the messages are quoted as Python
 prints them.
 
@@ -331,7 +345,9 @@ prints them.
        between 0 and 1.``
      - rejected
    * - ``minSup="abc"``, ``True`` or ``nan``
-     - the constructor raises ``InvalidThresholdError: FPGrowth: minSup must be a number, but 'abc' was given.``
+     - the constructor raises ``InvalidThresholdError: FPGrowth: minSup must be an int or a number with a decimal
+       point, but 'abc' was given.``, and ``minSup must be a number, but True was given.`` for ``True``, and
+       likewise for ``nan``
      - rejected
    * - ``minSup=1.5`` (a float above 1)
      - accepted silently; the internal value is :math:`1.5 \times |TDB|`, so that no pattern is returned
@@ -344,7 +360,8 @@ prints them.
      - accepted silently, 0 patterns
      - accepted
    * - ``minSup="1e-1"``
-     - the constructor raises ``InvalidThresholdError: FPGrowth: minSup must be a number, but '1e-1' was given.``
+     - the constructor raises ``InvalidThresholdError: FPGrowth: minSup must be an int or a number with a decimal
+       point, but '1e-1' was given.``
      - rejected
    * - ``minSup=None`` (FPG and PFP); ``maxPer=None`` (PFP)
      - the constructor raises ``InvalidThresholdError: FPGrowth: minSup is required, but None was given.``

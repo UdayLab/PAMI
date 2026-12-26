@@ -1,6 +1,8 @@
+from pathlib import Path
+
 import setuptools
 
-with open('README.md', 'r') as fh:
+with open(Path(__file__).resolve().parent / 'README.md', 'r', encoding='utf-8') as fh:
     long_description = fh.read()
 
 _extras = {

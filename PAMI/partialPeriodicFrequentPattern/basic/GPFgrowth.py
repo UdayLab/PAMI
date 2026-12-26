@@ -325,6 +325,8 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
             if isinstance(self._partialPeriodicPatterns__iFile, str) and validators.url(self._partialPeriodicPatterns__iFile):
                 data = _dbIO.openUrl(self._partialPeriodicPatterns__iFile, self._partialPeriodicPatterns__sep)
                 for line in data:
+                    if not line.strip():
+                        continue
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._partialPeriodicPatterns__sep)]
                     temp = [x for x in temp if x]
@@ -333,6 +335,8 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
                 try:
                     with _dbIO.openDatabase(self._partialPeriodicPatterns__iFile, self._partialPeriodicPatterns__sep) as f:
                         for line in f:
+                            if not line.strip():
+                                continue
                             temp = [i.rstrip() for i in line.split(self._partialPeriodicPatterns__sep)]
                             temp = [x for x in temp if x]
                             self.__Database.append(temp)

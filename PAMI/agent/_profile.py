@@ -7,8 +7,9 @@ transaction, timestamps out of order, malformed lines). It also holds the item s
 the Parameter Advisor starts its threshold search.
 
 The transactions are counted as PAMI's miners count them (:func:`blankLinesAreTransactions`): a blank line is an empty
-transaction of a transactional database, whereas the temporal miners skip it. The profile reports the number of blank
-lines (``blankLines``), whether they are counted (``blankLinesCounted``) and a note that says so (``blankLinesNote``).
+transaction of a transactional database, whereas the miners of every other kind of database, and the binary miners,
+skip it. The profile reports the number of blank lines (``blankLines``), whether they are counted
+(``blankLinesCounted``) and a note that says so (``blankLinesNote``).
 
 The kind of a database is inferred from its lines, PAMI's file formats being
 
@@ -250,15 +251,16 @@ def writeDataFrame(frame, path, sep="\t"):
     return path
 
 
-def blankLinesAreTransactions(kind):
-    """True if the miners of databases of ``kind`` count a blank line as a transaction.
+def blankLinesAreTransactions(kind, output=None):
+    """True if the miners of databases of ``kind`` that return ``output`` count a blank line as a transaction.
 
     The transactional miners of PAMI (FPGrowth, Apriori, ECLAT, CHARM, ...) read every line as a transaction, so
     that a blank line is an empty transaction that counts in the number of transactions, and so in a minSup given as
-    a proportion; the temporal miners (PFPGrowth, PFECLAT, PSGrowth, ...) skip blank lines, and the miners of the
-    other kinds skip them or fail on them.
+    a proportion. The miners of the other kinds of database (temporal, utility, fuzzy, uncertain, sequence, graph and
+    their geo-referenced forms) skip a line that is empty or holds only white space, and so do the binary miners of
+    frequentPattern (output ``binary``), which read a 0/1 matrix although their family is transactional.
     """
-    return kind == "transactional"
+    return kind == "transactional" and output != "binary"
 
 
 def _blankNote(blank, counted):
@@ -266,19 +268,27 @@ def _blankNote(blank, counted):
         return (f"{blank} blank lines are counted as empty transactions, since the transactional miners count them, "
                 "whereas the temporal miners skip them")
     return (f"{blank} blank lines are not counted as transactions, since the miners of this kind of database skip "
-            "them, whereas the transactional miners count them as empty transactions")
+            "them, whereas the transactional miners (except the binary ones) count them as empty transactions")
 
 
-def countedAs(profileOf, kind):
+def countedAs(profileOf, kind, output=None):
     """The profile with the number of transactions and the transaction lengths counted as the miners of databases of
-    ``kind`` count them (:func:`blankLinesAreTransactions`); the profile itself if nothing changes.
+    ``kind`` that return ``output`` count them (:func:`blankLinesAreTransactions`); the profile itself if nothing
+    changes.
 
     The profile counts blank lines as transactions when it infers or is given the kind transactional; for another
     kind, such as the ambiguous kind ``transactional or temporal``, the agent calls this function once the family of
-    patterns, and so the kind of database that its miners read, is known.
+    patterns, and so the kind of database that its miners read, is known. For the binary miners, which skip blank
+    lines, a profile that counted them is returned with the figures of the non-blank lines.
     """
     blank = profileOf.get("blankLines", 0)
-    if not blank or profileOf.get("blankLinesCounted") or not blankLinesAreTransactions(kind):
+    counts = blankLinesAreTransactions(kind, output)
+    if blank and profileOf.get("blankLinesCounted") and not counts and "uncounted" in profileOf:
+        result = dict(profileOf, **profileOf["uncounted"], blankLinesCounted=False,
+                      blankLinesNote=_blankNote(blank, False))
+        del result["uncounted"]
+        return result
+    if not blank or profileOf.get("blankLinesCounted") or not counts:
         return profileOf
     n = profileOf["transactions"]
     average = profileOf["averageLength"] * n / (n + blank)
@@ -286,6 +296,8 @@ def countedAs(profileOf, kind):
     return dict(profileOf, transactions=n + blank, minLength=0, averageLength=round(average, 4),
                 density=round(average / d, 6) if d else 0.0, sparsity=round(1 - average / d, 6) if d else 1.0,
                 blankLinesCounted=True, blankLinesNote=_blankNote(blank, True),
+                uncounted={key: profileOf[key] for key in ("transactions", "minLength", "averageLength", "density",
+                                                           "sparsity", "estimatedMemoryMB")},
                 estimatedMemoryMB=math.ceil((n + blank) * max(average, 1) * 100 / 2 ** 20) + 50)
 
 

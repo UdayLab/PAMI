@@ -219,6 +219,8 @@ class _Dataset:
             if _ab._validators.url(datasetPath):
                 data = _dbIO.openUrl(datasetPath, self.sep)
                 for line in data:
+                    if not line.strip():
+                        continue
                     line = line.decode("utf-8")
                     trans_list = line.strip().split(':')
                     transactionUtility = int(trans_list[1])
@@ -234,6 +236,8 @@ class _Dataset:
                 try:
                     with _dbIO.openDatabase(datasetPath, self.sep) as f:
                         for line in f:
+                            if not line.strip():
+                                continue
                             trans_list = line.strip().split(':')
                             transactionUtility = int(trans_list[1])
                             itemsString = trans_list[0].strip().split(self.sep)

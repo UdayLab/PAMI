@@ -558,12 +558,16 @@ class UPGrowth(CandidatePatternsMixin, _ab._utilityPatterns):
             if _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
+                    if not line.strip():
+                        continue
                     line = line.decode("utf-8")
                     self._Database.append(line)
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
+                            if not line.strip():
+                                continue
                             self._Database.append(line)
                 except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error

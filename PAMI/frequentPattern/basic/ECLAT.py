@@ -92,6 +92,15 @@ class ECLAT(FrequentPatternMiner):
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
+       .. rubric:: Arguments of mine()
+
+       ``memorySaver`` is an argument of ``mine()``, not of the constructor, so that the constructor does not
+       examine it; ``check`` examines it only when it is passed as ``mine={...}``, as in
+       ``PAMI.constraints.check("ECLAT", mine={"memorySaver": ...})``.
+
+       - ``memorySaver``: True or False; True keeps fewer intermediate vectors or tid-sets; both settings give the
+         same patterns.
+
     See Also
     --------
     ECLATbitset : ECLAT over bit vectors.

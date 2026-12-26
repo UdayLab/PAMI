@@ -213,7 +213,7 @@ def test_bug08_tufp_is_top_k(k):
     top, _ = bruteTopK(UNCERTAIN, int(k))
     assert len(got) == int(k)
     assert sorted(got.values(), reverse=True) == [round(v, 6) for v, _ in top]
-    assert all(key.endswith(" ") for key in obj.getPatterns())
+    assert all(key == key.strip() for key in obj.getPatterns())       # items joined by a space, no trailing one
 
 
 def test_bug08_tufp_multi_character_items_and_brute_force():
@@ -966,7 +966,7 @@ def test_bug48_tufp_item_names_with_parentheses(tmp_path):
     got = mine(ufpClass("TUFP")(str(path), 3)).getPatterns()
     top, _ = bruteTopK(STATIONS, 3)
     assert sorted((round(v, 6) for v in got.values()), reverse=True) == [round(float(v), 6) for v, _ in top]
-    assert "Point(139.75 35.79) Point(139.38 36.22) " in got or "Point(139.38 36.22) Point(139.75 35.79) " in got
+    assert "Point(139.75 35.79) Point(139.38 36.22)" in got or "Point(139.38 36.22) Point(139.75 35.79)" in got
 
 
 ZERO = [[("a", 0.9), ("b", 0.8), ("c", 0)], [("a", 0.8), ("b", 0)], [("a", 0.7), ("b", 0.9), ("c", 0.8)],

@@ -3,9 +3,9 @@
 The miner interface
 ===================
 
-Every algorithm of PAMI is a class with the same interface, much as every estimator of scikit-learn has ``fit``: the
-constructor takes the database and the user-specified thresholds, ``mine()`` discovers the
-complete set of patterns, and the patterns and the cost of mining are then read from the miner. Since the interface is
+Every algorithm of PAMI is a class that implements one interface: the constructor takes the database and the
+user-specified thresholds, ``mine()`` discovers the complete set of patterns, and the patterns and the cost of mining
+are then read from the miner. Since the interface is
 shared, replacing one algorithm by another, for example frequent-pattern growth (FP-growth) by equivalence class
 transformation (ECLAT), changes only the import and the name of the class. This page first
 describes the use of a miner and then the anatomy of the file that defines it, that is, the layout of the package, the

@@ -174,8 +174,9 @@ periodic-frequent patterns, among them periodic-frequent pattern growth (PFP-gro
 :math:`ts_{max}`, whereas the miners of most other temporal families, such as those of partial periodic-frequent,
 local periodic, recurring and stable periodic-frequent patterns, multiply it by :math:`|TDB|`. The fuzzy partial
 periodic-frequent miners, in contrast, read a ``float`` *maxIAT* as a duration in the unit of the timestamps. Since
-the *Validity constraints* section of every algorithm states its base, which :func:`PAMI.constraints.durationBase`
-returns, the base need not be inferred from the family. The two sizes coincide on the running example, whose
+the *Validity constraints* section of every algorithm states the base of each duration that accepts a proportion,
+which :func:`PAMI.constraints.durationBase` returns (``None`` for this *maxIAT*), the base need not be inferred from
+the family. The two sizes coincide on the running example, whose
 timestamps are 1, 2, ..., 10, but differ whenever the timestamps are not the line numbers.
 
 **Example 5.** With the timestamps of the running example, the item :math:`e` occurs at the timestamps 4, 5, 9 and

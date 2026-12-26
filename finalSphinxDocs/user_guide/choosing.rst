@@ -2,7 +2,8 @@ Choosing an algorithm
 =====================
 
 An algorithm is chosen in two steps. First, the kind of database and the kind of pattern determine the *family*, i.e.,
-the subpackage of PAMI; second, the size and the density of the database determine the algorithm within the family.
+the subpackage of PAMI; second, the size and the density of the database may favour one algorithm of the family,
+which is best determined empirically.
 
 .. figure:: ../images/pamiTaxonomy.png
    :width: 100%

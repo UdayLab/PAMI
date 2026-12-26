@@ -254,6 +254,8 @@ class cuFFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
             if _ab._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
+                    if not line.strip():
+                        continue
                     line = line.decode("utf-8")
                     line = line.split("\n")[0]
                     parts = line.split(":")
@@ -267,6 +269,8 @@ class cuFFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
+                            if not line.strip():
+                                continue
                             line = line.split("\n")[0]
                             parts = line.split(":")
                             parts[0] = parts[0].strip()

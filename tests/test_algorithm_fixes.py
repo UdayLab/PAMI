@@ -2203,7 +2203,7 @@ def test_fix_missingInputFile_raisesFileNotFoundError(tmp_path, algorithm):
     import io
     from PAMI.agent._registry import registry
     name = algorithm.rsplit(".", 1)[1]
-    arguments = {p["name"]: _validValueForFixes(name, p["name"], tmp_path)
+    arguments = {p["name"]: _validValueForFixes(algorithm, p["name"], tmp_path)
                  for p in registry()[algorithm]["parameters"] if p["required"]}
     assert _MISSING_INPUT in arguments.values(), arguments
     cls = getattr(importlib.import_module(algorithm.rsplit(".", 1)[0]), name)
@@ -2237,3 +2237,292 @@ def test_fix_cuCMine_missingInputFile(monkeypatch, tmp_path):
     cls = _fuzzyShimForFixes(monkeypatch, "PAMI.coveragePattern.cuda.cuCMine")
     with pytest.raises(FileNotFoundError, match="missing.txt"):
         cls(str(tmp_path / "missing.txt"), 0.2, 0.5, 0.5).mine()
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Blank lines: a line that is empty, or holds only white space, is skipped by the miners of every kind of database
+# except the transactional one, whose miners (but not the binary ones) read it as an empty transaction. The utility,
+# fuzzy, AssociationRules and GPFgrowth miners failed on such a line (int(''), a missing ':' section).
+
+# the CPU algorithms of PAMI.agent.registry() that PAMI.extras.inputOutputExamples.registry does not run, with the
+# kind of their example database and their arguments
+_BLANK_CUSTOM = {
+    'SPPGrowthDump.SPPGrowth': ('temporal', [6, 6, 10]),
+    'FSPGrowth.SpatialFPGrowth': ('transactional', ['@neighbours', 6]),
+    'GeoBitGrowth.GeoBitGrowth': ('transactional', ['@neighbours', 6]),
+    'GeoBitGrowth.GeoBitGrowthNoMerge': ('transactional', ['@neighbours', 6]),
+    'GFPBitDFS.GFPBitDFS': ('transactional', ['@neighbours', 6]),
+    'GFPBitDFSPlus.GFPBitDFSPlus': ('transactional', ['@neighbours', 6]),
+    'GFPCBitDFS.GFPCBitDFS': ('transactional', ['@neighbours', 6]),
+    'GFPCBitDFSPlus.GFPCBitDFSPlus': ('transactional', ['@neighbours', 6]),
+    'GFPGrowthLocal.GFPGrowthLocal': ('transactional', ['@neighbours', 6]),
+    'GFPTidDFS.GFPTidDFS': ('transactional', ['@neighbours', 6]),
+    'GFPTidDFSPlus.GFPTidDFSPlus': ('transactional', ['@neighbours', 6]),
+    'PGeoBitGrowth.PGeoBitGrowth': ('transactional', ['@neighbours', 6]),
+    'PGeoBitGrowth.PGeoBitGrowth1': ('transactional', ['@neighbours', 6]),
+    'GFSP_Miner.GFSP_Miner': ('sequence', ['@neighbours', 8]),
+    'efimParallel.efimParallel': ('utility', [40]),
+    'efimparallel.efimParallel': ('utility', [40]),
+    'parallelRHUIM.efimParallel': ('utility', [40, 0.3]),
+    'FPPFPMiner.FPPFPMiner': ('fuzzyMembershipsTemporal', [2, 5, 2]),
+    'FPPFPTwoPhase.FPPFPTwoPhase': ('fuzzyMembershipsTemporal', [2, 5, 2]),
+    'confidence.confidence': ('patterns', [0.3]),
+    'leverage.leverage': ('patterns', [0.01]),
+    'lift.lift': ('patterns', [1.0]),
+}
+
+_BLANK_MUSE = ("t # 0\nv 0 1\nv 1 2\nv 2 2\nv 3 1\ne 0 1 0 0.5\ne 1 2 0 0.5\ne 0 3 0 1.0\n"
+               "t # 1\nv 0 1\nv 1 2\ne 0 1 0 0.9\nt # 2\nv 0 1\nv 1 1\nv 2 1\ne 0 1 0 0.5\ne 1 2 0 0.5\n")
+
+
+@pytest.fixture(scope="module")
+def _blankDatabases(tmp_path_factory):
+    """The example databases of PAMI.extras.inputOutputExamples, a patterns file for the AssociationRules miners and
+    a fuzzy-membership database with timestamps for FPPFPMiner."""
+    import contextlib
+    import io
+    from PAMI.extras.inputOutputExamples import databases
+    from PAMI.frequentPattern.basic.FPGrowth import FPGrowth
+    folder = tmp_path_factory.mktemp("blankDatabases")
+    for kind in databases.KINDS:
+        databases.writeDatabase(kind, str(folder / (kind + ".txt")))
+    memberships = (folder / "fuzzyMemberships.txt").read_text().splitlines()
+    (folder / "fuzzyMembershipsTemporal.txt").write_text("".join(f"{i}\t{line}\n"
+                                                                 for i, line in enumerate(memberships, 1)))
+    miner = FPGrowth(str(folder / "transactional.txt"), 8)
+    with contextlib.redirect_stdout(io.StringIO()):
+        miner.mine()
+    (folder / "patterns.txt").write_text("".join(f"{pattern}:{support}\n"
+                                                 for pattern, support in miner.getPatterns().items()))
+    (folder / "muse.txt").write_text(_BLANK_MUSE)
+    return folder
+
+
+def _blankVariant(text, variant):
+    """The database text with a blank line in the middle (mid), a line of white space in the middle (ws) or a
+    blank line at the end (trail)."""
+    if variant == "orig":
+        return text
+    if variant == "trail":
+        return text + "\n"
+    lines = text.split("\n")
+    lines.insert(len([line for line in lines if line]) // 2, "" if variant == "mid" else "  \t ")
+    return "\n".join(lines)
+
+
+def _blankRun(algorithm, folder, work, variant, fraction):
+    """The patterns that ``algorithm`` (an id of PAMI.agent.registry()) finds in its example database changed by
+    ``variant``; with ``fraction``, the first int argument (a count threshold) is replaced by 0.15."""
+    import contextlib
+    import io
+    from PAMI.extras.inputOutputExamples import registry as examples, run
+    if algorithm.endswith("muse.muse.Muse"):
+        from PAMI.uncertainGraphMining.muse.muse import Muse
+        path = work / f"muse-{variant}.txt"
+        path.write_text(_blankVariant((folder / "muse.txt").read_text(), variant))
+        miner = Muse(str(path))
+        miner.mine(0.4 if fraction else 0.5, mode="exact")
+        return {str(k): str(v) for k, v in miner.getPatterns().items()}
+    known = {a.module + "." + a.className: a for a in examples.ALGORITHMS}
+    key = ".".join(algorithm.split(".")[-2:])
+    if algorithm in known:
+        entry = known[algorithm]
+    else:
+        module, cls = algorithm.rsplit(".", 1)
+        kind, arguments = _BLANK_CUSTOM[key]
+        entry = examples.Algorithm(cls, module, cls, kind, tuple(arguments), {}, "", "")
+    if fraction:
+        arguments = list(entry.arguments)
+        for index, argument in enumerate(arguments):
+            if isinstance(argument, int) and not isinstance(argument, bool):
+                arguments[index] = 0.15
+                break
+        else:
+            return None
+        entry = entry._replace(arguments=tuple(arguments))
+    path = work / f"{entry.kind}-{variant}.txt"
+    path.write_text(_blankVariant((folder / (entry.kind + ".txt")).read_text(), variant))
+    companions = {k: str(folder / (k + ".txt")) for k in ("neighbours", "weights", "minimumSupports")}
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        if key in ("leverage.leverage", "lift.lift"):
+            miner = examples.load(entry)(str(path), entry.arguments[0], sep="\t", dbLen=40)
+        else:
+            miner = run.construct(entry, str(path), companions, sep="\t",
+                                  outputFile=str(work / f"stream-{variant}.txt"))
+        run.mine(miner)
+        if key in ("confidence.confidence", "leverage.leverage", "lift.lift"):
+            return sorted(map(str, miner.getAssociationRules()))
+        return run.patterns(miner, entry)
+
+
+def _blankAlgorithms():
+    from PAMI.agent._registry import registry
+    return sorted(key for key, entry in registry().items() if entry["backend"] == "cpu" and entry["available"])
+
+
+@pytest.mark.parametrize("algorithm", _blankAlgorithms())
+def test_fix_blankLines_skippedOrEmptyTransactions(_blankDatabases, tmp_path, algorithm):
+    from PAMI._families import FAMILIES
+    from PAMI.agent._profile import blankLinesAreTransactions
+    from PAMI.agent._registry import registry
+    entry = registry()[algorithm]
+    counted = blankLinesAreTransactions(FAMILIES[entry["family"]][1], entry["output"])
+    for fraction in (False, True):
+        try:
+            original = _blankRun(algorithm, _blankDatabases, tmp_path, "orig", fraction)
+        except Exception:                               # noqa: BLE001 - e.g. a top-k miner given k = 0.15
+            assert fraction, "the algorithm fails on its example database"
+            continue
+        if original is None:
+            continue
+        found = {variant: _blankRun(algorithm, _blankDatabases, tmp_path, variant, fraction)
+                 for variant in ("mid", "ws", "trail")}
+        if counted:
+            # an empty transaction, wherever it is and whatever white space it holds; with a count threshold it
+            # supports no pattern, with a proportion it counts in the number of transactions
+            assert found["mid"] == found["ws"] == found["trail"], fraction
+        else:
+            for variant, patterns in found.items():
+                assert patterns == original, (variant, fraction)
+
+
+def test_fix_blankLines_transactionalMinersCountThem(tmp_path):
+    # 40 transactions and a blank line: minSup = 0.15 is 0.15 * 41 = 6.15 transactions, so that the patterns are
+    # those of minSup = 7 without the blank line, whereas without it 0.15 * 40 = 6 transactions
+    import contextlib
+    import io
+    from PAMI.extras.inputOutputExamples import databases
+    from PAMI.frequentPattern.basic.Apriori import Apriori
+    from PAMI.frequentPattern.basic.ECLAT import ECLAT
+    from PAMI.frequentPattern.basic.FPGrowth import FPGrowth
+    plain = tmp_path / "t.txt"
+    databases.writeDatabase("transactional", str(plain))
+    text = plain.read_text()
+    assert len(text.splitlines()) == 40
+    blank = tmp_path / "b.txt"
+    blank.write_text(_blankVariant(text, "mid"))
+    for cls in (Apriori, ECLAT, FPGrowth):
+        def patterns(path, minSup):
+            miner = cls(str(path), minSup)
+            with contextlib.redirect_stdout(io.StringIO()):
+                miner.mine()
+            return {frozenset(k.split("\t")) if isinstance(k, str) else frozenset(k): v
+                    for k, v in miner.getPatterns().items()}
+        assert patterns(blank, 0.15) == patterns(plain, 7) != patterns(plain, 0.15) == patterns(plain, 6), cls
+
+
+def test_fix_noBreakpointInPAMI():
+    # Muse stopped at a breakpoint() call; no module of PAMI may stop in the debugger
+    import re
+    from pathlib import Path
+    import PAMI
+    pattern = re.compile(r"^\s*(?:breakpoint\(|import i?pdb|from i?pdb |(?:i?pdb)\.set_trace\()", re.M)
+    found = [str(path) for path in Path(PAMI.__file__).parent.rglob("*.py")
+             if pattern.search(path.read_text(encoding="utf-8", errors="replace"))]
+    assert not found
+
+
+def test_fix_Muse_runsWithoutDebugger(tmp_path, monkeypatch):
+    # a call of breakpoint() raises instead of waiting for input in the debugger
+    import sys
+    from PAMI.uncertainGraphMining.muse.muse import Muse
+    monkeypatch.delenv("PYTHONBREAKPOINT", raising=False)
+
+    def stop(*args, **kwargs):
+        raise AssertionError("breakpoint() called")
+
+    monkeypatch.setattr(sys, "breakpointhook", stop)
+    path = tmp_path / "u.txt"
+    path.write_text(_BLANK_MUSE)
+    miner = Muse(str(path))
+    miner.mine(0.5, mode="exact")
+    assert miner.getPatterns()
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Pattern keys and values: the keys are the items joined by the separator, without a trailing one (PUFGrowth gave
+# 'a\t' and 'b\ta\t'), and the utilities of EFIM, HMiner and SHUIM are ints, not strings, as in the other miners.
+
+_KEYS_UNCERTAIN = "a\tb\tc:0.9\t0.7\t0.6\na\tb:0.8\t0.9\na\tc:0.7\t0.5\nb\tc:0.6\t0.9\na\tb\tc:1\t0.8\t0.4\n"
+
+
+@pytest.mark.parametrize("module, name, arguments, temporal", [
+    ("PAMI.uncertainFrequentPattern.basic.PUFGrowth", "PUFGrowth", (1,), False),
+    ("PAMI.uncertainFrequentPattern.basic.CUFPTree", "CUFPTree", (1,), "bracketed"),
+    ("PAMI.uncertainFrequentPattern.basic.TubeP", "TubeP", (1,), False),
+    ("PAMI.uncertainFrequentPattern.basic.TubeS", "TubeS", (1,), False),
+    ("PAMI.uncertainFrequentPattern.basic.UVECLAT", "UVEclat", (1,), False),
+    ("PAMI.uncertainFrequentPattern.basic.TUFP", "TUFP", (5,), "bracketed"),
+    ("PAMI.uncertainPeriodicFrequentPattern.basic.UPFPGrowth", "UPFPGrowth", (1, 3), True),
+    ("PAMI.uncertainPeriodicFrequentPattern.basic.UPFPGrowthPlus", "UPFPGrowthPlus", (1, 3), True),
+])
+def test_fix_patternKeys_noTrailingSeparator(tmp_path, module, name, arguments, temporal):
+    import contextlib
+    import importlib
+    import io
+    rows = _KEYS_UNCERTAIN.splitlines()
+    if temporal == "bracketed":
+        rows = ["\t".join(f"{i}({p})" for i, p in zip(*(part.split("\t") for part in row.split(":"))))
+                for row in rows]
+    elif temporal:
+        rows = [f"{k}\t{row}" for k, row in enumerate(rows, 1)]
+    path = tmp_path / "u.txt"
+    path.write_text("\n".join(rows) + "\n")
+    miner = getattr(importlib.import_module(module), name)(str(path), *arguments)
+    with contextlib.redirect_stdout(io.StringIO()):
+        miner.mine()
+    keys = list(miner.getPatterns())
+    assert keys and all(key == key.strip() and key.strip("\t ") == key for key in keys), keys
+    separator = " " if name in ("UPFPGrowthPlus", "TUFP") else "\t"
+    assert any(separator in key for key in keys) and all(item for key in keys for item in key.split(separator))
+    frame = miner.getPatternsAsDataFrame()
+    assert sorted(frame["Patterns"]) == sorted(key.replace("\t", " ") for key in keys)
+
+
+def test_fix_patternKeys_weightedAndGeoreferencedUncertain(tmp_path):
+    import contextlib
+    import io
+    from PAMI.uncertainGeoreferencedFrequentPattern.basic.GFPGrowth import GFPGrowth
+    from PAMI.weightedUncertainFrequentPattern.basic.WUFIM import WUFIM
+    database = tmp_path / "u.txt"
+    database.write_text(_KEYS_UNCERTAIN)
+    (tmp_path / "w.txt").write_text("a\t1\nb\t1\nc\t1\n")
+    (tmp_path / "n.txt").write_text("a\tb\tc\nb\ta\tc\nc\ta\tb\n")
+    for miner in (WUFIM(str(database), str(tmp_path / "w.txt"), 1, 1),
+                  GFPGrowth(str(database), str(tmp_path / "n.txt"), 1)):
+        with contextlib.redirect_stdout(io.StringIO()):
+            miner.mine()
+        keys = list(miner.getPatterns())
+        assert any("\t" in key for key in keys) and not any(key.endswith("\t") for key in keys), keys
+
+
+@pytest.mark.parametrize("name", ["EFIM", "HMiner"])
+def test_fix_utilitiesAreNumbers_fromFileAndDataFrame(tmp_path, name):
+    import contextlib
+    import importlib
+    import io
+    import pandas as pd
+    module = importlib.import_module(f"PAMI.highUtilityPattern.basic.{name}")
+    path = tmp_path / "u.txt"
+    path.write_text("a\tb:3:1\t2\na\tc:8:5\t3\nc:4:4\n")
+    frame = pd.DataFrame({"Transactions": [["a", "b"], ["a", "c"], ["c"]], "Utilities": [[1, 2], [5, 3], [4]],
+                          "UtilitySum": [3, 8, 4]})
+    for database in (str(path), frame):
+        miner = getattr(module, name)(database, 5)
+        with contextlib.redirect_stdout(io.StringIO()):
+            miner.mine()
+        assert miner.getPatterns() == {"a": 6, "a\tc": 8, "c": 7}, database
+        assert all(type(value) is int for value in miner.getPatterns().values())
+
+
+def test_fix_SHUIM_utilitiesAreNumbers(tmp_path):
+    import contextlib
+    import io
+    from PAMI.highUtilitySpatialPattern.basic.SHUIM import SHUIM
+    path, neighbours = tmp_path / "u.txt", tmp_path / "n.txt"
+    path.write_text("a\tb:3:1\t2:3\t3\na\tc:8:5\t3:8\t8\nc:4:4:4\n")
+    neighbours.write_text("a\tb\tc\nb\ta\nc\ta\n")
+    miner = SHUIM(str(path), str(neighbours), 5)
+    with contextlib.redirect_stdout(io.StringIO()):
+        miner.mine()
+    assert miner.getPatterns() and all(type(value) is int for value in miner.getPatterns().values())

@@ -238,10 +238,23 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
        without an error. PAMI.agent and PAMI.assistant check them before every run.
 
        - ``file_path``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
-         Parameters; every item carries an existential probability in (0, 1].
+         Parameters; every item carries an existential probability in [0, 1], and an item of probability 0 does not
+         occur.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       .. rubric:: Arguments of mine()
+
+       ``minsup``, ``epsilon``, ``delta``, ``mode`` and ``seed`` are arguments of ``mine()``, not of the
+       constructor, so that the constructor does not examine them; ``check`` examines them only when they are
+       passed as ``mine={...}``, as in ``PAMI.constraints.check("Muse", mine={"minsup": ...})``.
+
+       - ``minsup``: a number in [0, 1] (the minimum expected support, a proportion of the graphs).
+       - ``epsilon``: a number in [0, 1] (the relative error tolerance).
+       - ``delta``: a number in [0, 1] (the probability that a Monte-Carlo interval misses the occurrence probability).
+       - ``mode``: one of 'auto', 'exact' or 'approximate'.
+       - ``seed``: None or an int of at least 0; None draws a new seed in every call.
 
     See Also
     --------

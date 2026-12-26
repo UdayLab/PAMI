@@ -86,7 +86,7 @@ class confidence(CandidatePatternsMixin):
         name contains ``support``, as returned by ``getPatternsAsDataFrame``. Every subset of a pattern must be in
         the input, which holds when the input is the complete set of frequent patterns.
     minConf : float
-        Minimum confidence (minConf), a proportion in [0, 1].
+        Minimum confidence (minConf), a proportion in (0, 1].
     sep : str, default='\t'
         Separator of the items of a pattern in the input, and of the items of a rule in the output.
     timeout : float or None, default=2700
@@ -266,6 +266,8 @@ class confidence(CandidatePatternsMixin):
                 else _dbIO.openDatabase(self._iFile, self._sep)
             with fh:
                 for line in fh:
+                    if not line.strip():
+                        continue
                     line = line.decode() if not isinstance(line, str) else line
                     items, sup = line.strip().split(':')
                     pat = tuple(sorted(x.strip() for x in items.split(self._sep) if x))

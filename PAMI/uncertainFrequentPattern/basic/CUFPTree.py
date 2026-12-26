@@ -309,7 +309,7 @@ class CUFPTree(CandidatePatternsMixin, _ab._frequentPatterns):
 
     Parameters
     ----------
-    iFile : str or os.PathLike
+    iFile : str, os.PathLike or pandas.DataFrame
         Input uncertain transactional database: the name or URL of a file, or a data frame. In a text file every line is one
         transaction, ``item(probability)<sep>item(probability)...``, e.g. ``a(0.9)\tb(0.8)``. The format of a file
         (csv, tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from its extension; any other extension
@@ -353,7 +353,8 @@ class CUFPTree(CandidatePatternsMixin, _ab._frequentPatterns):
        without an error. PAMI.agent and PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
-         Parameters; every item carries an existential probability in (0, 1].
+         Parameters; every item carries an existential probability in [0, 1], and an item of probability 0 does not
+         occur.
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
@@ -398,7 +399,7 @@ class CUFPTree(CandidatePatternsMixin, _ab._frequentPatterns):
     :math:`expSup(ab) = 2.77`, :math:`expSup(bc) = 1.92`, :math:`expSup(ac) = 1.73` and :math:`expSup(abc) = 0.936`, so
     that a, b, c and ab are frequent at minSup = 2.
 
-    The keys of :meth:`getPatterns` are the items of a pattern, each followed by a tab, in the order of the
+    The keys of :meth:`getPatterns` are the items of a pattern, joined by a tab, in the order of the
     conditional trees (suffix first).
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
@@ -469,10 +470,10 @@ class CUFPTree(CandidatePatternsMixin, _ab._frequentPatterns):
     Uncertain Frequent patterns were successfully generated using CUFPTree algorithm
     >>> for pattern, support in sorted(miner.getPatterns().items()):
     ...     print(repr(pattern), round(support, 2))
-    'a\t' 4.3
-    'b\t' 4.1
-    'b\ta\t' 2.77
-    'c\t' 3.0
+    'a' 4.3
+    'b' 4.1
+    'b\ta' 2.77
+    'c' 3.0
 
     The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns`` and
     ``Support``:
@@ -621,9 +622,7 @@ class CUFPTree(CandidatePatternsMixin, _ab._frequentPatterns):
                             periods[x] = s
         for x, y in periods.items():
             if y >= self._minSup:
-                sample = str()
-                for i in x:
-                    sample = sample + i + "\t"
+                sample = "\t".join(x)
                 self._finalPatterns[sample] = y
 
     @deprecated(
@@ -750,7 +749,7 @@ class CUFPTree(CandidatePatternsMixin, _ab._frequentPatterns):
         Returns
         -------
         dict
-            Maps each pattern (str, the items of the pattern, each followed by a tab) to the support of the pattern (float).
+            Maps each pattern (str, the items of the pattern joined by a tab) to the support of the pattern (float).
         """
         return self._finalPatterns
 

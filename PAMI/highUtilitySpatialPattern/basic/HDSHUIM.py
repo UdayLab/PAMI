@@ -432,6 +432,8 @@ class HDSHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
                 self._neighbors[item] = set(neigh1)
         with _dbIO.openDatabase(self._iFile, self._sep) as file:
             for line in file:
+                if not line.strip():
+                    continue
                 parts = line.split(":")
                 itemString = (parts[0].split("\n")[0]).split(self._sep)
                 utilityString = (parts[2].split("\n")[0]).split(self._sep)
@@ -468,6 +470,8 @@ class HDSHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
         ts = 1
         with _dbIO.openDatabase(self._iFile, self._sep) as file:
             for line in file:
+                if not line.strip():
+                    continue
                 parts = line.split(":")
                 items = (parts[0].split("\n")[0]).split(self._sep)
                 utilities = (parts[2].split("\n")[0]).split(self._sep)

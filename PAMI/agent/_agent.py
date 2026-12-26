@@ -58,9 +58,13 @@ class Policy:
         ``'semi'`` (default): the plan is approved before the full run; ``'full'``: runs within the budget start
         without approval; ``'manual'``: every run, trial runs included, needs approval.
     maxSeconds : float or None
-        Time limit of one run without approval, greater than 0; None sets no limit.
+        Time limit of the full run, 300 s by default, greater than 0, whether the run is approved or not; it also
+        limits the run of a second algorithm that the Validation agent compares with the full run. None sets no
+        limit.
     maxMemoryMB : float or None
-        Memory limit of one run without approval, greater than 0; None sets no limit.
+        Memory limit of the full run, 4096 MB by default, greater than 0, whether the run is approved or not; it also
+        limits every other run (the trial runs, the runs of the Parameter Advisor and of the Validation agent). None
+        sets no limit.
     backends : tuple of str
         Backends that may be used (cpu, cuda, spark); GPU and Spark runs need approval in every mode: the user is asked
         once before the first such run, and the GPU and Spark algorithms are left out if the user refuses.
@@ -91,6 +95,11 @@ class Policy:
     trialSeconds: float = 60
 
     def __post_init__(self):
+        # a NumPy number (numpy.int64(300), numpy.float64(60.0)) stands for the Python int or float
+        for name in ("maxSeconds", "maxMemoryMB", "trialSeconds"):
+            setattr(self, name, _plain(getattr(self, name)))
+        if isinstance(self.targetPatterns, (tuple, list)):
+            self.targetPatterns = type(self.targetPatterns)(_plain(v) for v in self.targetPatterns)
         if self.autonomy not in AUTONOMY:
             raise ValueError(f"autonomy={self.autonomy!r} is invalid: it must be one of {', '.join(AUTONOMY)}")
         for name, optional in (("maxSeconds", True), ("maxMemoryMB", True), ("trialSeconds", False)):
@@ -483,8 +492,20 @@ class PAMIAgent:
         experiment.move("PROFILED")
         family, output, parameters = spec["family"], spec["output"], dict(spec["parameters"])
         databaseKind = FAMILIES[family][1]
+        if databaseKind == "temporal" and profileOf["kind"] == "transactional or temporal":
+            # the miners of the family read the first column as timestamps: the items, the lengths and the sampling
+            # (by a prefix) are those of a temporal database
+            try:
+                profileOf = _profile.profile(database, sep=separator, kind="temporal")
+            except _profile.ProfileError as error:
+                return self._stop(experiment, "FAILED", str(error))
+            profileEntry = experiment.ledger.record(
+                "profiler", "profile", {"database": str(database), "kind": "temporal",
+                                        "reason": f"the kind was ambiguous (transactional or temporal) and {family} "
+                                                  "reads temporal databases, whose first column is the timestamp"},
+                profileOf)
         # the transactions as the miners of the family count them: a transactional miner counts a blank line
-        counted = _profile.countedAs(profileOf, databaseKind)
+        counted = _profile.countedAs(profileOf, databaseKind, output)
         if counted is not profileOf:
             profileOf = counted
             profileEntry = experiment.ledger.record("profiler", "profile", {"database": str(database),

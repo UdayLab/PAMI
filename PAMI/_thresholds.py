@@ -1,9 +1,11 @@
 """Validation of the user-specified thresholds of the mining algorithms.
 
 Every parameter of an algorithm whose name starts with ``min`` or ``max`` (minSup, maxPer, minPS, minPR, minUtil,
-maxIAT, minLength, ...) is a threshold that must be greater than 0. A threshold that is a ratio (minAllConf, minPR,
-minConf, ...) must in addition be at most 1. A violation raises :class:`InvalidThresholdError` when the algorithm
-is constructed, before any data is read.
+maxIAT, minLength, ...) is a threshold that must be greater than 0, and a threshold that is a ratio (minAllConf,
+minPR, minConf, ...) must in addition be at most 1. A violation raises :class:`InvalidThresholdError` when the
+algorithm is constructed, before any data is read. The minimum leverage ``minLev`` is exempt, since a leverage lies
+in [-0.25, 0.25] and 0 means independence, and ``None`` is accepted only for a threshold that has a default value,
+whereas ``None`` for a required threshold raises the error.
 """
 
 import functools
@@ -38,7 +40,7 @@ class InvalidThresholdError(InvalidParameterError):
         return type(self), (self.problems[0], self.algorithm)
 
 
-# thresholds that are ratios in [0, 1] in every algorithm that takes them
+# thresholds that are ratios in (0, 1] in every algorithm that takes them
 _RATIOS = frozenset({'minAllConf', 'minPR', 'minConf', 'minRS', 'maxOR', 'minGTC', 'minGTPC'})
 # parameters named min... or max... that may be 0 or negative
 _EXEMPT = frozenset({'minLev'})            # leverage lies in [-0.25, 0.25]; 0 means independence
@@ -53,11 +55,34 @@ def isThreshold(name):
 def checkThreshold(name, value, algorithm='The algorithm'):
     """Raise :class:`InvalidThresholdError` unless ``value`` is a valid value of the threshold ``name``.
 
-    ``None`` is accepted, so that a threshold that an algorithm leaves optional can stay unset.
+    ``None`` is accepted, so that a threshold that an algorithm leaves optional can stay unset; the constructor
+    wrapper :func:`checkingThresholds` rejects ``None`` for a threshold without a default value before it calls
+    this function.
 
-    :param name: name of the threshold, e.g. ``'minSup'``
-    :param value: the value given by the user: an int, a float, or a str holding a number or a percentage ('40%')
-    :param algorithm: name of the algorithm, used in the message
+    Parameters
+    ----------
+    name : str
+        Name of the threshold, e.g. ``'minSup'``.
+    value : int, float, str or None
+        The value given by the user: an int, a float, or a str holding a number or a percentage (``'40%'``). A str
+        is read as the algorithms read it, as a float if it contains a decimal point and as an int otherwise.
+    algorithm : str, default='The algorithm'
+        Name of the algorithm, used in the message.
+
+    Raises
+    ------
+    InvalidThresholdError
+        If the value is not a number, is 0 or negative, or is a ratio outside (0, 1].
+
+    Examples
+    --------
+    >>> from PAMI._thresholds import checkThreshold
+    >>> checkThreshold('minSup', 0.4, 'FPGrowth')
+    >>> try:
+    ...     checkThreshold('minSup', '1e-1', 'FPGrowth')
+    ... except ValueError as error:
+    ...     print(error)
+    FPGrowth: minSup must be an int or a number with a decimal point, but '1e-1' was given.
     """
     if value is None:
         return
@@ -74,7 +99,8 @@ def checkThreshold(name, value, algorithm='The algorithm'):
         else:
             number = float(value)
     except (TypeError, ValueError):
-        raise InvalidThresholdError(f"{algorithm}: {name} must be a number, but {value!r} was given.",
+        expected = "an int or a number with a decimal point" if isinstance(value, str) else "a number"
+        raise InvalidThresholdError(f"{algorithm}: {name} must be {expected}, but {value!r} was given.",
                                     algorithm) from None
     if math.isnan(number):
         raise InvalidThresholdError(f"{algorithm}: {name} must be a number, but {value!r} was given.", algorithm)
@@ -91,10 +117,11 @@ def checkThreshold(name, value, algorithm='The algorithm'):
 
 def _hint(algorithm, name):
     """The advice that follows the message on a threshold that is not greater than 0, which depends on the rule of
-    the parameter (:func:`PAMI.constraints.rule`): a proportion is never advised to be a count."""
-    from PAMI.constraints import rule
+    the parameter (:func:`PAMI.constraints.rule`): a proportion is never advised to be a count. The rule is looked up
+    by the class name, which need not be in the registry (a subclass, or a class of a ``*_old`` module)."""
+    from PAMI.constraints import _rule
 
-    current = rule(algorithm, name)
+    current = _rule(algorithm, name)
     if current.kind == "proportion":
         return " Use a number in (0, 1]."
     if current.kind in ("positiveInt", "optionalPositiveInt", "positiveIntOrInf", "free"):
@@ -121,11 +148,24 @@ def _plain(value):
 def checkingThresholds(init, names=None):
     """Wrap the constructor ``init`` of an algorithm so that it checks the thresholds it is given.
 
-    :param names: the parameters to check; by default every parameter whose name starts with ``min`` or ``max``
-
     Only the outermost constructor of an object checks, so that a subclass may pass internal values to the
     constructor of its base class. If the arguments do not fit the signature, the original constructor is called
-    unchecked and raises its own TypeError.
+    unchecked and raises its own TypeError. A NumPy number given as a threshold is passed on as the Python int or
+    float it stands for.
+
+    Parameters
+    ----------
+    init : collections.abc.Callable
+        The constructor to wrap; a constructor that is already wrapped is returned unchanged.
+    names : list of str or None, default=None
+        The parameters to check; None checks every parameter whose name starts with ``min`` or ``max``, except
+        ``minLev``, and also such a name passed through ``**kwargs``.
+
+    Returns
+    -------
+    collections.abc.Callable
+        The wrapped constructor, which raises :class:`InvalidThresholdError` for an invalid threshold and for
+        ``None`` given to a threshold without a default value.
     """
     if getattr(init, '_checksThresholds', False):
         return init

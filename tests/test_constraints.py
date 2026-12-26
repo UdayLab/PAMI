@@ -42,7 +42,8 @@ def test_valid_parameters_of_the_correctness_benchmark_are_accepted():
     ("FPGrowth", {"minSup": -1}, "minSup=-1 is invalid"),
     ("FPGrowth", {"minSup": 0}, "minSup=0 is invalid"),
     ("FPGrowth", {"minSup": 1.5}, "a float in (0, 1]"),
-    ("FPGrowth", {"minSup": "abc"}, "it is not a number"),
+    ("FPGrowth", {"minSup": "abc"}, "it must be an int or a number with a decimal point"),
+    ("FPGrowth", {"minSup": "1e-1"}, "it must be an int or a number with a decimal point"),
     ("FPGrowth", {"minSup": None}, "it is not a number"),
     ("FPGrowth", {"minsup": 3}, "no parameter 'minsup'"),
     ("FPGrowth", {"iFile": "no_such_file.txt"}, "does not exist"),
@@ -88,7 +89,7 @@ def test_input_invariants_follow_the_algorithms_own_description():
     assert "membership in [0, 1]" in iFile("FuzzyCMine")          # a fuzzy miner of a transactional family
     assert "int timestamp" in iFile("PFPGrowth")
     assert "transactionUtility" in iFile("EFIM")
-    assert "probability in (0, 1]" in iFile("PUFGrowth")
+    assert "probability in [0, 1], and an item of probability 0 does not occur" in iFile("PUFGrowth")
 
 
 def test_every_docstring_section_is_current():
@@ -115,7 +116,7 @@ def test_rules_are_at_least_as_strict_as_the_constructor():
     for entry in registry().values():
         for parameter in entry["parameters"]:
             name = parameter["name"]
-            current = constraints.rule(entry["name"], name)
+            current = constraints.rule(entry["id"], name)
             if not isThreshold(name) or current.kind == "free":
                 continue
             if current.problem(0) is None or current.problem(-1) is None:
@@ -154,7 +155,7 @@ def test_constructor_rejects_what_mine_cannot_read(tmp_path):
     from PAMI.frequentPattern.basic.FPGrowth import FPGrowth
     from PAMI.periodicFrequentPattern.basic.PFPGrowth import PFPGrowth
 
-    with pytest.raises(InvalidThresholdError, match="must be a number"):
+    with pytest.raises(InvalidThresholdError, match="must be an int or a number with a decimal point, but '1e-1'"):
         FPGrowth("missing.txt", "1e-1")
     with pytest.raises(InvalidThresholdError, match="minSup is required"):
         FPGrowth("missing.txt", None)
@@ -189,6 +190,23 @@ def test_duration_base_is_stated_and_returned():
     assert "a proportion of the number of transactions" in constraints.describe("GPFgrowth", ["maxPer"])
     with pytest.raises(constraints.InvalidParameterError, match="a proportion of the number of transactions"):
         constraints.check("GPFgrowth", maxPer=1.5)
+
+
+def test_rule_resolves_the_algorithm_as_check_does():
+    """rule() finds the override of an algorithm given by its class, its name or its class path alike, since
+    OVERRIDES is keyed by the class name; an unknown or ambiguous name raises as in check()."""
+    from PAMI.partialPeriodicFrequentPattern.basic.GPFgrowth import GPFgrowth
+
+    path = "PAMI.partialPeriodicFrequentPattern.basic.GPFgrowth.GPFgrowth"
+    for algorithm in (GPFgrowth, "GPFgrowth", path):
+        assert constraints.rule(algorithm, "maxPer").base == "transactions"
+        assert constraints.rule(algorithm, "maxPer") == constraints.rule("GPFgrowth", "maxPer")
+    assert constraints.rule("PFPGrowth", "maxPer").base == "timestamp"
+    assert constraints.rule(GPFgrowth, "noSuchParameter").kind == "free"
+    with pytest.raises(constraints.InvalidParameterError, match="no algorithm of that name"):
+        constraints.rule("NoSuchMiner", "minSup")
+    with pytest.raises(constraints.InvalidParameterError, match="ambiguous"):
+        constraints.rule("cuGPPMiner", "maxPer")
 
 
 @pytest.mark.parametrize("name", ["FFIMiner", "FCPGrowth", "FPFPMiner", "F3PMiner", "FFSPMiner", "FGPFPMiner"])
@@ -243,3 +261,76 @@ def test_every_default_value_satisfies_its_rule():
             except constraints.InvalidParameterError as error:
                 wrong.append(f"{path}: {error}")
     assert not wrong, "\n".join(wrong)
+
+
+def _mineArgumentsOfTheRegistry():
+    """{class name: [names of the arguments of mine() other than timeout and memoryLimitMB]} of every algorithm of
+    the registry that can be imported."""
+    import importlib
+
+    from PAMI.agent._registry import registry
+
+    found = {}
+    for path, entry in registry().items():
+        module, name = path.rsplit(".", 1)
+        try:
+            cls = getattr(importlib.import_module(module), name)
+        except Exception:                               # an optional package that is missing
+            continue
+        method = next((getattr(cls, m) for m in ("mine", "startMine") if hasattr(cls, m)), None)
+        if method is None:
+            continue
+        names = [p.name for p in list(inspect.signature(method).parameters.values())[1:]
+                 if p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD) and p.name not in ("timeout", "memoryLimitMB")]
+        if names:
+            found[entry["name"]] = names
+    return found
+
+
+def test_every_argument_of_mine_is_catalogued():
+    """MINE_ARGUMENTS lists exactly the arguments of mine() that are not the limits shared by every mine()."""
+    found = _mineArgumentsOfTheRegistry()
+    assert found == {name: list(rules) for name, rules in constraints.MINE_ARGUMENTS.items()}
+
+
+def test_arguments_of_mine_are_checked_when_passed_as_mine():
+    assert constraints.check("Muse", mine={"minsup": 0.5, "epsilon": 0.1, "delta": 0.1, "mode": "exact",
+                                           "seed": 3}) == {}
+    assert constraints.check("ECLAT", minSup=2, mine={"memorySaver": False}) == {"minSup": 2}
+    with pytest.raises(constraints.InvalidParameterError) as raised:
+        constraints.check("Muse", mine={"minsup": 1.5, "mode": "fast", "seed": -1, "noSuch": 1})
+    assert raised.value.problems == [
+        "mine(minsup=1.5) is invalid: it must be in [0, 1]",
+        "mine(mode='fast') is invalid: it must be one of 'auto', 'exact' or 'approximate'",
+        "mine(seed=-1) is invalid: it must be an int of at least 0",
+        "mine() has no catalogued argument 'noSuch' (its catalogued arguments are minsup, epsilon, delta, mode, seed)"]
+    with pytest.raises(constraints.InvalidParameterError, match=r"minsup is an argument of mine\(\)"):
+        constraints.check("Muse", minsup=0.5)
+    with pytest.raises(constraints.InvalidParameterError, match="no catalogued argument 'memorySaver'"):
+        constraints.check("FPGrowth", mine={"memorySaver": True})
+
+
+def test_the_rules_of_mine_are_those_that_mine_enforces(tmp_path):
+    """A value outside the catalogued range is also rejected by Muse.mine() itself, and a value inside it is not."""
+    from PAMI.uncertainGraphMining.muse.muse import Muse
+
+    graph = tmp_path / "graph.txt"
+    graph.write_text("t # 0\nv 0 1\nv 1 2\ne 0 1 3 0.9\n")
+    miner = Muse(str(graph))
+    for name, bad in (("minsup", 1.5), ("epsilon", -0.1), ("delta", 1.1), ("mode", "fast")):
+        arguments = {"minsup": 0.5, name: bad}
+        with pytest.raises(constraints.InvalidParameterError):
+            constraints.check("Muse", mine=arguments)
+        with pytest.raises(ValueError):
+            miner.mine(**arguments)
+    arguments = {"minsup": 0.0, "epsilon": 1.0, "delta": 0.5, "mode": "exact", "seed": 0}
+    constraints.check("Muse", mine=arguments)
+    miner.mine(**arguments)
+
+
+def test_the_section_of_muse_states_the_arguments_of_mine():
+    section = constraints.docstringSection("Muse")
+    assert ".. rubric:: Arguments of mine()" in section
+    for name in ("minsup", "epsilon", "delta", "mode", "seed"):
+        assert f"- ``{name}``:" in section
+    assert ".. rubric::" not in constraints.docstringSection("FPGrowth")

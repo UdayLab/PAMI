@@ -179,7 +179,7 @@ class UFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
 
     Parameters
     ----------
-    iFile : str or os.PathLike
+    iFile : str, os.PathLike or pandas.DataFrame
         Input uncertain transactional database: the name or URL of a file, or a data frame. In a text file every line is one
         transaction, ``item<sep>item...:probability<sep>probability...``: the items, a colon, and the existential
         probabilities of the items in the same order, e.g. ``a\tb:0.9\t0.8``. The format of a file (csv, tsv, txt,
@@ -223,7 +223,8 @@ class UFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
        without an error. PAMI.agent and PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
-         Parameters; every item carries an existential probability in (0, 1].
+         Parameters; every item carries an existential probability in [0, 1], and an item of probability 0 does not
+         occur.
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).

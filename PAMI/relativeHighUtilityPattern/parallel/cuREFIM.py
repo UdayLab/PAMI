@@ -368,6 +368,8 @@ class GPUEFIM(CandidatePatternsMixin):
 
         with _dbIO.openDatabase(self.inputFile, self.sep) as f_:
             for line in f_:
+                if not line.strip():
+                    continue
                 line = line.strip().split(":")
                 
                 # Parse and process the line

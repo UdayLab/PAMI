@@ -23,6 +23,14 @@ timestamps when it is an int, whereas a float is a proportion of the largest tim
 such as PFPGrowth, and of the number of transactions for others, such as GPFgrowth, as the constraint of each
 duration below states and ``PAMI.constraints.durationBase`` returns.
 
+The lists below omit the following parameters, which most algorithms share: every algorithm accepts
+``keepCandidates`` (True, False or None, where None takes the default of the class); every algorithm except
+GFPBitDFSPlus, GFPCBitDFSPlus, GFPTidDFSPlus, PGeoBitGrowth1, parallelECLAT and parallelFPGrowth accepts ``timeout``
+and ``memoryLimitMB`` (None or a number greater than 0); every algorithm except GSpan, GTCP, Muse, PositionMining
+and TKG accepts ``sep`` (a non-empty str that does not occur inside an item); and the algorithms whose Parameters
+section lists it accept the flag ``verbose``. An argument marked *(mine())* is an argument of ``mine()`` rather than
+of the constructor, and ``PAMI.constraints.check`` examines it when it is passed as ``mine={...}``.
+
 Frequent patterns
 -----------------
 
@@ -33,6 +41,7 @@ Apriori (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``memorySaver`` *(mine())*: True or False; kept for compatibility; it has no effect.
 
 Aprioribitset (basic)
 ~~~~~~~~~~~~~~~~~~~~~
@@ -41,6 +50,7 @@ Aprioribitset (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``memorySaver`` *(mine())*: True or False; True keeps fewer intermediate vectors or tid-sets; both settings give the same patterns.
 
 ECLAT (basic)
 ~~~~~~~~~~~~~
@@ -49,6 +59,7 @@ ECLAT (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``memorySaver`` *(mine())*: True or False; True keeps fewer intermediate vectors or tid-sets; both settings give the same patterns.
 
 ECLATDiffset (basic)
 ~~~~~~~~~~~~~~~~~~~~
@@ -65,6 +76,7 @@ ECLATbitset (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``memorySaver`` *(mine())*: True or False; True keeps fewer intermediate vectors or tid-sets; both settings give the same patterns.
 
 FPGrowth (basic)
 ~~~~~~~~~~~~~~~~
@@ -1429,7 +1441,7 @@ CUFPTree (basic)
 
 :class:`PAMI.uncertainFrequentPattern.basic.CUFPTree.CUFPTree`
 
-- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in (0, 1].
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in [0, 1], and an item of probability 0 does not occur.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 
 PUFGrowth (basic)
@@ -1437,7 +1449,7 @@ PUFGrowth (basic)
 
 :class:`PAMI.uncertainFrequentPattern.basic.PUFGrowth.PUFGrowth`
 
-- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in (0, 1].
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in [0, 1], and an item of probability 0 does not occur.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 
 TUFP (basic)
@@ -1445,7 +1457,7 @@ TUFP (basic)
 
 :class:`PAMI.uncertainFrequentPattern.basic.TUFP.TUFP`
 
-- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in (0, 1].
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in [0, 1], and an item of probability 0 does not occur.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 
 TubeP (basic)
@@ -1453,7 +1465,7 @@ TubeP (basic)
 
 :class:`PAMI.uncertainFrequentPattern.basic.TubeP.TubeP`
 
-- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in (0, 1].
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in [0, 1], and an item of probability 0 does not occur.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 
 TubeS (basic)
@@ -1461,7 +1473,7 @@ TubeS (basic)
 
 :class:`PAMI.uncertainFrequentPattern.basic.TubeS.TubeS`
 
-- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in (0, 1].
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in [0, 1], and an item of probability 0 does not occur.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 
 UFGrowth (basic)
@@ -1469,7 +1481,7 @@ UFGrowth (basic)
 
 :class:`PAMI.uncertainFrequentPattern.basic.UFGrowth.UFGrowth`
 
-- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in (0, 1].
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in [0, 1], and an item of probability 0 does not occur.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 
 UVEclat (basic)
@@ -1477,7 +1489,7 @@ UVEclat (basic)
 
 :class:`PAMI.uncertainFrequentPattern.basic.UVECLAT.UVEclat`
 
-- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in (0, 1].
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in [0, 1], and an item of probability 0 does not occur.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 
 Uncertain periodic-frequent patterns
@@ -1488,7 +1500,7 @@ UPFPGrowth (basic)
 
 :class:`PAMI.uncertainPeriodicFrequentPattern.basic.UPFPGrowth.UPFPGrowth`
 
-- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in (0, 1]; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in [0, 1], and an item of probability 0 does not occur; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 
@@ -1497,7 +1509,7 @@ UPFPGrowthPlus (basic)
 
 :class:`PAMI.uncertainPeriodicFrequentPattern.basic.UPFPGrowthPlus.UPFPGrowthPlus`
 
-- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in (0, 1]; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in [0, 1], and an item of probability 0 does not occur; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 
@@ -1509,7 +1521,7 @@ GFPGrowth (basic)
 
 :class:`PAMI.uncertainGeoreferencedFrequentPattern.basic.GFPGrowth.GFPGrowth`
 
-- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in (0, 1].
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in [0, 1], and an item of probability 0 does not occur.
 - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 
@@ -1535,7 +1547,7 @@ WUFIM (basic)
 
 :class:`PAMI.weightedUncertainFrequentPattern.basic.WUFIM.WUFIM`
 
-- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in (0, 1].
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in [0, 1], and an item of probability 0 does not occur.
 - ``wFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``expSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``expWSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
@@ -1669,7 +1681,12 @@ Muse (muse)
 
 :class:`PAMI.uncertainGraphMining.muse.muse.Muse`
 
-- ``file_path``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in (0, 1].
+- ``file_path``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in [0, 1], and an item of probability 0 does not occur.
+- ``minsup`` *(mine())*: a number in [0, 1] (the minimum expected support, a proportion of the graphs).
+- ``epsilon`` *(mine())*: a number in [0, 1] (the relative error tolerance).
+- ``delta`` *(mine())*: a number in [0, 1] (the probability that a Monte-Carlo interval misses the occurrence probability).
+- ``mode`` *(mine())*: one of 'auto', 'exact' or 'approximate'.
+- ``seed`` *(mine())*: None or an int of at least 0; None draws a new seed in every call.
 
 Graph transactional coverage patterns
 -------------------------------------
@@ -1715,10 +1732,3 @@ lift (basic)
 - ``minLift``: a number in (0, inf).
 - ``dbLen``: None or an int of at least 1 (transactions; None counts the lines of dbFile).
 - ``dbFile``: a file name or URL, used only when dbLen is None.
-
-The lists above omit the following parameters, which most algorithms share: every algorithm accepts
-``keepCandidates`` (True, False or None, where None takes the default of the class); every algorithm except
-GFPBitDFSPlus, GFPCBitDFSPlus, GFPTidDFSPlus, PGeoBitGrowth1, parallelECLAT and parallelFPGrowth accepts ``timeout``
-and ``memoryLimitMB`` (None or a number greater than 0); every algorithm except GSpan, GTCP, Muse, PositionMining
-and TKG accepts ``sep`` (a non-empty str that does not occur inside an item); and the algorithms whose Parameters
-section lists it accept the flag ``verbose``.

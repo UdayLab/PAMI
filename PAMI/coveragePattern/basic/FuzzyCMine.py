@@ -192,7 +192,7 @@ class FuzzyCMine(CandidatePatternsMixin, _coveragePatterns):
         with _dbIO.openDatabase(self._iFile, self._sep) as source:
             for line in source:
                 row = line.rstrip('\r\n')
-                if row in ('', ':'):
+                if row.strip() in ('', ':'):
                     yield [], []
                     continue
                 labels, values = row.split(':')

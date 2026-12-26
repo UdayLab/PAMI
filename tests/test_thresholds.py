@@ -54,10 +54,19 @@ def test_no_hint_for_an_absolute_measure():
     assert str(error.value) == "EFIM: minUtil must be greater than 0, but 0 was given."
 
 
-@pytest.mark.parametrize("value", ["abc", "", True, False, math.nan, [1], {"a": 1}])
+@pytest.mark.parametrize("value", [True, False, math.nan, [1], {"a": 1}])
 def test_values_that_are_not_numbers_are_rejected(value):
-    with pytest.raises(InvalidThresholdError, match="minSup must be a number"):
+    with pytest.raises(InvalidThresholdError, match="minSup must be a number, but"):
         FPGrowth("missing.txt", value)
+
+
+@pytest.mark.parametrize("value", ["abc", "", "1e-1"])
+def test_text_that_the_algorithms_cannot_read_is_rejected(value):
+    """A str must hold an int or a number with a decimal point, as the algorithms read it with int() or float()."""
+    with pytest.raises(InvalidThresholdError) as error:
+        FPGrowth("missing.txt", value)
+    assert str(error.value) == ("FPGrowth: minSup must be an int or a number with a decimal point, but "
+                                f"{value!r} was given.")
 
 
 @pytest.mark.parametrize("value", [1, 5, 0.05, 1.0, "3", "0.5", " 2 ", "40%", math.inf])

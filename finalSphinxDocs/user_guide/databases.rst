@@ -18,12 +18,13 @@ text file, and states the rules that a file must follow. The same database can a
 General rules
 -------------
 
-* A database is a text file with one record, such as a transaction, per line. Its format is detected from the
-  extension of the file name (csv, tsv, txt, parquet, feather, json, jsonl or xlsx); a file with any other extension
-  is read as text. The input can also be the URL of a file.
-* The values of a line are separated by the separator, a tab by default. A tab is recommended because spatial items
+* A database is a text file that holds one record, such as a transaction, per line, and whose format is detected
+  from the extension of the file name (csv, tsv, txt, parquet, feather, json, jsonl or xlsx), so that a file with any
+  other extension is read as text; the input can also be the URL of a file.
+* The values of a line are separated by the separator, a tab by default, which is recommended because spatial items
   such as ``Point(0 1)`` contain spaces and commas.
-* Items are strings or integers. Since the identifier of a transaction (TID) is its line number, it is not stored.
+* Items are strings or integers. The transaction identifier (tid) of a transaction is its position in the database,
+  that is, its line number, and it is therefore not stored in the file.
 * Quantitative databases (utility, fuzzy and uncertain) add sections separated by ``:``; the *i*-th value of a later
   section belongs to the *i*-th item of the first section.
 
@@ -45,10 +46,11 @@ A transactional database is a list of transactions, each a set of items.
 Temporal database
 -----------------
 
-A temporal database is a list of transactions ordered by their timestamps; the first value of a line is the
-timestamp. The gaps between consecutive timestamps may be uniform (a *regular* temporal database) or not (an
-*irregular* one), and several transactions may share a timestamp. The timestamps should be relative, i.e., start from
-1 and increase, rather than be absolute dates.
+A temporal database is a list of transactions ordered by their timestamps, in which the first value of a line is the
+timestamp. The gaps between consecutive timestamps may be uniform, as in a *regular* temporal database, or not, as in
+an *irregular* one, and several transactions may share a timestamp. Since a duration threshold such as maxPer is
+measured in the unit of the timestamps, the timestamps should be relative integers that start from 1 and increase,
+rather than absolute dates.
 
 .. code-block:: text
 
@@ -104,8 +106,10 @@ programs of :doc:`../api/extras` transform quantitative databases into fuzzy dat
 Uncertain database
 ------------------
 
-In an uncertain database each occurrence of an item has an existential probability in [0, 1]. A line lists the items
-and their probabilities; an uncertain temporal database begins each line with a timestamp.
+In an uncertain database each occurrence of an item has an existential probability in [0, 1], and an item of
+probability 0 does not occur, so that the miners drop it. A line lists the items and their probabilities, and an
+uncertain temporal database begins each line with a timestamp. CUFPTree and TUFP read a different line, in which every
+item carries its probability in parentheses, as in ``bread(0.9)<sep>jam(0.7)``.
 
 .. code-block:: text
 
@@ -140,14 +144,17 @@ neighbourhood file from the coordinates of the items and a maximum distance.
 Sequence database
 -----------------
 
-A sequence is an ordered list of itemsets, and a sequence database holds one sequence per line. The items of an
-itemset are separated by the separator. The separator of the itemsets depends on the algorithm: PrefixSpan reads
-``:``, whereas SPADE and SPAM read ``-1``. The page of each sequential miner gives its format.
+A sequence is an ordered list of itemsets, and a sequence database holds one sequence per line, in which the items
+of an itemset are separated by the separator and two consecutive itemsets by the token ``-1``, the default value of
+the parameter ``sepSeq`` of PrefixSpan, GSP, SPADE and SPAM; an end marker ``-2`` at the end of a line, as written by
+SPMF, is ignored. PrefixSpan also reads the files of earlier versions, whose itemsets are separated by ``:``, but only
+when ``-1`` occurs in no line of the file, whereas GSP, SPADE and SPAM read such a ``:`` as an item. The page of each
+sequential miner gives its format.
 
 .. code-block:: text
 
-   a	b	c	d : a	d	e : a	e	f
-   a	b	c : b	d	e : c	d	e
+   a	b	c	d	-1	a	d	e	-1	a	e	f
+   a	b	c	-1	b	d	e	-1	c	d	e
 
 Multiple time series
 --------------------
@@ -165,24 +172,49 @@ The first value of a line is the window identifier, followed by ``(item,timestam
 Data frames and columnar files
 ------------------------------
 
-A :class:`pandas.DataFrame` and a parquet, feather, json or jsonl file hold the same database in named columns.
-``Transactions`` is a list of items (or a string of items separated by ``sep``), ``TS`` an integer timestamp,
-``UtilitySum`` a number, and the other columns lists of numbers:
+A parquet, feather, json or jsonl file holds a database in named columns, which PAMI turns back into the lines of the
+text format before a miner reads them: the column ``TS`` (or ``ts``, ``timestamp``, ``timestamps``) becomes the
+timestamp, ``Transactions`` the items, and every other column one section of the line, in the order of the columns.
+In a file, therefore, the order of the other columns matters, whereas their names do not; the converters of PAMI write
+the names of the second column of the table below. A :class:`pandas.DataFrame` given to a miner, in contrast, is read
+by the miner itself, and since the miners of the uncertain and fuzzy databases look up their columns by names that
+differ from those of a file, the third column lists the names that the miners read. In both, ``Transactions`` is a
+list of items (or a string of items separated by ``sep``), ``TS`` an integer timestamp, ``UtilitySum`` a number, and
+the other columns lists of numbers.
 
-==================  =========================================
-Database            Columns
-==================  =========================================
-transactional       ``Transactions``
-temporal            ``TS``, ``Transactions``
-utility             ``Transactions``, ``UtilitySum``, ``Utilities``
-utility temporal    ``TS``, ``Transactions``, ``UtilitySum``, ``Utilities``
-uncertain           ``Transactions``, ``Probabilities``
-uncertain temporal  ``TS``, ``Transactions``, ``Probabilities``
-fuzzy               ``Transactions``, ``FuzzyValues``
-fuzzy temporal      ``TS``, ``Transactions``, ``FuzzyValues``
-==================  =========================================
+==================  =================================================  =================================================
+Database            Columns of a file                                  Columns of a DataFrame given to a miner
+==================  =================================================  =================================================
+transactional       ``Transactions``                                   ``Transactions``
+temporal            ``TS``, ``Transactions``                           ``TS``, ``Transactions``
+utility             ``Transactions``, ``UtilitySum``, ``Utilities``    ``Transactions``, ``UtilitySum``, ``Utilities``
+utility temporal    ``TS``, ``Transactions``, ``UtilitySum``,          no miner of PAMI reads this kind of database
+                    ``Utilities``
+uncertain           ``Transactions``, ``Probabilities``                ``Transactions``, ``uncertain``
+uncertain temporal  ``TS``, ``Transactions``, ``Probabilities``        ``TS``, ``Transactions``, ``uncertain``
+fuzzy               ``Transactions``, ``FuzzyValues``                  ``Transactions``, ``fuzzyValues``
+fuzzy temporal      ``TS``, ``Transactions``, ``FuzzyValues``          ``TS``, ``Transactions``, ``fuzzyValues``
+==================  =================================================  =================================================
 
-The name of the timestamp column may also be ``Timestamp``. In an Excel file a temporal database holds the timestamp in
+The miners differ from the table in the following cases, each of which was measured with this release:
+
+* **Transactional.** A DataFrame with a single column of any name, or with one item in every cell of a row, is read as
+  well.
+* **Temporal.** The timestamp column may also be named ``Timestamp``, except for GPFPMiner and STEclat, which raise
+  ``IndexError`` unless it is named ``TS``.
+* **Utility.** EFIM, HMiner, UPGrowth, HUFIM, SHUFIM, RHUIM, HUPMS and SHUGrowth look up the three names, whereas
+  efimParallel, HDSHUIM and TKSHUIM read the columns that follow ``Transactions`` in their order, as in a file.
+  SHUIM, whose lines have a fourth section, takes no DataFrame.
+* **Uncertain.** Without a column ``uncertain``, PUFGrowth, CUFPTree, TUFP, TubeP, TubeS, UFGrowth, UVEclat, the
+  georeferenced GFPGrowth and WUFIM read every item of ``Transactions`` as ``item(probability)``, so that a column
+  named ``Probabilities`` makes them raise ``ValueError: substring not found``. UPFPGrowth and UPFPGrowthPlus, in
+  contrast, return no pattern, and raise no error, from a DataFrame that lacks ``uncertain``.
+* **Fuzzy.** FFIMiner returns no pattern, and raises no error, from a DataFrame that lacks ``fuzzyValues``, whereas
+  FCPGrowth, F3PMiner, FFSPMiner, FPFPMiner and FGPFPMiner raise ``IndexError``, MFFIMiner raises ``ValueError`` and
+  FuzzyCMine raises ``KeyError``. FPPFPMiner and FPPFPTwoPhase read the columns in their order, as in a file.
+
+Since many miners also return no pattern, without an error, from a DataFrame that lacks the column ``Transactions``,
+the names of the columns should be checked before a run. In an Excel file a temporal database holds the timestamp in
 the first cell of a row and one item in every other cell.
 
 >>> import pandas as pd

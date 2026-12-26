@@ -296,7 +296,7 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
 
     Parameters
     ----------
-    iFile : str or os.PathLike
+    iFile : str, os.PathLike or pandas.DataFrame
         Input uncertain transactional database: the name or URL of a file, or a data frame. In a text file every line is one
         transaction, ``item<sep>item...:probability<sep>probability...``: the items, a colon, and the existential
         probabilities of the items in the same order, e.g. ``a\tb:0.9\t0.8``. The format of a file (csv, tsv, txt,
@@ -355,7 +355,8 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
        without an error. PAMI.agent and PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
-         Parameters; every item carries an existential probability in (0, 1].
+         Parameters; every item carries an existential probability in [0, 1], and an item of probability 0 does not
+         occur.
        - ``wFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters.
        - ``expSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
@@ -399,7 +400,7 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
     whose last item is :math:`i_j`, the capped values summed over the prefix paths overestimate the expected support,
     so that they can prune but not confirm a pattern.
 
-    The keys of :meth:`getPatterns` are the items of a pattern, each followed by a tab, suffix first; in
+    The keys of :meth:`getPatterns` are the items of a pattern, joined by a tab, suffix first; in
     :meth:`getPatternsAsDataFrame` the items are separated by a space.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
@@ -454,10 +455,10 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
     Weighted Frequent patterns were generated  successfully using WUFIM algorithm
     >>> for pattern, support in sorted(miner.getPatterns().items()):
     ...     print(repr(pattern), round(support, 2))
-    'a\t' 4.3
-    'b\t' 4.1
-    'b\ta\t' 2.77
-    'c\t' 3.0
+    'a' 4.3
+    'b' 4.1
+    'b\ta' 2.77
+    'c' 3.0
 
     expWSup = 0.25 of the six transactions is 1.5. The weighted expected support of ``ab`` is
     :math:`0.65 \cdot 2.77 = 1.80`, and that of ``c`` is :math:`0.6 \cdot 3.0 = 1.80`.
@@ -653,9 +654,7 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
                 weight += self._weights[i]
             weight = weight / len(x)
             if y >= self._expSup and weight * y >= self._expWSup:
-                sample = str()
-                for i in x:
-                    sample = sample + i + "\t"
+                sample = "\t".join(x)
                 self._finalPatterns[sample] = y
 
     @deprecated(
@@ -785,7 +784,7 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
         Returns
         -------
         dict
-            Maps each pattern (str, the items of the pattern, each followed by a tab) to the support of the pattern (float).
+            Maps each pattern (str, the items of the pattern joined by a tab) to the support of the pattern (float).
         """
         return self._finalPatterns
 

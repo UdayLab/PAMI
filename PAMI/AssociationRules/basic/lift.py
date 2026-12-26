@@ -313,6 +313,8 @@ class lift(CandidatePatternsMixin):
                   else _dbIO.openDatabase(self._iFile, self._sep))
             with fh:
                 for line in fh:
+                    if not line.strip():
+                        continue
                     line = line.decode() if not isinstance(line, str) else line
                     items, sup = [s.strip() for s in line.strip().split(':', 1)]
                     pat = tuple(sorted(it for it in items.split(self._sep) if it))

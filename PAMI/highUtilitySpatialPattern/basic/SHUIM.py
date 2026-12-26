@@ -195,6 +195,8 @@ class _Dataset:
         with _dbIO.openDatabase(datasetpath, sep) as f:
             lines = f.readlines()
             for line in lines:
+                if not line.strip():
+                    continue
                 self.transactions.append(self.createTransaction(line))
         f.close()
 
@@ -442,10 +444,10 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
     Spatial High Utility patterns were generated successfully using SHUIM algorithm
     >>> for pattern, utility in sorted(miner.getPatterns().items()):
     ...     print(repr(pattern), repr(utility))
-    'butter\tbread' '21'
-    'milk\tbread' '21'
+    'butter\tbread' 21
+    'milk\tbread' 21
 
-    The utilities are strings. The patterns can also be written to a file, or
+    The utilities are ints. The patterns can also be written to a file, or
     returned as a data frame with the columns ``Patterns`` and ``Utility``:
 
     >>> miner.save("spatialHighUtilityPatterns.txt", fileFormat="txt")  # doctest: +SKIP
@@ -755,7 +757,7 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
             s1 += self._dataset.intToStr.get((self._temp[i]))
             if i != tempPosition:
                 s1 += "\t"
-        self._finalPatterns[s1] = str(utility)
+        self._finalPatterns[s1] = utility
 
     def _isEqual(self, transaction1: _Transaction, transaction2: _Transaction) -> bool:
         """
@@ -901,7 +903,7 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
         pandas.DataFrame
             Columns ``Patterns`` (the items of the pattern joined by a space) and ``Utility``:
 
-            * ``Utility`` (str) -- utility of the pattern
+            * ``Utility`` (int) -- utility of the pattern
         """
         dataFrame = {}
         data = []
@@ -917,7 +919,7 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
         Returns
         -------
         dict
-            Maps each pattern (str, the items of the pattern joined by a tab character) to the utility of the pattern (str).
+            Maps each pattern (str, the items of the pattern joined by a tab character) to the utility of the pattern (int).
         """
         return self._finalPatterns
 

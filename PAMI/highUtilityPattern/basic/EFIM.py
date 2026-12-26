@@ -204,6 +204,8 @@ class _Dataset:
             if _ab._validators.url(datasetPath):
                 data = _dbIO.openUrl(datasetPath, self.sep)
                 for line in data:
+                    if not line.strip():
+                        continue
                     line = line.decode("utf-8")
                     trans_list = line.strip().split(':')
                     transactionUtility = int(trans_list[1])
@@ -216,6 +218,8 @@ class _Dataset:
                 try:
                     with _dbIO.openDatabase(datasetPath, self.sep) as f:
                         for line in f:
+                            if not line.strip():
+                                continue
                             trans_list = line.strip().split(':')
                             transactionUtility = int(trans_list[1])
                             itemsString = trans_list[0].strip().split(self.sep)
@@ -467,12 +471,12 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
     High Utility patterns were generated successfully using EFIM algorithm
     >>> for pattern, utility in sorted(miner.getPatterns().items()):
     ...     print(repr(pattern), repr(utility))
-    'butter\tbread' '21'
-    'butter\tmilk' '22'
-    'butter\tmilk\tbread' '25'
-    'milk\tbread' '21'
+    'butter\tbread' 21
+    'butter\tmilk' 22
+    'butter\tmilk\tbread' 25
+    'milk\tbread' 21
 
-    The keys of :meth:`getPatterns` are the items joined by a tab, and the utilities are strings. The patterns can also
+    The keys of :meth:`getPatterns` are the items joined by a tab, and the utilities are ints. The patterns can also
     be written to a file, or returned as a data frame with the columns ``Patterns`` and ``Utility``:
 
     >>> miner.save("highUtilityPatterns.txt", fileFormat="txt")  # doctest: +SKIP
@@ -753,7 +757,7 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
             s1 += self._dataset.intToStr.get((self._temp[i]))
             if i != tempPosition:
                 s1 += "\t"
-        self._finalPatterns[s1] = str(utility)
+        self._finalPatterns[s1] = utility
 
     def _isEqual(self, transaction1: '_Transaction', transaction2: '_Transaction') -> bool:
         """
@@ -868,7 +872,7 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
         pandas.DataFrame
             Columns ``Patterns`` (the items of the pattern joined by a space) and ``Utility``:
 
-            * ``Utility`` (str) -- utility of the pattern
+            * ``Utility`` (int) -- utility of the pattern
         """
         dataFrame = {}
         data = []
@@ -884,7 +888,7 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
         Returns
         -------
         dict
-            Maps each pattern (str, the items of the pattern joined by a tab character) to the utility of the pattern (str).
+            Maps each pattern (str, the items of the pattern joined by a tab character) to the utility of the pattern (int).
         """
         return self._finalPatterns
 

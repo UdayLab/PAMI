@@ -384,7 +384,7 @@ class UPFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
 
     Parameters
     ----------
-    iFile : str or os.PathLike
+    iFile : str, os.PathLike or pandas.DataFrame
         Input uncertain temporal database: the name or URL of a file, or a data frame. In a text file every line is
         one transaction, ``timestamp<sep>item<sep>item...:probability<sep>probability...``, with an integer
         timestamp. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from its
@@ -431,8 +431,9 @@ class UPFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
        without an error. PAMI.agent and PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
-         Parameters; every item carries an existential probability in (0, 1]; every line starts with an int
-         timestamp, and the timestamps should not decrease from one line to the next.
+         Parameters; every item carries an existential probability in [0, 1], and an item of probability 0 does not
+         occur; every line starts with an int timestamp, and the timestamps should not decrease from one line to the
+         next.
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
          largest timestamp); a str is read as a number.
@@ -455,7 +456,7 @@ class UPFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     :math:`ts^X_{j} - ts^X_{j-1}` and :math:`ts_{max} - ts^X_m`, where :math:`ts_{max}` is the largest timestamp of the
     database, and its periodicity :math:`per(X)` is the largest period. :math:`X` is a periodic-frequent pattern if :math:`expSup(X) \geq minSup` and :math:`per(X) \leq maxPer`.
 
-    The keys of :meth:`getPatterns` are the items of a pattern, each followed by a space, suffix first.
+    The keys of :meth:`getPatterns` are the items of a pattern, joined by a space, suffix first.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
@@ -522,12 +523,12 @@ class UPFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     Periodic Frequent patterns were generated successfully using UPFP-Growth++ algorithm
     >>> for pattern, (support, periodicity) in sorted(miner.getPatterns().items()):
     ...     print(repr(pattern), round(support, 2), periodicity)
-    'a ' 4.3 2
-    'b ' 4.1 2
-    'b a ' 2.77 3
-    'c ' 3.0 2
-    'c a ' 1.73 2
-    'c b ' 1.92 2
+    'a' 4.3 2
+    'b' 4.1 2
+    'b a' 2.77 3
+    'c' 3.0 2
+    'c a' 1.73 2
+    'c b' 1.92 2
 
     The patterns can also be returned as a data frame with the columns ``Patterns``, ``Support`` and
     ``Periodicity``:
@@ -685,9 +686,7 @@ class UPFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         for x, y in periods.items():
             if y[0] >= self._minSup:
                 count += 1
-                sample = str()
-                for i in x:
-                    sample = sample + i + " "
+                sample = " ".join(x)
                 self._finalPatterns[sample] = y
         #print("Total false patterns generated:", len(self._periodic) - count)
 
@@ -813,7 +812,7 @@ class UPFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         Returns
         -------
         dict
-            Maps each pattern (str, the items of the pattern, each followed by a space) to the list ``[expected support, periodicity]`` of the pattern (list of float and int).
+            Maps each pattern (str, the items of the pattern joined by a space) to the list ``[expected support, periodicity]`` of the pattern (list of float and int).
         """
         return self._finalPatterns
 

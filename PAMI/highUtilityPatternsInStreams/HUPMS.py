@@ -590,6 +590,8 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
             if _hus._validators.url(self._iFile):
                 data = _dbIO.openUrl(self._iFile, self._sep)
                 for line in data:
+                    if not line.strip():
+                        continue
                     line = line.decode("utf-8")
                     line = line.split("\n")[0]
                     parts = line.split(":")
@@ -603,6 +605,8 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
                         for line in f:
+                            if not line.strip():
+                                continue
                             line = line.split("\n")[0]
                             parts = line.split(":")
                             items = parts[0].split(self._sep)

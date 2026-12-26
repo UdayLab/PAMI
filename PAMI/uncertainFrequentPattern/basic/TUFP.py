@@ -60,7 +60,7 @@ class TUFP(CandidatePatternsMixin, _ab._frequentPatterns):
 
     Parameters
     ----------
-    iFile : str or os.PathLike
+    iFile : str, os.PathLike or pandas.DataFrame
         Input uncertain transactional database: the name or URL of a file, or a data frame. In a text file every line is one
         transaction, ``item(probability)<sep>item(probability)...``, e.g. ``a(0.9)\tb(0.8)``. The format of a file
         (csv, tsv, txt, parquet, feather, json, jsonl or xlsx) is detected from its extension; any other extension
@@ -103,7 +103,8 @@ class TUFP(CandidatePatternsMixin, _ab._frequentPatterns):
        without an error. PAMI.agent and PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
-         Parameters; every item carries an existential probability in (0, 1].
+         Parameters; every item carries an existential probability in [0, 1], and an item of probability 0 does not
+         occur.
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
@@ -152,7 +153,7 @@ class TUFP(CandidatePatternsMixin, _ab._frequentPatterns):
     kept). The CUP-list of a pattern :math:`X` maps every transaction :math:`t_k` that contains :math:`X` to
     :math:`P(X, t_k)`, so that :math:`expSup(X)` is the sum of its values.
 
-    The keys of :meth:`getPatterns` are the items of a pattern, each followed by a space, in descending order of
+    The keys of :meth:`getPatterns` are the items of a pattern, joined by a space, in descending order of
     the expected support of the items, and the patterns are listed in descending order of expected support.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
@@ -207,11 +208,11 @@ class TUFP(CandidatePatternsMixin, _ab._frequentPatterns):
     Top-K Frequent patterns were generated from uncertain databases successfully using TUFP algorithm
     >>> for pattern, support in miner.getPatterns().items():
     ...     print(repr(pattern), round(support, 2))
-    'a ' 4.3
-    'b ' 4.1
-    'c ' 3.0
-    'a b ' 2.77
-    'b c ' 1.92
+    'a' 4.3
+    'b' 4.1
+    'c' 3.0
+    'a b' 2.77
+    'b c' 1.92
 
     With k = 5 the result holds the five patterns of highest expected support; ``a c`` (1.73) is the sixth.
 
@@ -352,7 +353,7 @@ class TUFP(CandidatePatternsMixin, _ab._frequentPatterns):
             self._Generation([], {tid: 1.0 for tid in range(len(self._Database))}, plist)
         self._finalPatterns = {}
         for val, _, pattern in sorted(self._heap, reverse=True):
-            self._finalPatterns[''.join(item + " " for item in pattern)] = val
+            self._finalPatterns[" ".join(pattern)] = val
         print("Top-K Frequent patterns were generated from uncertain databases successfully using TUFP algorithm")
         self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
@@ -437,7 +438,7 @@ class TUFP(CandidatePatternsMixin, _ab._frequentPatterns):
         Returns
         -------
         dict
-            Maps each pattern (str, the items of the pattern, each followed by a space) to the support of the pattern (float).
+            Maps each pattern (str, the items of the pattern joined by a space) to the support of the pattern (float).
         """
         return self._finalPatterns
 

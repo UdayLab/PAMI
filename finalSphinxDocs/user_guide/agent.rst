@@ -130,21 +130,21 @@ and ends with the following lines, in which the experiment folder ``exp/<id>`` l
 
 .. code-block:: text
 
-   Plan: run PAMI.frequentPattern.basic.Apriori.Apriori on sample.txt (10 transactions) with {'minSup': 4}, at most 300 s and 4096 MB. The validation then runs a second implementation (ECLATDiffset) on the full database, and Apriori with the reference miner on sub-databases.
+   Plan: run PAMI.frequentPattern.basic.ECLATbitset.ECLATbitset on sample.txt (10 transactions) with {'minSup': 4}, at most 300 s and at most 4096 MB. The validation then runs a second implementation (ECLAT) on the full database, and ECLATbitset with the reference miner on sub-databases.
    Approved by --yes.
-   Experiment 20261226T203955-12327d: COMPLETED
-   Algorithm: PAMI.frequentPattern.basic.Apriori.Apriori
-   Patterns: 7 in 0.022 s, peak memory 102.8 MB
+   Experiment 20261227T001724-49176c: COMPLETED
+   Algorithm: PAMI.frequentPattern.basic.ECLATbitset.ECLATbitset
+   Patterns: 7 in 0.021 s, peak memory 102.5 MB
    Validation: validated
-   Report: exp/20261226T203955-12327d/report.md
+   Report: exp/20261227T001724-49176c/report.md
 
 The plan names the algorithm, the parameters and the limits of the full run, and also the validation runs that
-follow it. In this run the trial runtimes of the six candidates lay between 0.0176 s and 0.0259 s, whereas in a
-second run of the same command they lay between 0.0203 s and 0.0221 s and ECLATDiffset was chosen; since the
-differences between the candidates are a few milliseconds, another run may choose another algorithm. The report
-records that Apriori tested 13 candidates, that all five validation checks passed, and that ECLATDiffset, the
+follow it. In this run the trial runtimes of the six candidates lay between 0.0217 s and 0.0237 s and ECLATbitset was
+chosen, whereas in a second run of the same command they lay between 0.0210 s and 0.0241 s and Apriori was chosen;
+since the differences between the candidates are a few milliseconds, another run may choose another algorithm. The
+report records that ECLATbitset tested 13 candidates, that all five validation checks passed, and that ECLAT, the
 best-ranked other candidate, returned the same patterns, whereas in the second run the agreement partner was
-Apriori. With ``--minSup 1.5`` the experiment stops before any run with
+Aprioribitset. With ``--minSup 1.5`` the experiment stops before any run with
 
 .. code-block:: text
 

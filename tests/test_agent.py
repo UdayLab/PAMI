@@ -867,3 +867,76 @@ def test_a_dataframe_is_written_to_the_experiment_folder(tmp_path, database, tem
     assert (result.folder / "database.txt").read_text() == open(temporal).read()
     with pytest.raises(_profile.ProfileError, match="DataFrame"):
         profile(frame)
+
+
+def test_an_ambiguous_database_is_profiled_as_temporal_for_a_temporal_family(tmp_path):
+    # three transactions per timestamp: the first column is distinct in a third of the lines, so the kind is
+    # "transactional or temporal"; a temporal family reads it without the timestamps and samples it by a prefix
+    rng = random.Random(5)
+    rows = [[str((k + 2) // 3)] + [str(i) for i in sorted(rng.sample(range(1, 10), rng.randint(1, 4)))]
+            for k in range(1, 1201)]
+    path = tmp_path / "te.txt"
+    path.write_text("".join("\t".join(row) + "\n" for row in rows))
+    assert profile(path)["kind"] == "transactional or temporal"
+    agent, _ = _agent(tmp_path / "exp", autonomy="full")
+    result = agent.run(database=str(path), spec={"family": "periodicFrequentPattern",
+                                                 "parameters": {"minSup": 0.2, "maxPer": 5}})
+    assert result.state == "COMPLETED", result.reason
+    average = sum(len(set(row[1:])) for row in rows) / len(rows)
+    report = open(result.report).read()
+    assert "- Kind: temporal; 1200 transactions, 9 distinct items" in report
+    assert f"average {round(average, 4):g}" in report
+    entries = result.experiment.ledger.entries
+    reprofiled = [e for e in entries if e["action"] == "profile" and e["arguments"].get("kind") == "temporal"]
+    assert len(reprofiled) == 1 and "ambiguous" in reprofiled[0]["arguments"]["reason"]
+    assert reprofiled[0]["result"]["kind"] == "temporal" and reprofiled[0]["result"]["items"] == 9
+    samples = sorted(result.folder.glob("sample-*.txt"))
+    assert samples
+    lines = path.read_text().splitlines()
+    for sample in samples:
+        chosen = sample.read_text().splitlines()
+        assert chosen == lines[:len(chosen)], sample
+
+
+def test_policy_accepts_numpy_numbers():
+    numpy = pytest.importorskip("numpy")
+    policy = Policy(maxSeconds=numpy.int64(10), maxMemoryMB=numpy.float64(512.5), trialSeconds=numpy.int32(5),
+                    targetPatterns=(numpy.int64(10), numpy.int64(100)))
+    assert (policy.maxSeconds, policy.maxMemoryMB, policy.trialSeconds, policy.targetPatterns) == (10, 512.5, 5,
+                                                                                                    (10, 100))
+    assert type(policy.maxSeconds) is int and type(policy.targetPatterns[0]) is int
+    with pytest.raises(ValueError, match="maxSeconds"):
+        Policy(maxSeconds=numpy.int64(0))
+    with pytest.raises(ValueError, match="targetPatterns"):
+        Policy(targetPatterns=(numpy.int64(10), numpy.int64(1)))
+
+
+def test_blank_lines_of_the_other_kinds_and_of_binary_miners_are_skipped(tmp_path):
+    # the utility, fuzzy, uncertain and temporal miners skip blank lines, and so do the binary miners
+    from PAMI.highUtilityPattern.basic.EFIM import EFIM
+
+    path = tmp_path / "u.txt"
+    path.write_text("a\tb:3:1\t2\n\n  \na\tc:9:4\t5\nb\tc:4:1\t3\n")
+    found = profile(path)
+    assert found["kind"] == "utility" and found["transactions"] == 3 and not found["blankLinesCounted"]
+    assert "not counted" in found["blankLinesNote"] and "skip them" in found["blankLinesNote"]
+    miner = EFIM(str(path), 5)
+    miner.mine()
+    assert set(miner.getPatterns()) == {"a", "a\tc", "c"}
+    assert not _profile.blankLinesAreTransactions("transactional", "binary")
+    assert _profile.blankLinesAreTransactions("transactional", "all")
+    plain = tmp_path / "t.txt"
+    plain.write_text("a\tb\n\nb\tc\nc\n")
+    counted = profile(plain)
+    assert counted["transactions"] == 4 and counted["blankLinesCounted"] and counted["minLength"] == 0
+    binary = _profile.countedAs(counted, "transactional", "binary")
+    assert binary["transactions"] == 3 and not binary["blankLinesCounted"] and binary["minLength"] == 1
+    assert "not counted" in binary["blankLinesNote"] and "uncounted" not in binary
+    assert _profile.countedAs(counted, "transactional", "all") is counted
+
+
+def test_the_model_option_names_the_default_claude_model(capsys):
+    with pytest.raises(SystemExit):
+        main(["--help"])
+    text = " ".join(capsys.readouterr().out.split())
+    assert "claude-opus-5-6" in text and "with --url, the model name sent to the server" in text

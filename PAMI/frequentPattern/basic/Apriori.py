@@ -137,6 +137,14 @@ class Apriori(FrequentPatternMiner):
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
+       .. rubric:: Arguments of mine()
+
+       ``memorySaver`` is an argument of ``mine()``, not of the constructor, so that the constructor does not
+       examine it; ``check`` examines it only when it is passed as ``mine={...}``, as in
+       ``PAMI.constraints.check("Apriori", mine={"memorySaver": ...})``.
+
+       - ``memorySaver``: True or False; kept for compatibility; it has no effect.
+
     See Also
     --------
     Aprioribitset : Apriori with bit-vector tid-sets.

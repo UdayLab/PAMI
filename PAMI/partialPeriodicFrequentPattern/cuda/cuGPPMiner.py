@@ -419,6 +419,8 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
                 frame = frame.rename(columns={'Patterns': 'Transactions'})
             with _dbIO.openDatabase(frame, self._partialPeriodicPatterns__sep) as f:
                 for line in f:
+                    if not line.strip():
+                        continue
                     self.__lno += 1
                     temp = [i.rstrip() for i in line.split(self._partialPeriodicPatterns__sep)]
                     temp = [x for x in temp if x]
@@ -428,6 +430,8 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
             if validators.url(self._partialPeriodicPatterns__iFile):
                 data = _dbIO.openUrl(self._partialPeriodicPatterns__iFile, self._partialPeriodicPatterns__sep)
                 for line in data:
+                    if not line.strip():
+                        continue
                     self.__lno += 1
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._partialPeriodicPatterns__sep)]
@@ -437,6 +441,8 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
                 try:
                     with _dbIO.openDatabase(self._partialPeriodicPatterns__iFile, self._partialPeriodicPatterns__sep) as f:
                         for line in f:
+                            if not line.strip():
+                                continue
                             self.__lno += 1
                             temp = [i.rstrip() for i in line.split(self._partialPeriodicPatterns__sep)]
                             temp = [x for x in temp if x]

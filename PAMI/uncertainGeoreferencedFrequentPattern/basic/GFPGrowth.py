@@ -365,7 +365,8 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
        without an error. PAMI.agent and PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
-         Parameters; every item carries an existential probability in (0, 1].
+         Parameters; every item carries an existential probability in [0, 1], and an item of probability 0 does not
+         occur.
        - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every line is ``item<sep>neighbour<sep>...``.
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
@@ -397,7 +398,7 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
     the other. A geo-referenced frequent pattern is a frequent pattern whose items are pairwise neighbours. A
     candidate is a pattern whose expected support is computed exactly and compared with minSup.
 
-    The keys of :meth:`getPatterns` are the items of a pattern, each followed by a tab, suffix first;
+    The keys of :meth:`getPatterns` are the items of a pattern, joined by a tab, suffix first;
     in :meth:`getPatternsAsDataFrame` they are separated by a space.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
@@ -463,11 +464,11 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
     Geo-Referenced Frequent patterns were generated from uncertain databases successfully using GFP algorithm
     >>> for pattern, support in sorted(miner.getPatterns().items()):
     ...     print(repr(pattern), round(support, 2))
-    'a\t' 4.3
-    'b\t' 4.1
-    'b\ta\t' 2.77
-    'c\t' 3.0
-    'c\tb\t' 1.92
+    'a' 4.3
+    'b' 4.1
+    'b\ta' 2.77
+    'c' 3.0
+    'c\tb' 1.92
 
     The pattern ``ac`` has expected support 1.73 but is not reported, since a and c are not neighbours.
 
@@ -642,9 +643,7 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             if len(x) > 1 and any(b not in self._neighbourList.get(a, ()) for a, b in _ab._c(x, 2)):
                 continue
             if y >= self._minSup:
-                sample = str()
-                for i in x:
-                    sample = sample + i + "\t"
+                sample = "\t".join(x)
                 self._finalPatterns[sample] = y
 
     @deprecated(
@@ -770,7 +769,7 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         Returns
         -------
         dict
-            Maps each pattern (str, the items of the pattern, each followed by a tab) to the support of the pattern (float).
+            Maps each pattern (str, the items of the pattern joined by a tab) to the support of the pattern (float).
         """
         return self._finalPatterns
     

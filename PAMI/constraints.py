@@ -13,6 +13,10 @@ rule is at least as strict as the constructor, so that values that pass :func:`c
 exception is the parameters of kind ``free``, such as the tuning options ``maxRetries`` and ``maxSubSplits`` of the
 Spark miners, which :func:`check` does not examine.
 
+The thresholds of a few algorithms, such as ``minsup`` of Muse, are arguments of ``mine()`` rather than of the
+constructor; :data:`MINE_ARGUMENTS` catalogues them, and :func:`check` examines them when they are passed as
+``mine={...}``.
+
 A duration given as a float is a proportion of a size of the database that differs between the algorithms: most
 periodic-frequent and partial periodic miners, such as PFPGrowth, multiply it by the largest timestamp, whereas
 others, such as GPFgrowth, multiply it by the number of transactions. The rule of every duration states its base,
@@ -63,7 +67,7 @@ class InvalidParameterError(ValueError):
 
 def _number(value):
     """The number a PAMI threshold stands for: a str is read as the algorithms read it, as a float if it contains a
-    decimal point and as an int otherwise (so that ``"1e-1"``, which they cannot read, is not a number).
+    decimal point and as an int otherwise (so that ``"1e-1"``, which their ``int()`` cannot read, is rejected).
 
     Returns None if the value is not a number.
     """
@@ -88,9 +92,9 @@ class Rule:
     """The validity constraint of one parameter.
 
     ``kind`` is one of countOrFraction, duration, proportion, positiveInt, nonNegativeInt, optionalPositiveInt,
-    optionalNonNegativeInt, positiveIntOrInf, positive, range, file, separator, limit, flag, optionalFlag, or free
-    (not checked). ``low`` and ``high``
-    bound a range; ``lowOpen`` and ``highOpen`` say whether a bound is excluded. ``unit`` names what a count or a
+    optionalNonNegativeInt, positiveIntOrInf, positive, range, choice, file, separator, limit, flag, optionalFlag, or
+    free (not checked). ``low`` and ``high`` bound a range; ``lowOpen`` and ``highOpen`` say whether a bound is
+    excluded, and ``choices`` lists the values of a choice. ``unit`` names what a count or a
     duration counts. ``base`` applies to a duration only and names the quantity of which a float duration is a
     proportion, since the algorithms differ in it: ``"timestamp"``, the largest timestamp :math:`ts_{max}` of the
     database, or ``"transactions"``, the number :math:`|TDB|` of its transactions; :func:`durationBase` returns it.
@@ -104,6 +108,7 @@ class Rule:
     highOpen: bool = False
     note: str = ""
     base: str = "timestamp"
+    choices: tuple = ()
 
     def text(self):
         """The constraint in words, as the documentation shows it."""
@@ -124,6 +129,9 @@ class Rule:
             words = f"a number greater than 0{unit}"
         elif self.kind == "range":
             words = f"a number in {self._interval()}{unit}"
+        elif self.kind == "choice":
+            names = [repr(choice) for choice in self.choices]
+            words = f"one of {', '.join(names[:-1])} or {names[-1]}{unit}" if len(names) > 1 else f"{names[0]}{unit}"
         elif self.kind == "file":
             words = "the name of an existing file, a URL, or a pandas DataFrame, in the format described under " \
                     "Parameters"
@@ -168,6 +176,8 @@ class Rule:
             return None
         if kind == "separator":
             return None if isinstance(value, str) and value != "" else "it must be a non-empty str"
+        if kind == "choice":
+            return None if value in self.choices else f"it must be {self.text()}"
         if kind == "file":
             if value is None:
                 return "an input is required"
@@ -178,6 +188,8 @@ class Rule:
                 return f"the file {text!r} does not exist"
             return None if hasattr(value, "columns") else "it must be a file name, a URL or a pandas DataFrame"
         number = _number(value)
+        if number is None and isinstance(value, str):
+            return "it must be an int or a number with a decimal point"
         if number is None:
             return "it is not a number"
         if kind in ("countOrFraction", "duration"):
@@ -292,10 +304,29 @@ OVERRIDES = {
     ("FuzzyCMine", "maxOR"): _PROPORTION,
 }
 
+#: The rules of the arguments of ``mine()``, by class name, for the algorithms whose ``mine()`` takes arguments other
+#: than the limits ``timeout`` and ``memoryLimitMB`` that every ``mine()`` accepts. The constructor does not take
+#: them, and :func:`check` examines them when they are passed as ``mine={...}``. The ranges are those that ``mine()``
+#: itself enforces.
+MINE_ARGUMENTS = {
+    "Muse": {
+        "minsup": Rule("range", low=0, high=1, unit="the minimum expected support, a proportion of the graphs"),
+        "epsilon": Rule("range", low=0, high=1, unit="the relative error tolerance"),
+        "delta": Rule("range", low=0, high=1, unit="the probability that a Monte-Carlo interval misses the occurrence probability"),
+        "mode": Rule("choice", choices=("auto", "exact", "approximate")),
+        "seed": Rule("optionalNonNegativeInt", note="None draws a new seed in every call"),
+    },
+    "Apriori": {"memorySaver": Rule("flag", note="kept for compatibility; it has no effect")},
+    **{name: {"memorySaver": Rule("flag", note="True keeps fewer intermediate vectors or tid-sets; both settings give "
+                                               "the same patterns")}
+       for name in ("Aprioribitset", "ECLAT", "ECLATbitset")},
+}
+
 # words of the description of the input database in the algorithm's docstring -> invariant of its lines
 _INPUT = (
     (("membership", "fuzzy"), "every item carries a membership in [0, 1]"),
-    (("probabilit", "uncertain"), "every item carries an existential probability in (0, 1]"),
+    (("probabilit", "uncertain"), "every item carries an existential probability in [0, 1], and an item of "
+                                  "probability 0 does not occur"),
     (("utilit",), "every line is ``items:transactionUtility:utilities``, with one non-negative utility per item"),
     (("timestamp",), "every line starts with an int timestamp, and the timestamps should not decrease from one line "
                      "to the next"),
@@ -364,9 +395,40 @@ def _algorithm(algorithm):
     return entry["name"], entry["family"], entry["database"], [p["name"] for p in entry["parameters"]], source
 
 
+def _rule(name, parameter):
+    """The rule of a parameter of the algorithm of class name ``name``, the key of :data:`OVERRIDES`."""
+    return OVERRIDES.get((name, parameter)) or RULES.get(parameter) or Rule("free")
+
+
 def rule(algorithm, parameter):
-    """The rule of a parameter of an algorithm (given by name); ``Rule("free")`` if none is catalogued."""
-    return OVERRIDES.get((algorithm, parameter)) or RULES.get(parameter) or Rule("free")
+    """The rule of a parameter of an algorithm.
+
+    Parameters
+    ----------
+    algorithm : type or str
+        The algorithm's class, its name (``"GPFgrowth"``) or its full class path, resolved as in :func:`check`.
+    parameter : str
+        The name of the parameter.
+
+    Returns
+    -------
+    Rule
+        The rule of :data:`OVERRIDES` for this algorithm and parameter if there is one, otherwise the rule of
+        :data:`RULES` for the parameter name, and ``Rule("free")`` if neither catalogues it.
+
+    Raises
+    ------
+    InvalidParameterError
+        If PAMI has no algorithm of that name or the name is ambiguous, as in :func:`check`.
+
+    Examples
+    --------
+    >>> from PAMI import constraints
+    >>> from PAMI.partialPeriodicFrequentPattern.basic.GPFgrowth import GPFgrowth
+    >>> constraints.rule(GPFgrowth, "maxPer").base, constraints.rule("PFPGrowth", "maxPer").base
+    ('transactions', 'timestamp')
+    """
+    return _rule(_algorithm(algorithm)[0], parameter)
 
 
 def durationBase(algorithm, name):
@@ -408,7 +470,7 @@ def durationBase(algorithm, name):
     algorithm, _, _, parameters, _ = _algorithm(algorithm)
     if name not in parameters:
         return None
-    current = rule(algorithm, name)
+    current = _rule(algorithm, name)
     return current.base if current.kind == "duration" else None
 
 
@@ -423,7 +485,7 @@ def constraints(algorithm):
     name, family, database, parameters, source = _algorithm(algorithm)
     found = []
     for parameter in parameters:
-        current = rule(name, parameter)
+        current = _rule(name, parameter)
         text = current.text()
         if parameter in ("iFile", "inputFile", "iFile1", "datapath", "file_path", "filePath"):
             text += "".join(f"; {invariant}" for invariant in
@@ -434,36 +496,89 @@ def constraints(algorithm):
     return found
 
 
-def check(algorithm, **arguments):
+def mineArguments(algorithm):
+    """[{"parameter", "kind", "constraint"}] for every catalogued argument of ``mine()`` of an algorithm.
+
+    Parameters
+    ----------
+    algorithm : type or str
+        The algorithm's class, its name (``"Muse"``) or its full class path, resolved as in :func:`check`.
+
+    Returns
+    -------
+    list of dict
+        One entry per argument of :data:`MINE_ARGUMENTS`, empty for an algorithm whose ``mine()`` takes only the
+        limits ``timeout`` and ``memoryLimitMB``.
+
+    Examples
+    --------
+    >>> from PAMI import constraints
+    >>> [item["parameter"] for item in constraints.mineArguments("Muse")]
+    ['minsup', 'epsilon', 'delta', 'mode', 'seed']
+    >>> constraints.mineArguments("FPGrowth")
+    []
+    """
+    name = _algorithm(algorithm)[0]
+    return [{"parameter": parameter, "kind": current.kind, "constraint": current.text()}
+            for parameter, current in MINE_ARGUMENTS.get(name, {}).items()]
+
+
+def check(algorithm, *, mine=None, **arguments):
     """Check the arguments of an algorithm against its validity constraints and return them.
 
     Parameters
     ----------
     algorithm : type or str
         The algorithm's class, its name (``"FPGrowth"``) or its full class path.
+    mine : dict or None, default=None
+        The arguments of ``mine()``, by name, for an algorithm whose thresholds are arguments of ``mine()`` rather
+        than of the constructor, such as Muse; they are checked against :data:`MINE_ARGUMENTS`.
     **arguments
         The arguments, by the names of the constructor's parameters.
 
     Returns
     -------
     dict
-        The arguments, unchanged.
+        The constructor arguments, unchanged.
 
     Raises
     ------
     InvalidParameterError
-        If an argument violates its constraint, or the algorithm has no parameter of that name; the message lists
-        every problem.
+        If an argument violates its constraint, or the constructor or ``mine()`` has no parameter of that name; the
+        message lists every problem.
+
+    Examples
+    --------
+    >>> from PAMI import constraints
+    >>> constraints.check("Muse", mine={"minsup": 0.5, "mode": "exact"})
+    {}
+    >>> try:
+    ...     constraints.check("Muse", minsup=0.5)
+    ... except constraints.InvalidParameterError as error:
+    ...     print(error.problems[0])
+    it has no parameter 'minsup' (its parameters are file_path, timeout, memoryLimitMB, keepCandidates); minsup is an argument of mine(): pass it as mine={'minsup': ...}
     """
     name, _, _, parameters, _ = _algorithm(algorithm)
+    ofMine = MINE_ARGUMENTS.get(name, {})
     problems = []
     for parameter, value in arguments.items():
         if parameter not in parameters:
-            problems.append(f"it has no parameter {parameter!r} (its parameters are {', '.join(parameters)})")
+            problem = f"it has no parameter {parameter!r} (its parameters are {', '.join(parameters)})"
+            if parameter in ofMine:
+                problem += f"; {parameter} is an argument of mine(): pass it as mine={{{parameter!r}: ...}}"
+            problems.append(problem)
             continue
-        reason = rule(name, parameter).problem(value)
+        reason = _rule(name, parameter).problem(value)
         if reason:
             problems.append(f"{parameter}={value!r} is invalid: {reason}")
+    for parameter, value in (mine or {}).items():
+        if parameter not in ofMine:
+            known = f" (its catalogued arguments are {', '.join(ofMine)})" if ofMine else ""
+            problems.append(f"mine() has no catalogued argument {parameter!r}{known}")
+            continue
+        reason = ofMine[parameter].problem(value)
+        if reason:
+            problems.append(f"mine({parameter}={value!r}) is invalid: {reason}")
     if problems:
         raise InvalidParameterError(name, problems)
     return dict(arguments)
@@ -510,8 +625,24 @@ def docstringSection(algorithm):
         "(:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or "
         "``periodicSupport``, and any other value outside these constraints can make the result empty or wrong "
         "without an error. PAMI.agent and PAMI.assistant check them before every run.", width=108, break_long_words=False, break_on_hyphens=False)
-    return ("Validity constraints\n"
-            "--------------------\n"
-            ".. important::\n\n"
-            + "\n".join("   " + line for line in intro.splitlines()) + "\n\n"
-            + "\n".join("   " + line for line in describe(algorithm).splitlines()) + "\n")
+    section = ("Validity constraints\n"
+               "--------------------\n"
+               ".. important::\n\n"
+               + "\n".join("   " + line for line in intro.splitlines()) + "\n\n"
+               + "\n".join("   " + line for line in describe(algorithm).splitlines()) + "\n")
+    ofMine = mineArguments(algorithm)
+    if ofMine:
+        names = [f"``{item['parameter']}``" for item in ofMine]
+        listed = ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else names[0]
+        verb = "are arguments" if len(names) > 1 else "is an argument"
+        first = ofMine[0]["parameter"]
+        note = textwrap.fill(
+            f"{listed} {verb} of ``mine()``, not of the constructor, so that the constructor does not examine "
+            f"{'them' if len(names) > 1 else 'it'}; ``check`` examines {'them' if len(names) > 1 else 'it'} only "
+            f"when {'they are' if len(names) > 1 else 'it is'} passed as ``mine={{...}}``, as in "
+            f"``PAMI.constraints.check(\"{name}\", mine={{\"{first}\": ...}})``.",
+            width=108, break_long_words=False, break_on_hyphens=False)
+        section += ("\n   .. rubric:: Arguments of mine()\n\n"
+                    + "\n".join("   " + line for line in note.splitlines()) + "\n\n"
+                    + "\n".join(f"   - ``{item['parameter']}``: {item['constraint']}." for item in ofMine) + "\n")
+    return section

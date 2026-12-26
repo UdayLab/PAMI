@@ -185,6 +185,8 @@ class Dataset:
         with _dbIO.openDatabase(datasetpath, sep) as f:
             lines = f.readlines()
             for line in lines:
+                if not line.strip():
+                    continue
                 self.transactions.append(self.createTransaction(line))
         f.close()
 

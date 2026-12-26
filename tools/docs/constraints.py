@@ -86,6 +86,14 @@ def update(path, name, section):
 
 def page(entries):
     """The Sphinx page with the constraints of every algorithm, by family."""
+    def lacking(parameter):
+        """The algorithms that accept ``parameter``: "every algorithm", or "every algorithm except A, B and C"."""
+        names = sorted({e["name"] for e in entries.values() if parameter not in [p["name"] for p in e["parameters"]]})
+        if not names:
+            return "every algorithm"
+        listed = ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else names[0]
+        return "every algorithm except " + listed
+
     text = [
         "Validity constraints of all algorithms", "======================================", "",
         ".. important::", "",
@@ -106,6 +114,15 @@ def page(entries):
         "timestamps when it is an int, whereas a float is a proportion of the largest timestamp for some algorithms,",
         "such as PFPGrowth, and of the number of transactions for others, such as GPFgrowth, as the constraint of each",
         "duration below states and ``PAMI.constraints.durationBase`` returns.", ""]
+    text += textwrap.fill(
+        "The lists below omit the following parameters, which most algorithms share: every algorithm accepts "
+        "``keepCandidates`` (True, False or None, where None takes the default of the class); "
+        f"{lacking('timeout')} accepts ``timeout`` and ``memoryLimitMB`` (None or a number greater than 0); "
+        f"{lacking('sep')} accepts ``sep`` (a non-empty str that does not occur inside an item); and "
+        "the algorithms whose Parameters section lists it accept the flag ``verbose``. An argument marked "
+        "*(mine())* is an argument of ``mine()`` rather than of the constructor, and ``PAMI.constraints.check`` "
+        "examines it when it is passed as ``mine={...}``.", width=116,
+        break_long_words=False, break_on_hyphens=False).splitlines() + [""]
     byFamily = {}
     for entry in entries.values():
         byFamily.setdefault(entry["family"], []).append(entry)
@@ -119,18 +136,9 @@ def page(entries):
             text += [label, "~" * len(label), "", f":class:`{entry['id']}`", ""]
             shown = [item for item in constraints.constraints(entry["id"])
                      if item["parameter"] not in ("sep", "timeout", "memoryLimitMB", "verbose", "keepCandidates")]
-            text += [f"- ``{item['parameter']}``: {item['constraint']}." for item in shown] + [""]
-    def lacking(parameter):
-        names = sorted({e["name"] for e in entries.values() if parameter not in [p["name"] for p in e["parameters"]]})
-        return ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else "".join(names)
-
-    text += textwrap.fill(
-        "The lists above omit the following parameters, which most algorithms share: every algorithm accepts "
-        "``keepCandidates`` (True, False or None, where None takes the default of the class); every algorithm except "
-        f"{lacking('timeout')} accepts ``timeout`` and ``memoryLimitMB`` (None or a number greater than 0); every "
-        f"algorithm except {lacking('sep')} accepts ``sep`` (a non-empty str that does not occur inside an item); and "
-        "the algorithms whose Parameters section lists it accept the flag ``verbose``.", width=116,
-        break_long_words=False, break_on_hyphens=False).splitlines() + [""]
+            text += [f"- ``{item['parameter']}``: {item['constraint']}." for item in shown]
+            text += [f"- ``{item['parameter']}`` *(mine())*: {item['constraint']}."
+                     for item in constraints.mineArguments(entry["id"])] + [""]
     return "\n".join(text)
 
 

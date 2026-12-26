@@ -80,7 +80,7 @@ the start of the interpreter and native code. Its help is
 .. code-block:: console
 
    $ python -m PAMI --help
-   usage: __main__.py [-h] [--timeout SECONDS|none] [--memory-limit-mb MiB] module ...
+   usage: python -m PAMI [-h] [--timeout SECONDS|none] [--memory-limit-mb MiB] module ...
 
    Run an existing PAMI miner CLI under process-level time and memory limits.
 
@@ -109,8 +109,8 @@ status 2. On a synthetic dense database of 60 transactions with 25 of 40 items e
    $ python -m PAMI --memory-limit-mb 150 PAMI.frequentPattern.basic.FPGrowth dense.txt out.txt 1
    PAMI.frequentPattern.basic.FPGrowth exceeded its 150 MiB RSS limit
    $ python -m PAMI --timeout 0 PAMI.frequentPattern.basic.FPGrowth dense.txt out.txt 1
-   usage: __main__.py [-h] [--timeout SECONDS|none] [--memory-limit-mb MiB] module ...
-   __main__.py: error: timeout must be positive and finite, or None to disable
+   usage: python -m PAMI [-h] [--timeout SECONDS|none] [--memory-limit-mb MiB] module ...
+   python -m PAMI: error: timeout must be positive and finite, or None to disable
 
 .. _terminal-agent:
 
@@ -169,7 +169,9 @@ The package :doc:`agent` chooses, runs and validates an algorithm for a request,
      --folder FOLDER       where to store the experiment
      --local               use the local open-weight model of PAMI.assistant
      --url URL             an OpenAI-compatible chat server
-     --model MODEL         the model on --url, or the Claude model
+     --model MODEL         with --url, the model name sent to the server ('default' lets a server
+                           that serves one model choose it); with --anthropic, the Claude model
+                           (default: claude-opus-5-6); ignored with --local
      --anthropic           use Claude through the anthropic package
      --constraints ALGORITHM
                            print the validity constraints and exit

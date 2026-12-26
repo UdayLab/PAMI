@@ -685,10 +685,7 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
         :return: patterns with original item names.
 
         """
-        temp = str()
-        for i in itemSet:
-            temp = temp + self._rankDup[i] + "\t"
-        return temp
+        return "\t".join(self._rankDup[i] for i in itemSet)
 
     @deprecated(
         "'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
@@ -795,7 +792,7 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
         dataframe = {}
         data = []
         for a, b in self._finalPatterns.items():
-            # the key is a str whose items are each followed by a tab: join the items by a space, without a trailing one
+            # the key is a str whose items are joined by a tab: join them by a space
             data.append([a.strip('\t').replace('\t', ' '), b[0], b[1], b[2]])
         dataframe = _fp._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity', 'Weighted Support'])
         return dataframe
@@ -825,7 +822,7 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
         Returns
         -------
         dict
-            Maps each pattern (str, the items of the pattern, each followed by a tab) to the list ``[support, periodicity, weighted support]`` of the pattern (list of int, int and float).
+            Maps each pattern (str, the items of the pattern joined by a tab) to the list ``[support, periodicity, weighted support]`` of the pattern (list of int, int and float).
         """
         return self._finalPatterns
 

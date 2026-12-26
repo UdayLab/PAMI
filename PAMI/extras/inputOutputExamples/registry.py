@@ -155,7 +155,7 @@ SKIPPED = {
     'highUtilityPattern.basic.efimParallel, highUtilityPattern.parallel.efimparallel, '
     'relativeHighUtilityPattern.parallel.parallelRHUIM': 'they need the joblib package',
     'graphTransactionalCoveragePattern.basic.GTCP': 'it needs the bitarray package',
-    'uncertainGraphMining.muse.Muse': 'it stops at a breakpoint() call in _generateImplicatedGraphs',
+    'uncertainGraphMining.muse.Muse': 'it reads uncertain graphs and takes its thresholds in mine(), not in its constructor',
     'files ending in _old, and SPPGrowthDump': 'they are superseded by the algorithm of the same name',
 }
 

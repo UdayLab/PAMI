@@ -51,7 +51,10 @@ def main(argv=None):
     parser.add_argument("--folder", help="where to store the experiment")
     parser.add_argument("--local", action="store_true", help="use the local open-weight model of PAMI.assistant")
     parser.add_argument("--url", help="an OpenAI-compatible chat server")
-    parser.add_argument("--model", default="default", help="the model on --url, or the Claude model")
+    parser.add_argument("--model", default="default",
+                        help="with --url, the model name sent to the server ('default' lets a server that serves one "
+                             "model choose it); with --anthropic, the Claude model (default: claude-opus-5-6); "
+                             "ignored with --local")
     parser.add_argument("--anthropic", action="store_true", help="use Claude through the anthropic package")
     parser.add_argument("--constraints", metavar="ALGORITHM", help="print the validity constraints and exit")
     # thresholds (--name value pairs whose name is not an option) are taken out before parsing
