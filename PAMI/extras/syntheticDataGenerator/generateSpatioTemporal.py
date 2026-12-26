@@ -284,7 +284,9 @@ class generateSpatioTemporal:
             database[form[i][0]] = [str(self.itemPoint[i]) for i in database[form[i][0]]]
             database[form[i][0]] = self.sep.join(database[form[i][0]])
 
-        self.df = pd.DataFrame({'TS': [i+1 for i in range(self.numOfTransactions)], 'Transactions': database})
+        # object dtype keeps None for a timestamp without a transaction (pandas 3 would store NaN in a str column)
+        self.df = pd.DataFrame({'TS': [i+1 for i in range(self.numOfTransactions)],
+                                'Transactions': pd.Series(database, dtype=object)})
 
     def getTransactions(self):
         # self.df change header name to Transactions

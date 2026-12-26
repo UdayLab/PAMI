@@ -2134,3 +2134,23 @@ def test_fix_cuCMine_pruneStep(monkeypatch):
         assert gpu.getNumberOfCandidates() <= cpu.getNumberOfCandidates()
         fewer += gpu.getNumberOfCandidates() < cpu.getNumberOfCandidates()
     assert fewer > 0
+
+
+@pytest.mark.parametrize("module, cls, args", [
+    ("PAMI.extras.syntheticDataGenerator.generateTemporal", "generateTemporal", ()),
+    ("PAMI.extras.syntheticDataGenerator.generateSpatioTemporal", "generateSpatioTemporal", (0, 0, 10, 10)),
+])
+def test_fix_temporalGenerators_keepEmptyTransactionsUnderPandas3(tmp_path, module, cls, args):
+    # pandas 3 stores None as NaN in a column of strings: getTransactions() returned NaN for a timestamp without a
+    # transaction, and save() failed with a TypeError
+    import importlib
+    import numpy as np
+    np.random.seed(1)
+    generator = getattr(importlib.import_module(module), cls)(40, 6, 10, str(tmp_path / "o.txt"), *args,
+                                                               percentage=50)
+    generator.createTemporalFile()
+    cells = list(generator.df["Transactions"])
+    assert None in cells and all(cell is None or isinstance(cell, str) for cell in cells)
+    generator.save("\t")
+    lines = (tmp_path / "o.txt").read_text().splitlines()
+    assert lines and not any("nan" in line for line in lines)
