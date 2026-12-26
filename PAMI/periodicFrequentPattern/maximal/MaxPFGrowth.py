@@ -37,6 +37,22 @@ _maxPer = float()
 _lno = int()
 
 
+def _countCandidates(tree, pattern, items):
+    """Count the items of a conditional database whose measures were computed and compared with the thresholds.
+
+    Each item y is the candidate pattern + (y,); the candidates are kept, by item name, only on request.
+    """
+    store = tree._store
+    if store is None:
+        return
+    store.count += len(items)
+    if store.patterns is not None:
+        names = tree._names
+        prefix = tuple(names[x] for x in pattern)
+        for item in items:
+            store.patterns.setdefault(prefix + (names[item],), None)
+
+
 class _Node(object):
     """
      A class used to represent the node of frequentPatternTree
@@ -106,6 +122,9 @@ class _Tree(object):
         self.root = _Node(None, {})
         self.summaries = {}
         self.info = {}
+        # the candidate store of the miner and the item name of each rank; the miner sets them
+        self._store = None
+        self._names = None
         #self.maximalTree = _MPTree()
 
     def addTransaction(self, transaction: List[Any], tid: List[int]) -> None:
@@ -130,7 +149,7 @@ class _Tree(object):
                 currentNode = currentNode.children[transaction[i_]]
         currentNode.timeStamps = currentNode.timeStamps + tid
 
-    def getConditionalPatterns(self, alpha: Any) -> Tuple[List[List[Any]], List[List[int]], Dict[Any, List[int]]]:
+    def getConditionalPatterns(self, alpha: Any, pattern=()) -> Tuple[List[List[Any]], List[List[int]], Dict[Any, List[int]]]:
         """
         to get the conditional patterns of a node
 
@@ -149,7 +168,7 @@ class _Tree(object):
                 set2.reverse()
                 finalPatterns.append(set2)
                 finalSets.append(set1)
-        finalPatterns, finalSets, info = _conditionalTransactions(finalPatterns, finalSets)
+        finalPatterns, finalSets, info = _conditionalTransactions(finalPatterns, finalSets, self, pattern)
         return finalPatterns, finalSets, info
 
     def removeNode(self, nodeValue: Any) -> None:
@@ -191,8 +210,9 @@ class _Tree(object):
         for _i__ in sorted(self.summaries, key=lambda x: (self.info.get(x)[0], -x)):
             pattern = prefix[:]
             pattern.append(_i__)
-            condPattern, timeStamps, info = self.getConditionalPatterns(_i__)
+            condPattern, timeStamps, info = self.getConditionalPatterns(_i__, pattern)
             conditionalTree = _Tree()
+            conditionalTree._store, conditionalTree._names = self._store, self._names
             conditionalTree.info = info.copy()
             head = pattern[:]
             tail = []
@@ -334,7 +354,7 @@ def _getPeriodAndSupport(timeStamps: List[int]) -> List[Union[int, float]]:
     return [sup, per]
 
 
-def _conditionalTransactions(condPatterns: List[List[int]], condTimeStamps: List[List[int]]) -> Tuple[List[List[int]], List[List[int]], Dict[int, Tuple[int, float]]]:
+def _conditionalTransactions(condPatterns: List[List[int]], condTimeStamps: List[List[int]], tree=None, pattern=()) -> Tuple[List[List[int]], List[List[int]], Dict[int, Tuple[int, float]]]:
     """
     To calculate the timestamps of conditional items in conditional patterns
 
@@ -354,6 +374,8 @@ def _conditionalTransactions(condPatterns: List[List[int]], condTimeStamps: List
     updatedDict = {}
     for m in data1:
         updatedDict[m] = _getPeriodAndSupport(data1[m])
+    if tree is not None:
+        _countCandidates(tree, pattern, data1)
     updatedDict = {k: v for k, v in updatedDict.items() if v[0] >= _minSup and v[1] <= _maxPer}
     count = 0
     for p in condPatterns:
@@ -528,6 +550,7 @@ class MaxPFGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                     data[tr[tr1]][2] += 1
         for key in data:
             data[key][0] = max(data[key][0], abs(self._lno - data[key][1]))
+        self._recordCandidates((item,) for item in data)
         data = {k: [v[2], v[0]] for k, v in data.items() if v[0] <= self._maxPer and v[2] >= self._minSup}
         pfList = [k for k, v in sorted(data.items(), key=lambda x: (x[1][0], x[0]), reverse=True)]
         self._rank = dict([(index, item) for (item, index) in enumerate(pfList)])
@@ -637,6 +660,7 @@ class MaxPFGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             self._rankedUp[y] = x
         _info = {self._rank[k]: v for k, v in _generatedItems.items()}
         _Tree_ = self._buildTree(_updatedDatabases, _info)
+        _Tree_._store, _Tree_._names = self._candidateStore(), self._rankedUp
         self._finalPatterns = {}
         self._maximalTree = _MPTree()
         _Tree_.generatePatterns([], self._patterns, self._maximalTree)
@@ -690,6 +714,7 @@ class MaxPFGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             self._rankedUp[y] = x
         _info = {self._rank[k]: v for k, v in _generatedItems.items()}
         __Tree = self._buildTree(_updatedDatabases, _info)
+        __Tree._store, __Tree._names = self._candidateStore(), self._rankedUp
         self._finalPatterns = {}
         self._maximalTree = _MPTree()
         __Tree.generatePatterns([], self._patterns, self._maximalTree)

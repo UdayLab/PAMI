@@ -108,6 +108,9 @@ class _Tree:
         self.minWeight = 0
         self.maxWeight = 0
         self.rankWeights = {}
+        # the candidate store of the miner and the names of the ranked items, shared with the conditional trees
+        self.candidates = None
+        self.itemNames = None
 
     def addTransaction(self, transaction: List[str], count: int) -> None:
         """
@@ -135,7 +138,7 @@ class _Tree:
                 currentNode = currentNode.children[transaction[i]]
                 currentNode.freq += count
 
-    def getFinalConditionalPatterns(self, alpha: str) -> Tuple[List[List[str]], List[int], Dict[str, int]]:
+    def getFinalConditionalPatterns(self, alpha: str, pattern: List[int] = None) -> Tuple[List[List[str]], List[int], Dict[str, int]]:
         """
         Generates the conditional patterns for a node
 
@@ -155,12 +158,14 @@ class _Tree:
                 finalPatterns.append(set2)
                 finalFreq.append(set1)
         finalPatterns, finalFreq, info = self.getConditionalTransactions(finalPatterns, finalFreq, self.minSup,
-                                                                         self.maxWeight)
+                                                                         self.maxWeight, self.candidates, pattern,
+                                                                         self.itemNames)
         return finalPatterns, finalFreq, info
 
     @staticmethod
     def getConditionalTransactions(ConditionalPatterns: List[List[str]], conditionalFreq: List[int], minSup: float,
-                                   maxWeight: float) -> Tuple[List[List[str]], List[int], Dict[str, int]]:
+                                   maxWeight: float, candidates=None, pattern=None,
+                                   itemNames=None) -> Tuple[List[List[str]], List[int], Dict[str, int]]:
         """
         To calculate the frequency of items in conditional patterns and sorting the patterns
 
@@ -177,6 +182,14 @@ class _Tree:
                     data1[j] += conditionalFreq[i]
                 else:
                     data1[j] = conditionalFreq[i]
+        if candidates is not None and pattern is not None:
+            # the support of every item of the conditional database is computed and tested: each is a candidate
+            # pattern + [item]
+            candidates.count += len(data1)
+            if candidates.patterns is not None:
+                base = tuple(itemNames[x] for x in pattern)
+                for j in data1:
+                    candidates.patterns.setdefault(base + (itemNames[j],), None)
         # the weighted support is not anti-monotone: an item is kept while support * MaxW, an anti-monotone upper
         # bound of the weighted support of every pattern that contains it, reaches minSup
         up_dict = {k: v for k, v in data1.items() if v * maxWeight >= minSup}
@@ -206,11 +219,12 @@ class _Tree:
             # minimum-weight condition of WFIM (support < minSup and weight < minWeight)
             if weight * support >= self.minSup and not (support < self.minSup and weight < self.minWeight):
                 yield pattern, support
-            patterns, freq, info = self.getFinalConditionalPatterns(i)
+            patterns, freq, info = self.getFinalConditionalPatterns(i, pattern)
             conditionalTree = _Tree()
             conditionalTree.info = info.copy()
             conditionalTree.minSup, conditionalTree.minWeight = self.minSup, self.minWeight
             conditionalTree.maxWeight, conditionalTree.rankWeights = self.maxWeight, self.rankWeights
+            conditionalTree.candidates, conditionalTree.itemNames = self.candidates, self.itemNames
             for pat in range(len(patterns)):
                 conditionalTree.addTransaction(patterns[pat], freq[pat])
             if len(patterns) > 0:
@@ -445,6 +459,8 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
                     self.__mapSupport[item] += 1
         # MaxW: the largest weight of the items of the database (an item without a weight has weight 0)
         self._maxWeight = max((_weights.get(item, 0) for item in self.__mapSupport), default=0)
+        # the first scan computes the support of every item of the database: each is a candidate
+        self._recordCandidates((item,) for item in self.__mapSupport)
         self.__mapSupport = {k: v for k, v in self.__mapSupport.items() if v * self._maxWeight >= self._minSup}
         genList = [k for k, v in sorted(self.__mapSupport.items(), key=lambda x: x[1], reverse=True)]
         self.__rank = dict([(index, item) for (item, index) in enumerate(genList)])
@@ -543,6 +559,7 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
         __Tree = self.__buildTree(updatedTransactions, info)
         __Tree.minSup, __Tree.minWeight, __Tree.maxWeight = self._minSup, self._minWeight, self._maxWeight
         __Tree.rankWeights = {y: self._weights.get(x, 0) for x, y in self.__rank.items()}
+        __Tree.candidates, __Tree.itemNames = self._candidatePatterns, self.__rankDup
         patterns = __Tree.generatePatterns([])
         self.__finalPatterns = {}
         for k in patterns:

@@ -336,7 +336,12 @@ class CoMine(CandidatePatternsMixin, _ab._correlatedPatterns):
                     itemCounts[_i] = 0
                 itemCounts[_i] += count
 
-        # print(newRoot.item, itemCounts.keys())
+        # the support of every item of the conditional base is computed and tested: each is a candidate
+        store = self._candidatePatterns
+        store.count += len(itemCounts)
+        if store.patterns is not None:
+            for _i in itemCounts:
+                store.patterns.setdefault(tuple(newRoot.item + [_i]), None)
         itemCounts = {k:v for k, v in itemCounts.items() if v >= self._minSup}
         if len(itemCounts) == 0:
             return
@@ -388,6 +393,8 @@ class CoMine(CandidatePatternsMixin, _ab._correlatedPatterns):
         for transaction in self._Database:
             itemCount.update(transaction)
 
+        # the support of every item of the database is computed and tested in the first scan
+        self._recordCandidates((item,) for item in itemCount)
         self._mapSupport = {k: v for k, v in itemCount.items() if v >= self._minSup}
         self._Database = [[item for item in transaction if item in self._mapSupport] for transaction in self._Database]
         self._Database = [sorted(transaction, key=lambda item: (self._mapSupport[item], item), reverse=True) for transaction in self._Database]

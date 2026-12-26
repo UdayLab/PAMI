@@ -91,6 +91,10 @@ PAttern MIning (PAMI) is a Python library containing several algorithms to disco
 ***
 # Recent Updates
 
+- **Unreleased**
+  - Added `getNumberOfCandidates()`, the number of candidates whose support each algorithm tested, and `getEnergyConsumed()` / `getEnergyMethod()`, the energy of a mining run in joules, measured with RAPL counters where readable and estimated from processor time otherwise.
+  - Candidates are kept for `getCandidatePatterns()` only with `keepCandidates=True`, which saves memory by default.
+
 - **Version 2026.11.30**
   - Added the CPU **FuzzyCMine** coverage pattern miner, a synthetic fuzzy transaction generator, and a [worked notebook](https://github.com/UdayLab/PAMI/blob/main/notebooks/coveragePattern/basic/FuzzyCMine.ipynb).
   - Added `getCandidatePatterns()` to inspect the candidates generated during mining, including rejected candidates.

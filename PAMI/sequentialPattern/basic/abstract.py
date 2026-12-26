@@ -268,7 +268,7 @@ class _sequentialPatterns(_ABC):
         pass
 
 
-def _prefixSpan(database, minSup, maxlen=float("inf"), maxGap=float("inf")):
+def _prefixSpan(database, minSup, maxlen=float("inf"), maxGap=float("inf"), store=None, marker=None):
     """
     Mine the complete set of sequential patterns by prefix projection (PrefixSpan).
 
@@ -283,6 +283,10 @@ def _prefixSpan(database, minSup, maxlen=float("inf"), maxGap=float("inf")):
     :param minSup: minimum number of sequences
     :param maxlen: maximum number of itemsets of a pattern
     :param maxGap: maximum difference of the positions of two consecutive itemsets of a pattern in a sequence
+    :param store: candidate store of the calling miner (``miner._candidatePatterns``); every item of the first scan
+        and every extension whose support is computed in a projected database is counted in it as one candidate
+    :param marker: token that follows every itemset of a kept candidate, which is then the tuple of the tokens of
+        the miner's pattern keys
     :return: dict that maps each pattern (tuple of itemsets, each a tuple of sorted items) to its support
     """
     sequences = [[set(itemset) for itemset in sequence] for sequence in database]
@@ -294,6 +298,18 @@ def _prefixSpan(database, minSup, maxlen=float("inf"), maxGap=float("inf")):
         for item in set().union(*sequence):
             support[item] = support.get(item, 0) + 1
     items = sorted(item for item, count in support.items() if count >= minSup)
+    # a kept candidate is the tuple of tokens of the pattern key, in which every itemset is followed by the marker
+    keep = None if store is None or store.patterns is None else store.patterns
+
+    def record(pattern):
+        keep.setdefault(tuple(token for itemset in pattern for token in itemset + (marker,)), None)
+
+    if store is not None:
+        # the support of every item of the database is computed and tested in the first scan
+        store.count += len(support)
+        if keep is not None:
+            for item in support:
+                record(((item,),))
 
     def occurrences(item, projection, sameItemset):
         result = {}
@@ -314,6 +330,10 @@ def _prefixSpan(database, minSup, maxlen=float("inf"), maxGap=float("inf")):
         for item in items:
             if item > lastItem:
                 extended = occurrences(item, projection, True)
+                if store is not None:
+                    store.count += 1
+                    if keep is not None:
+                        record(pattern[:-1] + (pattern[-1] + (item,),))
                 if len(extended) >= minSup:
                     newPattern = pattern[:-1] + (pattern[-1] + (item,),)
                     patterns[newPattern] = len(extended)
@@ -321,6 +341,10 @@ def _prefixSpan(database, minSup, maxlen=float("inf"), maxGap=float("inf")):
         if len(pattern) < maxlen:
             for item in items:
                 extended = occurrences(item, projection, False)
+                if store is not None:
+                    store.count += 1
+                    if keep is not None:
+                        record(pattern + ((item,),))
                 if len(extended) >= minSup:
                     newPattern = pattern + ((item,),)
                     patterns[newPattern] = len(extended)

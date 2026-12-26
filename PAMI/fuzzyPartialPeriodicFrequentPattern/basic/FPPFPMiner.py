@@ -182,7 +182,8 @@ class FPPFPMiner(_fuzzyPartialPeriodicFrequentPatterns):
         final = self._finalPatterns
         for k, (term, termList) in enumerate(tail):
             pattern = prefix + (term,)
-            self._recordCandidate(pattern)
+            if prefixList is not None:          # a single term was counted already by the first scan (_prepare)
+                self._recordCandidate(pattern)
             fl = termList if prefixList is None else prefixList.join(termList)     # FL(Q) by Construct
             support = fl.support()
             if support < minSup:                                                 # Strategy 3 (support)

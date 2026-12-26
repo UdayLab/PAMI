@@ -328,6 +328,8 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         """
 
 
+        # the first scan computes the support of every item of the database: each is a candidate
+        self._recordCandidates((item,) for item in items)
         items = {k: v for k, v in items.items() if len(v) >= self._partialPeriodicPatterns__minSup}
 
         for item, ts in items.items():
@@ -395,6 +397,13 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
 
             # Precompute getMaxPer results for itemLocs
             # maxPerResults = {item: self._getMaxPer(itemLocs[item], maxTS) for item in itemLocs if len(itemLocs[item]) >= minSup}
+            # the support of every item of the conditional database is computed and tested: each is a candidate
+            # newRoot.item + [item]
+            store = self._candidatePatterns
+            store.count += len(itemLocs)
+            if store.patterns is not None:
+                for y in itemLocs:
+                    store.patterns.setdefault(tuple(newRoot.item + [y]), None)
             maxPerResults = {item: self._ratioCalc(itemLocs[item]) for item in itemLocs if len(itemLocs[item]) >= self._partialPeriodicPatterns__minSup}
 
             for item in maxPerResults:

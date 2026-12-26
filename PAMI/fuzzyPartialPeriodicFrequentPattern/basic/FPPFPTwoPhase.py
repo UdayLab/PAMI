@@ -180,7 +180,8 @@ class FPPFPTwoPhase(_fuzzyPartialPeriodicFrequentPatterns):
         minSup = self._minSup - EPSILON
         for k, (term, termList) in enumerate(tail):
             pattern = prefix + (term,)
-            self._recordCandidate(pattern)
+            if prefixList is not None:          # a single term was counted already by the first scan (_prepare)
+                self._recordCandidate(pattern)
             fl = termList if prefixList is None else prefixList.join(termList)
             support = fl.support()
             if support < minSup:

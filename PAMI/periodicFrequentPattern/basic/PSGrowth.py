@@ -36,6 +36,22 @@ _maxPer = int()
 _lno = int()
 
 
+def _countCandidates(tree, pattern, items):
+    """Count the items of a conditional database whose measures were computed and compared with the thresholds.
+
+    Each item y is the candidate pattern + (y,); pattern holds item names and y a rank of _pfList. The
+    candidates are kept only on request.
+    """
+    store = tree._store
+    if store is None:
+        return
+    store.count += len(items)
+    if store.patterns is not None:
+        prefix = tuple(pattern)
+        for item in items:
+            store.patterns.setdefault(prefix + (_pfList[item],), None)
+
+
 class _Interval(object):
     """
     To represent the timestamp interval of a node in summaries
@@ -287,6 +303,8 @@ class _Tree(object):
         self.root = Node(None, {})
         self.summaries = {}
         self.info = {}
+        # the candidate store of the miner; the miner sets it
+        self._store = None
 
     def addTransaction(self, transaction, tid) -> None:
         """
@@ -340,7 +358,7 @@ class _Tree(object):
         else:
             currentNode.timeStamps.totalSummaries = tid
 
-    def getConditionalPatterns(self, alpha) -> Tuple[List[List[int]], List[List[_Interval]], Dict[int, Tuple[int, int]]]:
+    def getConditionalPatterns(self, alpha, pattern=()) -> Tuple[List[List[int]], List[List[_Interval]], Dict[int, Tuple[int, int]]]:
         """
         To mine the conditional patterns of a node
 
@@ -359,7 +377,7 @@ class _Tree(object):
                 set2.reverse()
                 finalPatterns.append(set2)
                 finalSets.append(set1)
-        finalPatterns, finalSets, info = conditionalTransactions(finalPatterns, finalSets)
+        finalPatterns, finalSets, info = conditionalTransactions(finalPatterns, finalSets, self, pattern)
         return finalPatterns, finalSets, info
 
     def removeNode(self, nodeValue) -> None:
@@ -419,8 +437,9 @@ class _Tree(object):
             pattern = prefix[:]
             pattern.append(_pfList[i])
             yield pattern, self.info[i]
-            patterns, timeStamps, info = self.getConditionalPatterns(i)
+            patterns, timeStamps, info = self.getConditionalPatterns(i, pattern)
             conditionalTree = _Tree()
+            conditionalTree._store = self._store
             conditionalTree.info = info.copy()
             for pat in range(len(patterns)):
                 conditionalTree.addConditionalPatterns(patterns[pat], timeStamps[pat])
@@ -486,7 +505,7 @@ def getPeriodAndSupport(timeStamps) -> List[int]:
     return [sup, per]
 
 
-def conditionalTransactions(patterns, timestamp) -> Tuple[List[List[int]], List[List[_Interval]], Dict[int, Tuple[int, int]]]:
+def conditionalTransactions(patterns, timestamp, tree=None, pattern=()) -> Tuple[List[List[int]], List[List[_Interval]], Dict[int, Tuple[int, int]]]:
     """
     To sort and update the conditional transactions by removing the items which fails frequency
     and periodicity conditions
@@ -509,6 +528,8 @@ def conditionalTransactions(patterns, timestamp) -> Tuple[List[List[int]], List[
     updatedDict = {}
     for m in data1:
         updatedDict[m] = getPeriodAndSupport(data1[m])
+    if tree is not None:
+        _countCandidates(tree, pattern, data1)
     updatedDict = {k: v for k, v in updatedDict.items() if v[0] >= _minSup and v[1] <= _maxPer}
     count = 0
     for p in patterns:
@@ -708,6 +729,7 @@ class PSGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._minSup = self._convert(self._minSupInput)
         self._maxPer = self._convert(self._maxPerInput, self._lno)
         _minSup, _maxPer, _lno = self._minSup, self._maxPer, self._lno
+        self._recordCandidates((item,) for item in data)
         data = {k: [v[2], v[0]] for k, v in data.items() if v[0] <= self._maxPer and v[2] >= self._minSup}
         genList = [k for k, v in sorted(data.items(), key=lambda x: (x[1][0], x[0]), reverse=True)]
         self._rank = dict([(index, item) for (item, index) in enumerate(genList)])
@@ -774,6 +796,7 @@ class PSGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         OneLengthPeriodicItems, _pfList = self._OneLengthItems()
         info = {self._rank[k]: v for k, v in OneLengthPeriodicItems.items()}
         Tree = self._buildTree(info, OneLengthPeriodicItems)
+        Tree._store = self._candidateStore()
         patterns = Tree.generatePatterns([])
         # The period summaries give the exact support, and a pattern passes maxPer on them exactly when it is
         # periodic, but the largest gap that they keep for intervals of different branches that overlap in time is

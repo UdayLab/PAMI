@@ -33,6 +33,9 @@ global maximalTree
 _periodicSupport = float()
 _period = float()
 _lno = int()
+# the candidate store of the running miner, and the names of the ranked items (set by mine())
+_candidates = None
+_itemNames = {}
 
 
 
@@ -130,7 +133,7 @@ class _Tree(object):
                 currentNode = currentNode.children[transaction[i]]
         currentNode.timeStamps = currentNode.timeStamps + tid
 
-    def _getConditionalPatterns(self, alpha):
+    def _getConditionalPatterns(self, alpha, pattern=()):
         """
         to get the conditional patterns of a node
 
@@ -149,7 +152,7 @@ class _Tree(object):
                 set2.reverse()
                 finalPatterns.append(set2)
                 finalSets.append(set1)
-        finalPatterns, finalSets, info = _conditionalTransactions(finalPatterns, finalSets)
+        finalPatterns, finalSets, info = _conditionalTransactions(finalPatterns, finalSets, pattern)
         return finalPatterns, finalSets, info
 
     def _removeNode(self, nodeValue):
@@ -187,7 +190,7 @@ class _Tree(object):
         for i in sorted(self.summaries, key=lambda x: (self.info.get(x), -x)):
             pattern = prefix[:]
             pattern.append(i)
-            condPattern, timeStamps, info = self._getConditionalPatterns(i)
+            condPattern, timeStamps, info = self._getConditionalPatterns(i, pattern)
             conditionalTree = _Tree()
             conditionalTree.info = info.copy()
             head = pattern[:]
@@ -326,7 +329,7 @@ def _getPeriodAndSupport(timeStamps):
     return per
 
 
-def _conditionalTransactions(condPatterns, condTimeStamps):
+def _conditionalTransactions(condPatterns, condTimeStamps, pattern=()):
     """
     To calculate the timestamps of conditional items in conditional patterns
 
@@ -343,6 +346,14 @@ def _conditionalTransactions(condPatterns, condTimeStamps):
                 data1[j] = data1[j] + condTimeStamps[i]
             else:
                 data1[j] = condTimeStamps[i]
+    # the periodic support of every item of the conditional database is computed and tested: each is a candidate
+    # pattern + [m]
+    if _candidates is not None:
+        _candidates.count += len(data1)
+        if _candidates.patterns is not None:
+            base = tuple(_itemNames[x] for x in pattern)
+            for m in data1:
+                _candidates.patterns.setdefault(base + (_itemNames[m],), None)
     updatedDict = {}
     for m in data1:
         updatedDict[m] = _getPeriodAndSupport(data1[m])
@@ -523,6 +534,8 @@ class Max3PGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
                         data[tr[i]][0] += 1
                     data[tr[i]][1] = int(tr[0])
                     data[tr[i]][2] += 1
+        # the first scan computes the periodic support of every item of the database: each is a candidate
+        self._recordCandidates((item,) for item in data)
         data = {k: v[0] for k, v in data.items() if v[0] >= self._periodicSupport}
         self._pfList = [k for k, v in sorted(data.items(), key=lambda x: x[1], reverse=True)]
         self._rank = dict([(index, item) for (item, index) in enumerate(self._pfList)])
@@ -629,7 +642,7 @@ class Max3PGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         """
 
         self._resetCandidatePatterns()
-        global _periodicSupport, _period, _lno
+        global _periodicSupport, _period, _lno, _candidates, _itemNames
         self._startTime = _abstract._time.time()
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
@@ -653,7 +666,11 @@ class Max3PGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         Tree = self._buildTree(updatedDatabases, info)
         self._patterns = {}
         self._maximalTree = _MPTree()
-        Tree._generatePatterns([], self._patterns, self._maximalTree)
+        _candidates, _itemNames = self._candidatePatterns, self._pfList
+        try:
+            Tree._generatePatterns([], self._patterns, self._maximalTree)
+        finally:
+            _candidates, _itemNames = None, {}
         self._finalPatterns = {}
         for x, y in self._patterns.items():
             st = str()

@@ -34,6 +34,22 @@ _maxLa = int()
 _last = int()
 
 
+def _countCandidates(tree, pattern, items):
+    """Count the items of a conditional database whose measures were computed and compared with the thresholds.
+
+    Each item y is the candidate pattern + (y,); the candidates are kept, by item name, only on request.
+    """
+    store = tree._store
+    if store is None:
+        return
+    store.count += len(items)
+    if store.patterns is not None:
+        names = tree._names
+        prefix = tuple(names[x] for x in pattern)
+        for item in items:
+            store.patterns.setdefault(prefix + (names[item],), None)
+
+
 class _Node:
 
     def __init__(self, item, children):
@@ -66,6 +82,9 @@ class _Tree:
         self.root = _Node(None, {})
         self.summaries = {}
         self.info = {}
+        # the candidate store of the miner and the item name of each rank; the miner sets them
+        self._store = None
+        self._names = None
 
     def addTransaction(self, transaction, tid):
         """
@@ -92,7 +111,7 @@ class _Tree:
                 currentNode = currentNode.children[transaction[i]]
         currentNode.timeStamps = currentNode.timeStamps + tid
 
-    def getConditionalPatterns(self, alpha):
+    def getConditionalPatterns(self, alpha, pattern=()):
         """
         Generates all the conditional patterns of a respective node
 
@@ -112,7 +131,7 @@ class _Tree:
                 set2.reverse()
                 finalPatterns.append(set2)
                 finalSets.append(set1)
-        finalPatterns, finalSets, info = self.conditionalDatabases(finalPatterns, finalSets)
+        finalPatterns, finalSets, info = self.conditionalDatabases(finalPatterns, finalSets, pattern)
         return finalPatterns, finalSets, info
 
     @staticmethod
@@ -175,7 +194,7 @@ class _Tree:
         maxla = max(laList)
         return len(timeStamps), maxla
 
-    def conditionalDatabases(self, conditionalPatterns, conditionalTimeStamps):
+    def conditionalDatabases(self, conditionalPatterns, conditionalTimeStamps, pattern=()):
         """
         It generates the conditional patterns with periodic-frequent items
 
@@ -199,6 +218,7 @@ class _Tree:
         updatedDictionary = {}
         for m in data1:
             updatedDictionary[m] = self.getSupportAndPeriod(data1[m])
+        _countCandidates(self, pattern, data1)
         updatedDictionary = {k: v for k, v in updatedDictionary.items() if v[0] >= _minSup and v[1] <= _maxLa}
         count = 0
         for p in conditionalPatterns:
@@ -223,8 +243,9 @@ class _Tree:
             pattern = prefix[:]
             pattern.append(i)
             yield pattern, self.info[i]
-            patterns, timeStamps, info = self.getConditionalPatterns(i)
+            patterns, timeStamps, info = self.getConditionalPatterns(i, pattern=pattern)
             conditionalTree = _Tree()
+            conditionalTree._store, conditionalTree._names = self._store, self._names
             conditionalTree.info = info.copy()
             for pat in range(len(patterns)):
                 conditionalTree.addTransaction(patterns[pat], timeStamps[pat])
@@ -429,6 +450,7 @@ class SPPGrowth(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
         for item in self.SPPList:
             la[item] = max(0, la[item] + _last - tidLast[item] - self._maxPer)
             self.SPPList[item][1] = max(la[item], self.SPPList[item][1])
+        self._recordCandidates((item,) for item in self.SPPList)
         self.SPPList = {k: v for k, v in self.SPPList.items() if v[0] >= self._minSup and v[1] <= self._maxLa}
         self.SPPList = {k: v for k, v in sorted(self.SPPList.items(), key=lambda x: x[1][0], reverse=True)}
         data = self.SPPList
@@ -553,6 +575,7 @@ class SPPGrowth(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
             self._rankedUp[y] = x
         info = {self._rank[k]: v for k, v in generatedItems.items()}
         Tree = self._buildTree(updatedDatabases, info)
+        Tree._store, Tree._names = self._candidateStore(), self._rankedUp
         patterns = Tree.generatePatterns([])
         self._finalPatterns = {}
         for i in patterns:

@@ -33,6 +33,9 @@ _lno = int()
 _weights = {}
 _wf = {}
 _maxWeight = 0
+# the candidate store of the running miner, and the names of the ranked items (set by mine())
+_candidates = None
+_itemNames = {}
 _fp._sys.setrecursionlimit(20000)
 
 
@@ -258,6 +261,14 @@ class _Tree:
                     data1[j] = data1[j] + conditionalTimeStamps[i]
                 else:
                     data1[j] = conditionalTimeStamps[i]
+        # the measures of every item of the conditional database are computed and tested: each is a candidate
+        # pattern + [m]
+        if _candidates is not None:
+            _candidates.count += len(data1)
+            if _candidates.patterns is not None:
+                base = tuple(_itemNames[x] for x in pattern)
+                for m in data1:
+                    _candidates.patterns.setdefault(base + (_itemNames[m],), None)
         updatedDictionary = {}
         for m in data1:
             updatedDictionary[m] = self.getSupportAndPeriod(data1[m], pattern + [m])
@@ -547,6 +558,8 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
         # largest weight of the items of the database: support * _maxWeight bounds the weighted support of a pattern
         # and of all its supersets from above
         _maxWeight = max([self._weight[x] for x in self._mapSupport], default=0)
+        # the first scan computes the support and periodicity of every item of the database: each is a candidate
+        self._recordCandidates((item,) for item in self._mapSupport)
         self._mapSupport = {k: [v[2], v[0]] for k, v in self._mapSupport.items() if v[0] <= self._regularity}
         self._mapSupport = {k: v for k, v in self._mapSupport.items() if v[0] * _maxWeight >= self._WS}
         for x, y in self._mapSupport.items():
@@ -638,7 +651,7 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
-        global _WS, _regularity, _weights
+        global _WS, _regularity, _weights, _candidates, _itemNames
         self._startTime = _fp._time.time()
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
@@ -655,11 +668,15 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
             self._rankDup[y] = x
         info = {self._rank[k]: v for k, v in self._mapSupport.items()}
         _Tree = self._buildTree(updatedTransactions, info)
-        patterns = _Tree.generatePatterns([])
-        self._finalPatterns = {}
-        for k in patterns:
-            s = self._savePeriodic(k[0])
-            self._finalPatterns[str(s)] = k[1]
+        _candidates, _itemNames = self._candidatePatterns, self._rankDup
+        try:
+            patterns = _Tree.generatePatterns([])
+            self._finalPatterns = {}
+            for k in patterns:
+                s = self._savePeriodic(k[0])
+                self._finalPatterns[str(s)] = k[1]
+        finally:
+            _candidates, _itemNames = None, {}
         print("Weighted Frequent Regular patterns were generated successfully using WFRIM algorithm")
         self._endTime = _fp._time.time()
         self._memoryUSS = float()

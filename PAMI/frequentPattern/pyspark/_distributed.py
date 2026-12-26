@@ -1320,6 +1320,7 @@ class _DistributedFrequentPatternMiner(CandidatePatternsMixin):
         self._maxRetries = int(maxRetries)
         self._maxRefinements = int(maxRefinements)
         self._keepCandidates = bool(keepCandidates)
+        self.keepCandidates = self._keepCandidates          # the candidate store of the mixin follows it
         self._stopContext = stopContext
         self._createdContext = False
         self._roundInfo = []

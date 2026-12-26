@@ -1,5 +1,6 @@
 """Per-invocation wall-clock and process RSS limits for PAMI miners."""
 
+from PAMI._energy import EnergyMeter as _EnergyMeter
 import inspect
 import math
 import os
@@ -152,6 +153,7 @@ def _timed(method):
         seconds = _seconds(self.timeout if timeout is _USE_INSTANCE else timeout)
         memory = _memory_limit(self.memoryLimitMB if memoryLimitMB is _USE_INSTANCE else memoryLimitMB)
         _state.miner = self
+        meter = _EnergyMeter().start()
         try:
             if seconds is None and memory is None:
                 return method(self, *args, **kwargs)
@@ -168,15 +170,37 @@ def _timed(method):
                 raise TimeoutError(f"{type(self).__name__} exceeded its {seconds:g}-second timeout") from None
         finally:
             _state.miner = active
+            self._energy, self._energyMethod = meter.stop()
 
     return _with_limit_signature(timed, method, _USE_INSTANCE, _USE_INSTANCE)
 
 
 class MiningTimeoutMixin:
-    """Accept timeout in seconds at construction or on a mining call."""
+    """Accept timeout in seconds at construction or on a mining call, and report the energy of the last run."""
 
     timeout = DEFAULT_TIMEOUT
     memoryLimitMB = None
+    _energy = None
+    _energyMethod = None
+
+    def getEnergyConsumed(self):
+        """Return the energy consumed by the latest mining run, in joules (None before mining).
+
+        The energy is measured with the RAPL counters of the processor where they can be read, and otherwise
+        estimated from the processor time of the run; :meth:`getEnergyMethod` says which. See
+        :mod:`PAMI._energy` for the details and for how to set the power of a core used by the estimate.
+
+        :return: energy in joules
+        :rtype: float or None
+        """
+        return self._energy
+
+    def getEnergyMethod(self):
+        """Return how :meth:`getEnergyConsumed` was obtained: 'measured', 'estimated', or None before mining.
+
+        :rtype: str or None
+        """
+        return self._energyMethod
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)

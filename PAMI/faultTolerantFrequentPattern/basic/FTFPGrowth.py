@@ -228,6 +228,9 @@ class FTFPGrowth(CandidatePatternsMixin, _fp._faultTolerantFrequentPatterns):
         for transaction in self._Database:
             for item in transaction:
                 self._mapSupport[item] = self._mapSupport.get(item, 0) + 1
+        # the support of every item of the database is computed and tested in the first scan; the fault-tolerant
+        # test of a single item in mine() completes this test of the same candidate and is not counted again
+        self._recordCandidates((item,) for item in self._mapSupport)
         self._mapSupport = {k: v for k, v in self._mapSupport.items() if v >= self._itemSup}
 
     def _buildMatrix(self) -> Tuple[List[str], _np.ndarray]:
@@ -300,17 +303,22 @@ class FTFPGrowth(CandidatePatternsMixin, _fp._faultTolerantFrequentPatterns):
         self._oneLengthFrequentItems()
 
         items, matrix = self._buildMatrix()
-        self._recordCandidates((item,) for item in items)
         if items:
             c = self._faultTolerance
             minSup = self._minSup
             minLength = self._minLength
             nItems = len(items)
+            store = self._candidatePatterns
+            keep = store.patterns
 
             def grow(prefix: List[int], presentCount: _np.ndarray, startIdx: int) -> None:
                 # Pattern-growth: extend the current prefix with each later item (support-descending order).
                 for x in range(startIdx, nItems):
-                    self._recordCandidate(tuple(items[col] for col in prefix + [x]))
+                    if prefix:
+                        # a pattern of one item was counted in the first scan
+                        store.count += 1
+                        if keep is not None:
+                            keep.setdefault(tuple(items[col] for col in prefix + [x]), None)
                     newCount = presentCount + matrix[:, x]
                     length = len(prefix) + 1
                     support = int((newCount >= length - c).sum())

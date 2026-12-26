@@ -312,6 +312,7 @@ class PFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
 
         # maxPerItems = {k: self.getMaxPer(v, maxTS) for k, v in items.items() if len(v) >= minSup}
 
+        self._recordCandidates((item,) for item in items)
         items = {k: v for k, v in items.items() if len(v) >= minSup and self._getMaxPer(v, maxTS) <= maxPer}
 
         #tested ok
@@ -381,6 +382,12 @@ class PFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                     else:
                         itemLocs[item] = list(locs)
 
+            # the support of every item of the conditional database is computed: each is a candidate
+            store = self._candidatePatterns
+            store.count += len(itemLocs)
+            if store.patterns is not None:
+                for y in itemLocs:
+                    store.patterns.setdefault(tuple(newRoot.item + [y]), None)
             # Precompute getMaxPer results for itemLocs
             maxPerResults = {item: self._getMaxPer(itemLocs[item], maxTS) for item in itemLocs if len(itemLocs[item]) >= minSup}
 

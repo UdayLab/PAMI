@@ -19,6 +19,10 @@ They differ only in how T(X) is represented and joined:
 Constructor: Miner(transactions file, neighbour file, minSup as count (int) or fraction (float)). Input format as PAMI
 (tab-separated items per line; neighbour file: item followed by its neighbours; two items are neighbours if each
 lists the other). getPatterns() -> {"a\\tb": support}.
+
+Candidates: itemCandidates is the number of distinct items of the database (the supports of the first scan) and
+candidates the number of joins whose support is computed and tested. If the attribute keep is set to True before
+mine(), candidatePatterns lists the candidates (tuples of item names): the items, then the joins.
 """
 import math, time
 from array import array
@@ -36,10 +40,12 @@ def _lines(path, sep):
 
 class _Vertical:
     name = "vertical"
+    keep = False
 
     def __init__(self, tdb, nb, minSup, sep="\t"):
         self.tdb, self.nb, self.ms, self.sep = tdb, nb, minSup, sep
         self.patterns, self.index, self.candidates = {}, {}, 0
+        self.itemCandidates, self.candidatePatterns = 0, None
 
     # ---- shared loading: supports, vertical lists, order, forward neighbour sets ----
     def _scan(self):
@@ -49,6 +55,9 @@ class _Vertical:
             for i in l:
                 cnt[i] = cnt.get(i, 0) + 1
         self.n = n
+        self.itemCandidates = len(cnt)
+        if self.keep:
+            self.candidatePatterns = [(i,) for i in cnt]
         self.minSup = self.ms if isinstance(self.ms, int) else math.ceil(self.ms * n - 1e-9)
         freq = sorted((c, i) for i, c in cnt.items() if c >= self.minSup)
         self.L = [i for _, i in freq]; self.C = [c for c, _ in freq]
@@ -83,7 +92,12 @@ class _Vertical:
     def mine(self):
         t0 = time.time(); self._scan(); self._load(); self.tload = time.time() - t0
         self.index = {(x,): c for x, c in enumerate(self.C)}
+        self._joins = [] if self.keep else None
         self._mine(); self.runtime = time.time() - t0
+        if self.keep:
+            L = self.L
+            self.candidatePatterns.extend(tuple(L[i] for i in k) for k in self._joins)
+        self._joins = None
 
     def startMine(self): self.mine()
 
@@ -106,7 +120,7 @@ class GFPBitDFS(_Vertical):
     def _load(self): self.T = self._bitvectors()
 
     def _mine(self):
-        T, N, ms, out = self.T, self.N, self.minSup, self.index; nc = 0
+        T, N, ms, out = self.T, self.N, self.minSup, self.index; nc = 0; kp = self._joins
 
         def grow(pre, ext):
             nonlocal nc
@@ -114,13 +128,17 @@ class GFPBitDFS(_Vertical):
                 q = pre + (x,); nx = N[x]; e = []
                 for y, ty in ext[j + 1:]:
                     if y in nx:
-                        nc += 1; t = tx & ty; c = t.bit_count()
+                        nc += 1
+                        if kp is not None: kp.append(q + (y,))
+                        t = tx & ty; c = t.bit_count()
                         if c >= ms: e.append((y, t)); out[q + (y,)] = c
                 if e: grow(q, e)
         for x, tx in enumerate(T):
             e = []
             for y in sorted(N[x]):
-                nc += 1; t = tx & T[y]; c = t.bit_count()
+                nc += 1
+                if kp is not None: kp.append((x, y))
+                t = tx & T[y]; c = t.bit_count()
                 if c >= ms: e.append((y, t)); out[(x, y)] = c
             if e: grow((x,), e)
         self.candidates = nc
@@ -133,7 +151,7 @@ class GFPCBitDFS(_Vertical):
     def _load(self): self.T = self._bitvectors()
 
     def _mine(self):
-        T, N, ms, out, C = self.T, self.N, self.minSup, self.index, self.C; nc = 0
+        T, N, ms, out, C = self.T, self.N, self.minSup, self.index, self.C; nc = 0; kp = self._joins
 
         def grow(pre, ext):                 # ext: (y, D(pre+y), sup(pre+y)), D relative to T(pre)
             nonlocal nc
@@ -141,13 +159,17 @@ class GFPCBitDFS(_Vertical):
                 q = pre + (x,); nx = N[x]; e = []; lim = sx - ms   # popcount(D) must not exceed lim
                 for y, dy, sy in ext[j + 1:]:
                     if y in nx:
-                        nc += 1; d = dy & ~dx; c = d.bit_count()
+                        nc += 1
+                        if kp is not None: kp.append(q + (y,))
+                        d = dy & ~dx; c = d.bit_count()
                         if c <= lim: e.append((y, d, sx - c)); out[q + (y,)] = sx - c
                 if e: grow(q, e)
         for x, tx in enumerate(T):
             e = []; lim = C[x] - ms
             for y in sorted(N[x]):
-                nc += 1; d = tx & ~T[y]; c = d.bit_count()
+                nc += 1
+                if kp is not None: kp.append((x, y))
+                d = tx & ~T[y]; c = d.bit_count()
                 if c <= lim: e.append((y, d, C[x] - c)); out[(x, y)] = C[x] - c
             if e: grow((x,), e)
         self.candidates = nc
@@ -176,7 +198,7 @@ class GFPTidDFS(_Vertical):
     def _load(self): self.T = self._tidlists()
 
     def _mine(self):
-        T, N, ms, out = self.T, self.N, self.minSup, self.index; nc = 0
+        T, N, ms, out = self.T, self.N, self.minSup, self.index; nc = 0; kp = self._joins
 
         def grow(pre, ext):
             nonlocal nc
@@ -184,13 +206,17 @@ class GFPTidDFS(_Vertical):
                 q = pre + (x,); nx = N[x]; e = []
                 for y, ty in ext[j + 1:]:
                     if y in nx:
-                        nc += 1; t = _intersect(tx, ty, ms)
+                        nc += 1
+                        if kp is not None: kp.append(q + (y,))
+                        t = _intersect(tx, ty, ms)
                         if t is not None: e.append((y, t)); out[q + (y,)] = len(t)
                 if e: grow(q, e)
         for x, tx in enumerate(T):
             e = []
             for y in sorted(N[x]):
-                nc += 1; t = _intersect(tx, T[y], ms)
+                nc += 1
+                if kp is not None: kp.append((x, y))
+                t = _intersect(tx, T[y], ms)
                 if t is not None: e.append((y, t)); out[(x, y)] = len(t)
             if e: grow((x,), e)
         self.candidates = nc

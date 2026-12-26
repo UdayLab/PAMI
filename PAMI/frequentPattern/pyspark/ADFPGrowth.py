@@ -3184,9 +3184,16 @@ class ADFPGrowth(_frequentPatterns):
         sampler = _ProcessTreeSampler().start()
         recorder = _NetworkRecorder(sc)
         self._memoryStatistics = self._networkStatistics = None
+        try:                                    # imported here: the module itself is shipped without PAMI
+            from PAMI._energy import EnergyMeter
+            meter = EnergyMeter().start()
+        except ImportError:
+            meter = None
         try:
             _runWithTimeout(sc, group, seconds, 'ADFPGrowth', self._mine, memory)
         finally:
+            if meter is not None:
+                self._energy, self._energyMethod = meter.stop()
             sampler.stop()
             recorder.stop()
             sc.setLocalProperty('spark.jobGroup.id', prevGroup)
@@ -4001,6 +4008,43 @@ class ADFPGrowth(_frequentPatterns):
             Runtime in seconds.
         """
         return self._endTime - self._startTime
+
+    _energy = None
+    _energyMethod = None
+
+    def getEnergyConsumed(self):
+        """Return the energy consumed by the latest mining run, in joules (None before mining).
+
+        It is measured with the RAPL counters of the processor where they can be read and otherwise estimated from
+        the processor time of the driver and of its descendants, which include the executors in local mode but
+        not executors on other machines; :meth:`getEnergyMethod` says which. See :mod:`PAMI._energy`.
+
+        Returns
+        -------
+        float or None
+            Energy in joules.
+        """
+        return self._energy
+
+    def getEnergyMethod(self):
+        """Return how :meth:`getEnergyConsumed` was obtained: 'measured', 'estimated', or None before mining.
+
+        Returns
+        -------
+        str or None
+        """
+        return self._energyMethod
+
+    def getNumberOfCandidates(self):
+        """Return the number of candidates tested in the latest run; None, as ADFPGrowth does not count them yet.
+
+        The support tests happen in the pattern growth on the executors, which does not report them to the driver.
+
+        Returns
+        -------
+        None
+        """
+        return None
 
     def getCandidatePatterns(self):
         """Return the candidate patterns of the last run; always empty for ADFPGrowth.

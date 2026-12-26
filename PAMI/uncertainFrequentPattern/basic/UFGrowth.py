@@ -323,6 +323,8 @@ class UFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
                     mapSupport[j.item] = j.probability
                 else:
                     mapSupport[j.item] += j.probability
+        # the first scan computes the expected support of every distinct item: each is a candidate
+        self._recordCandidates((item,) for item in mapSupport)
         mapSupport = {k: v for k, v in mapSupport.items() if v >= self._minSup}
         plist = [k for k, v in sorted(mapSupport.items(), key=lambda x: x[1], reverse=True)]
         self.rank = dict([(index, item) for (item, index) in enumerate(plist)])
@@ -361,7 +363,12 @@ class UFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
                     path.reverse()
                     prefixPaths.append((path, weight))
                 node = node.nodeLink
-            self._recordCandidates(tuple(pattern) + (other,) for other in mapSupportBeta)
+            # the expected support of every item of the conditional pattern base is computed and tested
+            store = self._candidatePatterns
+            store.count += len(mapSupportBeta)
+            if store.patterns is not None:
+                for other in mapSupportBeta:
+                    store.patterns.setdefault(tuple(pattern) + (other,), None)
             treeBeta = _Tree()
             for path, weight in prefixPaths:
                 path = [pair for pair in path if mapSupportBeta[pair[0]] >= self._minSup]
@@ -423,8 +430,6 @@ class UFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         self._minSup = self._convert(self._userMinSup)
         self._finalPatterns = {}
         _mapSupport, plist = self._frequentOneItem()
-        self._recordCandidates((item,) for transaction in self._Database for item in
-                               {j.item for j in transaction})
         tree = _Tree()
         for i in self._Database:
             transaction = [j for j in i if j.item in _mapSupport]

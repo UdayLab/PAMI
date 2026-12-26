@@ -347,6 +347,13 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
                 for item in sequence[p]:
                     if item > last[-1]:
                         same.setdefault(item, {}).setdefault(sid, []).append(p)
+        # the support of every item of the projected database is computed and tested: each is a candidate
+        store = self._candidatePatterns
+        if store.patterns is None:
+            store.count += len(later) + len(same)
+        else:
+            self._recordCandidates(pattern + ((item,),) for item in later)
+            self._recordCandidates(pattern[:-1] + (last + (item,),) for item in same)
         for item in sorted(later):
             if len(later[item]) >= self._minSup and allowed(item):
                 newPattern = pattern + ((item,),)
@@ -394,6 +401,7 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
             for position, itemset in enumerate(sequence):
                 for item in itemset:
                     projections.setdefault(item, {}).setdefault(sid, []).append(position)
+        self._recordCandidates(((item,),) for item in projections)
         for item in sorted(projections):
             if len(projections[item]) >= self._minSup:
                 self._store(((item,),), len(projections[item]))

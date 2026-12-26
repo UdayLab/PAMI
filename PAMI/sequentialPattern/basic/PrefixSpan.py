@@ -105,8 +105,10 @@ class PrefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
     :math:`\alpha` ends, which marks the suffixes that follow it. The frequent items, either in the same itemset as the
     last item of :math:`\alpha` (I-extension) or in a later itemset (S-extension), extend the prefix, and the search
     recurses on the new projected databases; since the support never increases along an extension, it stops at an
-    infrequent prefix. Infrequent items are never tried. No candidate is generated, and :meth:`getCandidatePatterns` returns an empty
-    list.
+    infrequent prefix. Infrequent items are never tried. No candidate sequence is generated; the candidates counted by
+    :meth:`getNumberOfCandidates` are the items of the first scan and the extensions whose support is computed in a
+    projected database, and with ``keepCandidates=True`` :meth:`getCandidatePatterns` returns them as tuples of the
+    tokens of the pattern keys.
 
     The keys of :meth:`getPatterns` are the ``str`` of a list in which every itemset is followed by ``':'``,
     e.g. ``"['a', 'b', ':', 'c', ':']"`` for <(a b) c>.
@@ -219,7 +221,8 @@ class PrefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
         self._creatingItemSets()
         self._finalPatterns = {}
         self._minSup = self._convert(self._userMinSup)
-        for pattern, support in _ab._prefixSpan(self._Database, self._minSup).items():
+        for pattern, support in _ab._prefixSpan(self._Database, self._minSup, store=self._candidatePatterns,
+                                                marker=":").items():
             # every itemset of the pattern is followed by the marker ":"
             self._finalPatterns[str([token for itemset in pattern for token in list(itemset) + [":"]])] = support
         self._endTime = _ab._time.time()

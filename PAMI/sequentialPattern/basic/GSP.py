@@ -204,7 +204,8 @@ class GSP(CandidatePatternsMixin, _ab._sequentialPatterns):
             idDatabase+=list(sorted(set(x)))
 
 
-        self._recordCandidates((item,) for item in idDatabase)
+        # idDatabase lists the distinct items of every sequence: the support of each distinct item is tested once
+        self._recordCandidates((item,) for item in dict.fromkeys(idDatabase))
         newDatabase=collections.Counter(idDatabase)
         newDatabase={i:v for i,v in newDatabase.items() if v>=self._minSup}
         self._finalPatterns={str(i):v for i,v in newDatabase.items()}
