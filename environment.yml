@@ -1,0 +1,49 @@
+# Development environment of PAMI with conda: every CPU dependency, Spark (with its own Java), the test and the
+# documentation tools. It is also the environment of the "full" jobs of .github/workflows/ci.yml.
+#
+#   conda env create -f environment.yml
+#   conda activate pami
+#   pip install -e . --no-deps
+#
+# Keep it in step with setup.py: tools/ci/check_environments.py checks that every package of install_requires and
+# of the CPU extras is listed here. GPU packages are in ci/conda/gpu.yml.
+name: pami
+channels:
+  - conda-forge
+dependencies:
+  - python>=3.10
+  - pip
+  - setuptools>=64          # pip install -e . --no-build-isolation
+  # install_requires of setup.py
+  - psutil
+  - pandas
+  - numpy
+  - validators
+  - deprecated
+  - joblib
+  - bitarray
+  - networkx
+  - matplotlib-base
+  - plotly
+  - tqdm
+  - discord.py
+  - fastparquet
+  # extras: formats, fast, maps, notebook
+  - pyarrow
+  - openpyxl
+  - fastavro
+  - numba
+  - folium
+  - geopy
+  - ipython
+  # extra: spark (pinned to the versions the Spark algorithms are verified with), and Java for it
+  - pyspark>=3.5,<4
+  - openjdk=11
+  # extra: test, and the C++ compiler that runs the CUDA kernels on the CPU in tests/_cudaShim.py
+  - pytest
+  - cxx-compiler
+  # extra: docs
+  - sphinx
+  - pydata-sphinx-theme
+  - sphinx-design
+  - sphinx-copybutton

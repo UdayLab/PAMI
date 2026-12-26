@@ -1,0 +1,48 @@
+cff-version: 1.2.0
+message: "If you use PAMI in your research, please cite the paper below."
+title: "PAMI: PAttern MIning"
+type: software
+abstract: >-
+  PAMI is an open-source Python library of pattern-mining algorithms that discover frequent, correlated, periodic,
+  partial periodic, fuzzy, uncertain, high-utility, sequential, geo-referenced and graph patterns in transactional,
+  temporal, utility, sequence and graph databases, with CPU, GPU (CUDA) and distributed (Apache Spark) implementations.
+authors:
+  - family-names: Rage
+    given-names: Uday Kiran
+    affiliation: "The University of Aizu"
+  - family-names: Pamalla
+    given-names: Veena
+  - family-names: Toyoda
+    given-names: Masashi
+  - family-names: Kitsuregawa
+    given-names: Masaru
+repository-code: "https://github.com/UdayLab/PAMI"
+url: "https://pami-1.readthedocs.io"
+license: GPL-3.0-or-later
+version: "2026.12.25.3"
+keywords:
+  - pattern mining
+  - data mining
+  - frequent itemsets
+  - periodic patterns
+  - high-utility patterns
+  - Python
+preferred-citation:
+  type: article
+  title: "PAMI: An Open-Source Python Library for Pattern Mining"
+  authors:
+    - family-names: Rage
+      given-names: Uday Kiran
+    - family-names: Pamalla
+      given-names: Veena
+    - family-names: Toyoda
+      given-names: Masashi
+    - family-names: Kitsuregawa
+      given-names: Masaru
+  journal: "Journal of Machine Learning Research"
+  year: 2024
+  volume: 25
+  issue: 209
+  start: 1
+  end: 6
+  url: "https://jmlr.org/papers/v25/22-1026.html"

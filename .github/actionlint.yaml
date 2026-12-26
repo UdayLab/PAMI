@@ -1,0 +1,5 @@
+# Configuration of actionlint (https://github.com/rhysd/actionlint) for the workflows of this repository.
+self-hosted-runner:
+  # The label of the self-hosted runner with an NVIDIA GPU used by the "gpu" job of ci.yml.
+  labels:
+    - gpu

@@ -1,0 +1,10 @@
+# Added to environment.yml on a machine with an NVIDIA GPU (the "gpu" job of .github/workflows/ci.yml, which runs on
+# a self-hosted runner): the CUDA runtime, cupy and pycuda. cuda-version selects the CUDA major version of the
+# packages; it must not exceed what the driver of the GPU supports (nvidia-smi shows it).
+name: pami
+channels:
+  - conda-forge
+dependencies:
+  - cuda-version=12
+  - cupy
+  - pycuda

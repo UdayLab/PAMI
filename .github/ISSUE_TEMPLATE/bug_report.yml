@@ -1,0 +1,71 @@
+name: Bug report
+description: An error, a crash, or a wrong or incomplete set of patterns.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a problem. Please do not report a security vulnerability here; follow
+        [SECURITY.md](https://github.com/UdayLab/PAMI/blob/main/SECURITY.md) instead.
+  - type: input
+    id: algorithm
+    attributes:
+      label: Algorithm
+      description: The class and its module.
+      placeholder: PAMI.frequentPattern.basic.FPGrowth.FPGrowth
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: >-
+        The error message with its full traceback, or, for a wrong result, which pattern is missing or extra and its
+        support (or other measure) computed by hand.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Minimal example
+      description: >-
+        Code that reproduces the problem on a small database: a few transactions as a DataFrame or as text in the code,
+        the thresholds, and the calls.
+      render: python
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+    validations:
+      required: true
+  - type: input
+    id: pami-version
+    attributes:
+      label: PAMI version
+      description: The output of `pip show pami`, or the commit if you installed from GitHub.
+    validations:
+      required: true
+  - type: input
+    id: python-version
+    attributes:
+      label: Python version and operating system
+      placeholder: Python 3.11, Ubuntu 22.04
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform of the algorithm
+      options:
+        - CPU
+        - GPU (CUDA)
+        - Spark
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Further details of the environment
+      description: For GPU algorithms the GPU, the CUDA version and the cupy/pycuda versions; for Spark the Spark and Java versions.

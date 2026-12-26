@@ -3,6 +3,25 @@ import setuptools
 with open('README.md', 'r') as fh:
     long_description = fh.read()
 
+_extras = {
+    # GPU miners (*/cuda/, GPUEFIM, cuREFIM); needs an NVIDIA GPU and the CUDA toolkit. Install the cupy wheel that
+    # matches your CUDA version (e.g. cupy-cuda12x) if the generic 'cupy' does not build.
+    'gpu': ['cupy', 'pycuda'],
+    # gdscuGPPMiner additionally reads data with RAPIDS cuDF, published per CUDA version (here CUDA 12).
+    'rapids': ['cudf-cu12'],
+    'spark': ['pyspark'],                    # */pyspark/ miners and ADFPGrowth (also needs Java)
+    'formats': ['pyarrow', 'openpyxl', 'fastavro'],  # parquet, feather, Excel and Avro input/output files
+    'fast': ['numba'],                       # compiled, multi-threaded geo-referenced miners (GFP*DFSPlus, PGeoBitGrowth)
+    'maps': ['folium', 'geopy'],             # map plots and geodesic neighbourhoods in PAMI.extras
+    'notebook': ['ipython'],                 # display helpers in PAMI.extras.graph
+    'docs': ['sphinx', 'pydata-sphinx-theme', 'sphinx-design', 'sphinx-copybutton'],
+    'test': ['pytest', 'pyspark', 'openpyxl', 'bitarray'],   # the Spark tests also need Java
+    'dev': ['twine', 'setuptools', 'build'],
+}
+# 'all' installs every optional package that does not need a GPU; GPU users add [gpu] (and [rapids]) explicitly,
+# since cupy, pycuda and cuDF cannot be installed without CUDA.
+_extras['all'] = sorted({pkg for name, pkgs in _extras.items() if name not in ('gpu', 'rapids') for pkg in pkgs})
+
 setuptools.setup(
     name='pami',
     version='2026.12.25.3',
@@ -16,39 +35,31 @@ setuptools.setup(
                                      'data/*/*/*', 'results/*']},
     url='https://github.com/udayLab/PAMI',
     license='GPLv3',
-    install_requires=[            # Core packages only (No Sphinx here!)
-        'psutil',
-        'pandas',
-        'plotly',
-        'matplotlib',
-        'validators',
-        'urllib3',
-        'Pillow',
+    install_requires=[            # needed by the miners themselves (no GPU, Spark or docs packages here)
+        'psutil',                 # memory and CPU-time statistics, memoryLimitMB, energy estimate
+        'pandas',                 # input DataFrames and getPatternsAsDataFrame
         'numpy',
-        'discord.py',
-        'networkx',
-        'deprecated',
-        'tqdm',
-        'joblib',
-        'bitarray',
-        'fastparquet',
+        'validators',             # URL inputs
+        'deprecated',             # deprecated aliases such as startMine
+        'joblib',                 # efimParallel and other CPU-parallel miners
+        'bitarray',               # GTCP (graph transactional coverage patterns)
+        'networkx',               # graph miners and PAMI.extras.graph
+        'matplotlib',             # plots in PAMI.extras
+        'plotly',                 # interactive plots in PAMI.extras
+        'tqdm',                   # progress bars in PAMI.extras
+        'discord.py',             # PAMI.extras.messaging.discord
+        'fastparquet',            # parquet input and output (pandas falls back to it without pyarrow)
     ],
-    extras_require={
-        'gpu':  ['cupy', 'pycuda'],
-        'spark': ['pyspark'],
-        'dev': ['twine', 'setuptools', 'build'],
-        'docs': ['sphinx', 'pydata-sphinx-theme', 'sphinx-design', 'sphinx-copybutton'],
-        'formats': ['pyarrow', 'openpyxl', 'fastavro'],  # parquet, feather, Excel and Avro input/output files
-        'fast': ['numba'],             # compiled, multi-threaded geo-referenced miners (GFP*DFSPlus, PGeoBitGrowth)
-        'maps': ['folium', 'geopy'],   # map plots and geodesic neighbourhoods in PAMI.extras
-        'notebook': ['ipython'],       # display helpers in PAMI.extras.graph
-        'all': ['cupy', 'pycuda', 'pyspark', 'twine', 'setuptools', 'build', 'sphinx', 'pydata-sphinx-theme', 'sphinx-design', 'sphinx-copybutton', 'pyarrow', 'openpyxl', 'fastavro', 'numba', 'folium', 'geopy', 'ipython']
-    },
+    extras_require=_extras,
     classifiers=[
         'Development Status :: 5 - Production/Stable',
         'Programming Language :: Python :: 3',
+        'Programming Language :: Python :: 3 :: Only',
+        'Programming Language :: Python :: 3.10',
+        'Programming Language :: Python :: 3.11',
+        'Programming Language :: Python :: 3.12',
         'License :: OSI Approved :: GNU General Public License v3 (GPLv3)',
         'Operating System :: OS Independent',
     ],
-    python_requires='>=3.5',
+    python_requires='>=3.10',   # int.bit_count and X | None annotations
 )

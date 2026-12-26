@@ -1,0 +1,265 @@
+# Continuous integration of PAMI with conda.
+#
+# PAMI mines many kinds of databases (transactional, temporal, geo-referenced, utility, fuzzy, uncertain, sequence,
+# graph) on several computing architectures (CPU, compiled CPU with numba, GPU with CUDA, Spark clusters), so the
+# workflow is organised along those two axes:
+#
+# - "full" jobs run the test suite in environment.yml, which has every CPU dependency, Spark with its own Java and
+#   the C++ compiler that runs the CUDA kernels on the CPU (tests/_cudaShim.py). The suite is split into one job per
+#   *data group*, the kind of database a test exercises (tools/ci/testgroups.py, from the families registered in
+#   tools/docs/families.py): a new family or kind of database needs no change here. Every test belongs to exactly one
+#   group, and a test that is skipped for a reason other than a missing GPU fails the job, so no test can silently
+#   drop out.
+# - "gpu" runs the GPU tests on a real NVIDIA GPU, on a self-hosted runner with the labels [self-hosted, gpu]; it is
+#   enabled by setting the repository variable PAMI_GPU_RUNNER to "true".
+# - "minimal" checks that PAMI works with only the packages `pip install pami` installs.
+# - "docs" checks the docstrings and their examples, that the conda environments match setup.py, and builds the
+#   documentation; "package" builds the wheel and installs it with pip in a clean environment.
+# - Nightly (and on demand), the full suite also runs on every supported Python version and on macOS and Windows, and
+#   "datasets" checks the benchmark databases of PAMI.datasets and cross-checks miners on them (ci/datasets.yml).
+#
+# The correctness benchmark (correctness-benchmark.yml) remains a separate, required workflow.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '0 18 * * *'          # 03:00 JST every day
+  workflow_dispatch:
+    inputs:
+      full-matrix:
+        description: Run the nightly matrix (all Python versions, macOS, Windows, datasets)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The only skip reasons allowed in the full jobs: the tests that need a real GPU.
+  ALLOWED_SKIPS: "cupy|pycuda|cudf|real NVIDIA GPU|CUDA device"
+  PYTHONUNBUFFERED: "1"
+
+defaults:
+  run:
+    shell: bash -el {0}            # a login shell, so that the conda environment is active
+
+jobs:
+  plan:
+    name: plan
+    runs-on: ubuntu-latest
+    outputs:
+      groups: ${{ steps.plan.outputs.groups }}
+      pythons: ${{ steps.plan.outputs.pythons }}
+      nightly: ${{ steps.plan.outputs.nightly }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - id: plan
+        name: Data groups and Python versions to test
+        run: |
+          python - <<'EOF' >> "$GITHUB_OUTPUT"
+          import json, sys
+          sys.path.insert(0, "tools/ci")
+          from testgroups import GROUPS
+          nightly = "${{ github.event_name }}" == "schedule" or "${{ inputs.full-matrix }}" == "true"
+          print("groups=" + json.dumps(list(GROUPS)))
+          print("pythons=" + json.dumps(["3.10", "3.11", "3.12"] if nightly else ["3.10", "3.12"]))
+          print("nightly=" + json.dumps(nightly))
+          EOF
+          cat "$GITHUB_OUTPUT"
+
+  full:
+    name: full / ${{ matrix.group }} / Python ${{ matrix.python }}
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.plan.outputs.groups) }}
+        python: ${{ fromJSON(needs.plan.outputs.pythons) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: conda-incubator/setup-miniconda@v4
+        with:
+          miniforge-version: latest
+          environment-file: environment.yml
+          activate-environment: pami
+          python-version: ${{ matrix.python }}
+          conda-remove-defaults: true
+      - name: Install PAMI from this checkout
+        run: pip install -e . --no-deps --no-build-isolation
+      - name: Environment
+        run: conda list | grep -E '^(python|numpy|pandas|numba|pyspark|openjdk) '
+      - name: Tests of the data group ${{ matrix.group }}
+        run: >-
+          python -m pytest -p no:cacheprovider -q -rs --pami-groups --pami-group ${{ matrix.group }}
+          --pami-allowed-skips "$ALLOWED_SKIPS" --junitxml=pytest-${{ matrix.group }}-${{ matrix.python }}.xml tests
+          || test $? -eq 5        # 5: the group has no tests (yet)
+      - name: Keep the test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pytest-full-${{ matrix.group }}-${{ matrix.python }}
+          path: pytest-*.xml
+          if-no-files-found: ignore
+
+  other-os:
+    name: full / ${{ matrix.os }} (experimental)
+    needs: plan
+    if: needs.plan.outputs.nightly == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    continue-on-error: true          # not yet a supported platform: reported, but does not fail the run
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: conda-incubator/setup-miniconda@v4
+        with:
+          miniforge-version: latest
+          environment-file: environment.yml
+          activate-environment: pami
+          python-version: '3.11'
+          conda-remove-defaults: true
+      - run: pip install -e . --no-deps --no-build-isolation
+      - run: python -m pytest -p no:cacheprovider -q -rs tests
+
+  minimal:
+    name: minimal dependencies
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: conda-incubator/setup-miniconda@v4
+        with:
+          miniforge-version: latest
+          environment-file: ci/conda/minimal.yml
+          activate-environment: pami-minimal
+          python-version: '3.10'
+          conda-remove-defaults: true
+      - run: pip install -e . --no-deps --no-build-isolation
+      - name: Tests with only the required packages (tests of optional features must skip, not fail)
+        run: python -m pytest -p no:cacheprovider -q -rs tests
+
+  gpu:
+    name: gpu (real NVIDIA GPU)
+    needs: plan
+    if: vars.PAMI_GPU_RUNNER == 'true'
+    runs-on: [self-hosted, gpu]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: conda-incubator/setup-miniconda@v4
+        with:
+          miniforge-version: latest
+          environment-file: environment.yml
+          activate-environment: pami
+          python-version: '3.11'
+          conda-remove-defaults: true
+      - name: Add CUDA, cupy and pycuda
+        run: conda env update -n pami -f ci/conda/gpu.yml
+      - run: pip install -e . --no-deps --no-build-isolation
+      - run: nvidia-smi
+      - name: Tests, including those that need a real GPU
+        run: python -m pytest -p no:cacheprovider -q -rs --run-gpu tests
+
+  docs:
+    name: docs, docstrings and environments
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: conda-incubator/setup-miniconda@v4
+        with:
+          miniforge-version: latest
+          environment-file: environment.yml
+          activate-environment: pami
+          python-version: '3.11'
+          conda-remove-defaults: true
+      - run: pip install -e . --no-deps --no-build-isolation
+      - name: The conda environments list the packages of setup.py
+        run: python tools/ci/check_environments.py
+      - name: Every test belongs to a data group
+        run: python -m pytest -p no:cacheprovider -q --collect-only --pami-groups tests | tail -3
+      - name: Docstring sections
+        run: python tools/docstrings/lint.py --strict
+      - name: Examples of the docstrings
+        run: python tools/docstrings/run_doctests.py
+      - name: Build the documentation
+        run: |
+          python tools/docs/generate_api.py
+          sphinx-build -q -b html finalSphinxDocs finalSphinxDocs/_build/html
+      - uses: actions/upload-artifact@v7
+        with:
+          name: documentation-html
+          path: finalSphinxDocs/_build/html
+
+  package:
+    name: package (pip)
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.10'
+      - name: Build the source distribution and the wheel
+        run: |
+          python -m pip install --upgrade pip build twine
+          python -m build
+          twine check dist/*
+      - name: Install the wheel in a clean environment and import every algorithm family
+        run: |
+          python -m venv /tmp/clean
+          /tmp/clean/bin/pip install dist/*.whl
+          cd /tmp
+          /tmp/clean/bin/python - <<'EOF'
+          import importlib, importlib.metadata, pkgutil, PAMI
+          families = [m.name for m in pkgutil.iter_modules(PAMI.__path__) if m.ispkg and m.name not in ("extras", "benchmark")]
+          for name in families:
+              importlib.import_module("PAMI." + name)
+          from PAMI.frequentPattern.basic.FPGrowth import FPGrowth
+          import pandas as pd
+          miner = FPGrowth(pd.DataFrame({"Transactions": [["a", "b"], ["a", "c"], ["a", "b"]]}), minSup=2)
+          miner.mine()
+          assert miner.getPatterns() == {("a",): 3, ("b",): 2, ("a", "b"): 2}, miner.getPatterns()
+          print(f"PAMI {importlib.metadata.version('pami')}: {len(families)} families import; FPGrowth mines")
+          EOF
+
+  datasets:
+    name: benchmark databases
+    needs: plan
+    if: needs.plan.outputs.nightly == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: conda-incubator/setup-miniconda@v4
+        with:
+          miniforge-version: latest
+          environment-file: environment.yml
+          activate-environment: pami
+          python-version: '3.11'
+          conda-remove-defaults: true
+      - run: pip install -e . --no-deps --no-build-isolation
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/pami/datasets
+          key: pami-datasets-${{ hashFiles('PAMI/_datasetCatalog.py', 'ci/datasets.yml') }}
+      - name: Links of the catalog, and miners cross-checked on real databases
+        run: python tools/ci/smoke_datasets.py

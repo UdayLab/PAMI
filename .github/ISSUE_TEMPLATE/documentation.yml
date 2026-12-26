@@ -1,0 +1,21 @@
+name: Documentation
+description: An error, a gap or an unclear passage in the documentation, a docstring or a notebook.
+labels: ["documentation"]
+body:
+  - type: input
+    id: where
+    attributes:
+      label: Page, docstring or notebook
+      description: A link to the page, or the class and section (for example "FPGrowth, How it works").
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong or missing
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Suggested text

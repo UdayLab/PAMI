@@ -1,0 +1,42 @@
+name: New algorithm
+description: Propose an algorithm or pattern model to add to PAMI.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        PAMI includes published algorithms. Please give the publication, so that the model and the algorithm can be
+        checked against it.
+  - type: input
+    id: name
+    attributes:
+      label: Name of the algorithm
+      placeholder: FPGrowth
+    validations:
+      required: true
+  - type: textarea
+    id: reference
+    attributes:
+      label: Publication
+      description: Authors, title, venue, year, and a DOI or stable URL.
+    validations:
+      required: true
+  - type: input
+    id: family
+    attributes:
+      label: Pattern family
+      description: The PAMI family it belongs to (for example periodicFrequentPattern), or "new family".
+    validations:
+      required: true
+  - type: textarea
+    id: model
+    attributes:
+      label: Model
+      description: The input database, the measures and the thresholds, and how it differs from the algorithms PAMI already has.
+    validations:
+      required: true
+  - type: textarea
+    id: implementation
+    attributes:
+      label: Implementation
+      description: A link to an existing implementation or data, if any, and whether you plan to implement it yourself.

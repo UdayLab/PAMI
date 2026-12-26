@@ -1,0 +1,46 @@
+# Real benchmark databases checked by the nightly "datasets" job of .github/workflows/ci.yml
+# (tools/ci/smoke_datasets.py). Every link of the catalog PAMI/_datasetCatalog.py is checked for reachability, and
+# every entry below is mined by each of its miners, which must report the same patterns with the same values: two
+# independent algorithms of one family agree on a real database of that kind.
+#
+# To cover a new kind of database or a new family, add an entry: kind and name as in PAMI.datasets.available(kind),
+# the miners as module:Class, and the constructor arguments other than the input file. Choose thresholds for which
+# each miner finishes in a few minutes; `timeout` (seconds) stops a miner that does not.
+entries:
+  - kind: transactional
+    name: Mushroom
+    params: {minSup: 0.3, sep: "\t"}
+    miners:
+      - PAMI.frequentPattern.basic.FPGrowth:FPGrowth
+      - PAMI.frequentPattern.basic.ECLAT:ECLAT
+      - PAMI.frequentPattern.basic.Apriori:Apriori
+    timeout: 600
+  - kind: transactional
+    name: Mushroom
+    params: {minSup: 0.25, sep: "\t"}
+    miners:
+      - PAMI.frequentPattern.maximal.MaxFPGrowth:MaxFPGrowth
+      - PAMI.frequentPattern.maximal.GenMax:GenMax
+      - PAMI.frequentPattern.maximal.MaxMiner:MaxMiner
+    timeout: 600
+  - kind: temporal
+    name: T10I4D100K
+    params: {minSup: 0.01, maxPer: 0.01, sep: "\t"}
+    miners:
+      - PAMI.periodicFrequentPattern.basic.PFPGrowth:PFPGrowth
+      - PAMI.periodicFrequentPattern.basic.PFECLAT:PFECLAT
+    timeout: 900
+  - kind: utility
+    name: T10I4D100K
+    params: {minUtil: 1000000, sep: "\t"}
+    miners:
+      - PAMI.highUtilityPattern.basic.EFIM:EFIM
+      - PAMI.highUtilityPattern.basic.HMiner:HMiner
+    timeout: 900
+  - kind: uncertain
+    name: T10I4D100K
+    params: {minSup: 0.02, sep: "\t"}
+    miners:
+      - PAMI.uncertainFrequentPattern.basic.PUFGrowth:PUFGrowth
+      - PAMI.uncertainFrequentPattern.basic.UVEclat:UVEclat
+    timeout: 900
