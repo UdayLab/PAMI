@@ -134,8 +134,8 @@ def test_random_against_brute_force(tmp_path, seed):
         path = _write(tmp_path, _toText(rows), 'r%d.txt' % trial)
         # an int threshold is absolute; a float is a fraction of the transactions (PAMI convention)
         minSup = rng.choice([1, 2, 3, 0.05, 0.1, 0.2])
-        maxIAT = rng.choice([0, 1, 2, 3, 6])
-        minPS = rng.choice([0, 1, 2, 3])
+        maxIAT = rng.choice([1, 2, 3, 6])      # thresholds must be greater than 0
+        minPS = rng.choice([1, 2, 3])
         absoluteSup = minSup * len(rows) if isinstance(minSup, float) else minSup
         expected = _bruteForce(rows, absoluteSup, maxIAT, minPS, ['L', 'M', 'H'])
         for miner in (FPPFPMiner, FPPFPTwoPhase):

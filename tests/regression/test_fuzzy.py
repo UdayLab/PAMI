@@ -208,7 +208,7 @@ def test_bug05_fcpgrowth_ratio_uses_only_the_pattern(tmp_path):
     from PAMI.fuzzyCorrelatedPattern.basic.FCPGrowth import FCPGrowth
     path = tmp_path / "q.txt"
     path.write_text(QUANTITATIVE)
-    ratios = {k: round(v[1], 4) for k, v in _keys(_mine(FCPGrowth(str(path), 1, 0, k=2)).getPatterns()).items()}
+    ratios = {k: round(v[1], 4) for k, v in _keys(_mine(FCPGrowth(str(path), 1, 1e-9, k=2)).getPatterns()).items()}
     assert ratios[frozenset({"b.M"})] == 0.55
     ratios = {k: round(v[1], 4) for k, v in _keys(_mine(FCPGrowth(str(path), 1, 0.4)).getPatterns()).items()}
     assert ratios[frozenset({"a.L"})] == 0.65
@@ -225,7 +225,7 @@ def test_bug06_fcpgrowth_regions_with_degree_zero_not_counted(tmp_path):
     # x.M occurs with a positive degree in two transactions; the four transactions with q = 11 must not count
     path = tmp_path / "q.txt"
     path.write_text("x:3\n" "x:3\n" + "x:11\n" * 4)
-    miner = _mine(module.FCPGrowth(str(path), 0.1, 0, k=0))
+    miner = _mine(module.FCPGrowth(str(path), 0.1, 1e-9, k=0))
     support, ratio = _keys(miner.getPatterns())[frozenset({"x.M"})]
     assert ratio == pytest.approx(support / 2)
 
@@ -245,7 +245,7 @@ def test_bug07_no_pattern_with_two_regions_of_one_item(gpu, tmp_path):
     path.write_text(QUANTITATIVE)
     series = tmp_path / "s.txt"
     series.write_text("1\t1\t2:a.L\ta.M\tb.L:0.8\t0.6\t0.9\n" "1\t1\t2:a.L\ta.M\tb.L:0.7\t0.9\t0.8\n")
-    miners = [FFIMiner(_db(), 1, k=2), FPFPMiner(_temporalDb(), 1, 6, k=2), FCPGrowth(str(path), 1, 0, k=2),
+    miners = [FFIMiner(_db(), 1, k=2), FPFPMiner(_temporalDb(), 1, 6, k=2), FCPGrowth(str(path), 1, 1e-9, k=2),
               F3PMiner(str(series), 1, k=2),
               gpu("PAMI.fuzzyFrequentPattern.cuda.cuFFIMiner")(_db(), 1),
               gpu("PAMI.fuzzyPeriodicFrequentPattern.cuda.cuFPFPMiner")(_temporalDb(), 1, 6),
@@ -278,9 +278,9 @@ def test_bug08_cufcpgrowth_tests_single_items_and_finds_long_patterns(gpu, tmp_p
     assert set(patterns) == {frozenset({"c.L"})}        # a.L (0.65) and b.M (0.55) are below minAllConf
     # patterns of three or more items are found, as by FCPGrowth
     path.write_text("a\tb\tc:1\t1\t1\n" * 4)
-    got = _keys(_mine(cu(str(path), 1, 0)).getPatterns())
+    got = _keys(_mine(cu(str(path), 1, 1e-9)).getPatterns())
     assert frozenset({"a.L", "b.L", "c.L"}) in got
-    assert set(got) == set(_keys(_mine(FCPGrowth(str(path), 1, 0)).getPatterns()))
+    assert set(got) == set(_keys(_mine(FCPGrowth(str(path), 1, 1e-9)).getPatterns()))
 
 
 # --- 9, 10: FCPGrowth input -------------------------------------------------------------------------------------------
