@@ -30,7 +30,7 @@ __copyright__ = """
 
 """
 
-from abc import ABC as _ABC, abstractmethod as _abstractmethod
+from abc import abstractmethod as _abstractmethod
 import time as _time
 import csv as _csv
 import pandas as _pd
@@ -43,10 +43,11 @@ import sys as _sys
 import validators as _validators
 from urllib.request import urlopen as _urlopen
 import functools as _functools
+from PAMI._minerBase import PatternMiner as _PatternMiner
 from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
-class _AssociationRules(_ABC):
+class _AssociationRules(_PatternMiner):
     """
     :Description:   This abstract base class defines the variables and methods that every frequent pattern mining algorithm must
                      employ in PAMI
@@ -119,14 +120,6 @@ class _AssociationRules(_ABC):
         self._endTime = float()
 
     @_abstractmethod
-    def startMine(self):
-        """
-        Code for the mining process will start from this function
-        """
-
-        pass
-
-    @_abstractmethod
     def getAssociationRules(self):
         """
         Complete set of frequent patterns generated will be retrieved from this function
@@ -153,34 +146,20 @@ class _AssociationRules(_ABC):
 
         pass
 
-    @_abstractmethod
-    def getMemoryUSS(self):
-        """
-        Total amount of USS memory consumed by the program will be retrieved from this function
-        """
+    def getPatternsAsDataFrame(self):
+        """Return the association rules as a data frame, one row per rule, as :meth:`getAssociationRulesAsDataFrame`.
 
-        pass
-
-    @_abstractmethod
-    def getMemoryRSS(self):
+        Returns
+        -------
+        pandas.DataFrame
+            Columns ``Antecedent`` and ``Consequent`` (the items joined by ``sep``), ``Support`` (the support of their
+            union) and the measure of the rules.
         """
-        Total amount of RSS memory consumed by the program will be retrieved from this function
-        """
+        return self.getAssociationRulesAsDataFrame()
 
-        pass
-
-    @_abstractmethod
-    def getRuntime(self):
-        """
-        Total amount of runtime taken by the program will be retrieved from this function
-        """
-
-        pass
-
-    @_abstractmethod
     def printResults(self):
-        """
-        To print result of the execution
-        """
-
-        pass
+        """Print the number of association rules, the memory (USS and RSS) and the runtime of the last mining run."""
+        print("Total number of Association Rules:", len(self.getAssociationRules()))
+        print("Total Memory in USS:", self.getMemoryUSS())
+        print("Total Memory in RSS", self.getMemoryRSS())
+        print("Total ExecutionTime in seconds:", self.getRuntime())

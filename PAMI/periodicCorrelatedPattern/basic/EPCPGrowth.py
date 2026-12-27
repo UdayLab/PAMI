@@ -328,10 +328,7 @@ class _Tree(object):
             self.removeNode(i)
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
-class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
+class EPCPGrowth(_ab._periodicCorrelatedPatterns):
     r"""Periodic-correlated pattern mining with the EPCP-growth algorithm.
 
     EPCP-growth (Extended Periodic-Correlated Pattern growth) [1]_ discovers the complete set of periodic-correlated
@@ -402,6 +399,9 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
+
     See Also
     --------
     PFPGrowth : Periodic-frequent patterns without the correlation measures.
@@ -430,6 +430,16 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
     periodicity is 3 (from 2 to 5), :math:`allConf = 4 / 5 = 0.8` and :math:`perAllConf = 3 / \min(2, 3) = 1.5`.
 
     The complete program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern, each followed by a tab) to the
+    list ``[support, periodicity, allConf, perAllConf]`` of the pattern (list). :meth:`getPatternsAsDataFrame` returns
+    the columns ``Patterns`` (the items of the pattern joined by a space) and ``Support``, ``Periodicity``,
+    ``allConf``, ``maxPerAllConf``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+    * ``Periodicity`` (int) -- largest period of the pattern
+    * ``allConf`` (float) -- all-confidence of the pattern
+    * ``maxPerAllConf`` (float) -- periodic-all-confidence of the pattern
 
     How it works
     ------------
@@ -516,6 +526,10 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
 
        $ python -m PAMI.periodicCorrelatedPattern.basic.EPCPGrowth inputFile outputFile minSup minAllConf maxPer maxPerAllConf [sep]
     """
+    _resultsTitle = 'Total number of Correlated Periodic-Frequent Patterns'
+    _frameColumns = ('Patterns', 'Support', 'Periodicity', 'allConf', 'maxPerAllConf')
+    _frameStyle = 'spaced'
+    _textStyle = 'stripped'
     _startTime = float()
     _endTime = float()
     _minSup = str()
@@ -664,14 +678,6 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
                 value = int(value)
         return value
 
-    def startMine(self) -> None:
-        """Mine the complete set of periodic-correlated patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self.mine()
-
     def mine(self) -> None:
         """Mine the complete set of periodic-correlated patterns from the input database.
 
@@ -723,96 +729,6 @@ class EPCPGrowth(CandidatePatternsMixin, _ab._periodicCorrelatedPatterns):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
         print("Correlated Periodic-Frequent patterns were generated successfully using EPCPGrowth algorithm ")
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self) -> pd.DataFrame:
-        """Return the periodic-correlated patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Support``, ``Periodicity``, ``allConf``, ``maxPerAllConf``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-            * ``Periodicity`` (int) -- largest period of the pattern
-            * ``allConf`` (float) -- all-confidence of the pattern
-            * ``maxPerAllConf`` (float) -- periodic-all-confidence of the pattern
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' '), b[0], b[1], b[2], b[3]])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity', 'allConf', 'maxPerAllConf'])
-        return dataFrame
-
-    def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """Write the periodic-correlated patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        with open(self._oFile, 'w+') as writer:
-            for x, y in self._finalPatterns.items():
-                s1 = x.strip() + ":" + str(y[0]) + ":" + str(y[1]) + ":" + str(y[2]) + ":" + str(y[3])
-                writer.write("%s \n" % s1)
-
-    def getPatterns(self) -> dict:
-        """Return the periodic-correlated patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern, each followed by a tab) to the list ``[support, periodicity, allConf, perAllConf]`` of the pattern (list).
-        """
-        return self._finalPatterns
-    
-    def printResults(self) -> None:
-        """Print the number of periodic-correlated patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Correlated Periodic-Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
         
 
 if __name__ == "__main__":

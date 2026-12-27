@@ -7,7 +7,6 @@ from PAMI.subgraphMining.topK import abstract as _ab
 from PAMI.subgraphMining.basic import abstract as _basic
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
@@ -24,7 +23,7 @@ from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
                        pruneByEdgeCount='_pruneByEdgeCount', reverse_edge_label_mapping='_reverseEdgeLabelMapping',
                        reverse_label_mapping='_reverseLabelMapping', runtime='_runtime',
                        skipStrategyCount='_skipStrategyCount', threadCount='_threadCount')
-class TKG(CandidatePatternsMixin, _ab._TKG):
+class TKG(_ab._TKG):
     r"""Top-k frequent subgraph mining in graph databases with the TKG algorithm.
 
     TKG [1]_ discovers the k subgraphs with the highest support in a database of labelled graphs, so that no
@@ -190,6 +189,7 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
     e 0 1 1
     >>> miner.save("topKSubgraphs.txt")  # doctest: +SKIP
     """
+    _resultsTitle = 'Total number of Frequent Subgraphs'
     ELIMINATE_INFREQUENT_VERTICES = True
     ELIMINATE_INFREQUENT_VERTEX_PAIRS = True
     ELIMINATE_INFREQUENT_EDGE_LABELS = True
@@ -706,26 +706,6 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
                                 mapEdgeLabelToSupport.get(edge.getEdgeLabel(), 0) < self._minSup:
                             v1.removeEdge(edge)
                             self._edgeRemovedByLabel += 1
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-        return self._memoryUSS
 
     def getRuntime(self):
         """Return the wall-clock time of the last mining run.

@@ -8,7 +8,9 @@
   the instance, and two instances constructed on the example database of the algorithm share no container;
 - no algorithm class, nor an abstract base class of one, assigns a public instance attribute; a former public name is a
   read-only property that emits one DeprecationWarning;
-- every algorithm returns the parameters of its constructor by ``getParameters()``.
+- every algorithm returns the parameters of its constructor by ``getParameters()``;
+- every algorithm derives from ``PAMI._minerBase.PatternMiner``, which implements the common methods once, and no class
+  repeats the body of a method that it would inherit.
 """
 import ast
 import contextlib
@@ -25,6 +27,7 @@ import pytest
 
 import PAMI
 from PAMI._families import FAMILIES
+from PAMI._minerBase import PATTERN_STYLES, PatternMiner, TabularPatternMiner
 from PAMI.agent._registry import registry
 
 ROOT = Path(PAMI.__file__).resolve().parent
@@ -105,25 +108,24 @@ def _source(module):
     return ast.parse(path.read_text(encoding="utf-8")) if path.exists() else None
 
 
-def _definesStatically(module, name, method, seen=None):
-    """Whether class ``name`` of ``module`` or one of its PAMI base classes defines ``method``, read from the source
-    (for the algorithms whose optional dependencies, CUDA or Spark, are not installed here)."""
-    seen = seen or set()
+def _ancestorsStatically(module, name, seen=None):
+    """Yield (module, class definition) of class ``name`` of ``module`` and of its PAMI base classes, read from the
+    source (for the algorithms whose optional dependencies, CUDA or Spark, are not installed here)."""
+    seen = set() if seen is None else seen
     if (module, name) in seen:
-        return False
+        return
     seen.add((module, name))
     tree = _source(module)
     if tree is None:
-        return False
+        return
     imports = _imports(tree, module)
     cls = next((n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == name), None)
     if cls is None:                                       # imported into the module
-        for base, imported in imports.get(name, []):
-            if imported and _definesStatically(base, imported, method, seen):
-                return True
-        return any(_definesStatically(base, name, method, seen) for base, imported in imports.get("*", []))
-    if any(isinstance(n, ast.FunctionDef) and n.name == method for n in cls.body):
-        return True
+        for base, imported in imports.get(name, []) + [(m, name) for m, _ in imports.get("*", [])]:
+            if imported and base.startswith("PAMI"):
+                yield from _ancestorsStatically(base, imported, seen)
+        return
+    yield module, cls
     for base in cls.bases:
         if isinstance(base, ast.Name):
             if any(isinstance(n, ast.ClassDef) and n.name == base.id for n in tree.body):
@@ -135,9 +137,15 @@ def _definesStatically(module, name, method, seen=None):
             candidates = [((m + "." + n) if n else m, base.attr) for m, n in imports.get(base.value.id, [])]
         else:
             candidates = []
-        if any(m.startswith("PAMI") and _definesStatically(m, n, method, seen) for m, n in candidates):
-            return True
-    return False
+        for m, n in candidates:
+            if m.startswith("PAMI"):
+                yield from _ancestorsStatically(m, n, seen)
+
+
+def _definesStatically(module, name, method):
+    """Whether class ``name`` of ``module`` or one of its PAMI base classes defines ``method``."""
+    return any(isinstance(n, ast.FunctionDef) and n.name == method
+               for _, cls in _ancestorsStatically(module, name) for n in cls.body)
 
 
 def _load(algorithmId):
@@ -292,6 +300,7 @@ ENTRY_POINTS = {"mine", "startMine", "Mine", "run", "getPatterns"}
 # search engines and worker threads that a miner calls: they are internal helper classes, not algorithms
 HELPERS = {"_Vertical", "_VerticalPar", "GFPBitDFS", "GFPCBitDFS", "GFPTidDFS", "GFPBitDFSPlus", "GFPCBitDFSPlus",
            "GFPTidDFSPlus", "DfsThread"}
+BASES = {"_PatternMiner", "_TabularPatternMiner"}         # PAMI._minerBase, as the modules import it
 ENGINE_MODULES = {"_gfpVerticalCore.py", "_gfpVerticalParCore.py", "DFSThread.py"}
 
 
@@ -311,8 +320,7 @@ def _minerClasses():
         for path, node in classes:
             bases = {ast.unparse(b).split(".")[-1] for b in node.bases}
             methods = {n.name for n in node.body if isinstance(n, ast.FunctionDef)}
-            abstract = "abstract" in path.stem and bases & {"ABC", "_ABC"}
-            if methods & ENTRY_POINTS or abstract or bases & (names | {"CandidatePatternsMixin"}):
+            if methods & ENTRY_POINTS or bases & (names | BASES):
                 names.add(node.name)
     return [(path, node) for path, node in classes if node.name in names]
 
@@ -339,7 +347,7 @@ def test_deprecated_attributes_refer_to_private_attributes_of_the_module():
             if isinstance(decorator, ast.Call) and ast.unparse(decorator.func) == "_deprecatedAttributes":
                 own = {n.attr for n in ast.walk(cls) if isinstance(n, ast.Attribute)} | \
                       {t.id for n in cls.body if isinstance(n, ast.Assign) for t in n.targets
-                       if isinstance(t, ast.Name)}
+                       if isinstance(t, ast.Name)} | {"_oFile"}      # assigned by TabularPatternMiner.save()
                 for keyword in decorator.keywords:
                     pairs += 1
                     if not keyword.value.value.startswith("_") or keyword.value.value not in own or keyword.arg in own:
@@ -489,3 +497,114 @@ def test_getParameters_returns_the_values_of_the_user(monkeypatch):
         miner.mine()
     parameters = miner.getParameters()
     assert parameters["iFile"] is frame and parameters["minSup"] == 1 and parameters["timeout"] == 7
+
+
+# --------------------------------------------------------------------------------------------- the common base class
+
+# ADFPGrowth.py is distributed as a file that runs without the rest of PAMI, so that it holds its own base class
+SELF_CONTAINED = {"PAMI.frequentPattern.pyspark.ADFPGrowth.ADFPGrowth"}
+
+
+def test_every_algorithm_derives_from_PatternMiner():
+    wrong = set()
+    for algorithmId, entry in _entries():
+        static = any((module, cls.name) == ("PAMI._minerBase", "PatternMiner")
+                     for module, cls in _ancestorsStatically(*algorithmId.rsplit(".", 1)))
+        if static != (algorithmId not in SELF_CONTAINED) or \
+                entry["available"] and issubclass(_load(algorithmId), PatternMiner) != static:
+            wrong.add(algorithmId)
+    assert not wrong, sorted(wrong)
+
+
+def _body(function):
+    """The statements of a function without its docstring, in a form that can be compared."""
+    statements = function.body[1:] if ast.get_docstring(function) is not None else function.body
+    return [ast.dump(n) for n in statements]
+
+
+def test_no_class_repeats_a_method_of_the_base_classes():
+    base = {(cls.name, n.name): _body(n) for cls in _source("PAMI._minerBase").body if isinstance(cls, ast.ClassDef)
+            for n in cls.body if isinstance(n, ast.FunctionDef)}
+    names = {method for _, method in base}
+    assert {"startMine", "getPatterns", "getMemoryUSS", "getMemoryRSS", "getRuntime", "printResults", "save",
+            "getPatternsAsDataFrame"} <= names
+    repeated, delegating, checked = [], [["self.mine()"], ["self._resetCandidatePatterns()", "self.mine()"]], 0
+    for path in MODULES:
+        module = ".".join(path.relative_to(ROOT.parent).with_suffix("").parts)
+        if module == "PAMI._minerBase":
+            continue
+        for cls in (n for n in _source(module).body if isinstance(n, ast.ClassDef)):
+            methods = [n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name in names]
+            if not methods or not any(m == "PAMI._minerBase" for m, _ in _ancestorsStatically(module, cls.name)):
+                continue
+            checked += 1
+            for n in methods:
+                if n.name != "mine" and _body(n) in [b for (_, name), b in base.items() if name == n.name] or \
+                        n.name == "startMine" and [ast.unparse(x) for x in n.body[-2:]] in delegating:
+                    repeated.append(f"{module}:{n.lineno} {cls.name}.{n.name}")
+    assert not repeated, "\n".join(repeated)
+    assert checked >= 100, f"only {checked} classes were checked"
+
+
+def test_startMine_is_deprecated_in_the_same_way_everywhere(tmp_path, monkeypatch):
+    """startMine() of the base class is used, except in Muse, whose mine() takes the thresholds."""
+    monkeypatch.chdir(tmp_path)
+    own = {a for a, e in _entries() if e["available"] and a not in SELF_CONTAINED
+           and _load(a).startMine is not PatternMiner.startMine}
+    assert own == {"PAMI.uncertainGraphMining.muse.muse.Muse"}
+    from PAMI.periodicFrequentPattern.basic.PFPGrowth import PFPGrowth
+    miners = [_construct(PFPGrowth, _examples(PFPGrowth), tmp_path) for _ in range(2)]
+    with contextlib.redirect_stdout(io.StringIO()), warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        miners[0].startMine()
+    assert [(w.category, w.filename) for w in caught] == [(DeprecationWarning, __file__)]
+    assert "use 'mine()' instead" in str(caught[0].message)
+    with contextlib.redirect_stdout(io.StringIO()):
+        miners[1].mine()
+    assert miners[0].getPatterns() == miners[1].getPatterns() != {}
+
+
+def test_the_class_attributes_describe_the_output(tmp_path, capsys):
+    class Miner(TabularPatternMiner):
+        _resultsTitle = "Total number of Test Patterns"
+        _frameColumns = ("Patterns", "Support", "Periodicity")
+        _frameStyle, _textStyle, _lineEnd = "spaced", "stripped", "\n"
+
+        def __init__(self):
+            self._finalPatterns = {}
+            self._startTime = self._endTime = self._memoryUSS = self._memoryRSS = 0.0
+
+        def mine(self):
+            self._finalPatterns = {"a\tb\t": [3, 2, "not shown"], "c": (4, 1)}
+
+    with pytest.raises(TypeError):
+        TabularPatternMiner()                             # mine() is abstract
+    miner = Miner()
+    assert miner.getPatterns() == {} and list(miner.getPatternsAsDataFrame().columns) == list(Miner._frameColumns)
+    miner.mine(timeout=60)
+    assert miner.getPatternsAsDataFrame().values.tolist() == [["a b ", 3, 2], ["c", 4, 1]]
+    miner.save(tmp_path / "patterns.txt")
+    assert (tmp_path / "patterns.txt").read_text() == "a\tb:3:2\nc:4:1\n"
+    with pytest.warns(DeprecationWarning, match="outFile"):
+        miner.save(oFile=tmp_path / "patterns.json", fileFormat="json")
+    assert (tmp_path / "patterns.json").exists()
+    capsys.readouterr()
+    miner.printResults()
+    assert capsys.readouterr().out == ("Total number of Test Patterns: 2\nTotal Memory in USS: 0.0\n"
+                                       "Total Memory in RSS 0.0\nTotal ExecutionTime in seconds: 0.0\n")
+    for algorithmId, entry in _entries():
+        cls = _load(algorithmId) if entry["available"] else Miner
+        if issubclass(cls, TabularPatternMiner):
+            assert {cls._frameStyle, cls._textStyle} <= set(PATTERN_STYLES), algorithmId
+            assert isinstance(cls._frameColumns, tuple) and len(cls._frameColumns) > 1, algorithmId
+
+
+def test_association_rules_have_a_data_frame_of_patterns(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    from PAMI.AssociationRules.basic.confidence import confidence
+    rules = _construct(confidence, _examples(confidence), tmp_path)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rules.mine()
+    frame = rules.getPatternsAsDataFrame()
+    assert frame.equals(rules.getAssociationRulesAsDataFrame())
+    assert list(frame.columns) == ["Antecedent", "Consequent", "Support", "Confidence"] and len(frame)

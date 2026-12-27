@@ -30,9 +30,7 @@ from joblib import Parallel, delayed
 
 from PAMI.relativeHighUtilityPattern.basic import abstract as _ab
 import pandas as pd
-from deprecated import deprecated
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
@@ -41,7 +39,7 @@ from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 @_deprecatedAttributes(Patterns='_patterns', allStore='_allStore', inputFile='_inputFile', memoryRSS='_memoryRSS',
                        memoryUSS='_memoryUSS', minUtil='_minUtil', oFile='_oFile', ratio='_ratio', rename='_rename',
                        runtime='_runtime', sep='_sep', start='_start', threads='_threads')
-class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
+class efimParallel(_ab._utilityPatterns):
     r"""Relative high utility pattern mining with a parallel, level-wise variant of EFIM.
 
     The class efimParallel of the module parallelRHUIM is meant to discover the relative high utility itemsets
@@ -156,6 +154,12 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
     At minUtil = 20 and ratio = 0.7, the RHUIs are {bread, milk} (ratio 21/23 = 0.913), {bread, butter}
     (21/25 = 0.84) and {butter, milk} (22/30 = 0.733), whereas {bread, butter, milk} (25/39 = 0.641) fails the ratio.
 
+    *Output.* :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the pattern joined by a
+    space), ``Utility`` and ``UtilityRatio``:
+
+    * ``Utility`` (int) -- utility of the pattern
+    * ``UtilityRatio`` (float) -- utility ratio of the pattern
+
     How it works
     ------------
     The search is the level-wise (breadth-first) variant of EFIM of
@@ -244,6 +248,7 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
 
        $ python -m PAMI.relativeHighUtilityPattern.parallel.parallelRHUIM inputFile outputFile minUtil ratio [sep]
     """
+    _resultsTitle = 'Total number of High Utility Patterns'
 
     def __init__(self, iFile, minUtil, ratio, sep="\t", threads=1):
         super().__init__(iFile, minUtil, ratio, sep)
@@ -534,15 +539,6 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
                 collections = new_collections
 
 
-    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self):
-        """Mine the complete set of relative high utility patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self.mine()
-
     Mine = _deprecatedMethod('mine', 'Mine')
 
     def mine(self):
@@ -600,25 +596,6 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
             patternsAndSupport = x.strip() + ":" + str(y)
             writer.write("%s \n" % patternsAndSupport)
     
-    def getPatternsAsDataFrame(self):
-        """Return the relative high utility patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a space), ``Utility`` and ``UtilityRatio``:
-
-            * ``Utility`` (int) -- utility of the pattern
-            * ``UtilityRatio`` (float) -- utility ratio of the pattern
-        """
-        dataFrame = {}
-        data = []
-        for a, b in self._patterns.items():
-            data.append([a.replace('\t', ' '), b[0], b[1]])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Utility', 'UtilityRatio'])
-
-        return dataFrame
-
     def getPatterns(self):
         """Return the relative high utility patterns found by the last call of :meth:`mine`.
 
@@ -638,34 +615,6 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
             Runtime in seconds.
         """
         return self._runtime
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-        return self._memoryUSS
-
-
-    def printResults(self):
-        """Print the number of relative high utility patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of High Utility Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

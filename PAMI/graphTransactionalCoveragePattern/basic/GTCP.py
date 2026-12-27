@@ -7,7 +7,7 @@ from bitarray import bitarray
 from PAMI.subgraphMining.basic import gspan as gsp
 from PAMI.graphTransactionalCoveragePattern.basic import abstract as _ab
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._minerBase import PatternMiner as _PatternMiner
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
@@ -16,7 +16,7 @@ from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 @_deprecatedAttributes(Df='_df', L='_l', Nol='_nol', Nol_1='_nol1', Nol_1_temp='_nol1Temp', Sf='_sf', iFile='_iFile',
                        maxOR='_maxOR', minGTC='_minGTC', minGTPC='_minGTPC', minsup='_minSup',
                        numGraphs='_numGraphs')
-class GTCP(CandidatePatternsMixin):
+class GTCP(_PatternMiner):
     r"""Coverage pattern mining in graph transactional databases with the GTCP algorithm.
 
     GTCP discovers graph transactional coverage patterns: sets of graphs of a graph database that together
@@ -180,6 +180,8 @@ class GTCP(CandidatePatternsMixin):
       Patterns  Coverage
     0      0 2       1.0
     """
+    _resultsTitle = 'Total number of Coverage Patterns'
+
     @_renamedParameters('minsup')
     def __init__(self,iFile,minSup,minGTC,minGTPC,maxOR=0.2):
         """
@@ -442,36 +444,5 @@ class GTCP(CandidatePatternsMixin):
         self._memoryRSS = process.memory_info().rss
 
     Cmine = _deprecatedMethod('cMine', 'Cmine')
-    
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-        return self._endTime-self._startTime
 
 

@@ -449,6 +449,12 @@ class PGeoBitGrowth(FSPGrowth):
     asymmetric neighbourhood file a pair that is listed in one direction only is therefore not a pair of neighbours,
     and the patterns equal those of the other miners of the family.
 
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab) to the support of
+    the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the pattern
+    joined by a space) and ``Support``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+
     How it works
     ------------
     PGeoBit-growth performs the search of GeoBit-growth, but the local base of every item is an independent task,
@@ -806,6 +812,12 @@ class PGeoBitGrowth1(PGeoBitGrowth):
     Two items are neighbours only if each lists the other (mutual rule), as the definition requires; for an
     asymmetric neighbourhood file a pair that is listed in one direction only is therefore not a pair of neighbours,
     and the patterns equal those of the other miners of the family.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab) to the support of
+    the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the pattern
+    joined by a space) and ``Support``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
 
     How it works
     ------------

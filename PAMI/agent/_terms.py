@@ -10,12 +10,13 @@ it without accepting further terms:
   sent to it (:func:`mayUse`). Without a yes nothing is sent, and the run stops with the ways to continue. A program
   that cannot answer a question, such as a scheduled job, gives the consent with :func:`allowRemote`.
 
-The answers are kept in ``terms.json`` in the cache folder of PAMI and are sent to no one.
+The answers are kept in the folder ``answers`` in the cache folder of PAMI, one file each, and are sent to no one.
 """
 
+import hashlib
 import json
-import os
 import sys
+import uuid
 from datetime import datetime, timezone
 from urllib.parse import urlsplit, urlunsplit
 
@@ -35,25 +36,31 @@ TERMS_SUMMARY = f"""PAMI.agent is free software under the GPL-3.0; you may run i
     {TERMS_URL}"""
 
 
-def _path():
-    return cacheFolder() / "terms.json"
+def _path(name):
+    return cacheFolder() / "answers" / f"{name}.json"
 
 
-def _read():
+def _read(name):
     try:
-        answers = json.loads(_path().read_text(encoding="utf-8"))
+        answer = json.loads(_path(name).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    return answers if isinstance(answers, dict) else {}
+    return answer if isinstance(answer, dict) else {}
 
 
-def _write(**changes):
-    path = _path()
+def _write(name, **answer):
+    # one file per answer, replaced as a whole, so that processes and threads that record answers at the same time
+    # cannot overwrite each other's
+    path = _path(name)
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(f".{os.getpid()}.tmp")
-    temporary.write_text(json.dumps(dict(_read(), **changes), indent=1), encoding="utf-8")
+    temporary = path.with_name(f"{name}.{uuid.uuid4().hex}.tmp")
+    temporary.write_text(json.dumps(dict(answer, time=_now()), indent=1), encoding="utf-8")
     temporary.replace(path)
     return path
+
+
+def _remoteName(name):
+    return "remote-" + hashlib.sha256(name.encode()).hexdigest()[:16]
 
 
 def _now():
@@ -77,7 +84,7 @@ def termsAccepted():
         True if the user accepted them, False if the user declined them, and None if the user has not answered, or
         answered only for an earlier version.
     """
-    answer = _read()
+    answer = _read("terms")
     if answer.get("version") != TERMS_VERSION or not isinstance(answer.get("accepted"), bool):
         return None
     return answer["accepted"]
@@ -96,7 +103,7 @@ def acceptTerms(accept=True):
     pathlib.Path
         The file of the record.
     """
-    return _write(version=TERMS_VERSION, accepted=bool(accept), time=_now())
+    return _write("terms", version=TERMS_VERSION, accepted=bool(accept))
 
 
 def askOnce():
@@ -151,8 +158,7 @@ def allowRemote(provider):
         The file of the record.
     """
     name = provider if isinstance(provider, str) else providerId(provider)
-    allowed = _read().get("remote")
-    return _write(remote=dict(allowed if isinstance(allowed, dict) else {}, **{name: _now()}))
+    return _write(_remoteName(name), provider=name)
 
 
 def mayUse(provider):
@@ -171,8 +177,7 @@ def mayUse(provider):
     if not provider.remote:
         return True
     name = providerId(provider)
-    allowed = _read().get("remote")
-    if isinstance(allowed, dict) and name in allowed:
+    if _read(_remoteName(name)).get("provider") == name:
         return True
     if not _interactive():
         return False

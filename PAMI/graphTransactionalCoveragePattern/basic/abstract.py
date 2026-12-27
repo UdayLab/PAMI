@@ -15,7 +15,7 @@
 
 
 
-from abc import ABC as ABC, abstractmethod as _abstractmethod
+from abc import abstractmethod as _abstractmethod
 import time as _time
 import validators as _validators
 from urllib.request import urlopen as _urlopen
@@ -29,10 +29,11 @@ import psutil as _psutil
 from array import *
 import functools as _functools
 import sys as _sys
+from PAMI._minerBase import PatternMiner as _PatternMiner
 from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
-class GTCP(ABC):
+class GTCP(_PatternMiner):
     @_renamedParameters('minsup')
     def __init__(self,iFile,minSup,minGTC,minGTPC,maxOR=0.2):
         """
@@ -41,18 +42,6 @@ class GTCP(ABC):
             minGTC : Minimum Graph transaction coverage
             minGTPC : Minimum graph pattern coverage 
             maxOR : Maximum overlap ratio
-        """
-
-    @_abstractmethod
-    def mine(self):
-        """
-            Mine the coverage patterns
-        """
-    
-    @_abstractmethod
-    def getPatterns(self):
-        """
-            Get all the coverage patterns
         """
 
     @_abstractmethod    

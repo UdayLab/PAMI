@@ -24,7 +24,6 @@ Copyright (C)  2021 Rage Uday Kiran
 
 
 import PAMI.fuzzyGeoreferencedPeriodicFrequentPattern.basic.abstract as _ab
-from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 from PAMI.fuzzyFrequentPattern.basic import abstract as _fuzzy
@@ -118,11 +117,8 @@ class _Pair:
         self.quantity = 0
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
 @_deprecatedAttributes(oFile='_oFile')
-class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
+class FGPFPMiner(_ab._fuzzySpatialFrequentPatterns):
     r"""Fuzzy geo-referenced periodic-frequent pattern mining with the FGPFP-Miner algorithm.
 
     FGPFP-Miner [1]_ discovers the fuzzy geo-referenced periodic-frequent patterns of a fuzzy geo-referenced temporal
@@ -255,6 +251,11 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
 
     The program was written by B.Sai Chitra under the supervision of Professor Rage Uday Kiran.
 
+    *Output.* :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the fuzzy items of the pattern joined
+    by a space) and ``Support``:
+
+    * ``Support`` (str) -- fuzzy support of the pattern, as a string
+
     How it works
     ------------
     FGPFP-Miner performs a depth-first search over the fuzzy lists of the patterns, as FFSP-Miner does, in which a
@@ -339,6 +340,8 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
 
        $ python -m PAMI.fuzzyGeoreferencedPeriodicFrequentPattern.basic.FGPFPMiner inputFile outputFile neighbourFile minSup maxPer [sep]
     """
+    _resultsTitle = 'Total number of Spatial Fuzzy Periodic-Frequent Patterns'
+    _frameStyle = 'spaced'
 
     _minSup = str()
     _maxPer = float()
@@ -515,16 +518,6 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                 except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
-    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self):
-        """Mine the complete set of fuzzy geo-referenced periodic-frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self):
         """Mine the complete set of fuzzy geo-referenced periodic-frequent patterns from the input database.
 
@@ -692,37 +685,6 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
             return set()
         return neighbourX & neighbourY
 
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-        return self._endTime - self._startTime
-
     def _construct(self, _FFListObject1, _FFListObject2):
         """
         A function to construct a new Fuzzy itemSet from 2 fuzzy itemSets
@@ -809,24 +771,6 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         if _FFListObject.isPeriodic:
             self._finalPeriodicPatterns[res] = res1
 
-    def getPatternsAsDataFrame(self):
-        """Return the fuzzy geo-referenced periodic-frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the fuzzy items of the pattern joined by a space) and ``Support``:
-
-            * ``Support`` (str) -- fuzzy support of the pattern, as a string
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPeriodicPatterns.items():
-            data.append([a.replace('\t', ' '), b])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        return dataFrame
-
     def getPatterns(self):
         """Return the fuzzy geo-referenced periodic-frequent patterns found by the last call of :meth:`mine`.
 
@@ -856,13 +800,6 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         for x in keylist:
             patternsAndSupport = x.strip() + ":" + str(self._finalPatterns[x])
             writer.write("%s \n" % patternsAndSupport)
-
-    def printResults(self):
-        """Print the number of fuzzy geo-referenced periodic-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Spatial Fuzzy Periodic-Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 if __name__ == "__main__":

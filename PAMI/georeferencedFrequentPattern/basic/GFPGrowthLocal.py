@@ -105,6 +105,12 @@ class GFPGrowthLocal(FSPGrowth):
 
     The constructor, the readers and the output methods are those of :class:`FSPGrowth`.
 
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab) to the support of
+    the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the pattern
+    joined by a space) and ``Support``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+
     How it works
     ------------
     GFP-growth_L mines every GFP from the local base of its last item in :math:`L`, in which a transaction is a short

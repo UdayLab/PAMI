@@ -26,7 +26,6 @@ from PAMI.highUtilitySpatialPattern.basic import abstract as _ab
 from typing import List, Dict, Tuple, Set, Union, Any, Generator, Optional, TypeVar
 from functools import cmp_to_key as _cmpToKey
 import pandas as pd
-from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 
 
@@ -254,10 +253,7 @@ class _Dataset:
         return self.transactions
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
-class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
+class SHUIM(_ab._utilityPatterns):
     r"""Spatial high utility pattern mining with the SHUIM algorithm.
 
     SHUIM (Spatial High Utility Itemset Miner) discovers the complete set of spatial high utility itemsets (SHUIs),
@@ -323,6 +319,9 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
+
     See Also
     --------
     HDSHUIM : Spatial high utility itemsets with compact utility lists.
@@ -372,6 +371,12 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
     :math:`pmu(butter, T_2) = 8 + 1 = 9`.
 
     The complete program was written by Pradeep Pallikila under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab character) to the
+    utility of the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the
+    pattern joined by a space) and ``Utility``:
+
+    * ``Utility`` (int) -- utility of the pattern
 
     How it works
     ------------
@@ -492,16 +497,6 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
         self._Neighbours = {}
         self._finalPatterns = {}
         super().__init__(iFile, nFile, minUtil, sep)
-
-    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self) -> None:
-        """Mine the complete set of spatial high utility patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
 
     def mine(self) -> None:
         """Mine the complete set of spatial high utility patterns from the input database.
@@ -896,91 +891,6 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
                     self._utilityBinArrayLU[item] += transaction.getPmus()[idx]
                 else:
                     self._utilityBinArrayLU[item] = transaction.getPmus()[idx]
-
-    def getPatternsAsDataFrame(self) -> pd.DataFrame:
-        """Return the spatial high utility patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Utility``:
-
-            * ``Utility`` (int) -- utility of the pattern
-        """
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' '), b])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Utility'])
-
-        return dataFrame
-    
-    def getPatterns(self) -> Dict[str, str]:
-        """Return the spatial high utility patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern joined by a tab character) to the utility of the pattern (int).
-        """
-        return self._finalPatterns
-
-    def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """Write the spatial high utility patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            patternsAndSupport = x.strip() + ":" + str(y)
-            writer.write("%s \n" % patternsAndSupport)
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-        return self._endTime-self._startTime
-
-    def printResults(self) -> None:
-        """Print the number of spatial high utility patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Spatial High Utility Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == '__main__':

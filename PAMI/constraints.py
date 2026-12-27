@@ -783,14 +783,14 @@ def deprecatedNames(algorithm):
     Returns
     -------
     str
-        For example, for PPPGrowth, the sentence "Deprecated parameter names: ``period`` (use ``maxPer``). ...".
+        For example, for PPPGrowth, the sentence "Deprecated parameter names: ``period`` (use ``maxPer``) and ...".
 
     Examples
     --------
     >>> from PAMI import constraints
-    >>> print(constraints.deprecatedNames("PPPGrowth"))
-    Deprecated parameter names: ``period`` (use ``maxPer``). They are still accepted, with a DeprecationWarning, and will be removed in a future version.
-    >>> constraints.deprecatedNames("FPGrowth")
+    >>> print(constraints.deprecatedNames("PPPGrowth").split(". ")[0])
+    Deprecated parameter names: ``period`` (use ``maxPer``) and ``oFile`` of save() (use ``outFile``)
+    >>> constraints.deprecatedNames("GenMax")
     ''
     """
     name = _algorithm(algorithm)[0]

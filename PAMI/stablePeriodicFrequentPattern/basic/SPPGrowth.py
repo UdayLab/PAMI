@@ -24,7 +24,6 @@ __copyright__ = """
 
 
 from PAMI.stablePeriodicFrequentPattern.basic import abstract as _ab
-from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 
@@ -254,11 +253,10 @@ class _Tree:
                     yield q
             self.removeNode(i)
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
 @_deprecatedAttributes(SPPList='_sppList')
-class SPPGrowth(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
+class SPPGrowth(_ab._stablePeriodicFrequentPatterns):
     r"""Stable periodic-frequent pattern mining with the SPP-growth algorithm.
 
     SPP-growth [1]_ discovers the complete set of stable periodic-frequent patterns in a temporal database: the
@@ -329,8 +327,8 @@ class SPPGrowth(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
-       Deprecated parameter names: ``inputFile`` (use ``iFile``). They are still accepted, with a
-       DeprecationWarning, and will be removed in a future version.
+       Deprecated parameter names: ``inputFile`` (use ``iFile``) and ``oFile`` of save() (use ``outFile``). They
+       are still accepted, with a DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -365,6 +363,10 @@ class SPPGrowth(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
     with the timestamps of its node.
 
     The complete program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern each followed by a tab) to the
+    support and the largest lability of the pattern (a list for an item, a tuple for a longer pattern) (list or tuple
+    of int).
 
     How it works
     ------------
@@ -448,6 +450,7 @@ class SPPGrowth(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
 
        $ python -m PAMI.stablePeriodicFrequentPattern.basic.SPPGrowth inputFile outputFile minSup maxPer maxLa [sep]
     """
+    _textStyle = 'stripped'
     _startTime = float()
     _endTime = float()
     _minSup = str()
@@ -609,17 +612,6 @@ class SPPGrowth(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
                 value = int(value)
         return value
 
-    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
-    def startMine(self):
-        """Mine the complete set of stable periodic-frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self):
         """Mine the complete set of stable periodic-frequent patterns from the input database.
 
@@ -667,39 +659,6 @@ class SPPGrowth(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
         self._memoryRSS = process.memory_info().rss
         print("Stable Periodic Frequent patterns were generated successfully using SPPGrowth algorithm ")
 
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
     def getPatternsAsDataFrame(self):
         """Return the stable periodic-frequent patterns as a data frame, one row per pattern.
 
@@ -719,42 +678,6 @@ class SPPGrowth(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
             data.append([a.strip('\t').replace('\t', ' '), b[0], b[1]])
         dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Lability'])
         return dataFrame
-
-    def save(self, outFile, fileFormat="csv"):
-        """Write the stable periodic-frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        with open(self._oFile, 'w+') as writer:
-            for x, y in self._finalPatterns.items():
-                s1 = x.strip() + ":" + str(y[0]) + ":" + str(y[1])
-                writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the stable periodic-frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern each followed by a tab) to the support and the largest lability of the pattern (a list for an item, a tuple for a longer pattern) (list or tuple of int).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of stable periodic-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Stable Periodic  Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

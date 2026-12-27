@@ -26,9 +26,7 @@ __copyright__ = """
 # the cuda abstract module provides _cp (CuPy), which the basic one does not
 from PAMI.periodicFrequentPattern.cuda import abstract as _ab
 import pandas as pd
-from deprecated import deprecated
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 from PAMI import _databaseIO as _dbIO
 from PAMI import _transactionBits as _tb
@@ -37,7 +35,7 @@ from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
 @_deprecatedAttributes(arraySize='_arraySize', supportAndPeriod='_supportAndPeriod')
-class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
+class cuGPFMiner(_ab._periodicFrequentPatterns):
     r"""Periodic-frequent pattern mining on a GPU with cuGPFMiner (CuPy).
 
     cuGPFMiner [1]_ discovers the periodic-frequent patterns of a temporal database with an ECLAT-style level-wise
@@ -103,6 +101,9 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
+
     See Also
     --------
     gPFMinerBit : The same search with PyCUDA and 64-bit words.
@@ -134,6 +135,13 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     periodicity 2), {milk} (4, 2) and {bread, milk} (4, 2).
 
     The program was written by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab) to the list
+    ``[support, periodicity]`` of the pattern (numpy integers). :meth:`getPatternsAsDataFrame` returns the columns
+    ``Patterns`` (str, the key of :meth:`getPatterns`) and ``Support``, ``Periodicity``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+    * ``Periodicity`` (int) -- largest period of the pattern
 
     How it works
     ------------
@@ -197,6 +205,9 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
 
        $ python -m PAMI.periodicFrequentPattern.cuda.cuGPFMiner inputFile outputFile minSup maxPer [sep]
     """
+    _resultsTitle = 'Total number of Periodic Frequent Patterns'
+    _frameColumns = ('Patterns', 'Support', 'Periodicity')
+    _textStyle = 'tabbed'
     
     _iFile = " "
     _oFile = " "
@@ -362,15 +373,6 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                     number += 1
         return newArraysAndItems
 
-    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self):
-        """Mine the complete set of periodic-frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self.mine()
-
     def mine(self):
             """Mine the complete set of periodic-frequent patterns from the input database.
 
@@ -462,93 +464,6 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
 
     # 'Mine' was the original name of this method; kept so that existing code keeps working.
     Mine = _deprecatedMethod('mine', 'Mine')
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the periodic-frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (str, the key of :meth:`getPatterns`) and ``Support``, ``Periodicity``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-            * ``Periodicity`` (int) -- largest period of the pattern
-        """
-
-        dataframe = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a, b[0], b[1]])
-        dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
-        return dataframe
-
-    def save(self, outFile, fileFormat="csv"):
-        """Write the periodic-frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        with open(self._oFile, 'w+') as writer:
-            for x, y in self._finalPatterns.items():
-                s1 = x.replace(' ', '\t') + ":" + str(y[0]) + ":" + str(y[1])
-                writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the periodic-frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern joined by a tab) to the list ``[support, periodicity]`` of the pattern (numpy integers).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of periodic-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Periodic Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
                     
 
 if __name__ == "__main__":

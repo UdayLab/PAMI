@@ -22,7 +22,6 @@ __copyright__ = """
 """
 
 import pandas as pd
-from deprecated import deprecated
 
 #from PAMI.sequentialPatternMining.basic import abstract as _ab
 from PAMI.sequentialPattern.basic import abstract as _ab
@@ -30,11 +29,10 @@ import copy
 import re
 _ab._sys.setrecursionlimit(10000)
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
 
-class PrefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
+class PrefixSpan(_ab._sequentialPatterns):
     r"""Sequential pattern mining with the PrefixSpan algorithm.
 
     PrefixSpan (Prefix-projected Sequential pattern mining) [1]_ discovers the complete set of sequential
@@ -141,6 +139,12 @@ class PrefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
     e.g. ``"['a', 'b', ':', 'c', ':']"`` for <(a b) c>.
 
     The program was written by Suzuki Shota under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the ``str`` of a list of items with ``':'`` after every
+    itemset) to the support of the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the
+    key of :meth:`getPatterns`) and ``Support``:
+
+    * ``Support`` (int) -- number of sequences that contain the pattern
 
     How it works
     ------------
@@ -267,15 +271,6 @@ class PrefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
             else:
                 value = int(value)
         return value
-    def startMine(self):
-        """Mine the complete set of sequential patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self):
         """Mine the complete set of sequential patterns from the input database.
 
@@ -308,57 +303,6 @@ class PrefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
         self._memoryRSS = process.memory_info().rss
         print("Frequent patterns were generated successfully using prefixSpan algorithm ")
 
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the sequential patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the key of :meth:`getPatterns`) and ``Support``:
-
-            * ``Support`` (int) -- number of sequences that contain the pattern
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a, b])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        return dataFrame
-
     def save(self, outFile, fileFormat="csv"):
         """Write the sequential patterns to a file.
 
@@ -382,23 +326,6 @@ class PrefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
                 pattern=pattern+"\t"+str(i)
             s1 = pattern  + str(y)
             writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the sequential patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the ``str`` of a list of items with ``':'`` after every itemset) to the support of the pattern (int).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of sequential patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

@@ -56,7 +56,6 @@ __copyright__ = """
 import os
 import sys
 import time
-from abc import ABC, abstractmethod
 
 import numpy as np
 import pandas as pd
@@ -64,7 +63,7 @@ import psutil
 import validators
 
 from PAMI import _databaseIO as _dbIO
-from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 from PAMI.fuzzyFrequentPattern.basic import abstract as _fuzzy
 
@@ -135,7 +134,7 @@ class _FuzzyList:
 
 
 @_deprecatedAttributes(representativeTerms='_representativeTerms')
-class _fuzzyPartialPeriodicFrequentPatterns(CandidatePatternsMixin, ABC):
+class _fuzzyPartialPeriodicFrequentPatterns(_TabularPatternMiner):
     """
     :Description:  Base class of the miners of fuzzy partial periodic-frequent patterns. It reads a fuzzy temporal
                    database, selects the representative term of every item, and builds the fuzzy lists of the
@@ -171,6 +170,9 @@ class _fuzzyPartialPeriodicFrequentPatterns(CandidatePatternsMixin, ABC):
         memoryUSS, memoryRSS : float
             USS and RSS memory of the process after mining, in bytes
     """
+    _resultsTitle = 'Total number of Fuzzy Partial Periodic-Frequent Patterns'
+    _frameColumns = ('Patterns', 'Support', 'PeriodicSupport')
+    _frameStyle = 'spaced'
 
     @_renamedParameters('maxIAT')
     def __init__(self, iFile, minSup, maxPer, minPS, sep='\t', termOrder=None):
@@ -341,34 +343,11 @@ class _fuzzyPartialPeriodicFrequentPatterns(CandidatePatternsMixin, ABC):
 
     # ------------------------------------------------------------------ API
 
-    @abstractmethod
-    def mine(self):
-        """Mine the complete set of FPPFPs."""
-
-    def startMine(self):
-        """Same as mine(); kept for compatibility with older PAMI code."""
-        self.mine()
-
     def _finish(self):
         self._endTime = time.time()
         process = psutil.Process(os.getpid())
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
-
-    def getPatterns(self):
-        """
-        :return: the FPPFPs: pattern (terms joined by tab) -> [fuzzy support, periodic-support]
-        :rtype: dict
-        """
-        return self._finalPatterns
-
-    def getPatternsAsDataFrame(self):
-        """
-        :return: the FPPFPs as a DataFrame with the columns Patterns, Support and PeriodicSupport
-        :rtype: pandas.DataFrame
-        """
-        data = [[pattern.replace('\t', ' '), values[0], values[1]] for pattern, values in self._finalPatterns.items()]
-        return pd.DataFrame(data, columns=['Patterns', 'Support', 'PeriodicSupport'])
 
     def save(self, outFile, fileFormat="csv"):
         """
@@ -385,22 +364,3 @@ class _fuzzyPartialPeriodicFrequentPatterns(CandidatePatternsMixin, ABC):
         with open(outFile, 'w') as f:
             for pattern, (support, periodicSupport) in self._finalPatterns.items():
                 f.write('%s:%s:%s\n' % (pattern, support, periodicSupport))
-
-    def getMemoryUSS(self):
-        """:return: USS memory of the process after mining, in bytes"""
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """:return: RSS memory of the process after mining, in bytes"""
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """:return: runtime of the last call of mine(), in seconds"""
-        return self._endTime - self._startTime
-
-    def printResults(self):
-        """Print the number of patterns, the memory and the runtime."""
-        print("Total number of Fuzzy Partial Periodic-Frequent Patterns:", len(self._finalPatterns))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())

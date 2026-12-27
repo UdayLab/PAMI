@@ -20,7 +20,6 @@ Copyright (C)  2021 Rage Uday Kiran
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
-from deprecated import deprecated
 from PAMI.frequentPattern.basic import abstract as _ab
 # import abstract as _ab
 
@@ -31,7 +30,6 @@ import pycuda.gpuarray as gpuarray
 import psutil
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
 from PAMI._parameterNames import renamedParameters as _renamedParameters, warnDeprecated as _warnDeprecated
@@ -46,7 +44,7 @@ def _itemOrder(item):
         return (1, 0, str(item))
 
 
-class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
+class cudaAprioriGCT(_ab._frequentPatterns):
     r"""Frequent pattern mining with Apriori over a vertical bit matrix on a CUDA GPU (cudaAprioriGCT).
 
     cudaAprioriGCT discovers the complete set of frequent patterns in a transactional database by the level-wise
@@ -142,6 +140,12 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
 
        The running example of the frequent-pattern miners: five transactions and the frequent patterns at minSup = 3.
 
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items separated by a space, integer items first in
+    ascending numeric order) to the support of the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns
+    ``Patterns`` (the items of the pattern separated by spaces) and ``Support``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+
     How it works
     ------------
     cudaAprioriGCT performs the level-wise search of Apriori, but stores no tid-list: every pattern is represented
@@ -219,8 +223,8 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
     """
 
     __time = 0
-    __memRSS = 0
-    __memUSS = 0
+    _memoryRSS = 0
+    _memoryUSS = 0
     __GPU_MEM = 0
     _minSup = 0
 
@@ -245,8 +249,8 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
         self._minSup = minSup
         self._minSupInput = minSup
         self.__time = 0
-        self.__memRSS = 0
-        self.__memUSS = 0
+        self._memoryRSS = 0
+        self._memoryUSS = 0
 
     def __creatingItemSets(self):
         """
@@ -337,27 +341,6 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
         """
         return self.__time
 
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self.__memRSS
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-        return self.__memUSS
-
     def getGPUMemory(self):
         """
         To calculate the total memory consumed by GPU
@@ -367,39 +350,11 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
 
         return self.__GPU_MEM
 
-    def getPatterns(self):
-        """Return the frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items separated by a space, integer items first in ascending numeric order) to the support of the pattern (int).
-        """
-        return self._finalPatterns
-
     def getNumberOfPatterns(self):
         """Return the number of frequent patterns found by the last call of :meth:`mine`."""
         return len(self._finalPatterns)
 
     get_numberOfPatterns = _deprecatedMethod('getNumberOfPatterns', 'get_numberOfPatterns')
-
-    def getPatternsAsDataFrame(self):
-        """Return the frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern separated by spaces) and ``Support``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a, b])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        return dataFrame
 
     def save(self, outFile, fileFormat="csv"):
         """Write the frequent patterns to a file.
@@ -425,16 +380,6 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
                 else:
                     s1 = str(x) + ":" + str(y)
                 writer.write("%s \n" % s1)
-
-    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self):
-        """Mine the complete set of frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
 
     def mine(self):
         """Mine the complete set of frequent patterns from the input database.
@@ -485,8 +430,8 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
             basePattern = temp
 
         self.__time = time.time() - startTime
-        self.__memRSS = psutil.Process(os.getpid()).memory_info().rss
-        self.__memUSS = psutil.Process(os.getpid()).memory_full_info().uss
+        self._memoryRSS = psutil.Process(os.getpid()).memory_info().rss
+        self._memoryUSS = psutil.Process(os.getpid()).memory_full_info().uss
         self._finalPatterns = final
         self.__GPU_MEM = vb_data.nbytes
         print("Frequent patterns were generated successfully using cudaAprioriGCT algorithm ")

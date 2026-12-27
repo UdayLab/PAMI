@@ -26,7 +26,6 @@
 #      You should have received a copy of the GNU General Public License
 #      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-from abc import ABC as _ABC, abstractmethod as _abstractmethod
 import time as _time
 import csv as _csv
 import pandas as _pd
@@ -39,7 +38,7 @@ import sys as _sys
 import validators as _validators
 from urllib.request import urlopen as _urlopen
 from collections import OrderedDict as _OrderedDict
-from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
 
 
 def _mutualNeighbours(neighboursMap):
@@ -53,7 +52,7 @@ def _mutualNeighbours(neighboursMap):
             for item, neighbours in neighboursMap.items()}
 
 
-class _spatialFrequentPatterns(_ABC):
+class _spatialFrequentPatterns(_TabularPatternMiner):
     """
     :Description:   This abstract base class defines the variables and methods that every frequent pattern mining algorithm must
                     employ in PAMI
@@ -103,6 +102,7 @@ class _spatialFrequentPatterns(_ABC):
             This function outputs the total runtime of a mining algorithm
 
     """
+    _resultsTitle = 'Total number of Spatial Frequent Patterns'
 
     def __init__(self, iFile, nFile, minSup, sep="\t"):
         """
@@ -131,59 +131,3 @@ class _spatialFrequentPatterns(_ABC):
         self._memoryRSS = float()
         self._finalPatterns = {}
         self._oFile = str()
-
-
-    @_abstractmethod
-    def startMine(self):
-        """Code for the mining process will start from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getPatterns(self):
-        """Complete set of frequent patterns generated will be retrieved from this function"""
-
-        pass
-
-    @_renamedParameters('oFile')
-    @_abstractmethod
-    def save(self, outFile, fileFormat="csv"):
-        """Complete set of frequent patterns will be saved in to an output file from this function
-
-        :param outFile: Name of the output file
-        :type outFile: csv file
-        """
-
-        pass
-
-    @_abstractmethod
-    def getPatternsAsDataFrame(self):
-        """Complete set of frequent patterns will be loaded in to data frame from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getMemoryUSS(self):
-        """Total amount of USS memory consumed by the program will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getMemoryRSS(self):
-        """Total amount of RSS memory consumed by the program will be retrieved from this function"""
-
-        pass
-
-
-    @_abstractmethod
-    def getRuntime(self):
-        """Total amount of runtime taken by the program will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def printResults(self):
-
-        """ To print the results of execution"""
-
-        pass

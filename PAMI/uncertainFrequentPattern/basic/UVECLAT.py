@@ -45,11 +45,8 @@ class _Item:
         self.probability = probability
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
 @_deprecatedAttributes(oFile='_oFile')
-class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
+class UVEclat(_ab._frequentPatterns):
     r"""Frequent pattern mining in uncertain transactional databases with the UV-Eclat algorithm.
 
     UV-Eclat [1]_ discovers the complete set of frequent patterns in an uncertain transactional database by the
@@ -157,6 +154,12 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab) to the support of
+    the pattern (float). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the pattern
+    separated by a space) and ``Support``:
+
+    * ``Support`` (float) -- expected support of the pattern
+
     How it works
     ------------
     UV-Eclat traverses the itemset lattice depth-first in the vertical layout of the database, in which every
@@ -222,6 +225,7 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
 
        $ python -m PAMI.uncertainFrequentPattern.basic.UVECLAT inputFile outputFile minSup [sep]
     """
+    _frameStyle = 'spacedStripped'
     _startTime = float()
     _endTime = float()
     _minSup = str()
@@ -395,15 +399,6 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
             self._Generation(newPrefix, classItemSets, classTidSets)
             self._save(prefix, list(set(itemSetX)), tidSetI)
 
-    def startMine(self) -> None:
-        """Mine the complete set of frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self):
         """Mine the complete set of frequent patterns from the input database.
 
@@ -452,57 +447,6 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
 
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern separated by a space) and ``Support``:
-
-            * ``Support`` (float) -- expected support of the pattern
-        """
-
-        dataframe = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' ').strip(), b])
-        dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        return dataframe
-
     @_renamedParameters('oFile')
     def save(self, outFile, fileFormat="csv"):
         """Write the frequent patterns to a file.
@@ -522,23 +466,6 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
         for x, y in self._finalPatterns.items():
             s1 = x.strip() + ":" + str(y)
             writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern joined by a tab) to the support of the pattern (float).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of  Uncertain Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

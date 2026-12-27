@@ -55,7 +55,7 @@ which refers to the last call of ``mine()``.
      - ``None``; discovers the complete set of patterns, replacing the results of any earlier call
    * - ``getPatterns()``
      - ``dict`` mapping each pattern to its measures in most miners; GTCP returns a ``list`` of (graphs, coverage)
-       pairs, whereas GSpan and TKG have no ``getPatterns()`` (see :ref:`miners-keys`)
+       pairs (see :ref:`miners-keys`)
    * - ``getPatternsAsDataFrame()``
      - :class:`pandas.DataFrame` with a column ``Patterns`` and one column per measure, such as ``Support``
    * - ``save(outFile)``
@@ -90,9 +90,9 @@ of items. Such a string joins the items by a tab or by a space, and some miners 
 item as well, which ``key.split()`` removes but ``key.split('\t')`` returns as an empty item. The sequential miners,
 in contrast, mostly use the ``str`` of a Python list or tuple that holds the items together with the separator of the
 itemsets, which ``ast.literal_eval`` turns back into the list or tuple. The table below lists the forms, as measured
-on the example database of every CPU miner of the registry with ``sep='\t'``. The *Returns* section of
-``getPatterns`` on the page of each algorithm states the exact types, and ``getPatternsAsDataFrame()`` is the
-representation that is uniform across the library.
+on the example database of every CPU miner of the registry with ``sep='\t'``. The paragraph *Output* in the *Notes*
+of an algorithm, or the *Returns* section of its own ``getPatterns``, states the exact types, and
+``getPatternsAsDataFrame()`` is the representation that is uniform across the library.
 
 .. _miners-keys:
 
@@ -145,11 +145,11 @@ representation that is uniform across the library.
      - HUPMS and SHUGrowth, which map each window to a list of ``[items, utility]`` pairs, such as
        ``[['h', 'd'], 55.0]``, instead of mapping a pattern to its measures
 
-The miners of graphs differ further: GSpan and TKG have no ``getPatterns()`` and return their subgraphs as text
-through ``getFrequentSubgraphs()`` and ``getKSubgraphs()`` respectively, whereas GTCP returns a list of pairs of a list
-of graph identifiers and its coverage, such as ``[([0, 2], 1.0)]``. Muse maps the tuple of the edges of the minimum
-depth-first search (DFS) code of a subgraph, which is the canonical code of the subgraph, such as
-``((0, 1, 1, 2, 1),)``, to its estimated expected support.
+The miners of graphs differ further: GSpan and TKG map the tuple of the lines of a subgraph to its support, and return
+all subgraphs as one text through ``getFrequentSubgraphs()`` and ``getKSubgraphs()`` respectively, whereas GTCP returns
+a list of pairs of a list of graph identifiers and its coverage, such as ``[([0, 2], 1.0)]``. Muse maps the tuple of
+the edges of the minimum depth-first search (DFS) code of a subgraph, which is the canonical code of the subgraph, such
+as ``((0, 1, 1, 2, 1),)``, to its estimated expected support.
 
 On the running example the interface is exercised as follows.
 
@@ -181,9 +181,9 @@ tabs and followed by ``:`` and the support (``a:7``, ..., ``b<tab>c:5``).
 .. note::
 
    ``startMine()`` is a deprecated alias of ``mine()``; use ``mine()`` in new code. It issues a
-   :class:`DeprecationWarning`, which Python does not show by default, since the warning is attributed to a module of
-   PAMI rather than to the caller; it is shown only when such warnings are enabled, for example with ``python -W
-   default::DeprecationWarning`` or ``warnings.simplefilter("default", DeprecationWarning)``.
+   :class:`DeprecationWarning` that is attributed to the line of the caller, so that Python shows it by default in a
+   script and in a notebook, but in an imported module only when such warnings are enabled, for example with
+   ``python -W default::DeprecationWarning``.
 
 .. _miners-anatomy:
 
@@ -213,7 +213,7 @@ complete set), ``closed``, ``maximal``, ``topk`` or ``topK`` (the *k* patterns w
 A variant folder usually holds a module ``abstract.py`` with the abstract base class of that folder. The folders
 ``frequentPattern/binary``, ``partialPeriodicFrequentPattern/cuda`` and ``relativeHighUtilityPattern/parallel`` have
 none, since their algorithms derive from ``FrequentPatternMiner`` or from the abstract base class of the variant
-``basic`` of their family, or implement the interface themselves, whereas the two subfolders of
+``basic`` of their family, or directly from ``TabularPatternMiner``, whereas the two subfolders of
 ``periodicFrequentPattern/topk`` hold one ``abstract.py`` each.
 
 The module ``PAMI/_families.py`` is the registry of the families, from which the API reference, the test groups of
@@ -221,37 +221,46 @@ the continuous integration, the validity constraints and the registry of :doc:`a
 ``DATABASES`` describes the nine kinds of input database, ``FAMILIES`` maps each of the 47 family names to its title,
 its kind of database and its definition, and ``VARIANTS`` maps each variant folder to its title. The function
 ``algorithms(path)`` takes a source file as a :class:`pathlib.Path` and returns the names of its public algorithm
-classes, which it finds by parsing the file without importing it; a public class is an algorithm if it, or one of
-its base classes, defines a mining entry point (``mine``, ``startMine``, ``Mine`` or ``run``). In this version the registry of :doc:`agent`, which applies this function to
-every family, finds 159 algorithm classes, of which 108 belong to the variant ``basic``, 22 to ``cuda`` and 6 to
-``pyspark``.
+classes, which it finds by parsing the file without importing it; a public class is an algorithm if it, or one of its
+base classes, defines a mining entry point (``mine``, ``startMine``, ``Mine`` or ``run``). In this version the registry
+of :doc:`agent`, which applies this function to every family, finds 159 algorithm classes, of which 108 belong to the
+variant ``basic``, 22 to ``cuda`` and 6 to ``pyspark``.
 
 Base classes and mixins
 ~~~~~~~~~~~~~~~~~~~~~~~
 
-An algorithm class derives from the abstract base class of its folder and from mixins that add the facilities common
-to all algorithms, and it lists the mixins first, as in
-``class PFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns)``.
+An algorithm class derives from the abstract base class of its folder, as in
+``class PFPGrowth(_ab._periodicFrequentPatterns)``, or, in a folder without such a class, directly from
+``PatternMiner`` or ``TabularPatternMiner``.
 
-* The abstract base class, for example ``_frequentPatterns`` in ``PAMI/frequentPattern/basic/abstract.py``, derives
-  from :class:`abc.ABC`. Its constructor stores the input and the thresholds, and its abstract methods (``mine``,
-  ``startMine``, ``getPatterns``, ``save``, ``getPatternsAsDataFrame``, ``getMemoryUSS``, ``getMemoryRSS``,
-  ``getRuntime`` and ``printResults``) fix the interface of the folder. The abstract module also imports the modules
-  that the algorithms use under private aliases (``_time``, ``_pd``, ``_psutil``, ``_sys``, ...), so that an older
-  algorithm module imports it as ``_ab`` and writes, for example, ``_ab._sys.argv``.
+* ``PatternMiner`` (``PAMI/_minerBase.py``) is the base class of all algorithms. It declares the abstract method
+  ``mine`` and implements ``getPatterns``, ``getRuntime``, ``getMemoryUSS``, ``getMemoryRSS``, ``printResults`` and the
+  deprecated ``startMine`` once. Only ``ADFPGrowth``, whose module runs without the rest of PAMI, does not derive
+  from it.
+* ``TabularPatternMiner`` (``PAMI/_minerBase.py``) derives from ``PatternMiner`` and adds ``getPatternsAsDataFrame`` and
+  ``save`` for the algorithms whose patterns form a table. The class attributes ``_frameColumns`` (the names of the
+  columns), ``_frameStyle`` and ``_textStyle`` (the form of a pattern in the data frame and in a text file, a key of
+  ``PATTERN_STYLES``), ``_lineEnd``, ``_resultsTitle`` and ``_runtimeTitle`` (the words of ``printResults``) describe
+  the output of an algorithm, which overrides a method only where its output differs in structure.
+* The abstract base class of a folder, for example ``_frequentPatterns`` in
+  ``PAMI/frequentPattern/basic/abstract.py``, derives from one of these two classes. Its constructor stores the input
+  and the thresholds. The abstract module also imports the modules that the algorithms use under private aliases
+  (``_time``, ``_pd``, ``_psutil``, ``_sys``, ...), so that an older algorithm module imports it as ``_ab`` and
+  writes, for example, ``_ab._sys.argv``.
 * ``MiningTimeoutMixin`` (``PAMI/_miningTimeout.py``) wraps the constructor of every subclass that defines a mining
   entry point, so that it accepts the keyword-only parameters ``timeout`` and ``memoryLimitMB`` and checks every
   threshold before any data is read (see :doc:`parameters`), and it wraps the entry points, so that a run that
   exceeds a limit raises :class:`TimeoutError` or :class:`MemoryError`. It also records the energy of the last run,
   which ``getEnergyConsumed()`` and ``getEnergyMethod()`` return.
-* ``CandidatePatternsMixin`` (``PAMI/_candidatePatterns.py``), a subclass of the former, adds the keyword-only
+* ``CandidatePatternsMixin`` (``PAMI/_candidatePatterns.py``), a subclass of the former and the base of
+  ``PatternMiner``, adds the keyword-only
   parameter ``keepCandidates`` and the methods ``getNumberOfCandidates()`` and ``getCandidatePatterns()``.
 * ``FrequentPatternMiner`` (``PAMI/frequentPattern/_miner.py``) is the shared base class of the 14 CPU miners of
   :doc:`../api/frequentPattern` (the variants ``basic``, ``binary``, ``closed``, ``maximal`` and ``topk``), whereas
-  its CUDA and Spark miners implement the interface themselves. It implements the whole public interface once, namely reading the database,
-  converting ``minSup``, timing, measuring the memory and the output methods, so that an algorithm such as
+  its CUDA and Spark miners derive from the classes above. It adds to them reading the database, converting
+  ``minSup``, timing and measuring the memory, so that an algorithm such as
   ``FPGrowth`` implements only its search, in a method ``_search(database, minSup)`` on a database whose items are
-  encoded as integers. The older families implement the interface in every algorithm module instead.
+  encoded as integers. The older families implement these steps in every algorithm module instead.
 
 .. _miners-constructor:
 

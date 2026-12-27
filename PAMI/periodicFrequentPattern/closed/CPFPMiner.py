@@ -24,15 +24,13 @@ __copyright__ = """
 
 from PAMI.periodicFrequentPattern.basic import abstract as _ab
 import pandas as pd
-from deprecated import deprecated
 
 from PAMI.periodicFrequentPattern.closed import abstract as _ab
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
 
-class CPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
+class CPFPMiner(_ab._periodicFrequentPatterns):
     r"""Closed periodic-frequent pattern mining with the CPFP-Miner algorithm.
 
     CPFP-Miner [1]_ discovers the closed periodic-frequent patterns of a temporal database: the periodic-frequent
@@ -125,6 +123,14 @@ class CPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern in ascending order, each followed
+    by a space) to the list ``[support, periodicity]`` of the pattern (list of int). :meth:`getPatternsAsDataFrame`
+    returns the columns ``Patterns`` (str, the key of :meth:`getPatterns` without its trailing space) and ``Support``,
+    ``Periodicity``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+    * ``Periodicity`` (int) -- largest period of the pattern
+
     How it works
     ------------
     CPFP-Miner performs the CHARM search over tid-sets, restricted to periodic-frequent patterns: it explores
@@ -194,6 +200,9 @@ class CPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
 
        $ python -m PAMI.periodicFrequentPattern.closed.CPFPMiner inputFile outputFile minSup maxPer [sep]
     """
+    _resultsTitle = 'Total number of Closed Periodic Frequent Patterns'
+    _frameColumns = ('Patterns', 'Support', 'Periodicity')
+    _frameStyle = 'withoutTrailingSpace'
 
     _minSup = float()
     _maxPer = float()
@@ -428,68 +437,6 @@ class CPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._memoryRSS = process.memory_info().rss
         print("Closed periodic frequent patterns were generated successfully using CPFPMiner algorithm ")
 
-    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
-    def startMine(self):
-        """Mine the complete set of closed periodic-frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self.mine()
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the closed periodic-frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (str, the key of :meth:`getPatterns` without its trailing space) and ``Support``,
-            ``Periodicity``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-            * ``Periodicity`` (int) -- largest period of the pattern
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.rstrip(' '), b[0], b[1]])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
-        return dataFrame
-
     def save(self, outFile, fileFormat="csv"):
         """Write the closed periodic-frequent patterns to a file.
 
@@ -508,23 +455,6 @@ class CPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         for x, y in self._finalPatterns.items():
             s1 = x.replace(' ', '\t').strip() + ":" + str(y[0]) + ":" + str(y[1])
             writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the closed periodic-frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern in ascending order, each followed by a space) to the list ``[support, periodicity]`` of the pattern (list of int).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of closed periodic-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Closed Periodic Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
         
 
 if __name__ == "__main__":

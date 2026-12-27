@@ -186,6 +186,7 @@ def checkingThresholds(init, names=None):
     def checked(self, *args, **kwargs):
         if not self.__dict__.get('_thresholdsChecked', False):
             object.__setattr__(self, '_thresholdsChecked', True)
+            self.__dict__.setdefault('_constructorArguments', (args, kwargs))                # for getParameters()
             try:
                 bound = signature.bind(self, *args, **kwargs)
             except TypeError:

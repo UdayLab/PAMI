@@ -24,7 +24,6 @@ Copyright (C)  2021 Rage Uday Kiran
 
 from PAMI.fuzzyGeoreferencedFrequentPattern.basic import abstract as _ab
 from typing import List, Dict, Tuple, Set, Union, Any, Generator
-from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 from PAMI.fuzzyFrequentPattern.basic import abstract as _fuzzy
@@ -115,11 +114,8 @@ class _Pair:
         self.quantity = 0
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
 @_deprecatedAttributes(oFile='_oFile')
-class FFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
+class FFSPMiner(_ab._fuzzySpatialFrequentPatterns):
     r"""Fuzzy frequent spatial pattern mining with the FFSP-Miner algorithm.
 
     FFSP-Miner [1]_ discovers the fuzzy frequent spatial patterns of a fuzzy geo-referenced transactional database: the
@@ -191,8 +187,8 @@ class FFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
-       Deprecated parameter names: ``k`` (use ``numRegions``). They are still accepted, with a DeprecationWarning,
-       and will be removed in a future version.
+       Deprecated parameter names: ``k`` (use ``numRegions``) and ``oFile`` of save() (use ``outFile``). They are
+       still accepted, with a DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -230,6 +226,12 @@ class FFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
     In the running example of this class, a is a neighbour of b, and b of c.
 
     The program was written by B.Sai Chitra under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the labels of the fuzzy items of the pattern joined by a
+    tab) to the fuzzy support of the pattern (str). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns``
+    (the fuzzy items of the pattern joined by a space) and ``Support``:
+
+    * ``Support`` (str) -- fuzzy support of the pattern, as a string
 
     How it works
     ------------
@@ -309,6 +311,9 @@ class FFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
 
        $ python -m PAMI.fuzzyGeoreferencedFrequentPattern.basic.FFSPMiner inputFile outputFile neighbourFile minSup [sep]
     """
+    _resultsTitle = 'Total number of Spatial Fuzzy Frequent Patterns'
+    _frameStyle = 'spaced'
+    _textStyle = 'stripped'
 
     _minSup = str()
     _iFile = " "
@@ -460,16 +465,6 @@ class FFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                 except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
-    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self) -> None:
-        """Mine the complete set of fuzzy frequent spatial patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self) -> None:
         """Mine the complete set of fuzzy frequent spatial patterns from the input database.
 
@@ -602,37 +597,6 @@ class FFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
             return set()
         return neighbourX & neighbourY
 
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-        return self._endTime - self._startTime
-
     def _construct(self, px: _FFList, py: _FFList) -> _FFList:
         """
         A function to construct a new Fuzzy itemSet from 2 fuzzy itemSets
@@ -698,60 +662,6 @@ class FFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         res += str(item)
         res1 = str(sumIUtil)
         self._finalPatterns[res] = res1
-
-    def getPatternsAsDataFrame(self) -> _ab._pd.DataFrame:
-        """Return the fuzzy frequent spatial patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the fuzzy items of the pattern joined by a space) and ``Support``:
-
-            * ``Support`` (str) -- fuzzy support of the pattern, as a string
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' '), b])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        return dataFrame
-
-    def getPatterns(self) -> Dict[str, str]:
-        """Return the fuzzy frequent spatial patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the labels of the fuzzy items of the pattern joined by a tab) to the fuzzy support of the pattern (str).
-        """
-        return self._finalPatterns
-
-    def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """Write the fuzzy frequent spatial patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            patternsAndSupport = x.strip() + ":" + str(y)
-            writer.write("%s \n" % patternsAndSupport)
-
-    def printResults(self) -> None:
-        """Print the number of fuzzy frequent spatial patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Spatial Fuzzy Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

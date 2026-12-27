@@ -26,7 +26,6 @@ from PAMI.highUtilityPatternsInStreams import abstract as _hus
 import pandas as pd
 from functools import reduce
 from operator import and_ 
-from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import renamedParameters as _renamedParameters
 
@@ -352,10 +351,9 @@ class _HUSTree:
                 del tempNode.children[child]
 
     
-from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
-class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
+class HUPMS(_hus._highUtilityPatternStreamMining):
     r"""High utility pattern mining over data streams with the HUPMS algorithm.
 
     HUPMS (High Utility Pattern Mining over Stream data) [1]_ discovers the high utility itemsets (HUIs) of every
@@ -473,6 +471,10 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
 
     The code is written by Vipul Chhabra under the supervision of Professor Rage Uday Kiran.
 
+    *Output.* :meth:`getPatterns` maps each window, a tuple ``(start, end)`` of the index of its first transaction and
+    the index after its last one, to a list of ``[pattern, utility]`` pairs, in which the pattern is a list of str and
+    the utility a float (an int for a data frame with integer utilities).
+
     How it works
     ------------
     HUPMS separates the mining of every window into a generation phase, which finds by pattern growth every itemset
@@ -552,21 +554,21 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
        $ python -m PAMI.highUtilityPatternsInStreams.HUPMS inputFile outputFile minUtil windowSize paneSize [sep]
     """
 
-    __startTime = float()
-    __endTime = float()
+    _startTime = float()
+    _endTime = float()
     _minUtil = str()
     _iFile = " "
     _oFile = " "
     _sep = " "
-    __memoryUSS = float()
-    __memoryRSS = float()
+    _memoryUSS = float()
+    _memoryRSS = float()
     __tree = None
     __windowSize = 0
     __paneSize = 0
 
     @_renamedParameters('oFile')
     def __init__(self, iFile, outFile, minUtil, windowSize, paneSize, sep = ","):
-        self.__finalPatterns = {}
+        self._finalPatterns = {}
         self.__transactions = []
         self.__utilities = []
         self.__utilitySum = []
@@ -784,16 +786,6 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
                 if len(conditionalTree.headerTable.table) != 0:
                     self.treeGenerations(conditionalTree, netUtil, candidatePattern, newItemset)
 
-    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self):
-        """Mine the complete set of high utility patterns of every window.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self):
         """Mine the complete set of high utility patterns of every window from the input database.
 
@@ -811,8 +803,8 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
         #global _minUtil
         self._resetCandidatePatterns()
         # the patterns of an earlier run, of this object or of another one, are not kept
-        self.__finalPatterns = {}
-        self.__startTime = _hus._time.time()
+        self._finalPatterns = {}
+        self._startTime = _hus._time.time()
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
         if self._minUtil is None:
@@ -868,7 +860,7 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
                     if itemSetUtility >= self._minUtil:
                         results.append([itemSet, itemSetUtility])
 
-            self.__finalPatterns[(startIndex, endIndex)] = results
+            self._finalPatterns[(startIndex, endIndex)] = results
 
             if endIndex + self.__paneSize > len(self._transactions):
                 break
@@ -881,12 +873,12 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
             startIndex += self.__paneSize
             endIndex += self.__paneSize
 
-        self.__endTime = _hus._time.time()
-        self.__memoryUSS = float()
-        self.__memoryRSS = float()
+        self._endTime = _hus._time.time()
+        self._memoryUSS = float()
+        self._memoryRSS = float()
         process = _hus._psutil.Process(_hus._os.getpid())
-        self.__memoryUSS = process.memory_full_info().uss
-        self.__memoryRSS = process.memory_info().rss
+        self._memoryUSS = process.memory_full_info().uss
+        self._memoryRSS = process.memory_info().rss
         print("High Utility patterns were generated successfully using HUPMS algorithm")
 
     def printTree(self, root, level = 0):
@@ -907,38 +899,6 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
         for child in root.children.values():
             self.printTree(child, level + 1)
 
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self.__memoryRSS
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-        return self.__memoryUSS
-
-    def getPatterns(self):
-        """Return the high utility patterns of every window found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each window, a tuple ``(start, end)`` of the index of its first transaction and the index after its last
-            one, to a list of ``[pattern, utility]`` pairs, in which the pattern is a list of str and the utility a float
-            (an int for a data frame with integer utilities).
-        """
-        return self.__finalPatterns
-
     def getPatternsAsDataFrame(self):
         """Return the high utility patterns as a data frame, one row per pattern and window.
 
@@ -951,31 +911,12 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
 
         dataframe = {}
         data = []
-        for x, y in self.__finalPatterns.items():
+        for x, y in self._finalPatterns.items():
             for pattern in y:
                 patternString = ' '.join(pattern[0])
                 data.append([x[0], x[1], patternString, pattern[1]])
         dataframe = pd.DataFrame(data, columns=['Window Start Index', 'Window End Index', 'Pattern', 'Utility'])
         return dataframe
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self.__endTime - self.__startTime
-
-    def printResults(self):
-        """Print the number of high utility patterns of every window, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Windows Processed:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
-
 
     def save(self, outFile=None, fileFormat="csv"):
         """Write the high utility patterns of every window to a file.
@@ -994,7 +935,7 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
             _dbIO.saveTable(self.getPatternsAsDataFrame(), self._oFile, fileFormat)
             return
         with open(self._oFile, 'w+') as writer:
-            for x, y in self.__finalPatterns.items():
+            for x, y in self._finalPatterns.items():
                 writer.write("Window Start Index : %s , End Index : %s \n" % (x[0], x[1]))
                 for pattern in y:
                     patternString = '\t'.join(pattern[0])

@@ -51,7 +51,7 @@ from collections import defaultdict as _defaultdict
 from operator import add as _add
 
 from PAMI.frequentPattern import _tidsets
-from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
 from PAMI import _sparkStorage as _storage
 
 try:
@@ -1309,7 +1309,7 @@ def _jsonDocumentToTransactions(text, sep):
 # The driver
 # ======================================================================================================================
 
-class _DistributedFrequentPatternMiner(CandidatePatternsMixin):
+class _DistributedFrequentPatternMiner(_TabularPatternMiner):
     """
     The driver of parallelFPGrowth and parallelECLAT. A subclass names the algorithm (_algorithm) and chooses how a
     work unit mines its local database (_miner: 'fpgrowth' or 'eclat').
@@ -1532,10 +1532,6 @@ class _DistributedFrequentPatternMiner(CandidatePatternsMixin):
             pass
 
     # ---------------------------------------------------------------- mining
-    def startMine(self):
-        """Frequent pattern mining process will start from here"""
-        self.mine()
-
     def mine(self):
         """Frequent pattern mining process will start from here"""
         from pyspark import StorageLevel as _StorageLevel
@@ -1901,18 +1897,6 @@ class _DistributedFrequentPatternMiner(CandidatePatternsMixin):
                  partitions of the mining stage), the split heavy items and the time of every stage.
         """
         return self._summary, self._unitStats
-
-    def getMemoryUSS(self):
-        """Total amount of USS memory (bytes) consumed by the driver process"""
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Total amount of RSS memory (bytes) consumed by the driver process"""
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Total runtime (seconds) of the mining process"""
-        return self._endTime - self._startTime
 
     def getPatterns(self):
         """

@@ -28,7 +28,6 @@ from typing import List, Dict, Tuple, Set, Union, Any, Generator
 
 from PAMI.relativeFrequentPattern.basic import abstract as _ab
 import pandas as pd
-from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 
 
@@ -223,10 +222,7 @@ class _Tree:
                     current = child
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
-class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
+class RSFPGrowth(_ab._frequentPatterns):
     r"""Relative frequent pattern mining with the RSFP-growth algorithm.
 
     RSFPGrowth discovers the frequent patterns with relative support [1]_ in a transactional database. The relative
@@ -402,16 +398,17 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
 
        $ python -m PAMI.relativeFrequentPattern.basic.RSFPGrowth inputFile outputFile minSup minRS [sep]
     """
+    _resultsTitle = 'Total number of Relative Frequent Patterns'
 
-    __startTime = float()
-    __endTime = float()
+    _startTime = float()
+    _endTime = float()
     _minSup = str()
     _minRS = float()
     _iFile = " "
     _oFile = " "
     _sep = " "
-    __memoryUSS = float()
-    __memoryRSS = float()
+    _memoryUSS = float()
+    _memoryRSS = float()
     __lno = 0
     __itemSetBuffer = None
     __itemSetCount = 0
@@ -428,7 +425,7 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         self._minRS = minRS
         # the user's threshold, converted to a count at every run of mine()
         self.__minSupInput = minSup
-        self.__finalPatterns = {}
+        self._finalPatterns = {}
 
     def __creatingItemSets(self) -> None:
         """
@@ -490,7 +487,7 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         for i in range(prefixLength):
             sample.append(prefix[i])
         self.__itemSetCount += 1
-        self.__finalPatterns[tuple(sample)] = str(support) + " : " + str(ratio)
+        self._finalPatterns[tuple(sample)] = str(support) + " : " + str(ratio)
 
     def __saveAllCombinations(self, tempBuffer: List['_Node'], s: int, position: int, prefix: List[int], prefixLength: int) -> None:
         """
@@ -631,17 +628,6 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
                 value = int(value)
         return value
 
-    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self) -> None:
-        """Mine the complete set of relative frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self) -> None:
             """Mine the complete set of relative frequent patterns from the input database.
 
@@ -658,7 +644,7 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             """
 
             self._resetCandidatePatterns()
-            self.__startTime = _ab._time.time()
+            self._startTime = _ab._time.time()
             if self._iFile is None:
                 raise Exception("Please enter the file path or file name:")
             if self._minSup is None:
@@ -667,7 +653,7 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             self._minSup = self.__convert(self.__minSupInput)
             self._minRS = float(self._minRS)
             self.__frequentOneItem()
-            self.__finalPatterns = {}
+            self._finalPatterns = {}
             # a new tree and buffers for every run, since a second run must not reuse the first one's
             self.__tree = _Tree()
             self.__fpNodeTempBuffer = []
@@ -692,34 +678,12 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
                 self.__frequentPatternGrowthGenerate(self.__tree, self.__itemSetBuffer, 0, self.__mapSupport,
                                                      self._minRS)
             print("Relative support frequent patterns were generated successfully using RSFPGrowth algorithm")
-            self.__endTime = _ab._time.time()
+            self._endTime = _ab._time.time()
             process = _ab._psutil.Process(_ab._os.getpid())
-            self.__memoryRSS = float()
-            self.__memoryUSS = float()
-            self.__memoryUSS = process.memory_full_info().uss
-            self.__memoryRSS = process.memory_info().rss
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self.__memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self.__memoryRSS
+            self._memoryRSS = float()
+            self._memoryUSS = float()
+            self._memoryUSS = process.memory_full_info().uss
+            self._memoryRSS = process.memory_info().rss
 
     def __getMinItem(self, prefix: List[str], prefixLength: int) -> str:
         """
@@ -730,17 +694,6 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             if self.__mapSupport[minItem] > self.__mapSupport[prefix[i]]:
                 minItem = prefix[i]
         return minItem
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self.__endTime - self.__startTime
 
     def getPatternsAsDataFrame(self) -> pd.DataFrame:
         """Return the relative frequent patterns as a data frame, one row per pattern.
@@ -755,7 +708,7 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
 
         dataframe = {}
         data = []
-        for a, b in self.__finalPatterns.items():
+        for a, b in self._finalPatterns.items():
             pattern = str()
             for i in a:
                 pattern = pattern + i + " "
@@ -778,7 +731,7 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             return
         self.__oFile = outFile
         with open(self.__oFile, 'w+') as writer:
-            for x, y in self.__finalPatterns.items():
+            for x, y in self._finalPatterns.items():
                 pattern = str()
                 for i in x:
                     pattern = pattern + i + "\t"
@@ -794,20 +747,13 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             Maps each pattern (str, the items of the pattern, each followed by a tab) to a string ``'<support> : <relative support>'`` (str).
         """
         res = dict()
-        for x, y in self.__finalPatterns.items():
+        for x, y in self._finalPatterns.items():
             pattern = str()
             for i in x:
                 pattern = pattern + i + "\t"
             s1 = str(y)
             res[pattern] = s1
         return res
-
-    def printResults(self) -> None:
-        """Print the number of relative frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Relative Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 if __name__ == "__main__":

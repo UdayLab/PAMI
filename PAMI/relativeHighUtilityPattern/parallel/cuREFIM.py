@@ -32,7 +32,6 @@ import numpy as np
 
 from PAMI.relativeHighUtilityPattern.basic import abstract as _ab
 import pandas as pd
-from deprecated import deprecated
 
 searchGPU = cp.RawKernel(r'''
 
@@ -101,7 +100,7 @@ void searchGPU(uint32_t *items, uint32_t *utils, uint32_t *indexesStart, uint32_
 
 ''', 'searchGPU')
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
@@ -112,7 +111,7 @@ from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
                        minUtil='_minUtil', numTransactions='_numTransactions', ratio='_ratio', rename='_rename',
                        runtime='_runtime', secondaryLen='_secondaryLen', sep='_sep', start='_start',
                        storeAll='_storeAll', utils='_utils')
-class GPUEFIM(CandidatePatternsMixin):
+class GPUEFIM(_TabularPatternMiner):
 
     r"""Relative high utility pattern mining with EFIM on a CUDA GPU.
 
@@ -225,6 +224,12 @@ class GPUEFIM(CandidatePatternsMixin):
     {bread, butter} (21), {butter, milk} (22) and {bread, butter, milk} (25). No single item is a HUI, since the largest
     utility of an item is :math:`u(\{butter\}) = 16`, which shows that utility is not anti-monotone.
 
+    *Output.* :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the pattern joined by a
+    space), ``Utility`` and ``UtilityRatio``:
+
+    * ``Utility`` (numpy.uint32) -- utility of the pattern
+    * ``UtilityRatio`` (float) -- utility ratio of the pattern
+
     How it works
     ------------
     The search is level-wise: every level holds the candidates of one length, which are formed from the prefixes of
@@ -308,6 +313,9 @@ class GPUEFIM(CandidatePatternsMixin):
 
        $ python -m PAMI.relativeHighUtilityPattern.parallel.cuREFIM inputFile outputFile minUtil ratio [sep]
     """
+    _resultsTitle = 'Total number of High Utility Patterns'
+    _frameColumns = ('Patterns', 'Utility', 'UtilityRatio')
+    _frameStyle = 'spaceJoined'
 
 
     @_renamedParameters('inputFile')
@@ -577,15 +585,6 @@ class GPUEFIM(CandidatePatternsMixin):
                 joined = " ".join(key) + " #UTIL: " + str(value) + "\n"
                 file.write(joined)
 
-    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self):
-        """Mine the complete set of relative high utility patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self.mine()
-
     Mine = _deprecatedMethod('mine', 'Mine')
 
     def mine(self):
@@ -624,20 +623,6 @@ class GPUEFIM(CandidatePatternsMixin):
         self._patterns = newPatterns
         print("Relative High Utility patterns were generated successfully using cuREFIM algorithm")
 
-    def getPatternsAsDataFrame(self):
-        """Return the relative high utility patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a space), ``Utility`` and ``UtilityRatio``:
-
-            * ``Utility`` (numpy.uint32) -- utility of the pattern
-            * ``UtilityRatio`` (float) -- utility ratio of the pattern
-        """
-        data = [[" ".join(key), value[0], value[1]] for key, value in self._patterns.items()]
-        return pd.DataFrame(data, columns=['Patterns', 'Utility', 'UtilityRatio'])
-
     def save(self, outFile, fileFormat="csv"):
         """Write the relative high utility patterns to a file.
 
@@ -672,34 +657,6 @@ class GPUEFIM(CandidatePatternsMixin):
             Runtime in seconds.
         """
         return self._runtime
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-        return self._memoryUSS
-
-    
-    def printResults(self):
-        """Print the number of relative high utility patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of High Utility Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

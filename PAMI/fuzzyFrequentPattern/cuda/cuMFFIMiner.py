@@ -21,16 +21,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 """
 
 from itertools import groupby, islice
-from deprecated import deprecated
 from PAMI.fuzzyFrequentPattern.cuda import abstract as _ab
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 from PAMI import _fuzzySupport as _fs
 
 
-class cuMFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
+class cuMFFIMiner(_ab._fuzzyFrequentPatterns):
     r"""Multiple fuzzy frequent pattern mining on a GPU with the cuMFFIMiner algorithm.
 
     cuMFFIMiner discovers the multiple fuzzy frequent patterns of MFFI-Miner [1]_ (every fuzzy region kept, at most one
@@ -124,6 +122,9 @@ class cuMFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
     degrees, and compared with the exact minSup; a support equal to minSup by definition, such as
     :math:`0.1 + 0.2 + 0.3` at minSup = 0.2 with three transactions, therefore reaches minSup (see
     :mod:`PAMI._fuzzySupport`).
+
+    *Output.* :meth:`getPatterns` maps each pattern (tuple of str, the labels of the fuzzy items of the pattern) to
+    the support of the pattern (float).
 
     How it works
     ------------
@@ -387,16 +388,6 @@ class cuMFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
             return newKeys, None
         return newKeys, matrices[0] if len(matrices) == 1 else _ab._cp.concatenate(matrices)
 
-    @deprecated("It is recommended to use 'mine()' instead of 'startMine()'.")
-    def startMine(self):
-        """Mine the complete set of fuzzy frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self):
         """Mine the complete set of fuzzy frequent patterns from the input database.
 
@@ -430,16 +421,6 @@ class cuMFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
         self._memoryRSS = process.memory_info().rss
         print('Multiple fuzzy frequent patterns were generated successfully using cuMFFIMiner algorithm')
 
-    def getPatterns(self):
-        """Return the fuzzy frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (tuple of str, the labels of the fuzzy items of the pattern) to the support of the pattern (float).
-        """
-        return self._finalPatterns
-
     def getPatternsAsDataFrame(self):
         """Return the fuzzy frequent patterns as a data frame, one row per pattern.
 
@@ -471,36 +452,6 @@ class cuMFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
         with open(outFile, 'w', encoding='utf-8') as writer:
             for pattern, support in self._finalPatterns.items():
                 writer.write(f'{self._sep.join(pattern)}:{support}\n')
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-        return self._endTime - self._startTime
 
     def printResults(self):
         """Print the number of fuzzy frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""

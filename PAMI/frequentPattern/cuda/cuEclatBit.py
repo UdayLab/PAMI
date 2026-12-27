@@ -22,7 +22,6 @@ Copyright (C)  2021 Rage Uday Kiran
 
 
 from PAMI.frequentPattern.cuda import abstract as _ab
-from deprecated import deprecated
 
 
 def _makeBatchedSupportKernel():
@@ -59,11 +58,10 @@ def _makeBatchedSupportKernel():
 
     ''', 'batchedSupport')
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
 
-class cuEclatBit(CandidatePatternsMixin, _ab._frequentPatterns):
+class cuEclatBit(_ab._frequentPatterns):
     r"""Frequent pattern mining with ECLAT over bit vectors on a CUDA GPU (cuEclatBit).
 
     cuEclatBit discovers the complete set of frequent patterns in a transactional database by the prefix-based
@@ -120,6 +118,9 @@ class cuEclatBit(CandidatePatternsMixin, _ab._frequentPatterns):
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
+
     See Also
     --------
     cuEclat : GPU ECLAT over tid-lists.
@@ -155,6 +156,12 @@ class cuEclatBit(CandidatePatternsMixin, _ab._frequentPatterns):
        :alt: The five transactions of the running example and their frequent patterns at minSup = 3
 
        The running example of the frequent-pattern miners: five transactions and the frequent patterns at minSup = 3.
+
+    *Output.* :meth:`getPatterns` maps each pattern (tuple of str, the items of the pattern in ascending order) to the
+    support of the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the
+    pattern separated by spaces) and ``Support``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
 
     How it works
     ------------
@@ -344,16 +351,6 @@ class cuEclatBit(CandidatePatternsMixin, _ab._frequentPatterns):
 
         return bitRep
 
-    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self):
-        """Mine the complete set of frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self):
         """Mine the complete set of frequent patterns from the input database.
 
@@ -439,97 +436,6 @@ class cuEclatBit(CandidatePatternsMixin, _ab._frequentPatterns):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
         print("Frequent patterns were generated successfully using cuEclatBit algorithm ")
-            
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern separated by spaces) and ``Support``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([' '.join(map(str, a)) if isinstance(a, tuple) else a.replace('\t', ' ').strip(), b])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        # dataFrame = dataFrame.replace(r'\r+|\n+|\t+',' ', regex=True)
-        return dataFrame
-
-    def save(self, outFile, fileFormat="csv"):
-        """Write the frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        with open(self._oFile, 'w+') as writer:
-            for x, y in self._finalPatterns.items():
-                s1 = ("\t".join(map(str, x)) if isinstance(x, tuple) else x.strip()) + ":" + str(y)
-                writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (tuple of str, the items of the pattern in ascending order) to the support of the pattern (int).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

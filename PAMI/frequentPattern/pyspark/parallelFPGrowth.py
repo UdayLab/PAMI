@@ -187,6 +187,8 @@ class parallelFPGrowth(_engine._DistributedFrequentPatternMiner, _ab._frequentPa
 
        The running example of the frequent-pattern miners: five transactions and the frequent patterns at minSup = 3.
 
+    :meth:`getMemoryUSS` and :meth:`getMemoryRSS` measure the driver process only, not the executors.
+
     How it works
     ------------
     parallelFPGrowth partitions the search space by the least frequent item of every pattern, so that each work unit

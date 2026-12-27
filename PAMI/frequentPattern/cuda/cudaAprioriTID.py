@@ -21,7 +21,6 @@ Copyright (C)  2021 Rage Uday Kiran
 """
 
 
-from deprecated import deprecated
 from PAMI.frequentPattern.basic import abstract as _ab
 
 import os
@@ -61,7 +60,7 @@ deviceIntersection = SourceModule("""
                                   )
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 from PAMI import _databaseIO as _dbIO
 from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
@@ -77,7 +76,7 @@ def _itemOrder(item):
 
 
 @_deprecatedAttributes(Patterns='_patterns')
-class cudaAprioriTID(CandidatePatternsMixin):
+class cudaAprioriTID(_TabularPatternMiner):
     r"""Frequent pattern mining with Apriori over tid-lists on a CUDA GPU (cudaAprioriTID).
 
     cudaAprioriTID discovers the complete set of frequent patterns in a transactional database by the level-wise
@@ -243,10 +242,11 @@ class cudaAprioriTID(CandidatePatternsMixin):
 
        $ python -m PAMI.frequentPattern.cuda.cudaAprioriTID inputFile outputFile minSup [sep]
     """
+    _resultsTitle = 'Total number of Frequent Patterns'
 
     __time = 0
-    __memRSS = 0
-    __memUSS = 0
+    _memoryRSS = 0
+    _memoryUSS = 0
     __GPU_MEM = 0
     _iFile = " "
     _sep = ""
@@ -259,8 +259,8 @@ class cudaAprioriTID(CandidatePatternsMixin):
         self._minSup = minSup
         self._minSupInput = minSup
         self.__time = 0
-        self.__memRSS = 0
-        self.__memUSS = 0
+        self._memoryRSS = 0
+        self._memoryUSS = 0
 
     def _creatingItemSets(self):
         """
@@ -361,26 +361,6 @@ class cudaAprioriTID(CandidatePatternsMixin):
 
         return self.__time
 
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self.__memRSS
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-        return self.__memUSS
-
     def getGPUMemory(self):
         """
         To calculate the total memory consumed by GPU
@@ -435,16 +415,6 @@ class cudaAprioriTID(CandidatePatternsMixin):
         with open(outFile, 'w') as writer:
             for pattern, support in self._patterns.items():
                 writer.write("%s:%s\n" % ("\t".join(pattern.split()), int(support)))
-
-    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self):
-        """Mine the complete set of frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
 
     def mine(self):
         """Mine the complete set of frequent patterns from the input database.
@@ -564,8 +534,8 @@ class cudaAprioriTID(CandidatePatternsMixin):
 
 
         self.__time = time.time() - startTime
-        self.__memRSS = psutil.Process(os.getpid()).memory_info().rss
-        self.__memUSS = psutil.Process(os.getpid()).memory_full_info().uss
+        self._memoryRSS = psutil.Process(os.getpid()).memory_info().rss
+        self._memoryUSS = psutil.Process(os.getpid()).memory_full_info().uss
         self._patterns = final
         print("Frequent patterns were generated successfully using cudaAprioriTID algorithm ")
 

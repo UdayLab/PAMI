@@ -1,18 +1,19 @@
-from abc import ABC as _ABC, abstractmethod as _abstractmethod
 import time as _time
 import csv as _csv
 import pandas as _pd
 from collections import defaultdict as _defaultdict
+from fractions import Fraction as _Fraction
 from itertools import combinations as _c
+from math import lcm as _lcm, prod as _prod
 import os as _os
 import os.path as _ospath
 import psutil as _psutil
 import sys as _sys
 import validators as _validators
 from urllib.request import urlopen as _urlopen
+from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
 from PAMI import _databaseIO as _dbIO
 from PAMI import _fuzzySupport as _fs
-from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 def _convertMinSup(value, size):
@@ -64,7 +65,8 @@ class _ExactMinSup:
         :param database: the transactions, each a sequence of objects with the attributes item and probability
         """
         self._database = database
-        self._rows = None
+        self._index = None               # built when the first support has to be recomputed
+        self._denominator = 1
         size, width = len(database), max(map(len, database), default=0)
         # a term of a support passes through at most size additions and a few products on each level of the search
         margin = float(_fs.errorBound(2.0 * minSup, (size + 4) * (width + 1), minSup))
@@ -75,18 +77,28 @@ class _ExactMinSup:
         else:
             self.exact = _fs.exactThreshold(userValue, minSup, size)
 
+    def _indexDatabase(self):
+        """Store, for every item, its transactions and its probability in each as an integer, namely the probability
+        multiplied by the common denominator of all probabilities; products and sums of integers are exact."""
+        values = {pair.probability for transaction in self._database for pair in transaction}
+        fractions = {value: _fs.decimal(value) for value in values}
+        self._denominator = _lcm(*(fraction.denominator for fraction in fractions.values()))
+        integers = {value: int(fraction * self._denominator) for value, fraction in fractions.items()}
+        self._index = {}
+        for tid, transaction in enumerate(self._database):
+            for pair in transaction:
+                self._index.setdefault(pair.item, {})[tid] = integers[pair.probability]
+
     def expectedSupport(self, items):
-        """Return the exact expected support of a pattern (a Fraction), computed in one scan of the database."""
-        if self._rows is None:
-            self._rows = [{pair.item: pair.probability for pair in transaction} for transaction in self._database]
-        total = 0
-        for row in self._rows:
-            if all(item in row for item in items):
-                product = 1
-                for item in items:
-                    product *= _fs.decimal(row[item])
-                total += product
-        return total
+        """Return the exact expected support of a pattern (a Fraction), from the transactions of its items."""
+        if self._index is None:
+            self._indexDatabase()
+        columns = sorted((self._index.get(item, {}) for item in items), key=len)
+        tids = columns[0].keys()
+        for column in columns[1:]:
+            tids = tids & column.keys()
+        total = sum(_prod(column[tid] for column in columns) for tid in tids)
+        return _Fraction(total, self._denominator ** len(columns))
 
     def reaches(self, support, items, weight=1):
         """
@@ -125,8 +137,19 @@ def _bracketItem(token):
 
 
 def _occurring(pairs):
-    """Keep the (item, probability) pairs whose probability is above 0: an item of probability 0 does not occur."""
-    return [(item, probability) for item, probability in pairs if probability > 0]
+    """
+    Keep the (item, probability) pairs whose probability is above 0: an item of probability 0 does not occur.
+
+    An item that is repeated in a transaction is kept once, with the sum of its probabilities, so that all steps of a
+    miner use the same value.
+    """
+    pairs = [(item, probability) for item, probability in pairs if probability > 0]
+    if len({item for item, _ in pairs}) == len(pairs):
+        return pairs
+    merged = {}
+    for item, probability in pairs:
+        merged[item] = merged.get(item, 0) + _fs.decimal(probability)
+    return [(item, float(probability)) for item, probability in merged.items()]
 
 
 def _parseUncertainLine(line, sep, bracketFormat):
@@ -207,7 +230,7 @@ def _readUncertainDatabase(iFile, sep, bracketFormat=False, algorithm='PAMI'):
     return database
 
 
-class _frequentPatterns(_ABC):
+class _frequentPatterns(_TabularPatternMiner):
     """
     :Description: This abstract base class defines the variables and methods that every frequent pattern mining algorithm must employ in PAMI
     :Attributes:
@@ -249,6 +272,8 @@ class _frequentPatterns(_ABC):
         getRuntime()
             Total amount of runtime taken by the program will be retrieved from this function
     """
+    _resultsTitle = 'Total number of  Uncertain Frequent Patterns'
+    _textStyle = 'stripped'
 
     def __init__(self, iFile, minSup, sep = '\t'):
         """
@@ -274,55 +299,4 @@ class _frequentPatterns(_ABC):
         self._endTime = float()
         self._memoryUSS = float()
         self._memoryRSS = float()
-
-    @_abstractmethod
-    def startMine(self):
-        """Code for the mining process will start from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getPatterns(self):
-        """Complete set of patterns generated will be retrieved from this function"""
-
-        pass
-
-    @_renamedParameters('oFile')
-    @_abstractmethod
-    def save(self, outFile, fileFormat="csv"):
-        """Complete set of frequent patterns will be saved in to an output file from this function
-        :param outFile: Name of the output file
-        :type outFile: csv file
-        """
-
-        pass
-
-    @_abstractmethod
-    def getPatternsAsDataFrame(self):
-        """Complete set of frequent patterns will be loaded in to data frame from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getMemoryUSS(self):
-        """Total amount of USS memory consumed by the program will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getMemoryRSS(self):
-        """Total amount of RSS memory consumed by the program will be retrieved from this function"""
-        pass
-
-    @_abstractmethod
-    def getRuntime(self):
-        """Total amount of runtime taken by the program will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def printResults(self):
-        """ To print all the results of execution"""
-
-        pass
 

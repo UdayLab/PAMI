@@ -8,7 +8,6 @@ import mmap
 import time
 import psutil
 from joblib import Parallel, delayed
-from deprecated import deprecated
 
 __copyright__ = """
  Copyright (C)  2021 Rage Uday Kiran
@@ -31,7 +30,6 @@ __copyright__ = """
 
 from PAMI.highUtilityPattern.basic import abstract as _ab
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 from PAMI import _databaseIO as _dbIO
 
@@ -39,7 +37,7 @@ from PAMI import _databaseIO as _dbIO
 @_deprecatedAttributes(Patterns='_patterns', inputFile='_inputFile', memoryRSS='_memoryRSS', memoryUSS='_memoryUSS',
                        minUtil='_minUtil', oFile='_oFile', rename='_rename', runtime='_runtime', sep='_sep',
                        start='_start', threads='_threads')
-class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
+class efimParallel(_ab._utilityPatterns):
     r"""High utility pattern mining with a parallel, level-wise variant of EFIM.
 
     efimParallel discovers the complete set of high utility itemsets (HUIs) in a transactional utility database
@@ -102,6 +100,9 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
+
     See Also
     --------
     EFIM : The sequential, depth-first EFIM.
@@ -140,6 +141,11 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
     utility of an item is :math:`u(\{butter\}) = 16`, which shows that utility is not anti-monotone.
 
     The complete program was written by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the pattern joined by a
+    space) and ``Utility``:
+
+    * ``Utility`` (int) -- utility of the pattern
 
     How it works
     ------------
@@ -225,6 +231,7 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
 
        $ python -m PAMI.highUtilityPattern.basic.efimParallel inputFile outputFile minUtil [sep]
     """
+    _frameStyle = 'spaced'
 
     def __init__(self, iFile, minUtil, sep="\t", threads=1):
         super().__init__(iFile, minUtil, sep)
@@ -486,17 +493,6 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
 
                 collections = new_collections
 
-    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self):
-        """Mine the complete set of high utility patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self):
         """Mine the complete set of high utility patterns from the input database.
 
@@ -532,42 +528,6 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
         self._runtime = end - self._start
         print("High Utility patterns were generated successfully using efimParallel algorithm")
 
-    def save(self, outFile, fileFormat="csv"):
-        """Write the high utility patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        with open(self._oFile, 'w+') as writer:
-            for x, y in self._patterns.items():
-                patternsAndSupport = x.strip() + ":" + str(y)
-                writer.write("%s \n" % patternsAndSupport)
-    
-    def getPatternsAsDataFrame(self):
-        """Return the high utility patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Utility``:
-
-            * ``Utility`` (int) -- utility of the pattern
-        """
-        data = []
-        for a, b in self._patterns.items():
-            data.append([a.replace('\t', ' '), b])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Utility'])
-
-        return dataFrame
-
     def getPatterns(self):
         """Return the high utility patterns found by the last call of :meth:`mine`.
 
@@ -587,34 +547,6 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
             Runtime in seconds.
         """
         return self._runtime
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-        return self._memoryUSS
-
-
-    def printResults(self):
-        """Print the number of high utility patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of High Utility Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

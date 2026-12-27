@@ -24,7 +24,6 @@ __copyright__ = """
 
 from PAMI.recurringPattern.basic import abstract as _ab
 import pandas as pd
-from deprecated import deprecated
 from PAMI.recurringPattern.basic import abstract as _ab
 from PAMI import _databaseIO as _dbIO
 
@@ -314,10 +313,7 @@ class _Tree(object):
             self.removeNode(i)
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
-class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
+class RPGrowth(_ab._recurringPatterns):
     r"""Recurring pattern mining with the RP-growth algorithm.
 
     RP-growth [1]_ discovers the complete set of recurring patterns in a temporal database: the patterns that occur
@@ -420,6 +416,10 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
 
     The complete program was written by C. Saideep under the supervision of Professor Rage Uday Kiran.
 
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern, each followed by a tab) to the
+    list ``[intervals, support]``, where ``intervals`` holds a list ``[start, end, periodic support]`` for each
+    periodic-interval (list).
+
     How it works
     ------------
     RP-growth grows the recurring patterns from conditional recurring-pattern trees (RP-trees), as PF-growth does
@@ -499,6 +499,7 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
 
        $ python -m PAMI.recurringPattern.basic.RPGrowth inputFile outputFile maxPer minPS minRec [sep]
     """
+    _resultsTitle = 'Total number of recurrent Patterns'
     _startTime = float()
     _endTime = float()
     _minPS = str()
@@ -657,15 +658,6 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
                 value = int(value)
         return value
 
-    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
-    def startMine(self):
-        """Mine the complete set of recurring patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self.mine()
-
     def mine(self):
         """Mine the complete set of recurring patterns from the input database.
 
@@ -715,39 +707,6 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
         print("Recurring patterns were generated successfully using RPGrowth algorithm ")
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self):
         """Return the recurring patterns as a data frame, one row per pattern.
@@ -799,23 +758,6 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
             s1 = s.strip() + ":" + str(y[1]) + ":" + str(len(y[0])) + ":" + str1
             writer.write("%s \n" % s1)
         writer.close()
-
-    def getPatterns(self):
-        """Return the recurring patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern, each followed by a tab) to the list ``[intervals, support]``, where ``intervals`` holds a list ``[start, end, periodic support]`` for each periodic-interval (list).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of recurring patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of recurrent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 if __name__ == "__main__":

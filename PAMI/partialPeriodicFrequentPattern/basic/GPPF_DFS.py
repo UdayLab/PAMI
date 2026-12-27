@@ -31,13 +31,12 @@ import psutil
 import validators
 
 from PAMI.partialPeriodicFrequentPattern.basic.abstract import partialPeriodicPatterns
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 from PAMI import _databaseIO as _dbIO
 
 
 @_deprecatedAttributes(oFile='_oFile')
-class GPPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
+class GPPF_DFS(partialPeriodicPatterns):
     r"""Partial periodic-frequent pattern mining with the generalized partial periodic-frequent depth-first search (GPPF-DFS) algorithm.
 
     GPPF-DFS [1]_ discovers the complete set of partial periodic-frequent patterns in a temporal database by a
@@ -105,6 +104,9 @@ class GPPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
+
     See Also
     --------
     PPF_DFS : Depth-first search with support pruning only.
@@ -132,6 +134,13 @@ class GPPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
     timestamps 1, 2, 3, 5 and 6, so that timestamp 4 is empty. For example, butter occurs at the timestamps 2, 3 and
     6, whose periods are 2, 1, 3 and 0; with maxPer = 2 three of the four periods are interesting, so that
     :math:`PR(butter) = 3/4 = 0.75`.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab) to the list
+    ``[support, periodic-ratio]`` of the pattern (list of int and float). :meth:`getPatternsAsDataFrame` returns the
+    columns ``Patterns`` (the items of the pattern joined by a tab) and ``Support``, ``Periodic Ratio``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+    * ``Periodic Ratio`` (float) -- periodic-ratio of the pattern
 
     How it works
     ------------
@@ -216,7 +225,6 @@ class GPPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
        $ python -m PAMI.partialPeriodicFrequentPattern.basic.GPPF_DFS inputFile outputFile minSup maxPer minPR [sep]
     """
 
-    __runTime = float()
     _oFile = None
 
     # ------------------------------------------------------------------ input
@@ -322,14 +330,6 @@ class GPPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
             if classB:
                 self._search(patternB, classB)
 
-    def startMine(self):
-        """Mine the complete set of partial periodic-frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self.mine()
-
     def mine(self):
         """Mine the complete set of partial periodic-frequent patterns from the input database.
 
@@ -396,91 +396,9 @@ class GPPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
             "\t".join(k): v for k, v in self._finalPatterns.items()}
 
         self._endTime = time.time()
-        self.__runTime = self._endTime - self._startTime
         process = psutil.Process(os.getpid())
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
-
-    # ---------------------------------------------------------------- output
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-        return self.__runTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the partial periodic-frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a tab) and ``Support``, ``Periodic Ratio``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-            * ``Periodic Ratio`` (float) -- periodic-ratio of the pattern
-        """
-        data = [[a, b[0], b[1]] for a, b in self._finalPatterns.items()]
-        return pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodic Ratio'])
-
-    def save(self, outFile, fileFormat="csv"):
-        """Write the partial periodic-frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        with open(self._oFile, 'w') as f:
-            for x, y in self._finalPatterns.items():
-                f.write(x + ":" + str(y[0]) + ":" + str(y[1]) + "\n")
-
-    def getPatterns(self):
-        """Return the partial periodic-frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern joined by a tab) to the list ``[support, periodic-ratio]`` of the pattern (list of int and float).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of partial periodic-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Partial Periodic Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

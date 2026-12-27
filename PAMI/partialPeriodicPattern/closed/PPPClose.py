@@ -29,14 +29,12 @@ import validators as _validators
 from urllib.request import urlopen as _urlopen
 from PAMI.partialPeriodicPattern.closed import abstract as _abstract
 import pandas as pd
-from deprecated import deprecated
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
-class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
+class PPPClose(_abstract._partialPeriodicPatterns):
     r"""Closed partial periodic pattern mining with the PPPClose algorithm.
 
     PPPClose discovers the closed partial periodic patterns of a temporal database: the partial periodic patterns
@@ -101,8 +99,9 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
-       Deprecated parameter names: ``periodicSupport`` (use ``minPS``) and ``period`` (use ``maxPer``). They are
-       still accepted, with a DeprecationWarning, and will be removed in a future version.
+       Deprecated parameter names: ``periodicSupport`` (use ``minPS``), ``period`` (use ``maxPer``) and ``oFile``
+       of save() (use ``outFile``). They are still accepted, with a DeprecationWarning, and will be removed in a
+       future version.
 
     See Also
     --------
@@ -131,6 +130,9 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
     with minPS.
 
     The program was written by P.Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern in ascending order, each followed
+    by a tab) to the periodic support of the pattern (int).
 
     How it works
     ------------
@@ -197,6 +199,9 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
 
        $ python -m PAMI.partialPeriodicPattern.closed.PPPClose inputFile outputFile periodicSupport period [sep]
     """
+    _resultsTitle = 'Total number of  Closed Partial Periodic Patterns'
+    _frameColumns = ('Patterns', 'periodicSupport')
+    _textStyle = 'stripped'
 
     _periodicSupport = float()
     _period = float()
@@ -339,16 +344,6 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
             if classItemSets:
                 self._processEquivalenceClass(pattern, classItemSets, classTidSets, classValues)
 
-    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
-    def startMine(self):
-        """Mine the complete set of closed partial periodic patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self):
         """Mine the complete set of closed partial periodic patterns from the input database.
 
@@ -390,39 +385,6 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         self._memoryRSS = process.memory_info().rss
         print("Closed partial periodic patterns were generated successfully using PPPClose algorithm ")
 
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
     def getPatternsAsDataFrame(self):
         """Return the closed partial periodic patterns as a data frame, one row per pattern.
 
@@ -440,42 +402,6 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
             data.append([a.replace('\t', ' ').rstrip(' '), b])
         dataFrame = _abstract._pd.DataFrame(data, columns=['Patterns', 'periodicSupport'])
         return dataFrame
-
-    def save(self, outFile, fileFormat="csv"):
-        """Write the closed partial periodic patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = x.strip() + ":" + str(y)
-            writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the closed partial periodic patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern in ascending order, each followed by a tab) to the periodic support of the pattern (int).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of closed partial periodic patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of  Closed Partial Periodic Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 if __name__ == "__main__":

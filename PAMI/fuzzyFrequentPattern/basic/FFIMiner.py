@@ -24,14 +24,12 @@ Copyright (C)  2021 Rage Uday Kiran
 
 from PAMI.fuzzyFrequentPattern.basic import abstract as _ab
 from typing import List, Dict, Tuple, Set, Union, Any, Generator
-from deprecated import deprecated
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
-class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
+class FFIMiner(_ab._fuzzyFrequentPatterns):
     r"""Fuzzy frequent pattern mining with the FFI-Miner algorithm.
 
     FFI-Miner [1]_ discovers the complete set of fuzzy frequent patterns in a fuzzy transactional database, in which
@@ -132,6 +130,9 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
 
     The program was written by B.Sai Chitra and revised by Tarun Sreepada under the supervision of Professor Rage Uday
     Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (tuple of str, the labels of the fuzzy items of the pattern) to
+    the support of the pattern (float).
 
     How it works
     ------------
@@ -299,16 +300,6 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
                 except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
-    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self) -> None:
-        """Mine the complete set of fuzzy frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def _convert(self, value) -> Union[int, float]:
         """
         To convert the given user specified value
@@ -463,47 +454,6 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
         dataFrame = _ab._pd.DataFrame(list([[self._sep.join(x), y] for x, y in self._finalPatterns.items()]), columns=['Patterns', 'Support'])
         return dataFrame
 
-    def getPatterns(self) -> dict:
-        """Return the fuzzy frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (tuple of str, the labels of the fuzzy items of the pattern) to the support of the pattern (float).
-        """
-        return self._finalPatterns
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-        return self._endTime - self._startTime
-
     def save(self, outFile, fileFormat="csv") -> None:
         """Write the fuzzy frequent patterns to a file.
 
@@ -526,13 +476,6 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
             for x, y in self._finalPatterns.items():
                 x = "\t".join(x)
                 f.write(f"{x}:{y}\n")
-
-    def printResults(self) -> None:
-        """Print the number of fuzzy frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Fuzzy Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

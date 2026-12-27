@@ -26,14 +26,12 @@ from PAMI.faultTolerantFrequentPattern.basic import abstract as _ab
 import pandas as pd
 import numpy as _np
 from typing import List, Dict, Tuple, Union
-from deprecated import deprecated
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
 
-class FTApriori(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
+class FTApriori(_ab._faultTolerantFrequentPatterns):
     r"""Fault-tolerant frequent pattern mining with the FT-Apriori algorithm.
 
     FT-Apriori discovers the complete set of fault-tolerant frequent patterns [1]_ in a transactional database:
@@ -104,6 +102,9 @@ class FTApriori(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
+
     See Also
     --------
     FTECLAT : Depth-first search over prefix equivalence classes.
@@ -130,6 +131,13 @@ class FTApriori(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
        The running example of the transactional miners: five transactions over the items bread, butter, jam and milk.
 
     The complete program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (tuple of str, the items of the pattern) to the support of the
+    pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the pattern,
+    separated by a space) and ``Support``:
+
+    * ``Support`` (int) -- fault-tolerant support: number of transactions that contain all but at most faultTolerance
+      items of the pattern
 
     How it works
     ------------
@@ -205,6 +213,9 @@ class FTApriori(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
 
        $ python -m PAMI.faultTolerantFrequentPattern.basic.FTApriori inputFile outputFile minSup itemSup minLength faultTolerance [sep]
     """
+    _resultsTitle = 'Total number of Fault-Tolerant Frequent Patterns'
+    _frameStyle = 'spaceJoinedStripped'
+    _textStyle = 'tabJoinedStripped'
 
     _minSup = float()
     _itemSup = float()
@@ -378,17 +389,6 @@ class FTApriori(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
         mask = presentCount >= length - self._faultTolerance
         return bool((matrix[mask][:, list(columns)].sum(axis=0) >= self._itemSup).all())
 
-    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self) -> None:
-        """Mine the complete set of fault-tolerant frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self) -> None:
         """Mine the complete set of fault-tolerant frequent patterns from the input database.
 
@@ -422,99 +422,6 @@ class FTApriori(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
         print("Fault-Tolerant Frequent patterns were generated successfully using FTApriori algorithm")
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self) -> pd.DataFrame:
-        """Return the fault-tolerant frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern, separated by a space) and ``Support``:
-
-            * ``Support`` (int) -- fault-tolerant support: number of transactions that contain all but at most faultTolerance items of the pattern
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            s = str()
-            for i in a:
-                s = s + i + ' '
-            data.append([s.strip(), b])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        return dataFrame
-
-    def save(self, outFile, fileFormat="csv") -> None:
-        """Write the fault-tolerant frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        with open(self._oFile, 'w+') as writer:
-            for x, y in self._finalPatterns.items():
-                s = str()
-                for i in x:
-                    s = s + i + '\t'
-                s1 = s.strip() + ":" + str(y)
-                writer.write("%s \n" % s1)
-
-    def getPatterns(self) -> Dict[Tuple[str, ...], int]:
-        """Return the fault-tolerant frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (tuple of str, the items of the pattern) to the support of the pattern (int).
-        """
-        return self._finalPatterns
-
-    def printResults(self) -> None:
-        """Print the number of fault-tolerant frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Fault-Tolerant Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

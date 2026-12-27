@@ -26,7 +26,6 @@ __copyright__ = """
 from PAMI.multipleMinimumSupportBasedFrequentPattern.basic import abstract as _fp
 from typing import List, Dict, Tuple, Generator
 import pandas as pd
-from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 
 _fp._sys.setrecursionlimit(20000)
@@ -250,10 +249,7 @@ class _Tree:
                     yield q
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
-class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
+class CFPGrowthPlus(_fp._frequentPatterns):
     r"""Frequent pattern mining under multiple minimum supports with the CFP-growth++ algorithm.
 
     CFPGrowthPlus discovers the complete set of frequent patterns in a transactional database in which every item
@@ -313,6 +309,9 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
+
     See Also
     --------
     CFPGrowth : CFP-growth.
@@ -340,6 +339,12 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
        The running example of the transactional miners: five transactions over the items bread, butter, jam and milk.
 
     The complete program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern, each followed by a tab) to the
+    support of the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the
+    pattern, separated by a space) and ``Support``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
 
     How it works
     ------------
@@ -427,19 +432,20 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
 
        $ python -m PAMI.multipleMinimumSupportBasedFrequentPattern.basic.CFPGrowthPlus inputFile outputFile MISFile [sep]
     """
+    _frameStyle = 'spacedStripped'
 
-    __startTime = float()
-    __endTime = float()
+    _startTime = float()
+    _endTime = float()
     _MIS = str
     _iFile = " "
     _oFile = " "
     _sep = " "
-    __memoryUSS = float()
-    __memoryRSS = float()
+    _memoryUSS = float()
+    _memoryRSS = float()
     __lno = 0
 
     def __init__(self, iFile, MIS, sep='\t') -> None:
-        self.__finalPatterns = {}
+        self._finalPatterns = {}
         self.__Database = []
         self.__mapSupport = {}
         self.__tree = _Tree()
@@ -617,16 +623,6 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
             temp = temp + self.__rankDup[i] + "\t"
         return temp
 
-    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self) -> None:
-        """Mine the complete set of frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self) -> None:
         """Mine the complete set of frequent patterns from the input database.
 
@@ -642,14 +638,14 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
-        self.__startTime = _fp._time.time()
+        self._startTime = _fp._time.time()
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
         self.__creatingItemSets()
         self._getMISValues()
         # an MIS is a number of transactions (int) or a proportion of the database (float)
         self._MISValues = {k: _fp._convertMIS(v, len(self.__Database)) for k, v in self._MISValues.items()}
-        self.__finalPatterns = {}
+        self._finalPatterns = {}
         self.__rankDup = {}
         # an empty database (or MIS file) has no patterns; min() below would fail on it
         if self.__Database and self._MISValues:
@@ -667,101 +663,14 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
             patterns = __Tree.generatePatterns([])
             for k in patterns:
                 s = self.__savePeriodic(k[0])
-                self.__finalPatterns[str(s)] = k[1]
+                self._finalPatterns[str(s)] = k[1]
         print("Frequent patterns were generated successfully using CFPGrowthPlus algorithm")
-        self.__endTime = _fp._time.time()
-        self.__memoryUSS = float()
-        self.__memoryRSS = float()
+        self._endTime = _fp._time.time()
+        self._memoryUSS = float()
+        self._memoryRSS = float()
         process = _fp._psutil.Process(_fp._os.getpid())
-        self.__memoryUSS = process.memory_full_info().uss
-        self.__memoryRSS = process.memory_info().rss
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self.__memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self.__memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self.__endTime - self.__startTime
-
-    def getPatternsAsDataFrame(self) -> pd.DataFrame:
-        """Return the frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern, separated by a space) and ``Support``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-        """
-
-        dataframe = {}
-        data = []
-        for a, b in self.__finalPatterns.items():
-            data.append([a.replace('\t', ' ').strip(), b])
-        dataframe = _fp._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        return dataframe
-
-    def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """Write the frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        with open(self._oFile, 'w+') as writer:
-            for x, y in self.__finalPatterns.items():
-                s1 = x.strip() + ":" + str(y)
-                writer.write("%s \n" % s1)
-
-    def getPatterns(self) -> Dict[str, int]:
-        """Return the frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern, each followed by a tab) to the support of the pattern (int).
-        """
-        return self.__finalPatterns
-
-    def printResults(self) -> None:
-        """Print the number of frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of  Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
+        self._memoryUSS = process.memory_full_info().uss
+        self._memoryRSS = process.memory_info().rss
 
 
 if __name__ == "__main__":

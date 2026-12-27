@@ -25,7 +25,6 @@ Copyright (C)  2021 Rage Uday Kiran
 from PAMI.correlatedPattern.basic import abstract as _ab
 import pandas as _pd
 from typing import List, Dict, Tuple, Union
-from deprecated import deprecated
 from collections import Counter
 from PAMI import _databaseIO as _dbIO
 
@@ -81,10 +80,9 @@ class _Node:
             node = node.parent
         return transaction[::-1], count
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
-class CoMinePlus(CandidatePatternsMixin, _ab._correlatedPatterns):
+class CoMinePlus(_ab._correlatedPatterns):
     r"""Correlated pattern mining with the CoMine+ algorithm.
 
     CoMinePlus discovers the complete set of correlated patterns in a transactional database by the pattern growth
@@ -145,6 +143,9 @@ class CoMinePlus(CandidatePatternsMixin, _ab._correlatedPatterns):
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
+
     See Also
     --------
     CoMine : Correlated pattern growth without the additional bound.
@@ -177,6 +178,13 @@ class CoMinePlus(CandidatePatternsMixin, _ab._correlatedPatterns):
 
     The complete program was written by B. Sai Chitra and revised by Tarun Sreepada under the supervision of
     Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (tuple of str, the items of the pattern) to the list ``[support,
+    allConfidence]`` of the pattern (list of an int and a float). :meth:`getPatternsAsDataFrame` returns the columns
+    ``Patterns`` (the items of the pattern, separated by a space) and ``Support``, ``Confidence``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+    * ``Confidence`` (float) -- all-confidence of the pattern
 
     How it works
     ------------
@@ -338,16 +346,6 @@ class CoMinePlus(CandidatePatternsMixin, _ab._correlatedPatterns):
             else:
                 value = int(value)
         return value
-
-    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self) -> None:
-        """Mine the complete set of correlated patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
 
     def _maxSup(self, itemSet, item):
         """
@@ -539,100 +537,6 @@ class CoMinePlus(CandidatePatternsMixin, _ab._correlatedPatterns):
         process = _ab._psutil.Process(_ab._os.getpid())
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self) -> _pd.DataFrame:
-        """Return the correlated patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern, separated by a space) and ``Support``, ``Confidence``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-            * ``Confidence`` (float) -- all-confidence of the pattern
-        """
-
-        dataframe = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            pat = " "
-            for i in a:
-                pat += str(i) + " "
-            data.append([pat.strip(), b[0], b[1]])
-        dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Confidence'])
-        return dataframe
-
-    def save(self, outFile, fileFormat="csv") -> None:
-        """Write the correlated patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        with open(self._oFile, 'w+') as writer:
-            for x, y in self._finalPatterns.items():
-                pat = ""
-                for i in x:
-                    pat += str(i) + "\t"
-                patternsAndSupport = pat.strip() + ":" + str(y[0]) + ":" + str(y[1])
-                writer.write("%s \n" % patternsAndSupport)
-
-    def getPatterns(self) -> Dict[Tuple[int], List[Union[int, float]]]:
-        """Return the correlated patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (tuple of str, the items of the pattern) to the list ``[support, allConfidence]`` of the pattern (list of an int and a float).
-        """
-        return self._finalPatterns
-
-    def printResults(self) -> None:
-        """Print the number of correlated patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Correlated Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 if __name__ == "__main__":
     _ap = str()

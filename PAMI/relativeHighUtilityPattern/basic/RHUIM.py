@@ -23,7 +23,6 @@ __copyright__ = """
 """
 
 import pandas as pd
-from deprecated import deprecated
 from PAMI.relativeHighUtilityPattern.basic import abstract as _ab
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
@@ -274,12 +273,11 @@ class _Dataset:
         return self.transactions
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 
 
 @_deprecatedAttributes(oFile='_oFile')
-class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
+class RHUIM(_ab._utilityPatterns):
     r"""Relative high utility pattern mining with the RHUIM algorithm.
 
     RHUIM (Relative High Utility Itemset Miner) [1]_ discovers the complete set of relative high utility itemsets
@@ -343,6 +341,9 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
+
     See Also
     --------
     EFIM : High utility itemsets without the ratio constraint.
@@ -390,6 +391,13 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
     and {butter, milk} (22/30 = 0.733), whereas {bread, butter, milk} (25/39 = 0.641) fails minUR.
 
     The complete program was written by Pradeep Pallikila under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab character) to the
+    utility and the utility ratio of the pattern (list of an int and a float). :meth:`getPatternsAsDataFrame` returns
+    the columns ``Patterns`` (the items of the pattern joined by a space) and ``Utility``, ``UtilityRatio``:
+
+    * ``Utility`` (int) -- utility of the pattern
+    * ``UtilityRatio`` (float) -- utility ratio of the pattern
 
     How it works
     ------------
@@ -476,6 +484,8 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
 
        $ python -m PAMI.relativeHighUtilityPattern.basic.RHUIM inputFile outputFile minUtil minUR [sep]
     """
+    _resultsTitle = 'Total number of Relative Utility Patterns'
+    _textStyle = 'stripped'
 
     _candidateCount = 0
     _patternCount = int()
@@ -505,14 +515,6 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
         self._intToStr = {}
         self._finalPatterns = {}
         super().__init__(iFile, minUtil, minUR, sep)
-
-    def startMine(self) -> None:
-        """Mine the complete set of relative high utility patterns.
-
-        Kept for compatibility; it calls :meth:`mine`.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
 
     def mine(self) -> None:
         """Mine the complete set of relative high utility patterns from the input database.
@@ -866,92 +868,6 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
                     self._utilityBinArrayLU[item] += transaction.transactionUtility
                 else:
                     self._utilityBinArrayLU[item] = transaction.transactionUtility
-
-    def getPatternsAsDataFrame(self) -> _ab._pd.DataFrame:
-        """Return the relative high utility patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Utility``, ``UtilityRatio``:
-
-            * ``Utility`` (int) -- utility of the pattern
-            * ``UtilityRatio`` (float) -- utility ratio of the pattern
-        """
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' '), b[0], b[1]])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Utility', 'UtilityRatio'])
-
-        return dataFrame
-
-    def getPatterns(self) -> dict:
-        """Return the relative high utility patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern joined by a tab character) to the utility and the utility ratio of the pattern (list of an int and a float).
-        """
-        return self._finalPatterns
-
-    def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """Write the relative high utility patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            patternsAndSupport = x.strip() + ":" + str(y[0]) + ":" + str(y[1])
-            writer.write("%s \n" % patternsAndSupport)
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-        return self._endTime - self._startTime
-
-    def printResults(self) -> None:
-        """Print the number of relative high utility patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Relative Utility Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == '__main__':

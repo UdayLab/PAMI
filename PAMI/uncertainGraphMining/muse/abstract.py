@@ -1,4 +1,4 @@
-from abc import ABC, abstractmethod
+from abc import abstractmethod
 from .graph import UncertainGraph
 from .vertex import Vertex
 from .edge import Edge
@@ -9,18 +9,11 @@ import random
 from copy import deepcopy
 
 import itertools
+from PAMI._minerBase import PatternMiner as _PatternMiner
 from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
-class _MUSE(ABC):
-
-        @_renamedParameters('minsup')
-        @abstractmethod
-        def mine(self, minSup, epsilon, delta):
-            """
-            Run the muse algorithm.
-            """
-            pass
+class _MUSE(_PatternMiner):
 
         @abstractmethod
         def readGraph(self, path):

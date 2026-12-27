@@ -32,7 +32,6 @@ import numpy as np
 import pandas as pd
 from deprecated import deprecated
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 from PAMI import _databaseIO as _dbIO
 from PAMI import _transactionBits as _tb
@@ -41,7 +40,7 @@ from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
 @_deprecatedAttributes(arraySize='_arraySize', supportAndPeriod='_supportAndPeriod')
-class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
+class cuGPPMiner(partialPeriodicPatterns):
   r"""Partial periodic-frequent pattern mining on a GPU with the gPPMiner algorithm.
 
   cuGPPMiner discovers partial periodic-frequent patterns of the model of [1]_ in a temporal database on an NVIDIA
@@ -145,6 +144,13 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
   pattern therefore marks exactly the transactions that contain the pattern, so that the support counts
   transactions, with repetition, and two transactions with one timestamp give a period of 0, as the definition
   above and :class:`GPFgrowth` require. ``Mine`` is a deprecated alias of :meth:`mine`.
+
+  *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab) to the list
+  ``[support, periodic-ratio]`` of the pattern (list of int and float). :meth:`getPatternsAsDataFrame` returns the
+  columns ``Patterns`` (the items of the pattern joined by a tab) and ``Support``, ``Periodic Ratio``:
+
+  * ``Support`` (int) -- number of timestamps that contain the pattern
+  * ``Periodic Ratio`` (float) -- periodic-ratio of the pattern
 
   How it works
   ------------
@@ -312,28 +318,6 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
                 value = int(value)
         return value
 
-  def getMemoryUSS(self):
-      """Return the unique set size (USS) memory of the process after the last mining run.
-
-      Returns
-      -------
-      float
-          Memory in bytes that is private to the process.
-      """
-
-      return self._memoryUSS
-
-  def getMemoryRSS(self):
-      """Return the resident set size (RSS) memory of the process after the last mining run.
-
-      Returns
-      -------
-      float
-          Resident memory in bytes, including shared libraries.
-      """
-
-      return self._memoryRSS
-
   def getRuntime(self):
       """Return the wall-clock time of the last mining run.
 
@@ -344,25 +328,6 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
       """
 
       return self.__runTime
-
-  def getPatternsAsDataFrame(self):
-      """Return the partial periodic-frequent patterns as a data frame, one row per pattern.
-
-      Returns
-      -------
-      pandas.DataFrame
-          Columns ``Patterns`` (the items of the pattern joined by a tab) and ``Support``, ``Periodic Ratio``:
-
-          * ``Support`` (int) -- number of timestamps that contain the pattern
-          * ``Periodic Ratio`` (float) -- periodic-ratio of the pattern
-      """
-
-      dataframe = {}
-      data = []
-      for a, b in self._finalPatterns.items():
-          data.append([a, b[0], b[1]])
-      dataframe = pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodic Ratio'])
-      return dataframe
 
   def save(self, outFile, fileFormat="csv"):
       """Write the partial periodic-frequent patterns to a file.
@@ -381,23 +346,6 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
       with open(self._oFile, 'w') as writer:
           for x, y in self._finalPatterns.items():
               writer.write(f'{x}:{y[0]}:{y[1]}\n')
-
-  def getPatterns(self):
-      """Return the partial periodic-frequent patterns found by the last call of :meth:`mine`.
-
-      Returns
-      -------
-      dict
-          Maps each pattern (str, the items of the pattern joined by a tab) to the list ``[support, periodic-ratio]`` of the pattern (list of int and float).
-      """
-      return self._finalPatterns
-
-  def printResults(self):
-      """Print the number of partial periodic-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-      print("Total number of Partial Periodic Frequent Patterns:", len(self.getPatterns()))
-      print("Total Memory in USS:", self.getMemoryUSS())
-      print("Total Memory in RSS", self.getMemoryRSS())
-      print("Total ExecutionTime in seconds:", self.getRuntime())
 
   def __creatingItemSets(self):
         """
@@ -487,16 +435,6 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
                 self._finalPatterns[k] = [len(v), ratio]
 
         return newArraysAndItems
-
-  @deprecated("It is recommended to use mine() instead of startMine() for mining process")
-  def startMine(self):
-    """Mine the complete set of partial periodic-frequent patterns.
-
-    .. deprecated:: 2024.1
-        Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-    """
-    self._resetCandidatePatterns()
-    self.mine()
 
   def mine(self):
     """Mine the partial periodic-frequent patterns from the input database on the GPU.

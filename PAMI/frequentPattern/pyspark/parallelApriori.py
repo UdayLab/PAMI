@@ -21,15 +21,13 @@ Copyright (C)  2021 Rage Uday Kiran
 """
 
 from PAMI.frequentPattern.pyspark import abstract as _ab
-from deprecated import deprecated
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 from PAMI import _sparkStorage as _storage
 
 
-class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
+class parallelApriori(_ab._frequentPatterns):
     r"""Frequent pattern mining with MapReduce Apriori on Apache Spark (parallelApriori).
 
     parallelApriori discovers the complete set of frequent patterns in a transactional database by the level-
@@ -125,6 +123,9 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
 
        The running example of the frequent-pattern miners: five transactions and the frequent patterns at minSup = 3.
 
+    *Output.* :meth:`getPatterns` maps each pattern (str or tuple of str, the item for a single item, and a tuple of
+    the items for a longer pattern) to the support of the pattern (int).
+
     How it works
     ------------
     parallelApriori performs the breadth-first, level-wise search of Apriori, in which the candidates of one level
@@ -195,6 +196,7 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
 
        $ python -m PAMI.frequentPattern.pyspark.parallelApriori inputFile outputFile minSup numWorkers [sep]
     """
+    _resultsTitle = 'Total number of Frequent Patterns'
 
     _minSup = float()
     _startTime = float()
@@ -244,39 +246,6 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
                             self._Database.append(temp)
                 except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
     def getPatternsAsDataFrame(self):
         """Return the frequent patterns as a data frame, one row per pattern.
 
@@ -316,23 +285,6 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
             for x, y in self._finalPatterns.items():
                 s1 = str(x) + " : " + str(y)
                 writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str or tuple of str, the item for a single item, and a tuple of the items for a longer pattern) to the support of the pattern (int).
-        """
-        return self._finalPatterns
-    
-    def printResults(self):
-        """Print the number of frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
     @staticmethod
     def _Mapper(transaction, candidateItemsets):
@@ -444,16 +396,6 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
             else:
                 value = int(value)
         return value
-
-    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self):
-        """Mine the complete set of frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
 
     def mine(self):
         """Mine the complete set of frequent patterns from the input database.

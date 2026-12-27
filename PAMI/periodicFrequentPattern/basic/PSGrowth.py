@@ -24,7 +24,6 @@ __copyright__ = """
 
 from PAMI.periodicFrequentPattern.basic import abstract as _ab
 import pandas as pd
-from deprecated import deprecated
 from itertools import combinations as _combinations
 from PAMI.periodicFrequentPattern.basic import abstract as _ab
 from typing import List, Dict, Tuple, Set, Union, Any, Generator  
@@ -551,10 +550,7 @@ def conditionalTransactions(patterns, timestamp, minSup, maxPer, lno, tree=None,
     return pat, timeStamps, updatedDict
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
-class PSGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
+class PSGrowth(_ab._periodicFrequentPatterns):
     r"""Periodic-frequent pattern mining with the PS-growth algorithm.
 
     PS-growth [1]_ discovers the complete set of periodic-frequent patterns in a temporal database with a
@@ -621,6 +617,9 @@ class PSGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
+
     See Also
     --------
     PFPGrowth : Pattern growth over timestamp lists.
@@ -647,6 +646,9 @@ class PSGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     summaries of the timestamps of the transactions that end there.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern, each followed by a tab) to the
+    list ``[support, periodicity]`` of the pattern (list of int).
 
     How it works
     ------------
@@ -716,6 +718,7 @@ class PSGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
 
        $ python -m PAMI.periodicFrequentPattern.basic.PSGrowth inputFile outputFile minSup maxPer [sep]
     """
+    _resultsTitle = 'Total number of Periodic Frequent Patterns'
 
     _startTime = float()
     _endTime = float()
@@ -787,6 +790,8 @@ class PSGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
         # a pattern is a set of items, so an item repeated within a transaction counts once
         self._Database = [[tr[0], *dict.fromkeys(tr[1:])] for tr in self._Database]
+        # the periods are differences of consecutive timestamps, so the transactions are read in their order
+        self._Database.sort(key=lambda tr: int(tr[0]))
 
     def _OneLengthItems(self):
         """
@@ -839,15 +844,6 @@ class PSGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                 list2[1:] = basket[0:]
                 rootNode.addTransaction(list2[1:], list2[0])
         return rootNode
-
-    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
-    def startMine(self) -> None:
-        """Mine the complete set of periodic-frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self.mine()
 
     def mine(self) -> None:
         """Mine the complete set of periodic-frequent patterns from the input database.
@@ -911,39 +907,6 @@ class PSGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         stamps = sorted(int(self._Database[row][0]) for row in common)
         return max(b - a for a, b in zip([0] + stamps, stamps + [self._lno]))
 
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
     def getPatternsAsDataFrame(self) -> _ab._pd.DataFrame:
         """Return the periodic-frequent patterns as a data frame, one row per pattern.
 
@@ -963,43 +926,6 @@ class PSGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             data.append([a.rstrip('\t'), b[0], b[1]])
         dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
         return dataFrame
-
-    def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """Write the periodic-frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = x + ":" + str(y[0]) + ":" + str(y[1])
-            #s1 = x.replace(' ', '\t').strip() + ":" + str(y[0]) + ":" + str(y[1])
-            writer.write("%s \n" % s1)
-
-    def getPatterns(self) -> dict:
-        """Return the periodic-frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern, each followed by a tab) to the list ``[support, periodicity]`` of the pattern (list of int).
-        """
-        return self._finalPatterns
-
-    def printResults(self)-> None:
-        """Print the number of periodic-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Periodic Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

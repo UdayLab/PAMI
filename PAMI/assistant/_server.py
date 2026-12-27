@@ -6,13 +6,34 @@ assistant is closed or Python exits.
 """
 
 import atexit
+import ipaddress
 import json
 import secrets
 import socket
 import subprocess
 import time
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.parse import urlsplit
+from urllib.request import ProxyHandler, Request, build_opener, urlopen
+
+
+def isRemote(url):
+    """Whether the host of ``url`` is neither ``localhost`` nor a loopback address, and so another machine."""
+    host = (urlsplit(url if "//" in str(url) else f"//{url}").hostname or "").lower()
+    if host == "localhost" or host.endswith(".localhost"):
+        return False
+    try:
+        return not ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return True
+
+
+def _open(request, timeout):
+    """Open ``request``; one to a server on this machine never goes through a proxy (``http_proxy``), which would
+    send the conversation to another machine."""
+    if isRemote(request.full_url):
+        return urlopen(request, timeout=timeout)
+    return build_opener(ProxyHandler({})).open(request, timeout=timeout)
 
 
 class ChatServer:
@@ -42,7 +63,7 @@ class ChatServer:
             headers["Authorization"] = f"Bearer {self.apiKey}"
         request = Request(self.url + path, data=json.dumps(payload).encode(), headers=headers, method="POST")
         try:
-            with urlopen(request, timeout=self.timeout) as response:
+            with _open(request, self.timeout) as response:
                 return json.load(response)
         except HTTPError as error:
             detail = error.read().decode(errors="replace")[:500]
@@ -136,7 +157,7 @@ class LlamaServer(ChatServer):
                 raise RuntimeError(f"llama-server exited with code {self.process.returncode} while loading "
                                    f"{modelFile.name}" + (f"; see {log}." if log else "; pass log=... to see why."))
             try:
-                with urlopen(Request(self.url + "/health"), timeout=5) as response:
+                with _open(Request(self.url + "/health"), 5) as response:
                     if response.status == 200:
                         break
             except (URLError, OSError):

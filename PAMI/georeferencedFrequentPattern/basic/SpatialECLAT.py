@@ -23,14 +23,12 @@ Copyright (C)  2021 Rage Uday Kiran
 """
 
 from PAMI.georeferencedFrequentPattern.basic import abstract as _ab
-from deprecated import deprecated
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
 
-class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
+class SpatialECLAT(_ab._spatialFrequentPatterns):
     r"""Geo-referenced frequent pattern mining with the Spatial ECLAT algorithm.
 
     Spatial ECLAT discovers the complete set of geo-referenced frequent patterns (GFPs) [1]_, the sets of pairwise
@@ -118,6 +116,9 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
     so that the patterns equal those of FSPGrowth also for an asymmetric neighbourhood file.
 
     The complete program was written by B.Sai Chitra under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (tuple of str, the items of the pattern) to the support of the
+    pattern (int).
 
     How it works
     ------------
@@ -350,17 +351,6 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
                 break
         return common
 
-    @deprecated(
-        "'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self):
-        """Mine the complete set of geo-referenced frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self):
         """Mine the complete set of geo-referenced frequent patterns from the input database.
 
@@ -437,36 +427,6 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
             if children:
                 self._dfs(children)
 
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-        return self._endTime - self._startTime
-
     def getPatternsAsDataFrame(self):
         """Return the geo-referenced frequent patterns as a data frame, one row per pattern.
 
@@ -511,23 +471,6 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
                 else:
                     pat = str(x)
                 writer.write("%s:%s \n" % (pat.strip(), str(y)))
-
-    def getPatterns(self):
-        """Return the geo-referenced frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (tuple of str, the items of the pattern) to the support of the pattern (int).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of geo-referenced frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Spatial Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

@@ -30,7 +30,6 @@ import mmap
 import psutil
 import cupy as cp
 import numpy as np
-from deprecated import deprecated
 
 searchGPU = cp.RawKernel(r'''
 
@@ -99,7 +98,7 @@ void searchGPU(uint32_t *items, uint32_t *utils, uint32_t *indexesStart, uint32_
 
 ''', 'searchGPU')
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
@@ -109,7 +108,7 @@ from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
                        inputFile='_inputFile', items='_items', memoryRSS='_memoryRSS', memoryUSS='_memoryUSS',
                        minUtil='_minUtil', numTransactions='_numTransactions', rename='_rename', runtime='_runtime',
                        secondaryLen='_secondaryLen', sep='_sep', start='_start', utils='_utils')
-class GPUEFIM(CandidatePatternsMixin):
+class GPUEFIM(_TabularPatternMiner):
 
     r"""High utility pattern mining with EFIM on a CUDA GPU.
 
@@ -281,6 +280,7 @@ class GPUEFIM(CandidatePatternsMixin):
 
        $ python -m PAMI.highUtilityPattern.parallel.GPUEFIM inputFile outputFile minUtil [sep]
     """
+    _resultsTitle = 'Total number of High Utility Patterns'
 
     @_renamedParameters('inputFile')
     def __init__(self, iFile, minUtil, sep = '\t'):
@@ -540,17 +540,6 @@ class GPUEFIM(CandidatePatternsMixin):
         data = [[" ".join(key), value] for key, value in self._patterns.items()]
         return pd.DataFrame(data, columns=['Patterns', 'Utility'])
 
-    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self):
-        """Mine the complete set of high utility patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self):
         """Mine the complete set of high utility patterns from the input database.
 
@@ -613,34 +602,6 @@ class GPUEFIM(CandidatePatternsMixin):
             Runtime in seconds.
         """
         return self._runtime
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-        return self._memoryUSS
-
-    
-    def printResults(self):
-        """Print the number of high utility patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of High Utility Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

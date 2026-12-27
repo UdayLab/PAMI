@@ -24,7 +24,6 @@ Copyright (C)  2021 Rage Uday Kiran
 
 from PAMI.highUtilityPattern.basic import abstract as _ab
 from typing import List, Dict, Tuple, Set, Union, Any, Generator
-from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
@@ -284,12 +283,11 @@ class _Dataset:
         return self.transactions
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 
 
 @_deprecatedAttributes(oFile='_oFile')
-class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
+class EFIM(_ab._utilityPatterns):
     r"""High utility pattern mining with the EFIM algorithm.
 
     EFIM (EFficient high-utility Itemset Mining) [1]_ discovers the complete set of high utility itemsets (HUIs) in a
@@ -349,6 +347,9 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
+
     See Also
     --------
     HMiner : Compact utility lists with transaction merging.
@@ -396,6 +397,12 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
     utility of an item is :math:`u(\{butter\}) = 16`, which shows that utility is not anti-monotone.
 
     The complete program was written by Pradeep Pallikila under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab character) to the
+    utility of the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the
+    pattern joined by a space) and ``Utility``:
+
+    * ``Utility`` (int) -- utility of the pattern
 
     How it works
     ------------
@@ -487,6 +494,7 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
 
        $ python -m PAMI.highUtilityPattern.basic.EFIM inputFile outputFile minUtil [sep]
     """
+    _frameStyle = 'spaced'
 
     _candidateCount = 0
     _patternCount = int()
@@ -524,16 +532,6 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
         self._lno = 0
         self._memoryUSS = float()
         self._memoryRSS = float()
-
-    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self) -> None:
-        """Mine the complete set of high utility patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
 
     def mine(self) -> None:
         """Mine the complete set of high utility patterns from the input database.
@@ -852,91 +850,6 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
                     self._utilityBinArrayLU[item] += transaction.transactionUtility
                 else:
                     self._utilityBinArrayLU[item] = transaction.transactionUtility
-
-    def getPatternsAsDataFrame(self) -> '_pd.DataFrame':
-        """Return the high utility patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Utility``:
-
-            * ``Utility`` (int) -- utility of the pattern
-        """
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' '), b])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Utility'])
-
-        return dataFrame
-    
-    def getPatterns(self) -> dict:
-        """Return the high utility patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern joined by a tab character) to the utility of the pattern (int).
-        """
-        return self._finalPatterns
-
-    def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """Write the high utility patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            patternsAndSupport = x.strip() + ":" + str(y)
-            writer.write("%s \n" % patternsAndSupport)
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-        return self._endTime-self._startTime
-
-    def printResults(self) -> None:
-        """Print the number of high utility patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of High Utility Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == '__main__':

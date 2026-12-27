@@ -24,7 +24,6 @@ Copyright (C)  2021 Rage Uday Kiran
 
 import sys
 
-from deprecated import deprecated
 
 from PAMI.AssociationRules.basic import abstract as _ab
 
@@ -33,7 +32,6 @@ from itertools import combinations
 import time, psutil, os, validators, pandas as pd, urllib.request as urlopen   # whatever you aliased as _ab.*
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
 
@@ -68,7 +66,7 @@ def _readSupport(value):
     return float(value)
 
 
-class confidence(CandidatePatternsMixin):
+class confidence(_ab._AssociationRules):
     r"""Association rule mining with the confidence measure.
 
     The class derives the association rules whose confidence reaches a user-specified minimum confidence (minConf) from a
@@ -323,39 +321,6 @@ class confidence(CandidatePatternsMixin):
         print("Association rules successfully generated")
 
 
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
     def getAssociationRulesAsDataFrame(self):
         """Return the association rules as a data frame, one row per rule.
 
@@ -425,13 +390,6 @@ class confidence(CandidatePatternsMixin):
         """
         return {(antecedent, consequent): (support, value)
                 for antecedent, consequent, support, value in self._associationRules}
-
-    def printResults(self):
-        """Print the number of association rules, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Association Rules:", len(self.getAssociationRules()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

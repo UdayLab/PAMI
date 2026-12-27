@@ -23,7 +23,6 @@ __copyright__ = """
 
 from PAMI.uncertainPeriodicFrequentPattern.basic import abstract as _ab
 import pandas as pd
-from deprecated import deprecated
 
 from PAMI.uncertainPeriodicFrequentPattern.basic import abstract as _ab
 from PAMI import _databaseIO as _dbIO
@@ -373,10 +372,7 @@ class _Tree(object):
             self.removeNode(i)
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
-class UPFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
+class UPFPGrowthPlus(_ab._periodicFrequentPatterns):
     r"""Periodic-frequent pattern mining in uncertain temporal databases with the UPFP-growth++ algorithm.
 
     UPFP-growth++ [1]_ discovers the periodic-frequent patterns of an uncertain temporal database with the
@@ -458,6 +454,13 @@ class UPFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     The keys of :meth:`getPatterns` are the items of a pattern, joined by a space, suffix first.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a space) to the list
+    ``[expected support, periodicity]`` of the pattern (list of float and int). :meth:`getPatternsAsDataFrame` returns
+    the columns ``Patterns`` (the items of the pattern separated by a space) and ``Support``, ``Periodicity``:
+
+    * ``Support`` (float) -- expected support of the pattern
+    * ``Periodicity`` (int) -- periodicity (largest period) of the pattern
 
     How it works
     ------------
@@ -541,6 +544,7 @@ class UPFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
 
        $ python -m PAMI.uncertainPeriodicFrequentPattern.basic.UPFPGrowthPlus inputFile outputFile minSup maxPer [sep]
     """
+    _frameStyle = 'stripped'
     _startTime = float()
     _endTime = float()
     _minSup = float()
@@ -568,6 +572,8 @@ class UPFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         for stamp, transaction in _ab._readUncertainTemporalDatabase(self._iFile, self._sep,
                                                                      algorithm=type(self).__name__):
             self._Database.append([stamp] + [_Item(item, probability) for item, probability in transaction])
+        # the periods are differences of consecutive timestamps, so the transactions are read in their order
+        self._Database.sort(key=lambda transaction: transaction[0])
         # the end of the database is its largest timestamp
         self._lno = max((transaction[0] for transaction in self._Database), default=0)
 
@@ -694,17 +700,6 @@ class UPFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                 self._finalPatterns[sample] = y
         #print("Total false patterns generated:", len(self._periodic) - count)
 
-    @deprecated(
-         "'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self):
-        """Mine the complete set of periodic-frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self):
         """Mine the complete set of periodic-frequent patterns from the input database.
 
@@ -742,57 +737,6 @@ class UPFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
 
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the periodic-frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern separated by a space) and ``Support``, ``Periodicity``:
-
-            * ``Support`` (float) -- expected support of the pattern
-            * ``Periodicity`` (int) -- periodicity (largest period) of the pattern
-        """
-
-        dataframe = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.strip(), b[0], b[1]])
-        dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
-        return dataframe
-
     def save(self, outFile, fileFormat="csv"):
         """Write the periodic-frequent patterns to a file.
 
@@ -811,23 +755,6 @@ class UPFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         for x, y in self._finalPatterns.items():
             s1 = x + ":" + str(y)
             writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the periodic-frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern joined by a space) to the list ``[expected support, periodicity]`` of the pattern (list of float and int).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of periodic-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of  Uncertain Periodic-Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 if __name__ == "__main__":

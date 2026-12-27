@@ -85,12 +85,11 @@ class _Node(object):
         return transaction[::-1], locs
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 
 
 @_deprecatedAttributes(oFile='_oFile', runTime='_runTime')
-class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
+class GPFgrowth(partialPeriodicPatterns):
     r"""Partial periodic-frequent pattern mining with the GPF-growth algorithm.
 
     GPF-growth [1]_ discovers the complete set of partial periodic-frequent patterns in a temporal database: the
@@ -159,6 +158,9 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
+
     See Also
     --------
     GPPF_DFS : Depth-first search over tid-lists with periodic-ratio pruning.
@@ -189,6 +191,13 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
 
     The complete program was written by Nakamura and revised by Tarun Sreepada under the supervision of Professor
     Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab) to the list
+    ``[support, periodic-ratio]`` of the pattern (list of int and float). :meth:`getPatternsAsDataFrame` returns the
+    columns ``Patterns`` (the items of the pattern joined by a tab) and ``Support``, ``Periodic Ratio``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+    * ``Periodic Ratio`` (float) -- periodic-ratio of the pattern
 
     How it works
     ------------
@@ -334,15 +343,6 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
         # an item counts once per transaction: keep only the first occurrence of a repeated item in a line
         self.__Database = [line[:1] + list(dict.fromkeys(line[1:])) for line in self.__Database]
-
-    def startMine(self):
-        """Mine the complete set of partial periodic-frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
 
     def _ratioCalc(self, v):
         """
@@ -565,28 +565,6 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         self._memoryRSS = process.memory_info().rss
 
 
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
     def getRuntime(self):
         """Return the wall-clock time of the last mining run.
 
@@ -597,72 +575,6 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         """
 
         return self.__runTime
-
-    def save(self, outFile, fileFormat="csv"):
-        """Write the partial periodic-frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        # writer = open(self._oFile, 'w+')
-        # for x, y in self._finalPatterns.items():
-        #     if len(x) == 1:
-        #         writer.write(f'{x[0][0]}:{y[0]}:{y[1]}\n')
-        #     else:
-        #         writer.write(f'{x[0][0]}')
-        #         for item in x[1:]:
-        #             writer.write(f'\t{item[0]}')
-        #         writer.write(f':{y[0]}:{y[1]}\n')\
-
-        with open(self._oFile, 'w') as f:
-            for x, y in self._finalPatterns.items():
-                # print(list(x), y)
-                f.write(x + ":" + str(y[0]) + ":" + str(y[1]) + "\n")
-
-    def getPatternsAsDataFrame(self):
-        """Return the partial periodic-frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a tab) and ``Support``, ``Periodic Ratio``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-            * ``Periodic Ratio`` (float) -- periodic-ratio of the pattern
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a, b[0], b[1]])
-        dataFrame = pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodic Ratio'])
-        return dataFrame
-    
-    def getPatterns(self):
-        """Return the partial periodic-frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern joined by a tab) to the list ``[support, periodic-ratio]`` of the pattern (list of int and float).
-        """
-        return self._finalPatterns
-
-
-    def printResults(self):
-        """Print the number of partial periodic-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Partial Periodic Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 if __name__ == "__main__":
     if len(sys.argv) in (6, 7):

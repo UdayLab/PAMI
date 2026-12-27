@@ -28,7 +28,6 @@ from urllib.request import urlopen as _urlopen
 import sys as _sys
 from pyspark import SparkContext, SparkConf
 import pandas as pd
-from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 from PAMI import _sparkStorage as _storage
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
@@ -290,11 +289,10 @@ class Tree(object):
 
     generate_patterns = _deprecatedMethod('generatePatterns', 'generate_patterns')
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
 @_deprecatedAttributes(numPartitions='_numPartitions')
-class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
+class parallel3PGrowth(_ab._partialPeriodicPatterns):
     r"""Partial periodic pattern mining with a parallel 3P-growth algorithm on Apache Spark.
 
     parallel3PGrowth discovers the complete set of partial periodic
@@ -395,6 +393,12 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     The old docstring credits the program as "written by me under the supervision of Professor Rage Uday Kiran"
     without naming the author.
 
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab) to the periodic
+    support of the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (str, the key of
+    :meth:`getPatterns` with the tabs replaced by spaces) and ``periodicSupport``:
+
+    * ``periodicSupport`` (int) -- periodic support of the pattern
+
     How it works
     ------------
     parallel3PGrowth distributes the pattern growth of 3P-growth over the partitions of a Spark resilient
@@ -474,6 +478,9 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
 
        $ python -m PAMI.partialPeriodicPattern.pyspark.parallel3PGrowth inputFile outputFile minPS maxPer [numWorkers [sep]]
     """
+    _resultsTitle = 'Total number of Partial Periodic Patterns'
+    _frameColumns = ('Patterns', 'periodicSupport')
+    _frameStyle = 'spacedStripped'
 
     _periodicSupport = float()
     _period = float()
@@ -502,17 +509,6 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         # the thresholds as the user gave them: mine() converts them anew in every run
         self._minPSInput = minPS
         self._periodInput = maxPer
-
-    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
-    def startMine(self):
-        """Mine the complete set of partial periodic patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        
-        self._resetCandidatePatterns()
-        self.mine()
 
     def mine(self):
         """Mine the complete set of partial periodic patterns from the input database.
@@ -829,56 +825,6 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     def getPartitionId(self,key, nPartitions):
         return key % nPartitions
     
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the partial periodic patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (str, the key of :meth:`getPatterns` with the tabs replaced by spaces) and
-            ``periodicSupport``; without patterns the data frame is empty:
-
-            * ``periodicSupport`` (int) -- periodic support of the pattern
-        """
-
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' ').strip(), b])
-        return _ab._pd.DataFrame(data, columns=['Patterns', 'periodicSupport'])
-
     def save(self, outFile, fileFormat="csv"):
         """Write the partial periodic patterns to a file.
 
@@ -902,23 +848,6 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         for x, y in self._finalPatterns.items():
             s1 = x.strip() + ":" + str(y)
             writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the partial periodic patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern joined by a tab) to the periodic support of the pattern (int).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of partial periodic patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Partial Periodic Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
     def setPartitions(self,nums):
         self._numPartitions = nums

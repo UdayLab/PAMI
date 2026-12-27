@@ -190,7 +190,10 @@ of support:
 Methods
 -------
 
-The methods of the miner interface (``mine``, ``getPatterns``, ``getPatternsAsDataFrame``, ``save``, ``getRuntime``,
+The methods that an algorithm inherits from ``PAMI._minerBase`` are documented there, and the types of the keys and
+values of ``getPatterns()`` and the columns of the data frame are stated in the *Notes* of the algorithm, in a paragraph
+that begins with the word *Output*. The methods that an algorithm defines itself (``mine``, and, where its output differs
+in structure, ``getPatterns``, ``getPatternsAsDataFrame``, ``save``, ``getRuntime``,
 ``getMemoryUSS``, ``getMemoryRSS``, ``printResults``) have standard docstrings that differ only in the name of the
 patterns and their measures. ``tools/docstrings/common.py`` generates them from the signature of each method, so that a
 renamed parameter cannot go undocumented. Each has a summary line and, where they apply, *Parameters*, *Returns* and

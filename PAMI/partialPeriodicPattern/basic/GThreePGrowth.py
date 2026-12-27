@@ -266,10 +266,7 @@ class _Tree(object):
             self._removeNode(i)
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
-class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
+class GThreePGrowth(_abstract._partialPeriodicPatterns):
     r"""Partial periodic pattern mining with a relative periodic support (generalized 3P-growth).
 
     GThreePGrowth extends 3P-growth [1]_ with a second threshold, the relative periodic support, which divides the
@@ -339,8 +336,8 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
-       Deprecated parameter names: ``period`` (use ``maxPer``). They are still accepted, with a DeprecationWarning,
-       and will be removed in a future version.
+       Deprecated parameter names: ``period`` (use ``maxPer``) and ``oFile`` of save() (use ``outFile``). They are
+       still accepted, with a DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -372,6 +369,13 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
     minPS.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern, each followed by a space) to
+    ``[PS, 1, support]`` for a single item and ``[PS, RPS]`` (int, float) for a longer pattern (list).
+    :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (str, the items of the pattern joined by a space)
+    and ``periodicSupport``:
+
+    * ``periodicSupport`` (list) -- ``[PS, 1, support]`` or ``[PS, RPS]``
 
     How it works
     ------------
@@ -451,6 +455,9 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
 
        $ python -m PAMI.partialPeriodicPattern.basic.GThreePGrowth inputFile outputFile minPS maxPer relativePS [sep]
     """
+    _resultsTitle = 'Total number of Partial Periodic Patterns'
+    _frameColumns = ('Patterns', 'periodicSupport')
+    _frameStyle = 'withoutTrailingSpace'
     _minPS = float()
     _period = float()
     _startTime = float()
@@ -613,15 +620,6 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
                 value = int(value)
         return value
 
-    def startMine(self) -> None:
-        """Mine the complete set of partial periodic patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self) -> None:
         """Mine the complete set of partial periodic patterns from the input database.
 
@@ -664,92 +662,6 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
         print("Partial Periodic Patterns were generated successfully using Generalized 3PGrowth algorithm ")
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the partial periodic patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (str, the items of the pattern joined by a space) and ``periodicSupport``:
-
-            * ``periodicSupport`` (list) -- ``[PS, 1, support]`` or ``[PS, RPS]``
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.rstrip(' '), b])
-        dataFrame = _abstract._pd.DataFrame(data, columns=['Patterns', 'periodicSupport'])
-        return dataFrame
-
-    def save(self, outFile: str, fileFormat: str = "csv"):
-        """Write the partial periodic patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = x + ":" + str(y)
-            writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the partial periodic patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern, each followed by a space) to ``[PS, 1, support]`` for a single item and ``[PS, RPS]`` (int, float) for a longer pattern (list).
-        """
-        return self._finalPatterns
-    def printResults(self) -> None:
-        """Print the number of partial periodic patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Partial Periodic Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 

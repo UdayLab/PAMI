@@ -116,6 +116,12 @@ class GFPTidDFSPlus(_GFPVerticalMiner):
 
     Since ``numba`` is an optional dependency, the example is not run by the tests.
 
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab) to the support of
+    the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the pattern
+    joined by a space) and ``Support``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+
     How it works
     ------------
     GFP-TidDFS+ searches the same space as GFP-TidDFS, but it mines the class of every frequent item as an independent

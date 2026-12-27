@@ -24,7 +24,6 @@ Copyright (C)  2021 Rage Uday Kiran
 
 from PAMI.georeferencedFrequentPattern.basic import abstract as _ab
 from typing import List, Dict, Union
-from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import renamedParameters as _renamedParameters
 
@@ -59,10 +58,7 @@ class _FPNode:
         self.node_link = None
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
-class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
+class FSPGrowth(_ab._spatialFrequentPatterns):
     r"""Geo-referenced frequent pattern mining with the frequent spatial pattern growth (FSP-growth) algorithm.
 
     FSP-growth [1]_ discovers the complete set of geo-referenced frequent patterns (GFPs) in a transactional
@@ -161,6 +157,12 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
     This optimized, API-compatible implementation retains that public interface while replacing the
     internal mining engine.
 
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab) to the support of
+    the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the pattern
+    joined by a space) and ``Support``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+
     How it works
     ------------
     FSP-growth partitions the database recursively into conditional databases, as FP-growth does, and enforces the
@@ -253,6 +255,7 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
 
        $ python -m PAMI.georeferencedFrequentPattern.basic.FSPGrowth inputFile outputFile neighbourFile minSup [sep]
     """
+    _frameStyle = 'spaced'
 
     _minSup = float()
     _startTime = float()
@@ -625,16 +628,6 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
             return "\t".join(str(x) for x in pattern)
         return str(pattern)
 
-    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self):
-        """Mine the complete set of geo-referenced frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self):
         """Mine the complete set of geo-referenced frequent patterns from the input database.
 
@@ -682,51 +675,6 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
         self._memoryRSS = process.memory_info().rss
         print("Frequent Spatial Patterns successfully generated using FSPGrowth")
 
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the geo-referenced frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Support``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-        """
-        data = []
-        for pattern, support in self._finalPatterns.items():
-            data.append([pattern.replace("\t", " "), support])
-        return _ab._pd.DataFrame(data, columns=["Patterns", "Support"])
-
     @_renamedParameters('oFile')
     def save(self, outFile, fileFormat="csv"):
         """Write the geo-referenced frequent patterns to a file.
@@ -745,23 +693,6 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
         with open(self._oFile, "w+", encoding="utf-8") as writer:
             for pattern, support in self._finalPatterns.items():
                 writer.write("%s:%s \n" % (pattern.strip(), str(support)))
-
-    def getPatterns(self):
-        """Return the geo-referenced frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern joined by a tab) to the support of the pattern (int).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of geo-referenced frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Spatial Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 class SpatialFPGrowth(FSPGrowth):
     r"""Geo-referenced frequent pattern mining with FSP-growth under its former name SpatialFPGrowth.
@@ -857,6 +788,12 @@ class SpatialFPGrowth(FSPGrowth):
     The original program was written by Yudai Masu under the supervision of Professor Rage Uday Kiran.
     This optimized, API-compatible implementation retains that public interface while replacing the
     internal mining engine.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab) to the support of
+    the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the pattern
+    joined by a space) and ``Support``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
 
     How it works
     ------------

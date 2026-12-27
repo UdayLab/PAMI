@@ -80,7 +80,3 @@ class _GFPVerticalMiner(FSPGrowth):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
         print("Geo-referenced frequent patterns successfully generated using " + self._label)
-
-    def startMine(self):
-        """Mine the complete set of GFPs and their supports (same as mine())."""
-        self.mine()

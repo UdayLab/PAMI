@@ -27,15 +27,13 @@ Copyright (C)  2021 Rage Uday Kiran
 
 from PAMI.coveragePattern.basic import abstract as _ab
 from typing import List, Dict, Tuple, Set, Union, Any, Generator
-from deprecated import deprecated
 
 
 import numbers as _numbers
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
 
-class CMine(CandidatePatternsMixin, _ab._coveragePatterns):
+class CMine(_ab._coveragePatterns):
     r"""Coverage pattern mining with the CMine algorithm.
 
     CMine [1]_ discovers the complete set of coverage patterns in a transactional database. A coverage pattern is a set
@@ -101,6 +99,9 @@ class CMine(CandidatePatternsMixin, _ab._coveragePatterns):
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
+
     See Also
     --------
     CPPG : Pattern growth over projected databases.
@@ -126,6 +127,12 @@ class CMine(CandidatePatternsMixin, _ab._coveragePatterns):
     Hence maxOR prunes the search and minCS decides only which visited patterns are reported.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab character) to the
+    number of transactions covered by the pattern, i.e., :math:`|CSet(X)|` (int). :meth:`getPatternsAsDataFrame`
+    returns the columns ``Patterns`` (the items of the pattern joined by a space) and ``Support``:
+
+    * ``Support`` (int) -- number of transactions that contain at least one item of the pattern
 
     How it works
     ------------
@@ -200,6 +207,7 @@ class CMine(CandidatePatternsMixin, _ab._coveragePatterns):
 
        $ python -m PAMI.coveragePattern.basic.CMine inputFile outputFile minRF minCS maxOR [sep]
     """
+    _resultsTitle = 'Total number of Coverage Patterns'
 
     _startTime = float()
     _endTime = float()
@@ -365,17 +373,6 @@ class CMine(CandidatePatternsMixin, _ab._coveragePatterns):
             #print(i,tidData[i][0])
             self.genPatterns(tidData[i],tidData,i+1)
 
-    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self) -> None:
-        """Mine the complete set of coverage patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self) -> None:
         """Mine the complete set of coverage patterns from the input database.
 
@@ -412,93 +409,6 @@ class CMine(CandidatePatternsMixin, _ab._coveragePatterns):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
         print("Coverage patterns were generated successfully using CMine algorithm")
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self) -> _ab._pd.DataFrame:
-        """Return the coverage patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Support``:
-
-            * ``Support`` (int) -- number of transactions that contain at least one item of the pattern
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' '), b])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        return dataFrame
-
-    def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """Write the coverage patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        with open(self._oFile, 'w+') as writer:
-            for x, y in self._finalPatterns.items():
-                patternsAndSupport = x.strip() + ":" + str(y)
-                writer.write("%s \n" % patternsAndSupport)
-
-    def getPatterns(self) -> Dict[str, int]:
-        """Return the coverage patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern joined by a tab character) to the number of transactions covered by the pattern, i.e., :math:`|CSet(X)|` (int).
-        """
-        return self._finalPatterns
-
-    def printResults(self) -> None:
-        """Print the number of coverage patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Coverage Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 if __name__=="__main__":

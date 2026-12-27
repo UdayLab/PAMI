@@ -25,10 +25,8 @@ Copyright (C)  2021 Rage Uday Kiran
 from PAMI.localPeriodicPattern.basic import abstract as _ab
 from typing import List, Dict, Tuple, Set, Union, Any, Generator
 import pandas as pd
-from deprecated import deprecated
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
 
@@ -107,7 +105,7 @@ def _patternItems(pattern: Union[Tuple[str, ...], str]) -> List[str]:
     return [pattern] if isinstance(pattern, str) else list(pattern)
 
 
-class LPPMDepth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
+class LPPMDepth(_ab._localPeriodicPatterns):
 
     r"""Local periodic pattern mining with the LPPM-depth algorithm.
 
@@ -215,6 +213,10 @@ class LPPMDepth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
     A candidate is a pattern whose bit vector the algorithm computes in order to test it.
 
     The complete program was written by So Nakamura under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str or tuple of str, a single item is a str and a longer pattern
+    a tuple of its items) to the set of the periodic time-intervals ``(start, end)`` of the pattern (set of tuple of
+    int).
 
     How it works
     ------------
@@ -445,16 +447,6 @@ class LPPMDepth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
             if len(extensions) > 1:
                 self.__LPPMDepthSearch(pattern, extensions)
 
-    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self) -> None:
-        """Mine the complete set of local periodic patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self) -> None:
         """Mine the complete set of local periodic patterns from the input database.
 
@@ -479,39 +471,6 @@ class LPPMDepth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
         process = _ab._psutil.Process(_ab._os.getpid())
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
 
     def getPatternsAsDataFrame(self) -> _ab._pd.DataFrame:
         """Return the local periodic patterns as a data frame, one row per pattern.
@@ -552,23 +511,6 @@ class LPPMDepth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
                     pat = pat + str(i) + '\t'
                 patternsAndPTL = pat.strip()
                 writer.write("%s \n" % patternsAndPTL)
-
-    def getPatterns(self) -> Dict[Union[Tuple[str, ...], str], Set[Tuple[int, int]]]:
-        """Return the local periodic patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str or tuple of str, a single item is a str and a longer pattern a tuple of its items) to the set of the periodic time-intervals ``(start, end)`` of the pattern (set of tuple of int).
-        """
-        return self._finalPatterns
-
-    def printResults(self) -> None:
-        """Print the number of local periodic patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Local Periodic Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 

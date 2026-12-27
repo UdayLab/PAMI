@@ -133,6 +133,10 @@ class FPPFPTwoPhase(_fuzzyPartialPeriodicFrequentPatterns):
     of :math:`P` in the processing order (0 if there is none). Hence :math:`sup(P) = \sum ifv`, and
     :math:`\sum rfv` bounds the fuzzy support of every extension of :math:`P`.
 
+    *Output.* :meth:`getPatterns` maps each pattern (str, the fuzzy terms of the pattern joined by a tab) to the list
+    ``[fuzzy support, periodic-support]`` of the pattern. :meth:`getPatternsAsDataFrame` returns the columns
+    ``Patterns`` (the fuzzy terms of the pattern joined by a space), ``Support`` and ``PeriodicSupport``.
+
     How it works
     ------------
     FPPFPTwoPhase separates the two thresholds: it first mines the complete set of fuzzy frequent patterns of the

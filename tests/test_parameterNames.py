@@ -25,6 +25,7 @@ from PAMI._parameterNames import ALIASES, CLASS_SPECIFIC_ALIASES, classAliases
 from PAMI.agent._registry import registry
 from PAMI.extras.inputOutputExamples import databases as exampleDatabases
 from PAMI.extras.inputOutputExamples import registry as examples
+from test_oop import _ancestorsStatically
 
 ROOT = Path(PAMI.__file__).resolve().parent
 CAMEL = re.compile(r"^[a-z][a-zA-Z0-9]*$")
@@ -199,13 +200,10 @@ def _saveParameters(key):
     if entry["available"]:
         method = getattr(_class(key), "save", None)
         return [] if method is None else [p for p in inspect.signature(method).parameters if p != "self"]
-    module, name = key.rsplit(".", 1)
-    tree = ast.parse((ROOT.parent / (module.replace(".", "/") + ".py")).read_text(errors="replace"))
-    for node in tree.body:
-        if isinstance(node, ast.ClassDef) and node.name == name:
-            for method in node.body:
-                if isinstance(method, ast.FunctionDef) and method.name == "save":
-                    return [a.arg for a in method.args.args + method.args.kwonlyargs if a.arg != "self"]
+    for _, cls in _ancestorsStatically(*key.rsplit(".", 1)):
+        for method in cls.body:
+            if isinstance(method, ast.FunctionDef) and method.name == "save":
+                return [a.arg for a in method.args.args + method.args.kwonlyargs if a.arg != "self"]
     return []
 
 
@@ -452,8 +450,10 @@ def test_constraints_accept_an_old_name_and_say_so():
 def test_the_docstring_lists_the_deprecated_names():
     from PAMI import constraints
     from PAMI.partialPeriodicPattern.basic.PPPGrowth import PPPGrowth
-    assert "Deprecated parameter names: ``period`` (use ``maxPer``)." in " ".join(PPPGrowth.__doc__.split())
-    assert constraints.deprecatedNames("CoMine") == ""
+    sentence = "Deprecated parameter names: ``period`` (use ``maxPer``) and ``oFile`` of save() (use ``outFile``)."
+    assert sentence in " ".join(PPPGrowth.__doc__.split())
+    assert constraints.deprecatedNames("CoMine").startswith("Deprecated parameter names: ``oFile`` of save()")
+    assert constraints.deprecatedNames("GenMax") == ""
 
 
 def test_agent_and_assistant_translate_old_names():

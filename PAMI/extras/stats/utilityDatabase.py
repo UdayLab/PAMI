@@ -22,6 +22,7 @@ Copyright (C)  2021 Rage Uday Kiran
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
+from PAMI.extras.dbStats._density import matrixCells as _matrixCells
 import sys
 import statistics
 from urllib.request import urlopen
@@ -281,8 +282,8 @@ class utilityDatabase:
         float
             Proportion of empty cells of the transaction-by-item matrix, in [0, 1].
         """
-        matrixSize = self.getDatabaseSize()*len(self.getSortedListOfItemFrequencies())
-        return (matrixSize - sum(self.getSortedListOfItemFrequencies().values())) / matrixSize
+        filledCells, totalCells = _matrixCells(self.database)
+        return (totalCells - filledCells) / totalCells
 
     def getSortedListOfItemFrequencies(self) -> dict:
         """Return the frequency of every item, most frequent first.

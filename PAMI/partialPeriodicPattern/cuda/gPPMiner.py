@@ -8,7 +8,6 @@ import csv
 import time
 import psutil
 import numpy as np
-from deprecated import deprecated
 import pycuda.driver as cuda
 from pycuda.compiler import SourceModule
 
@@ -66,7 +65,7 @@ __global__ void supportAndPeriod(uint64_t *bitArray, // one bit per transaction,
                                 )
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._minerBase import PatternMiner as _PatternMiner
 from PAMI import _databaseIO as _dbIO
 from PAMI import _transactionBits as _tb
 from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
@@ -79,7 +78,7 @@ from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, 
                        periodInput='_periodInput', periodicSupport='_periodicSupport',
                        periodicSupportInput='_periodicSupportInput', sep='_sep',
                        supportAndPeriod='_supportAndPeriod', timeStamps='_timeStamps')
-class gPPMiner(CandidatePatternsMixin):
+class gPPMiner(_PatternMiner):
 
     r"""Partial periodic pattern mining on a GPU with gPPMiner (PyCUDA).
 
@@ -247,6 +246,7 @@ class gPPMiner(CandidatePatternsMixin):
 
        $ python -m PAMI.partialPeriodicPattern.cuda.gPPMiner inputFile periodicSupport maxPer [sep]
     """
+    _resultsTitle = 'Total number of Partial Periodic Patterns'
     _supportAndPeriod = supportAndPeriod.get_function("supportAndPeriod")
 
     @_renamedParameters('filePath', 'periodicSupport', 'maxPeriod')
@@ -259,8 +259,8 @@ class gPPMiner(CandidatePatternsMixin):
         self._periodInput = maxPer
         self._period = maxPer
         self.__time = 0
-        self.__memRSS = 0
-        self.__memUSS = 0
+        self._memoryRSS = 0
+        self._memoryUSS = 0
         self.__GPU_MEM = 0
         self.__baseGPUMem = 0
 
@@ -365,16 +365,6 @@ class gPPMiner(CandidatePatternsMixin):
         self._bvnb += timeStamps.nbytes
         cuda.memcpy_htod(self._gpuTimeStamps, timeStamps)
         return gpuBitArray, index2id
-
-    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
-    def startMine(self):
-        """Mine the complete set of partial periodic patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
 
     # def __eclat(self, bitValues, keys, index2id):
     #     """
@@ -483,8 +473,8 @@ class gPPMiner(CandidatePatternsMixin):
             "Partial periodic patterns were generated successfully using gPPMiner"
         )
         self.__time = time.time() - startTime
-        self.__memRSS = psutil.Process(os.getpid()).memory_info().rss
-        self.__memUSS = psutil.Process(os.getpid()).memory_full_info().uss
+        self._memoryRSS = psutil.Process(os.getpid()).memory_info().rss
+        self._memoryUSS = psutil.Process(os.getpid()).memory_full_info().uss
 
     def __eclat(self, bitValues, keys, index2id):
         """
@@ -570,26 +560,6 @@ class gPPMiner(CandidatePatternsMixin):
             Runtime in seconds.
         """
         return self.__time
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self.__memRSS
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-        return self.__memUSS
 
     def getGPUMemory(self):
         """Return the GPU memory used by the last mining run.

@@ -5,7 +5,6 @@ The algorithm is implemented by the class :class:`FCPGrowth`.
 
 from PAMI.fuzzyCorrelatedPattern.basic import abstract as _ab
 from typing import List, Dict, Tuple, Set, Union, Any, Generator
-from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import renamedParameters as _renamedParameters
 from PAMI.fuzzyFrequentPattern.basic import abstract as _fuzzy
@@ -120,10 +119,7 @@ class _Pair:
         self.region = 'N'
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
-class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
+class FCPGrowth(_ab._corelatedFuzzyFrequentPatterns):
     r"""Correlated fuzzy frequent pattern mining with the FCPGrowth algorithm.
 
     FCPGrowth discovers the correlated fuzzy frequent patterns of a quantitative transactional database, in the model of
@@ -189,8 +185,8 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
-       Deprecated parameter names: ``k`` (use ``numRegions``). They are still accepted, with a DeprecationWarning,
-       and will be removed in a future version.
+       Deprecated parameter names: ``k`` (use ``numRegions``) and ``oFile`` of save() (use ``outFile``). They are
+       still accepted, with a DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -255,6 +251,14 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
     candidate is a pattern whose fuzzy list the algorithm visits and whose fuzzy support it compares with minSup.
 
     The program was written by B.Sai Chitra under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the fuzzy items of the pattern, written ``item.region`` and
+    joined by a tab) to the list [fuzzy support, all-confidence ratio] of the pattern (list of float).
+    :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the fuzzy items of the pattern joined by a space)
+    and ``Support``, ``Confidence``:
+
+    * ``Support`` (float) -- fuzzy support of the pattern
+    * ``Confidence`` (float) -- all-confidence ratio of the pattern
 
     How it works
     ------------
@@ -328,6 +332,9 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
 
        $ python -m PAMI.fuzzyCorrelatedPattern.basic.FCPGrowth inputFile outputFile minSup minAllConf [sep]
     """
+    _resultsTitle = 'Total number of Fuzzy Correlated Patterns'
+    _frameStyle = 'spaced'
+    _textStyle = 'stripped'
     _startTime = float()
     _endTime = float()
     _minSup = str()
@@ -474,17 +481,6 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
                             self._fuzzyValues.append([x for x in quantities])
                 except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
-
-    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self) -> None:
-        """Mine the complete set of correlated fuzzy frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
 
     def mine(self) -> None:
         """Mine the complete set of correlated fuzzy frequent patterns from the input database.
@@ -691,36 +687,6 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
             pxyUL.addElement(eXY)
         return pxyUL
 
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-        return self._endTime - self._startTime
-
     def _getRatio(self, prefix: List[_FFList], item: _FFList) -> float:
         """
         Method to calculate the ration of itemSet
@@ -773,60 +739,6 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
         res += str(item.item) + "." + str(item.region)
         #res1 = str(item.sumIUtil) + " : " + str(ratio) + "\n"
         self._finalPatterns[res] = [item.sumIUtil, ratio]
-
-    def getPatterns(self) -> Dict[str, List[float]]:
-        """Return the correlated fuzzy frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the fuzzy items of the pattern, written ``item.region`` and joined by a tab) to the list [fuzzy support, all-confidence ratio] of the pattern (list of float).
-        """
-        return self._finalPatterns
-
-    def getPatternsAsDataFrame(self) -> _ab._pd.DataFrame:
-        """Return the correlated fuzzy frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the fuzzy items of the pattern joined by a space) and ``Support``, ``Confidence``:
-
-            * ``Support`` (float) -- fuzzy support of the pattern
-            * ``Confidence`` (float) -- all-confidence ratio of the pattern
-        """
-        dataframe = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' '), b[0], b[1]])
-        dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Confidence'])
-        return dataframe
-
-    def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """Write the correlated fuzzy frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            patternsAndSupport = x.strip() + ":" + str(y[0]) + ":" + str(y[1])
-            writer.write("%s \n" % patternsAndSupport)
-
-    def printResults(self) -> None:
-        """Print the number of correlated fuzzy frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Fuzzy Correlated Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 if __name__ == "__main__":
     _ap = str()

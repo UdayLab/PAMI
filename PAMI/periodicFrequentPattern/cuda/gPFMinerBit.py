@@ -35,7 +35,6 @@ from pycuda.compiler import SourceModule
 
 from PAMI.periodicFrequentPattern.basic import abstract as _ab
 import pandas as pd
-from deprecated import deprecated
 
 
 supportAndPeriod = SourceModule(r"""
@@ -99,7 +98,7 @@ __global__ void supportAndPeriod(unsigned long long int *bitArray, // one bit pe
                                 )
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
 from PAMI import _databaseIO as _dbIO
 from PAMI import _transactionBits as _tb
 from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
@@ -113,7 +112,7 @@ from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
                        minSupInput='_minSupInput', numberOfBits='_numberOfBits',
                        numberOfTransactions='_numberOfTransactions', sep='_sep',
                        supportAndPeriod='_supportAndPeriod', timeStamps='_timeStamps')
-class gPFMinerBit(CandidatePatternsMixin):
+class gPFMinerBit(_TabularPatternMiner):
 
     r"""Periodic-frequent pattern mining on a GPU with gPFMinerBit (ECLAT over bit vectors).
 
@@ -211,6 +210,12 @@ class gPFMinerBit(CandidatePatternsMixin):
 
     The program was written by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
 
+    *Output.* :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (str, the items joined by a space) and
+    ``Support``, ``Periodicity``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+    * ``Periodicity`` (int) -- largest period of the pattern
+
     How it works
     ------------
     gPFMinerBit enumerates the candidates level by level, as PF-ECLAT does, and evaluates all candidates of a
@@ -275,6 +280,9 @@ class gPFMinerBit(CandidatePatternsMixin):
 
        $ python -m PAMI.periodicFrequentPattern.cuda.gPFMinerBit inputFile minSup maxPer sep outputFile
     """
+    _resultsTitle = 'Total number of Periodic Frequent Patterns'
+    _frameColumns = ('Patterns', 'Support', 'Periodicity')
+    _frameStyle = 'spaceJoined'
 
     # the kernel is called as self._supportAndPeriod in __eclat
     _supportAndPeriod = supportAndPeriod.get_function("supportAndPeriod")
@@ -289,8 +297,8 @@ class gPFMinerBit(CandidatePatternsMixin):
         self._maxPeriodInput = maxPer
         self._maxPeriod = maxPer
         self.__time = 0
-        self.__memRSS = 0
-        self.__memUSS = 0
+        self._memoryRSS = 0
+        self._memoryUSS = 0
         self.__GPU_MEM = 0
         self.__baseGPUMem = 0
         """
@@ -419,15 +427,6 @@ class gPFMinerBit(CandidatePatternsMixin):
         cuda.memcpy_htod(self._gpuTimeStamps, timeStamps)
         return gpuBitArray, index2id
 
-    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self):
-        """Mine the complete set of periodic-frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self.mine()
-
     def mine(self):
         """Mine the complete set of periodic-frequent patterns from the input database.
 
@@ -459,8 +458,8 @@ class gPFMinerBit(CandidatePatternsMixin):
             "Periodic-Frequent patterns were generated successfully using gPFMinerBit"
         )
         self.__time = time.time() - startTime
-        self.__memRSS = psutil.Process(os.getpid()).memory_info().rss
-        self.__memUSS = psutil.Process(os.getpid()).memory_full_info().uss
+        self._memoryRSS = psutil.Process(os.getpid()).memory_info().rss
+        self._memoryUSS = psutil.Process(os.getpid()).memory_full_info().uss
 
     # 'Mine' was the original name of this method; kept so that existing code keeps working.
     Mine = _deprecatedMethod('mine', 'Mine')
@@ -562,26 +561,6 @@ class gPFMinerBit(CandidatePatternsMixin):
         """
         return self.__time
 
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self.__memRSS
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-        return self.__memUSS
-
     def getGPUMemory(self):
         """Return the GPU memory used by the last mining run.
 
@@ -602,21 +581,6 @@ class gPFMinerBit(CandidatePatternsMixin):
         """
         return self._patterns
     
-    def getPatternsAsDataFrame(self):
-        """Return the periodic-frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (str, the items joined by a space) and ``Support``, ``Periodicity``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-            * ``Periodicity`` (int) -- largest period of the pattern
-        """
-        data = [[" ".join(str(item) for item in pattern), values[0], values[1]]
-                for pattern, values in self._patterns.items()]
-        return pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
-
     def save(self, outFile, fileFormat="csv"):
         """Write the periodic-frequent patterns to a file.
 

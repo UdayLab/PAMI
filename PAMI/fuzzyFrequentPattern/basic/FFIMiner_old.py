@@ -53,7 +53,6 @@ Copyright (C)  2021 Rage Uday Kiran
 """
 from PAMI.fuzzyFrequentPattern.basic import abstract as _ab
 from typing import List, Dict, Tuple, Set, Union, Any, Generator
-from deprecated import deprecated
 
 
 class _FFList:
@@ -173,12 +172,11 @@ class _Pair:
         self.quantity = 0
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 
 
 @_deprecatedAttributes(list='_list')
-class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
+class FFIMiner(_ab._fuzzyFrequentPatterns):
     """
     :Description:   Fuzzy Frequent  Pattern-Miner is desired to find all  frequent fuzzy patterns which is on-trivial and challenging problem
                     to its huge search space.we are using efficient pruning techniques to reduce the search space.
@@ -318,6 +316,7 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
         The complete program was written by B.Sai Chitra under the supervision of Professor Rage Uday Kiran.
 
     """
+    _frameStyle = 'spaced'
     _startTime = float()
     _endTime = float()
     _minSup = str()
@@ -490,15 +489,6 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
                                 (quantity - self._RegionsCal[i][0]) / base)
             return
 
-    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self) -> None:
-        """
-        fuzzy-Frequent pattern mining process will start from here
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
-
     def mine(self) -> None:
         """
         fuzzy-Frequent pattern mining process will start from here
@@ -621,34 +611,6 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
                 self._itemSetBuffer.insert(prefixLen, X.item)
                 self._FSFIMining(self._itemSetBuffer, prefixLen + 1, exULs, minSup)
 
-    def getMemoryUSS(self) -> float:
-        """
-        Total amount of USS memory consumed by the mining process will be retrieved from this function
-
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """
-        Total amount of RSS memory consumed by the mining process will be retrieved from this function
-
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
-        """
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """
-        Calculating the total amount of runtime taken by the mining process
-
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
-        """
-        return self._endTime - self._startTime
-
     def _construct(self, px: _FFList, py: _FFList) -> _FFList:
         """
         A function to construct a new Fuzzy itemSet from 2 fuzzy itemSets
@@ -715,30 +677,6 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
         res1 = str(sumIUtil)
         self._finalPatterns[res] = res1
 
-    def getPatternsAsDataFrame(self) -> _ab._pd.DataFrame:
-        """
-        Storing final frequent patterns in a dataframe
-
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' '), b])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        return dataFrame
-
-    def getPatterns(self) -> Dict[str, str]:
-        """
-        Function to send the set of frequent patterns after completion of the mining process
-
-        :return: returning frequent patterns
-        :rtype: dict
-        """
-        return self._finalPatterns
-
     def save(self, outFile: str) -> None:
         """
         Complete set of frequent patterns will be loaded in to an output file
@@ -752,15 +690,6 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
         for x, y in self._finalPatterns.items():
             patternsAndSupport = x.strip() + ":" + str(y)
             writer.write("%s \n" % patternsAndSupport)
-
-    def printResults(self) -> None:
-        """
-        This function is used to print the results
-        """
-        print("Total number of Fuzzy Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

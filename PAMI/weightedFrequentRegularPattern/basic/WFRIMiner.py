@@ -22,7 +22,6 @@ __copyright__ = """
 
 from PAMI.weightedFrequentRegularPattern.basic import abstract as _fp
 import pandas as pd
-from deprecated import deprecated
 from typing import List, Dict
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import renamedParameters as _renamedParameters
@@ -306,10 +305,7 @@ class _Tree:
             self.removeNode(i)
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
-class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
+class WFRIMiner(_fp._weightedFrequentRegularPatterns):
     r"""Weighted frequent regular pattern mining with the WFRIM algorithm.
 
     WFRIM (Weighted-Frequent-Regular Itemset Miner) [1]_ discovers the complete set of weighted frequent regular
@@ -414,6 +410,9 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
 
     The complete program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab) to the list
+    ``[support, periodicity, weighted support]`` of the pattern (list of int, int and float).
+
     How it works
     ------------
     WFRIM grows the patterns from a WFRI-tree, a prefix tree whose nodes keep the timestamps of the transactions that
@@ -494,6 +493,7 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
 
        $ python -m PAMI.weightedFrequentRegularPattern.basic.WFRIMiner inputFile outputFile weightFile WS regularity [sep]
     """
+    _resultsTitle = 'Total number of  Weighted Frequent Regular Patterns'
 
     _startTime = float()
     _endTime = float()
@@ -691,17 +691,6 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
         """
         return "\t".join(self._rankDup[i] for i in itemSet)
 
-    @deprecated(
-        "'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self) -> None:
-        """Mine the complete set of weighted frequent regular patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self) -> None:
         """Mine the complete set of weighted frequent regular patterns from the input database.
 
@@ -747,39 +736,6 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
 
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
     def getPatternsAsDataFrame(self) -> _fp._pd.DataFrame:
         """Return the weighted frequent regular patterns as a data frame, one row per pattern.
 
@@ -819,23 +775,6 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
             for x, y in self._finalPatterns.items():
                 s1 = x.strip() + ":" + str(y)
                 writer.write("%s \n" % s1)
-
-    def getPatterns(self) -> Dict[str, float]:
-        """Return the weighted frequent regular patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern joined by a tab) to the list ``[support, periodicity, weighted support]`` of the pattern (list of int, int and float).
-        """
-        return self._finalPatterns
-
-    def printResults(self) -> None:
-        """Print the number of weighted frequent regular patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of  Weighted Frequent Regular Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 if __name__ == "__main__":

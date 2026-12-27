@@ -48,8 +48,9 @@ git checkout -b fix/short-description main
 
 - **Location.** An algorithm lives in the folder of its family and variant,
   `PAMI/<family>/<variant>/<Algorithm>.py` (for example `PAMI/frequentPattern/basic/FPGrowth.py`), and derives from the
-  abstract base class of its family. The [coder's manual](docs/codersManual/index.md) explains the organisation and
-  the methods every algorithm provides (`mine()`, `getPatterns()`, `save()`, `getPatternsAsDataFrame()`,
+  abstract base class of its family, or from `PatternMiner` or `TabularPatternMiner` of `PAMI/_minerBase.py`, which
+  implement every method below except `mine()`; override one only where the output differs. The
+  [coder's manual](docs/codersManual/index.md) explains the organisation and the methods every algorithm provides (`mine()`, `getPatterns()`, `save()`, `getPatternsAsDataFrame()`,
   `getRuntime()`, `getMemoryRSS()`, `getMemoryUSS()`, `printResults()`).
 - **Candidates and energy.** Every algorithm reports the number of candidates whose measures it tested
   (`getNumberOfCandidates()`), and the energy of a run (`getEnergyConsumed()`); both come from the shared mixins in

@@ -36,7 +36,6 @@ Copyright (C)  2021 Rage Uday Kiran
 
 from PAMI.fuzzyPeriodicFrequentPattern.basic import abstract as _ab
 from typing import List, Dict, Tuple, Set, Union, Any, Generator
-from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import renamedParameters as _renamedParameters
 from PAMI.fuzzyFrequentPattern.basic import abstract as _fuzzy
@@ -132,10 +131,7 @@ class _Pair:
         self.quantity = 0
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
-class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
+class FPFPMiner(_ab._fuzzyPeriodicFrequentPatterns):
     r"""Fuzzy periodic-frequent pattern mining with the FPFP-Miner algorithm.
 
     FPFP-Miner [1]_ discovers the fuzzy periodic-frequent patterns of a fuzzy temporal database: the patterns whose
@@ -208,8 +204,9 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
-       Deprecated parameter names: ``period`` (use ``maxPer``) and ``k`` (use ``numRegions``). They are still
-       accepted, with a DeprecationWarning, and will be removed in a future version.
+       Deprecated parameter names: ``period`` (use ``maxPer``), ``k`` (use ``numRegions``) and ``oFile`` of save()
+       (use ``outFile``). They are still accepted, with a DeprecationWarning, and will be removed in a future
+       version.
 
     See Also
     --------
@@ -247,6 +244,13 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
     The running example of this class adds the timestamps 1, 2, 3, 5 and 6 to the running example of the fuzzy families.
 
     The program was written by Sai Chitra.B under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the labels of the fuzzy items of the pattern joined by a
+    tab) to the list [fuzzy support, periodicity] of the pattern (list). :meth:`getPatternsAsDataFrame` returns the
+    columns ``Patterns`` (the fuzzy items of the pattern joined by a space) and ``Support``, ``Periodicity``:
+
+    * ``Support`` (float) -- fuzzy support of the pattern
+    * ``Periodicity`` (int) -- largest period of the pattern
 
     How it works
     ------------
@@ -340,6 +344,10 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
 
        $ python -m PAMI.fuzzyPeriodicFrequentPattern.basic.FPFPMiner inputFile outputFile minSup maxPer [sep]
     """
+    _resultsTitle = 'Total number of Fuzzy Periodic-Frequent Patterns'
+    _frameColumns = ('Patterns', 'Support', 'Periodicity')
+    _frameStyle = 'spaced'
+    _textStyle = 'stripped'
     _startTime = float()
     _endTime = float()
     _minSup = float()
@@ -489,16 +497,6 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
                 except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
-    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self) -> None:
-        """Mine the complete set of fuzzy periodic-frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self) -> None:
         """Mine the complete set of fuzzy periodic-frequent patterns from the input database.
 
@@ -631,37 +629,6 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
                 self._itemSetBuffer[prefixLen:] = [X.item]
                 self._FPFPMining(self._itemSetBuffer, prefixLen + 1, exULs)
 
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-        return self._endTime - self._startTime
-
     def _construct(self, px: _FFList, py: _FFList) -> _FFList:
         """
         A function to construct a new Fuzzy item set from 2 fuzzy itemSets
@@ -732,61 +699,6 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
         res += str(item)
         #res1 = str(sumLUtil) + " : " + str(period)
         self._finalPatterns[res] = [sumLUtil, period]
-
-    def getPatternsAsDataFrame(self) -> _ab._pd.DataFrame:
-        """Return the fuzzy periodic-frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the fuzzy items of the pattern joined by a space) and ``Support``, ``Periodicity``:
-
-            * ``Support`` (float) -- fuzzy support of the pattern
-            * ``Periodicity`` (int) -- largest period of the pattern
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' '), b[0], b[1]])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
-        return dataFrame
-
-    def getPatterns(self) -> Dict[str, str]:
-        """Return the fuzzy periodic-frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the labels of the fuzzy items of the pattern joined by a tab) to the list [fuzzy support, periodicity] of the pattern (list).
-        """
-        return self._finalPatterns
-
-    def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """Write the fuzzy periodic-frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            patternsAndSupport = x.strip() + ":" + str(y[0]) + ":" + str(y[1])
-            writer.write("%s \n" % patternsAndSupport)
-
-    def printResults(self) -> None:
-        """Print the number of fuzzy periodic-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Fuzzy Periodic-Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

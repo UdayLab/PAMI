@@ -21,7 +21,6 @@ import psutil as _psutil
 from deprecated import deprecated as _deprecated
 
 from PAMI import _databaseIO as _dbIO
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI.frequentPattern.basic import abstract as _abstract
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 
@@ -121,7 +120,7 @@ class _CandidateDecoder:
 
 
 @_deprecatedAttributes(verbose='_verbose')
-class FrequentPatternMiner(CandidatePatternsMixin, _abstract._frequentPatterns):
+class FrequentPatternMiner(_abstract._frequentPatterns):
     """Base class of the frequent-pattern miners: the public interface shared by all of them.
 
     A miner sets the class attributes below and implements :meth:`_search`.
@@ -249,31 +248,12 @@ class FrequentPatternMiner(CandidatePatternsMixin, _abstract._frequentPatterns):
         if self._verbose:
             print(self._message.format(name=self._name))
 
-    @_deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self) -> None:
-        """Mine the patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self.mine()
-
     # ------------------------------------------------------------------------------------------------------- output
     @staticmethod
     def _items(key) -> List[str]:
         if isinstance(key, tuple):
             return [str(item) for item in key]
         return [item for item in key.split('\t') if item]
-
-    def getPatterns(self) -> Dict:
-        """Return the patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern to its support.
-        """
-        return self._finalPatterns
 
     def getPatternsAsDataFrame(self) -> _pd.DataFrame:
         """Return the patterns as a data frame with the columns ``Patterns`` (the items of a pattern) and ``Support``.
@@ -298,25 +278,6 @@ class FrequentPatternMiner(CandidatePatternsMixin, _abstract._frequentPatterns):
         """
         self._oFile = outFile
         _dbIO.savePatterns(self._finalPatterns, outFile, fileFormat, sep)
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run, in bytes."""
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run, in bytes."""
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the runtime of the last mining run, in seconds."""
-        return self._endTime - self._startTime
-
-    def printResults(self) -> None:
-        """Print the number of patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print(self._resultsTitle + ":", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 class TextSaveMixin:

@@ -25,7 +25,6 @@ __copyright__ = """
 from PAMI.stablePeriodicFrequentPattern.basic import abstract as _ab
 from PAMI import _databaseIO as _dbIO
 #import pandas as pd
-from deprecated import deprecated
 
 from urllib.request import urlopen
 import validators
@@ -262,11 +261,10 @@ class _Tree:
                     yield q
             self.removeNode(i)
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
 @_deprecatedAttributes(SPPList='_sppList')
-class SPPGrowth(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
+class SPPGrowth(_ab._stablePeriodicFrequentPatterns):
     r"""Stable periodic-frequent pattern mining with an earlier version of the SPP-growth algorithm.
 
     This module keeps an earlier version of :class:`~PAMI.stablePeriodicFrequentPattern.basic.SPPGrowth.SPPGrowth`
@@ -336,8 +334,8 @@ class SPPGrowth(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
-       Deprecated parameter names: ``inputFile`` (use ``iFile``). They are still accepted, with a
-       DeprecationWarning, and will be removed in a future version.
+       Deprecated parameter names: ``inputFile`` (use ``iFile``) and ``oFile`` of save() (use ``outFile``). They
+       are still accepted, with a DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -372,6 +370,14 @@ class SPPGrowth(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
     with the timestamps of its node.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern each followed by a space) to the
+    support and the largest lability of the pattern (a list for an item, a tuple for a longer pattern) (list or tuple
+    of int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the pattern joined by a
+    space) and ``Support``, ``Lability``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+    * ``Lability`` (int) -- largest lability of the pattern
 
     How it works
     ------------
@@ -453,6 +459,7 @@ class SPPGrowth(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
 
        $ python -m PAMI.stablePeriodicFrequentPattern.basic.SPPGrowthDump inputFile outputFile minSup maxPer maxLa [sep]
     """
+    _frameStyle = 'withoutTrailingSpace'
     _startTime = float()
     _endTime = float()
     _minSup = str()
@@ -614,17 +621,6 @@ class SPPGrowth(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
                 value = int(value)
         return value
 
-    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
-    def startMine(self):
-        """Mine the complete set of stable periodic-frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self):
         """Mine the complete set of stable periodic-frequent patterns from the input database.
 
@@ -671,89 +667,6 @@ class SPPGrowth(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
         print("Stable Periodic Frequent patterns were generated successfully using SPPGrowth algorithm ")
-
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the stable periodic-frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Support``, ``Lability``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-            * ``Lability`` (int) -- largest lability of the pattern
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            # the key is a str whose items are each followed by a space: drop the trailing space
-            data.append([a.rstrip(' '), b[0], b[1]])
-        dataFrame = pd.DataFrame(data, columns=['Patterns', 'Support', 'Lability'])
-        return dataFrame
-
-    def save(self, outFile, fileFormat="csv"):
-        """Write the stable periodic-frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        with open(self._oFile, 'w+') as writer:
-            for x, y in self._finalPatterns.items():
-                s1 = x + ":" + str(y[0]) + ":" + str(y[1])
-                writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the stable periodic-frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern each followed by a space) to the support and the largest lability of the pattern (a list for an item, a tuple for a longer pattern) (list or tuple of int).
-        """
-        return self._finalPatterns
 
 
 if __name__ == "__main__":

@@ -56,10 +56,9 @@ from abc import ABC
 from PAMI.partialPeriodicFrequentPattern.basic.abstract import *
 #import deprecated
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
-class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
+class PPF_DFS(partialPeriodicPatterns):
     """
     :Description:   PPF_DFS is algorithm to mine the partial periodic frequent patterns.
 
@@ -182,7 +181,6 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
     __path = ' '
     __last = 0
     __lno = 0
-    __runTime = float()
 
     def __init__(self, iFile, minSup, maxPer, minPR, sep='\t'):
         self.__tidlist = {}
@@ -418,10 +416,6 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
             self.__Generation(newprefix, classItemsets, classtidsets)
             self.__save(prefix, list(set(itemsetx)), tidsetx)
 
-    def startMine(self):
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self):
         """
         Main program start with extracting the periodic frequent items from the database and
@@ -451,36 +445,11 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
             self.__Generation(itemsetx, itemsets, tidsets)
             self.__save(None, itemsetx, tidsetx)
         self._endTime = time.time()
-        self.__runTime = self._endTime - self._startTime
         process = psutil.Process(os.getpid())
         self._memoryUSS = float()
         self._memoryRSS = float()
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
-
-    def getMemoryUSS(self):
-        """Total amount of USS memory consumed by the mining process will be retrieved from this function
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Total amount of RSS memory consumed by the mining process will be retrieved from this function
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Calculating the total amount of runtime taken by the mining process
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
-        """
-
-        return self.__runTime
 
     def getPatternsAsDataFrame(self):
         """
@@ -520,22 +489,6 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
                 writer.write(f':{y[0]}:{y[1]}\n')
             # s1 = str(x) + ":" + str(y)
             # writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """ Function to send the set of frequent patterns after completion of the mining process
-        :return: returning frequent patterns
-        :rtype: dict
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """
-        this function is used to print the results
-        """
-        print("Total number of Partial Periodic Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 if __name__ == "__main__":
     if len(sys.argv) in (6, 7):

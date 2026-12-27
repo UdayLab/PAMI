@@ -24,7 +24,6 @@ __copyright__ = """
 
 from PAMI.periodicFrequentPattern.pyspark import abstract as _ab
 import pandas as pd
-from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 from PAMI import _sparkStorage as _storage
 from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
@@ -281,10 +280,7 @@ class Summary(object):
         self.tids = set()
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
-class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
+class parallelPFPGrowth(_ab._periodicFrequentPatterns):
     r"""Periodic-frequent pattern mining with a parallel PF-growth algorithm on Apache Spark.
 
     parallelPFPGrowth discovers the complete set of periodic-frequent patterns in a temporal database with Apache
@@ -381,6 +377,13 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
+    *Output.* :meth:`getPatterns` maps each pattern (str, the item identifiers of the pattern joined by a tab) to the
+    list ``[support, periodicity]`` of the pattern (list of int). :meth:`getPatternsAsDataFrame` returns the columns
+    ``Patterns`` (str, the key of :meth:`getPatterns`) and ``Support``, ``Periodicity``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+    * ``Periodicity`` (int) -- largest period of the pattern
+
     How it works
     ------------
     The algorithm distributes the pattern growth of PF-growth over the partitions of a Spark data set: every
@@ -456,16 +459,18 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
 
        $ python -m PAMI.periodicFrequentPattern.basic.parallelPFPGrowth inputFile outputFile minSup maxPer numWorkers [sep]
     """
-    __startTime = float()
-    __endTime = float()
+    _resultsTitle = 'Total number of Periodic Frequent Patterns'
+    _frameColumns = ('Patterns', 'Support', 'Periodicity')
+    _startTime = float()
+    _endTime = float()
     _minSup = str()
     _maxPer = str()
     _numWorkers = str()
     _iFile = " "
     _oFile = " "
     _sep = " "
-    __memoryUSS = float()
-    __memoryRSS = float()
+    _memoryUSS = float()
+    _memoryRSS = float()
     __lno = 0
     # __tree = _Tree()
     _numTrans = str()
@@ -669,15 +674,6 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                 value = int(value)
         return value
 
-    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self):
-        """Mine the complete set of periodic-frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self.mine()
-
     def mine(self):
         """Mine the complete set of periodic-frequent patterns from the input database.
 
@@ -693,7 +689,7 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
-        self.__startTime = _ab._time.time()
+        self._startTime = _ab._time.time()
         APP_NAME = "parallelPFPGrowth"
         # The database may be a local file or a file of HDFS or of an object store (s3a://, abfss://, gs://, ...);
         # see PAMI/_sparkStorage.py. The master is local[*] unless one is configured (spark-submit).
@@ -722,63 +718,15 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._minedPatterns = None
         if createdContext:
             sc.stop()
-        self.__endTime = _ab._time.time()
-        self.__memoryUSS = float()
-        self.__memoryRSS = float()
+        self._endTime = _ab._time.time()
+        self._memoryUSS = float()
+        self._memoryRSS = float()
         process = _ab._psutil.Process(_ab._os.getpid())
-        self.__memoryUSS = process.memory_full_info().uss
-        self.__memoryRSS = process.memory_info().rss
+        self._memoryUSS = process.memory_full_info().uss
+        self._memoryRSS = process.memory_info().rss
 
     # 'Mine' was the original name of this method; kept so that existing code keeps working.
     Mine = _deprecatedMethod('mine', 'Mine')
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self.__memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self.__memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self.__endTime - self.__startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the periodic-frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (str, the key of :meth:`getPatterns`) and ``Support``, ``Periodicity``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-            * ``Periodicity`` (int) -- largest period of the pattern
-        """
-
-        data = [[pattern, values[0], values[1]] for pattern, values in self._finalPatterns.items()]
-        return _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
-
     def save(self, outFile, fileFormat="csv"):
         """Write the periodic-frequent patterns to a file.
 
@@ -802,23 +750,6 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             for x, y in self._finalPatterns.items():
                 s1 = x + ":" + str(y[0]) + ":" + str(y[1])
                 writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the periodic-frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the item identifiers of the pattern joined by a tab) to the list ``[support, periodicity]`` of the pattern (list of int).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of periodic-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Periodic Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

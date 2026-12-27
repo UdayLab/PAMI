@@ -38,8 +38,8 @@ import os.path as _ospath
 import psutil as _psutil
 import sys as _sys
 import validators as _validators
+from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
 from PAMI import _databaseIO as _dbIO
-from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 def _itemsetItems(text, sep):
@@ -140,7 +140,7 @@ from urllib.request import urlopen as _urlopen
 import functools as _functools
 
 
-class _sequentialPatterns(_ABC):
+class _sequentialPatterns(_TabularPatternMiner):
     """
     :Description:   This abstract base class defines the variables and methods that every frequent pattern mining algorithm in sequential databases must
                     employ in PAMI
@@ -189,6 +189,7 @@ class _sequentialPatterns(_ABC):
         getRuntime()
             This function outputs the total runtime of a mining algorithm
     """
+    _resultsTitle = 'Total number of Frequent Patterns'
 
     def __init__(self, iFile, minSup, sep="\t",sepSeq="-1"):
         """
@@ -215,59 +216,6 @@ class _sequentialPatterns(_ABC):
         self._startTime = float()
         self._endTime = float()
         self._sepSeq=sepSeq
-
-    @_abstractmethod
-    def startMine(self):
-        """Code for the mining process will start from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getPatterns(self):
-        """Complete set of frequent patterns generated will be retrieved from this function"""
-
-        pass
-
-    @_renamedParameters('oFile')
-    @_abstractmethod
-    def save(self, outFile, fileFormat="csv"):
-        """Complete set of frequent patterns will be saved in to an output file from this function
-
-        :param outFile: Name of the output file
-        :type outFile: csv file
-        """
-
-        pass
-
-    @_abstractmethod
-    def getPatternsAsDataFrame(self):
-        """Complete set of frequent patterns will be loaded in to data frame from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getMemoryUSS(self):
-        """Total amount of USS memory consumed by the program will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getMemoryRSS(self):
-        """Total amount of RSS memory consumed by the program will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def getRuntime(self):
-        """Total amount of runtime taken by the program will be retrieved from this function"""
-
-        pass
-
-    @_abstractmethod
-    def printResults(self):
-        """ To print result of the execution"""
-
-        pass
 
 
 def _prefixSpan(database, minSup, maxlen=float("inf"), maxGap=float("inf"), store=None, marker=None):

@@ -22,13 +22,11 @@ from PAMI.sequentialPattern.basic import abstract as _ab
 import sys
 sys.setrecursionlimit(10000)
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 
 
 @_deprecatedAttributes(seqSeq='_seqSeq')
-class PrefixSpanPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
+class PrefixSpanPlus(_ab._sequentialPatterns):
     r"""Sequential pattern mining with PrefixSpan under maximum length and gap constraints.
 
     PrefixSpanPlus discovers the sequential patterns of a sequence database with the pattern growth of
@@ -100,8 +98,8 @@ class PrefixSpanPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
-       Deprecated parameter names: ``maxlen`` (use ``maxLength``). They are still accepted, with a
-       DeprecationWarning, and will be removed in a future version.
+       Deprecated parameter names: ``maxlen`` (use ``maxLength``) and ``oFile`` of save() (use ``outFile``). They
+       are still accepted, with a DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -147,6 +145,12 @@ class PrefixSpanPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
     ``sepSeq``, e.g. ``"['a', 'b', '-1', 'c', '-1']"`` for <(a b) c>.
 
     The program was written by Suzuki Shota under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the ``str`` of a list of items with ``sepSeq`` after every
+    itemset) to the support of the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the
+    key of :meth:`getPatterns`) and ``Support``:
+
+    * ``Support`` (int) -- number of sequences that contain the pattern
 
     How it works
     ------------
@@ -276,15 +280,6 @@ class PrefixSpanPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
             else:
                 value = int(value)
         return value
-    def startMine(self) -> None:
-        """Mine the complete set of sequential patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self):
         """Mine the complete set of sequential patterns from the input database.
 
@@ -317,93 +312,6 @@ class PrefixSpanPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
         print("Frequent patterns were generated successfully using PrefixSpanPlus algorithm ")
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the sequential patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the key of :meth:`getPatterns`) and ``Support``:
-
-            * ``Support`` (int) -- number of sequences that contain the pattern
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a, b])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        return dataFrame
-
-    def save(self, outFile, fileFormat="csv"):
-        """Write the sequential patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = x + ":" + str(y)
-            writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the sequential patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the ``str`` of a list of items with ``sepSeq`` after every itemset) to the support of the pattern (int).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of sequential patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

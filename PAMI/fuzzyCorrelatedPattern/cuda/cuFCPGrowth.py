@@ -20,7 +20,6 @@ Copyright (C)  2021 Rage Uday Kiran
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
-from deprecated import deprecated
 from PAMI.fuzzyCorrelatedPattern.cuda import abstract as _ab
 from PAMI import _databaseIO as _dbIO
 from PAMI import _fuzzySupport as _fs
@@ -61,10 +60,7 @@ class _Regions:
             self.high = 1.0
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
-class cuFCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
+class cuFCPGrowth(_ab._corelatedFuzzyFrequentPatterns):
     r"""Correlated fuzzy frequent pattern mining on a GPU with the cuFCPGrowth algorithm.
 
     cuFCPGrowth discovers correlated fuzzy frequent patterns [1]_ in a quantitative transactional database with a
@@ -122,6 +118,9 @@ class cuFCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -202,6 +201,14 @@ class cuFCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
 
     The program was written by Mithun Thangaraj under the supervision of Professor Rage Uday Kiran.
 
+    *Output.* :meth:`getPatterns` maps each pattern (str, its fuzzy items ``item.region`` joined by a tab, as
+    FCPGrowth writes them) to the list [fuzzy support, all-confidence ratio] of the pattern (list of float).
+    :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the fuzzy items of the pattern, written
+    ``item.region`` and joined by a tab) and ``Support``, ``Confidence``:
+
+    * ``Support`` (float) -- fuzzy support of the pattern
+    * ``Confidence`` (float) -- all-confidence ratio of the pattern
+
     How it works
     ------------
     cuFCPGrowth replaces the depth-first search of FCPGrowth by a breadth-first (level-wise) search in which every
@@ -272,6 +279,8 @@ class cuFCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
 
        $ python -m PAMI.fuzzyCorrelatedPattern.cuda.cuFCPGrowth inputFile outputFile minSup minAllConf [sep]
     """
+    _resultsTitle = 'Total number of Correlated Fuzzy Frequent Patterns'
+    _runtimeTitle = 'Total ExecutionTime in s'
 
     _minSup = float()
     _minAllConf = float()
@@ -424,16 +433,6 @@ class cuFCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
 
         return newArraysAndItems
 
-    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self):
-        """Mine the complete set of correlated fuzzy frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self):
         """Mine the complete set of correlated fuzzy frequent patterns from the input database.
 
@@ -534,95 +533,6 @@ class cuFCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
             rank[key[0]] = (total, position)
         return {"\t".join(".".join(pair) for pair in sorted(pattern, key=rank.__getitem__)): value
                 for pattern, value in patterns.items()}
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the correlated fuzzy frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the fuzzy items of the pattern, written ``item.region`` and joined by a tab) and ``Support``, ``Confidence``:
-
-            * ``Support`` (float) -- fuzzy support of the pattern
-            * ``Confidence`` (float) -- all-confidence ratio of the pattern
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a, b[0], b[1]])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Confidence'])
-        return dataFrame
-
-    def save(self, outFile, fileFormat="csv"):
-        """Write the correlated fuzzy frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = x + ":" + str(y[0]) + ":" + str(y[1])
-            writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the correlated fuzzy frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, its fuzzy items ``item.region`` joined by a tab, as FCPGrowth writes them) to the
-            list [fuzzy support, all-confidence ratio] of the pattern (list of float).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of correlated fuzzy frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Correlated Fuzzy Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in s:", self.getRuntime())
 
 if __name__ == "__main__":
     _ap = str()

@@ -24,7 +24,6 @@ __copyright__ = """
 
 from PAMI.periodicFrequentPattern.basic import abstract as _ab
 import pandas as pd
-from deprecated import deprecated
 
 from PAMI.periodicFrequentPattern.basic import abstract as _ab
 from typing import List, Dict, Tuple, Set, Union, Any, Generator
@@ -270,10 +269,7 @@ class _Tree(object):
             self.removeNode(i)
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
-class PFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
+class PFPGrowthPlus(_ab._periodicFrequentPatterns):
     r"""Periodic-frequent pattern mining with the PF-growth++ algorithm.
 
     PF-growth++ [1]_ discovers the complete set of periodic-frequent patterns in a temporal database with the
@@ -339,6 +335,9 @@ class PFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
+
     See Also
     --------
     PFPGrowth : PF-growth without local periodicity pruning.
@@ -365,6 +364,9 @@ class PFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     since the periodicity is the largest period.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern, each followed by a tab) to the
+    list ``[support, periodicity]`` of the pattern (list of int).
 
     How it works
     ------------
@@ -439,6 +441,7 @@ class PFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
 
        $ python -m PAMI.periodicFrequentPattern.basic.PFPGrowthPlus inputFile outputFile minSup maxPer [sep]
     """
+    _resultsTitle = 'Total number of Periodic Frequent Patterns'
 
     _minSup = str()
     _maxPer = str()
@@ -488,6 +491,8 @@ class PFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
         # a pattern is a set of items, so an item repeated within a transaction counts once
         self._Database = [[tr[0], *dict.fromkeys(tr[1:])] for tr in self._Database]
+        # the periods are differences of consecutive timestamps, so the transactions are read in their order
+        self._Database.sort(key=lambda tr: int(tr[0]))
 
         # the last timestamp of the database ends the periodicity of every pattern
         self._lno = max((int(x[0]) for x in self._Database), default=0)
@@ -645,48 +650,6 @@ class PFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._memoryRSS = process.memory_info().rss
         print("periodic-frequent patterns were generated successfully using PFPGrowth++ algorithm ")
 
-    def startMine(self) -> None:
-        """Mine the complete set of periodic-frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
     def getPatternsAsDataFrame(self) -> _ab._pd.DataFrame:
         """Return the periodic-frequent patterns as a data frame, one row per pattern.
 
@@ -706,43 +669,6 @@ class PFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             data.append([a.rstrip('\t'), b[0], b[1]])
         dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodicity'])
         return dataframe
-
-    def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """Write the periodic-frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = x + ":" + str(y[0]) + ":" + str(y[1])
-            #s1 = x.replace(' ','\t').strip() + ":" + str(y[0]) + ":" + str(y[1])
-            writer.write("%s \n" % s1)
-
-    def getPatterns(self) -> Dict[str, Tuple[int, int]]:
-        """Return the periodic-frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern, each followed by a tab) to the list ``[support, periodicity]`` of the pattern (list of int).
-        """
-        return self._finalPatterns
-
-    def printResults(self) -> None:
-        """Print the number of periodic-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Periodic Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 if __name__ == "__main__":

@@ -116,88 +116,29 @@ class AlgorithmX(_ab._patternModel):
 
 #### Step 6: Mandatory functions
 ```Python
-    def startMine(self):
+    def mine(self):
         """
             Pattern mining process will start from here
         """
-        #Write your code below.
+        self._resetCandidatePatterns()
+        self._startTime = _ab._time.time()
+        #Write your code below. It stores {pattern: measure or list of measures} in self._finalPatterns
         #...
-        
-    def getMemoryUSS(self):
-        """Total amount of USS memory consumed by the mining process will be retrieved from this function
+        self._endTime = _ab._time.time()
+        process = _ab._psutil.Process(_ab._os.getpid())
+        self._memoryUSS = process.memory_full_info().uss
+        self._memoryRSS = process.memory_info().rss
+```
 
-        :return: returning USS memory consumed by the mining process
-
-        :rtype: float
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Total amount of RSS memory consumed by the mining process will be retrieved from this function
-
-        :return: returning RSS memory consumed by the mining process
-
-        :rtype: float
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Calculating the total amount of runtime taken by the mining process
-
-        :return: returning total amount of runtime taken by the mining process
-
-        :rtype: float
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Storing final frequent patterns in a dataframe
-
-        :return: returning frequent patterns in a dataframe
-
-        :rtype: pd.DataFrame
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a.replace('\t', ' '), b])
-            dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        # dataFrame = dataFrame.replace(r'\r+|\n+|\t+',' ', regex=True)
-        return dataFrame
-
-    def save(self, outFile):
-        """Complete set of frequent patterns will be loaded in to a output file
-
-        :param outFile: name of the output file
-
-        :type outFile: file
-        """
-        self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = x.strip() + ":" + str(y)
-            writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """ Function to send the set of frequent patterns after completion of the mining process
-
-        :return: returning frequent patterns
-
-        :rtype: dict
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        print("Total number of Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in ms:", self.getRuntime())
-
-    
+The functions `getPatterns()`, `getPatternsAsDataFrame()`, `save()`, `getRuntime()`, `getMemoryUSS()`, `getMemoryRSS()`
+and `printResults()` are inherited from `TabularPatternMiner` (`PAMI/_minerBase.py`), through the abstract class. The
+class attributes below adapt them to the algorithm; define a function again only if its output differs in structure.
+```Python
+class AlgorithmX(_ab._patternModel):
+    _resultsTitle = 'Total number of Periodic Frequent Patterns'     # the first words of printResults()
+    _frameColumns = ('Patterns', 'Support', 'Periodicity')           # the columns of getPatternsAsDataFrame()
+    _frameStyle = 'spaced'                                           # the items are separated by spaces in it
+    _textStyle = 'stripped'                                          # the form of a pattern in the file of save()
 ```
 
 #### Step 7: Main function to call an algorithm from a terminal

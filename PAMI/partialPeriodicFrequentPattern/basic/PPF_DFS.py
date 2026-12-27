@@ -30,13 +30,12 @@ import numpy as np
 import pandas as pd
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
 from PAMI import _databaseIO as _dbIO
 
 
 @_deprecatedAttributes(oFile='_oFile')
-class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
+class PPF_DFS(partialPeriodicPatterns):
     r"""Partial periodic-frequent pattern mining with the partial periodic-frequent depth-first search (PPF-DFS) algorithm.
 
     PPF-DFS discovers the complete set of partial periodic-frequent patterns of the model of [1]_ in a temporal
@@ -103,6 +102,9 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
+
     See Also
     --------
     GPPF_DFS : Depth-first search with periodic-ratio pruning.
@@ -135,6 +137,13 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
 
     The program was written by Nakamura and revised by Tarun Sreepada under the supervision of Professor Rage Uday
     Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab) to the list
+    ``[support, periodic-ratio]`` of the pattern (list of int and float). :meth:`getPatternsAsDataFrame` returns the
+    columns ``Patterns`` (the items of the pattern joined by a tab) and ``Support``, ``Periodic Ratio``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+    * ``Periodic Ratio`` (float) -- periodic-ratio of the pattern
 
     How it works
     ------------
@@ -216,7 +225,6 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
     __path = ' '
     __last = 0
     __lno = 0
-    __runTime = float()
     _maxTS = None
     _dbSize = None
     _oFile = None
@@ -277,15 +285,6 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
                 value = int(value)
         return value
 
-
-    def startMine(self):
-        """Mine the complete set of partial periodic-frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
 
     def _getPerSup(self, arr):
         """
@@ -408,102 +407,12 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
         self._finalPatterns = temp
 
         self._endTime = time.time()
-        self.__runTime = self._endTime - self._startTime
         process = psutil.Process(os.getpid())
         self._memoryUSS = float()
         self._memoryRSS = float()
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
 
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self.__runTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the partial periodic-frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a tab) and ``Support``, ``Periodic Ratio``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-            * ``Periodic Ratio`` (float) -- periodic-ratio of the pattern
-        """
-
-        # print("Storing the patterns in a dataframe")
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a, b[0], b[1]])
-        dataFrame = pd.DataFrame(data, columns=['Patterns', 'Support', 'Periodic Ratio'])
-        return dataFrame
-
-    def save(self, outFile, fileFormat="csv"):
-        """Write the partial periodic-frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        with open(self._oFile, 'w') as f:
-            for x, y in self._finalPatterns.items():
-                # print(list(x), y)
-                f.write(x + ":" + str(y[0]) + ":" + str(y[1]) + "\n")
-
-    def getPatterns(self):
-        """Return the partial periodic-frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern joined by a tab) to the list ``[support, periodic-ratio]`` of the pattern (list of int and float).
-        """
-        return self._finalPatterns
-
-
-    def printResults(self):
-        """Print the number of partial periodic-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Partial Periodic Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 if __name__ == "__main__":
     if len(sys.argv) in (6, 7):

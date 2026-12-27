@@ -108,7 +108,7 @@ DATABASE_PARAMETERS = ('iFile',) + tuple(old for old, new in ALIASES.items() if 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 # the frames of these files are skipped, so that a warning points at the line of the user's code
 _WRAPPERS = tuple(os.path.join(_HERE, name) for name in ('_parameterNames.py', '_miningTimeout.py',
-                                                          '_thresholds.py', '_candidatePatterns.py'))
+                                                          '_thresholds.py', '_candidatePatterns.py', '_minerBase.py'))
 
 
 def canonicalName(name, algorithm=None):
@@ -228,7 +228,7 @@ def deprecatedMethod(newName, oldName):
 
     def method(self, *args, **kwargs):
         warnings.warn(f"{type(self).__name__}.{oldName}() is deprecated and will be removed in a future version; use "
-                      f"{newName}() instead.", DeprecationWarning, stacklevel=2)
+                      f"{newName}() instead.", DeprecationWarning, stacklevel=_stackLevel())
         return getattr(self, newName)(*args, **kwargs)
 
     caller = sys._getframe(1)                                       # the body of the class that assigns the alias
@@ -343,17 +343,35 @@ def constructorParameters(algorithm, args, kwargs):
     dict
         The parameters, a new dict in the order of the signature.
     """
-    aliases = parameterAliases(algorithm.__init__)
-    signature = inspect.signature(algorithm)
-    bound = signature.bind(*args, **{aliases.get(name, name): value for name, value in kwargs.items()})
+    initializers = []
+    for cls in algorithm.__mro__:
+        if cls.__init__ is not object.__init__ and cls.__init__ not in initializers:
+            initializers.append(cls.__init__)
+    return _boundParameters(initializers, args, kwargs)
+
+
+def _boundParameters(initializers, args, kwargs):
+    """The parameters of the first constructor; arguments that it only collects, in ``*args`` or ``**kwargs``, get
+    their names from the next constructor, that of the base class, if they fit it."""
+    aliases = parameterAliases(initializers[0])
+    signature = inspect.signature(initializers[0])
+    bound = signature.bind(None, *args, **{aliases.get(name, name): value for name, value in kwargs.items()})
     bound.apply_defaults()
-    values = {}
-    for name, value in bound.arguments.items():
+    values, further, furtherKeywords, collects = {}, (), {}, False
+    for position, (name, value) in enumerate(bound.arguments.items()):
         kind = signature.parameters[name].kind
         if kind is inspect.Parameter.VAR_KEYWORD:
-            values.update(value)
-        elif kind is not inspect.Parameter.VAR_POSITIONAL:
+            furtherKeywords, collects = value, True
+        elif kind is inspect.Parameter.VAR_POSITIONAL:
+            further, collects = value, True
+        elif position:                                                      # the first parameter is the instance
             values[name] = value
+    if collects:
+        try:
+            inherited = _boundParameters(initializers[1:], further, furtherKeywords)
+        except (IndexError, TypeError):
+            inherited = furtherKeywords
+        values = {**inherited, **values}
     return values
 
 

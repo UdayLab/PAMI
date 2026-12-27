@@ -24,16 +24,14 @@ Copyright (C)  2021 Rage Uday Kiran
 
 from PAMI.georeferencedFrequentSequencePattern.basic import abstract as _ab
 import sys
-from deprecated import deprecated
 
 sys.setrecursionlimit(10000)
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
 
-class GFSPminer(CandidatePatternsMixin, _ab._GeorefarencedFequentialPatterns):
+class GFSPminer(_ab._GeorefarencedFequentialPatterns):
     r"""Geo-referenced frequent sequential pattern mining with the GFSP-Miner algorithm.
 
     GFSP-Miner [1]_ discovers the complete set of geo-referenced frequent sequential patterns in a sequence
@@ -98,6 +96,9 @@ class GFSPminer(CandidatePatternsMixin, _ab._GeorefarencedFequentialPatterns):
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
+
     See Also
     --------
     spatialPrefixSpan : Pattern growth over projected databases.
@@ -119,6 +120,12 @@ class GFSPminer(CandidatePatternsMixin, _ab._GeorefarencedFequentialPatterns):
     ``"('a', -1, 'c', 'd', -1)"`` is the sequence ``(a)(c d)``.
 
     The complete program was written by Shota Suzuki under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the string form of a tuple of the items, in which ``-1``
+    closes each itemset) to the support of the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns
+    ``Patterns`` (the key of :meth:`getPatterns`) and ``Support``:
+
+    * ``Support`` (int) -- number of sequences that contain the pattern
 
     How it works
     ------------
@@ -212,6 +219,7 @@ class GFSPminer(CandidatePatternsMixin, _ab._GeorefarencedFequentialPatterns):
 
        $ python -m PAMI.georeferencedFrequentSequencePattern.basic.GFSPminer inputFile outputFile neighbourFile minSup [sep]
     """
+    _resultsTitle = 'Total number of Frequent Patterns'
 
     _minSup = float()
     _startTime = float()
@@ -441,16 +449,6 @@ class GFSPminer(CandidatePatternsMixin, _ab._GeorefarencedFequentialPatterns):
                 self._store(newPattern, len(newPositions))
                 self._extend(newPattern, items | {item}, newPositions)
 
-    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self):
-        """Mine the complete set of geo-referenced frequent sequential patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self):
         """Mine the complete set of geo-referenced frequent sequential patterns from the input database.
 
@@ -490,93 +488,6 @@ class GFSPminer(CandidatePatternsMixin, _ab._GeorefarencedFequentialPatterns):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
         print("Frequent patterns were generated successfully using GFSPMiner algorithm")
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the geo-referenced frequent sequential patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the key of :meth:`getPatterns`) and ``Support``:
-
-            * ``Support`` (int) -- number of sequences that contain the pattern
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a, b])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        return dataFrame
-
-    def save(self, outFile, fileFormat="csv"):
-        """Write the geo-referenced frequent sequential patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        with open(self._oFile, 'w+') as writer:
-            for x, y in self._finalPatterns.items():
-                s1 = x + ":" + str(y)
-                writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the geo-referenced frequent sequential patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the string form of a tuple of the items, in which ``-1`` closes each itemset) to the support of the pattern (int).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of geo-referenced frequent sequential patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

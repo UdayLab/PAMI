@@ -18,10 +18,8 @@ Providers
   credentials come from the environment (``ANTHROPIC_API_KEY`` or an ``ant auth login`` profile).
 """
 
-import ipaddress
 import json
 import re
-from urllib.parse import urlsplit
 
 
 class ProviderError(RuntimeError):
@@ -142,17 +140,6 @@ class ModelProvider:
         return {"provider": type(self).__name__, "model": self.name, "remote": self.remote}
 
 
-def _isRemote(url):
-    """Whether the host of ``url`` is neither ``localhost`` nor a loopback address."""
-    host = (urlsplit(url if "//" in str(url) else f"//{url}").hostname or "").lower()
-    if host == "localhost" or host.endswith(".localhost"):
-        return False
-    try:
-        return not ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return True
-
-
 class OpenAICompatibleProvider(ModelProvider):
     """A model on a server with the OpenAI chat API (llama-server, vLLM, Ollama, ...).
 
@@ -170,11 +157,11 @@ class OpenAICompatibleProvider(ModelProvider):
     """
 
     def __init__(self, url, model="default", apiKey=None, remote=None, timeout=1800):
-        from PAMI.assistant._server import ChatServer
+        from PAMI.assistant._server import ChatServer, isRemote
 
         self.server = ChatServer(url, model, apiKey, timeout)
         self.name = model
-        self.remote = _isRemote(url) if remote is None else bool(remote)
+        self.remote = isRemote(url) if remote is None else bool(remote)
 
     def chat(self, messages, system=None, maxTokens=4096):
         conversation = ([{"role": "system", "content": system}] if system else []) + list(messages)

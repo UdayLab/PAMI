@@ -24,15 +24,13 @@ Copyright (C)  2021 Rage Uday Kiran
 
 
 from PAMI.georeferencedPartialPeriodicPattern.basic import abstract as _ab
-from deprecated import deprecated
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
-class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
+class STEclat(_ab._partialPeriodicSpatialPatterns):
     r"""Geo-referenced partial periodic pattern mining with the STEclat algorithm.
 
     STEclat (spatiotemporal ECLAT) [1]_ discovers geo-referenced partial periodic patterns in a geo-referenced
@@ -137,6 +135,12 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
 
     The complete program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
+    *Output.* :meth:`getPatterns` maps each pattern (tuple of str, the items of the pattern) to the periodicsupport of
+    the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the pattern
+    joined by a space) and ``periodicSupport``:
+
+    * ``periodicSupport`` (int) -- periodic support of the pattern
+
     How it works
     ------------
     STEclat is the depth-first search of ECLAT over the transaction lists of the items, in which a pattern is
@@ -225,6 +229,9 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
 
        $ python -m PAMI.georeferencedPartialPeriodicPattern.basic.STEclat inputFile outputFile neighbourFile minPS maxPer [sep]
     """
+    _resultsTitle = 'Total number of  Spatial Partial Periodic Patterns'
+    _frameColumns = ('Patterns', 'periodicSupport')
+    _frameStyle = 'spaceJoined'
 
     _maxIAT = " "
     _minPS = " "
@@ -479,17 +486,6 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
                 except IOError:
                     raise
 
-    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self):
-        """Mine the complete set of geo-referenced partial periodic patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self):
         """Mine the complete set of geo-referenced partial periodic patterns from the input database.
 
@@ -543,58 +539,6 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
         self._memoryRSS = process.memory_info().rss
         print("Geo-referenced partial periodic patterns were generated successfully using STEclat algorithm")
 
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the geo-referenced partial periodic patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a space) and ``periodicSupport``:
-
-            * ``periodicSupport`` (int) -- periodic support of the pattern
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            pat = " ".join(str(i) for i in a)
-            data.append([pat, b])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'periodicSupport'])
-        return dataFrame
-
     def save(self, outFile, fileFormat="csv"):
         """Write the geo-referenced partial periodic patterns to a file.
 
@@ -616,23 +560,6 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
                     pat += str(i) + '\t'
                 patternsAndSupport = pat.strip() + ": " + str(y)
                 writer.write("%s \n" % patternsAndSupport)
-
-    def getPatterns(self):
-        """Return the geo-referenced partial periodic patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (tuple of str, the items of the pattern) to the periodicsupport of the pattern (int).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of geo-referenced partial periodic patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of  Spatial Partial Periodic Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 if __name__ == "__main__":

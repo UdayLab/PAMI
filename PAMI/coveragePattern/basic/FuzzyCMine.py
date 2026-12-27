@@ -9,7 +9,6 @@ from time import perf_counter
 import pandas as pd
 import psutil
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI.coveragePattern.basic.abstract import _coveragePatterns
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import renamedParameters as _renamedParameters
@@ -22,7 +21,7 @@ def _degree(value):
     return degree
 
 
-class FuzzyCMine(CandidatePatternsMixin, _coveragePatterns):
+class FuzzyCMine(_coveragePatterns):
     r"""Coverage pattern mining in fuzzy transactional databases with FuzzyCMine.
 
     FuzzyCMine extends the coverage model of CMine [1]_ to transactions in which every item carries a membership degree
@@ -113,6 +112,9 @@ class FuzzyCMine(CandidatePatternsMixin, _coveragePatterns):
     and a value outside [0, 1] raises :class:`ValueError`. Unlike the other coverage miners, an int threshold is also a proportion
     (0 or 1), not a number of transactions.
 
+    *Output.* :meth:`getPatterns` maps each pattern (tuple of str, the items of the pattern) to the coverage of the
+    pattern (float).
+
     How it works
     ------------
     FuzzyCMine performs the depth-first search of :class:`CMine`, in which the coverage set of a pattern is replaced by
@@ -176,6 +178,7 @@ class FuzzyCMine(CandidatePatternsMixin, _coveragePatterns):
 
        $ python -m PAMI.coveragePattern.basic.FuzzyCMine inputFile outputFile minRF minCS maxOR [sep]
     """
+    _resultsTitle = 'Total number of Fuzzy Coverage Patterns'
 
     def _rows(self):
         """Yield the items and the memberships of each transaction of the input database."""
@@ -261,18 +264,6 @@ class FuzzyCMine(CandidatePatternsMixin, _coveragePatterns):
         self._memoryRSS, self._memoryUSS = memory.rss, memory.uss
         print("Fuzzy coverage patterns were generated successfully using FuzzyCMine algorithm")
 
-    startMine = mine
-
-    def getPatterns(self):
-        """Return the fuzzy coverage patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (tuple of str, the items of the pattern) to the coverage of the pattern (float).
-        """
-        return self._finalPatterns
-
     def getPatternsAsDataFrame(self):
         """Return the fuzzy coverage patterns as a data frame, one row per pattern.
 
@@ -301,43 +292,6 @@ class FuzzyCMine(CandidatePatternsMixin, _coveragePatterns):
         with open(outFile, 'w', encoding='utf-8') as output:
             for pattern, coverage in self._finalPatterns.items():
                 output.write(f"{self._sep.join(pattern)}:{coverage}\n")
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-        return self._endTime - self._startTime
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-        return self._memoryUSS
-
-    def printResults(self):
-        """Print the number of fuzzy coverage patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Fuzzy Coverage Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

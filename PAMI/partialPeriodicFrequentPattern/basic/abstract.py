@@ -1,4 +1,3 @@
-from abc import ABC, abstractmethod
 import time
 import math
 import csv
@@ -12,10 +11,10 @@ import psutil
 import sys
 import validators
 from urllib.request import urlopen
-from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
 
 
-class partialPeriodicPatterns(ABC):
+class partialPeriodicPatterns(_TabularPatternMiner):
     """
     :Description:   This abstract base class defines the variables and methods that every partial periodic pattern mining algorithm must
                     employ in PAMI
@@ -56,6 +55,9 @@ class partialPeriodicPatterns(ABC):
         getRuntime()
             Total amount of runtime taken by the program will be retrieved from this function
     """
+    _resultsTitle = 'Total number of Partial Periodic Frequent Patterns'
+    _frameColumns = ('Patterns', 'Support', 'Periodic Ratio')
+    _lineEnd = '\n'
 
     def __init__(self, iFile, minSup, maxPer, minPR, sep = '\t'):
         """
@@ -77,54 +79,3 @@ class partialPeriodicPatterns(ABC):
         self._memoryRSS = float()
         self._finalPatterns = {}
         self._oFile = ' '
-
-    @abstractmethod
-    def startMine(self):
-        """Code for the mining process will start from this function"""
-
-        pass
-
-    @abstractmethod
-    def getPatterns(self):
-        """Complete set of frequent patterns generated will be retrieved from this function"""
-
-        pass
-
-    @_renamedParameters('oFile')
-    @abstractmethod
-    def save(self, outFile, fileFormat="csv"):
-        """Complete set of frequent patterns will be saved in to an output file from this function
-        :param outFile: Name of the output file
-        :type outFile: csv file
-        """
-
-        pass
-
-    @abstractmethod
-    def getPatternsAsDataFrame(self):
-        """Complete set of frequent patterns will be loaded in to data frame from this function"""
-
-        pass
-
-    @abstractmethod
-    def getMemoryUSS(self):
-        """Total amount of USS memory consumed by the program will be retrieved from this function"""
-
-        pass
-
-    @abstractmethod
-    def getMemoryRSS(self):
-        """Total amount of RSS memory consumed by the program will be retrieved from this function"""
-        pass
-
-    @abstractmethod
-    def getRuntime(self):
-        """Total amount of runtime taken by the program will be retrieved from this function"""
-
-        pass
-
-    @abstractmethod
-    def printResults(self):
-        """ To print all the results of execution. """
-
-        pass

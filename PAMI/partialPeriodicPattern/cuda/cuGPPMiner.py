@@ -23,9 +23,7 @@ __copyright__ = """
 """
 
 from PAMI.partialPeriodicPattern.cuda import abstract as _ab
-from deprecated import deprecated
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 from PAMI import _transactionBits as _tb
 from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
@@ -33,7 +31,7 @@ from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, 
 
 
 @_deprecatedAttributes(arraySize='_arraySize', supportAndPeriod='_supportAndPeriod')
-class cuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
+class cuGPPMiner(_ab._partialPeriodicPatterns):
     r"""Partial periodic pattern mining on a GPU with cuGPPMiner (CuPy).
 
     cuGPPMiner discovers the partial periodic patterns of a temporal database [1]_ with an ECLAT-style level-wise
@@ -99,8 +97,9 @@ class cuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
-       Deprecated parameter names: ``periodicSupport`` (use ``minPS``) and ``period`` (use ``maxPer``). They are
-       still accepted, with a DeprecationWarning, and will be removed in a future version.
+       Deprecated parameter names: ``periodicSupport`` (use ``minPS``), ``period`` (use ``maxPer``) and ``oFile``
+       of save() (use ``outFile``). They are still accepted, with a DeprecationWarning, and will be removed in a
+       future version.
 
     See Also
     --------
@@ -134,6 +133,10 @@ class cuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     example with periodicSupport = 2 and period = 2 is {bread} (PS 4), {milk} (PS 3) and {bread, milk} (PS 3).
 
     The program was written by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab) to the periodic
+    support of the pattern (numpy integer). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (str, the
+    key of :meth:`getPatterns`) and ``periodicSupport`` (the periodic support of the pattern).
 
     How it works
     ------------
@@ -355,18 +358,6 @@ class cuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
                 number += 1
         return newArraysAndItems
 
-    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
-    def startMine(self):
-
-        """Mine the complete set of partial periodic patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
-
     def mine(self):
         """Mine the complete set of partial periodic patterns from the input database.
 
@@ -455,92 +446,6 @@ class cuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
         print("Partial periodic patterns were generated successfully using cuGPPMiner algorithm ")
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the partial periodic patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (str, the key of :meth:`getPatterns`) and ``periodicSupport`` (the periodic support
-            of the pattern).
-        """
-
-        dataframe = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            data.append([a, b])
-        dataframe = _ab._pd.DataFrame(data, columns=['Patterns', 'periodicSupport'])
-        return dataframe
-
-    def save(self, outFile, fileFormat="csv"):
-        """Write the partial periodic patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        with open(self._oFile, 'w+') as writer:
-            for x, y in self._finalPatterns.items():
-                s1 = x.replace(' ', '\t') + ":" + str(y)
-                writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """Return the partial periodic patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern joined by a tab) to the periodic support of the pattern (numpy integer).
-        """
-        return self._finalPatterns
-
-    def printResults(self):
-        """Print the number of partial periodic patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Partial Periodic Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in s:",  self.getRuntime())
 
 
 if __name__ == "__main__":

@@ -2,6 +2,9 @@
 the permission to send data to a remote language model, without which nothing is sent."""
 
 import json
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
@@ -79,11 +82,11 @@ def test_a_new_version_of_the_terms_is_asked_for_again(database, monkeypatch):
     assert termsAccepted() is None
 
 
-@pytest.mark.parametrize("content", ["", "[]", "null", "{}", '{"version": "2026-12-27", "accepted": "yes"}',
-                                     '{"remote": 1}'])
+@pytest.mark.parametrize("content", ["", "[]", "null", "{}", '{"version": "2026-12-27", "accepted": "yes"}'])
 def test_a_damaged_record_is_no_answer(database, terminal, content):
     terminal(None)
     acceptTerms().write_text(content)
+    allowRemote(_Model(True)).write_text(content)
     assert termsAccepted() is None and not _terms.mayUse(_Model(True))
     allowRemote(_Model(True))
     assert _terms.mayUse(_Model(True))
@@ -130,6 +133,48 @@ def test_the_permission_is_for_one_server_and_holds_no_password(database, termin
     record = allowRemote(first).read_text()
     assert "secret" not in record and "192.0.2.1:8080" in record
     assert _terms.mayUse(first) and not _terms.mayUse(OpenAICompatibleProvider("http://192.0.2.2:8080"))
+
+
+def test_answers_recorded_at_the_same_time_are_all_kept(database, terminal):
+    terminal(None)
+    names = [f"Provider{number}" for number in range(24)]
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda name: (allowRemote(name), acceptTerms()), names))
+    allowed = {json.loads(path.read_text()).get("provider") for path in acceptTerms().parent.glob("remote-*.json")}
+    assert allowed == set(names) and termsAccepted() and not list(acceptTerms().parent.glob("*.tmp"))
+
+
+def test_a_request_to_this_machine_does_not_go_through_a_proxy(monkeypatch):
+    received = {"server": [], "proxy": []}
+
+    def serve(name):
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                received[name].append(self.rfile.read(int(self.headers["Content-Length"])))
+                body = json.dumps({"choices": [{"message": {"content": name}}]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *arguments):
+                pass
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        return server
+
+    server, proxy = serve("server"), serve("proxy")
+    try:
+        for name in ("http_proxy", "HTTP_PROXY", "all_proxy"):
+            monkeypatch.setenv(name, f"http://127.0.0.1:{proxy.server_port}")
+        for name in ("no_proxy", "NO_PROXY", "REQUEST_METHOD"):
+            monkeypatch.delenv(name, raising=False)
+        provider = OpenAICompatibleProvider(f"http://127.0.0.1:{server.server_port}")
+        assert not provider.remote and provider.chat([{"role": "user", "content": "x"}]) == "server"
+        assert len(received["server"]) == 1 and received["proxy"] == []
+    finally:
+        server.shutdown()
+        proxy.shutdown()
 
 
 def test_options_of_the_terminal_program(database, tmp_path, terminal, monkeypatch, capsys):

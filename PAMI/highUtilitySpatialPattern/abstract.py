@@ -26,7 +26,6 @@
 #      You should have received a copy of the GNU General Public License
 #      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-from abc import ABC, abstractmethod
 import time
 import validators
 from urllib.request import urlopen
@@ -40,13 +39,14 @@ import psutil
 import sys
 import validators
 from urllib.request import urlopen
+from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 
 
 @_deprecatedAttributes(endTime='_endTime', finalPatterns='_finalPatterns', iFile='_iFile', memoryRSS='_memoryRSS',
                        memoryUSS='_memoryUSS', minUtil='_minUtil', nFile='_nFile', oFile='_oFile', sep='_sep',
                        startTime='_startTime')
-class utilityPatterns(ABC):
+class utilityPatterns(_TabularPatternMiner):
     """
     :Description:   This abstract base class defines the variables and methods that every frequent pattern mining algorithm must
         employ in PAMI
@@ -116,51 +116,3 @@ class utilityPatterns(ABC):
         self._endTime = float()
         self._memoryUSS = float()
         self._memoryRSS = float()
-
-    @abstractmethod
-    def startMine(self):
-        """Code for the mining process will start from this function"""
-
-        pass
-
-    @abstractmethod
-    def getPatterns(self):
-        """Complete set of frequent patterns generated will be retrieved from this function"""
-
-        pass
-
-    @_renamedParameters('oFile')
-    @abstractmethod
-    def save(self, outFile, fileFormat="csv"):
-        """Complete set of frequent patterns will be saved in to an output file from this function
-
-        :param outFile: Name of the output file
-        :type outFile: csv file
-        """
-
-        pass
-
-    @abstractmethod
-    def getPatternsAsDataFrame(self):
-        """Complete set of frequent patterns will be loaded in to data frame from this function"""
-
-        pass
-
-    @abstractmethod
-    def getMemoryUSS(self):
-        """Total amount of USS memory consumed by the program will be retrieved from this function"""
-
-        pass
-
-    @abstractmethod
-    def getMemoryRSS(self):
-        """Total amount of RSS memory consumed by the program will be retrieved from this function"""
-
-        pass
-
-
-    @abstractmethod
-    def getRuntime(self):
-        """Total amount of runtime taken by the program will be retrieved from this function"""
-
-        pass

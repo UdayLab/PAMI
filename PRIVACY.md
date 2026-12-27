@@ -37,8 +37,8 @@ the Docs, GitHub and PyPI) receive your IP address when you use them and may log
   ledger of every decision and measurement, the patterns found, and, when the database was given as a pandas
   DataFrame, a copy of that DataFrame as a file. You can choose another folder with `--folder` and delete these
   folders at any time.
-- PAMI.agent records your answers about the terms of use and about each remote provider in `terms.json` in its cache
-  folder; they are sent to no one.
+- PAMI.agent records your answers about the terms of use and about each remote provider in the folder
+  `answers` of its cache folder; they are sent to no one.
 - PAMI.assistant stores downloaded models and its registry of algorithms in its cache folder.
 - The `save()` methods of the miners write only the files that you name.
 

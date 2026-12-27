@@ -313,10 +313,7 @@ class _Tree(object):
             self.removeNode(i)
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
-class TSPIN(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
+class TSPIN(_ab._stablePeriodicFrequentPatterns):
     r"""Top-k stable periodic pattern mining with the TSPIN algorithm.
 
     TSPIN (Top-k Stable Periodic pattern mINer) [1]_ discovers the k stable periodic patterns of highest support in
@@ -387,6 +384,9 @@ class TSPIN(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
+
     See Also
     --------
     SPPGrowth : All stable periodic-frequent patterns for a given minSup.
@@ -420,6 +420,14 @@ class TSPIN(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
     is the k-th highest support among the patterns found so far, which TSPIN raises during the search.
 
     The complete program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern, each followed by a space) to the
+    support and the largest lability of the pattern (a list for an item, a tuple for a longer pattern) (list or tuple
+    of int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the pattern joined by a
+    space) and ``Support``, ``Lability``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+    * ``Lability`` (int) -- largest lability of the pattern
 
     How it works
     ------------
@@ -497,6 +505,9 @@ class TSPIN(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
 
        $ python -m PAMI.stablePeriodicFrequentPattern.topK.TSPIN inputFile outputFile maxPer maxLa k [sep]
     """
+    _resultsTitle = 'Total number of Periodic Frequent Patterns'
+    _frameColumns = ('Patterns', 'Support', 'Lability')
+    _frameStyle = 'withoutTrailingSpace'
     _startTime = float()
     _endTime = float()
     _maxLa = str()
@@ -652,15 +663,6 @@ class TSPIN(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
                 value = int(value)
         return value
 
-    def startMine(self) -> None:
-        """Mine the complete set of top-k stable periodic patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self) -> None:
         """Mine the complete set of top-k stable periodic patterns from the input database.
 
@@ -718,95 +720,6 @@ class TSPIN(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
         print("Top-K Stable Periodic patterns were generated successfully using TSPIN algorithm ")
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self) -> _ab._pd.DataFrame:
-        """Return the top-k stable periodic patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a space) and ``Support``, ``Lability``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-            * ``Lability`` (int) -- largest lability of the pattern
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            # the key is a str whose items are each followed by a space: drop the trailing space
-            data.append([a.rstrip(' '), b[0], b[1]])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Lability'])
-        return dataFrame
-
-    def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """Write the top-k stable periodic patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        with open(self._oFile, 'w+') as writer:
-            for X_, Y_ in self._finalPatterns.items():
-                s1 = X_ + ":" + str(Y_[0]) + ":" + str(Y_[1])
-                writer.write("%s \n" % s1)
-
-    def getPatterns(self) -> dict:
-        """Return the top-k stable periodic patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern, each followed by a space) to the support and the largest lability of the pattern (a list for an item, a tuple for a longer pattern) (list or tuple of int).
-        """
-        return self._finalPatterns
-
-    def printResults(self) -> None:
-        """Print the number of top-k stable periodic patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Periodic Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 

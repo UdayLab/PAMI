@@ -5,7 +5,6 @@ The algorithm is implemented by the class :class:`GSpan`.
 
 from PAMI.subgraphMining.basic import abstract as _ab
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
@@ -21,7 +20,7 @@ from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
                        minSup='_minSup', outPath='_outPath', outputGraphIds='_outputGraphIds',
                        outputSingleVertices='_outputSingleVertices', patternCount='_patternCount',
                        pruneByEdgeCount='_pruneByEdgeCount')
-class GSpan(CandidatePatternsMixin, _ab._gSpan):
+class GSpan(_ab._gSpan):
 
     r"""Frequent subgraph mining in graph databases with the gSpan algorithm.
 
@@ -208,6 +207,7 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
     v 1 x
     e 0 1 p
     """
+    _resultsTitle = 'Total number of Frequent Subgraphs'
     eliminate_infrequent_vertices = True
     eliminate_infrequent_vertex_pairs = True
     eliminate_infrequent_edge_labels = True
@@ -828,26 +828,6 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
                             v1.removeEdge(edge)
                             self._edgeRemovedByLabel += 1
     
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-        return self._memoryUSS
 
     def getRuntime(self):
         """Return the wall-clock time of the last mining run.

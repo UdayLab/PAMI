@@ -136,6 +136,10 @@ class FPPFPMiner(_fuzzyPartialPeriodicFrequentPatterns):
     The algorithm was proposed by P. Veena, V. Kattumuri, Y. Watanobe and D. Saxena [1]_; this implementation follows
     Algorithms 1 and 2 of the article and Chapter 4 of the dissertation of P. Veena.
 
+    *Output.* :meth:`getPatterns` maps each pattern (str, the fuzzy terms of the pattern joined by a tab) to the list
+    ``[fuzzy support, periodic-support]`` of the pattern. :meth:`getPatternsAsDataFrame` returns the columns
+    ``Patterns`` (the fuzzy terms of the pattern joined by a space), ``Support`` and ``PeriodicSupport``.
+
     How it works
     ------------
     FPPFP-Miner searches the enumeration tree of the representative terms depth-first with fuzzy lists, and applies

@@ -23,14 +23,12 @@ Copyright (C)  2021 Rage Uday Kiran
 """
 
 from  PAMI.geoReferencedPeriodicFrequentPattern.basic import abstract as _ab
-from deprecated import deprecated
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 
 
-class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatterns):
+class GPFPMiner(_ab._geoReferencedPeriodicFrequentPatterns):
     r"""Geo-referenced periodic-frequent pattern mining with the GPFPMiner algorithm.
 
     GPFPMiner discovers the complete set of geo-referenced periodic-frequent patterns in a geo-referenced temporal
@@ -130,6 +128,13 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
 
     The complete program was written by P.RaviKumar under the supervision of Professor Rage Uday Kiran.
 
+    *Output.* :meth:`getPatterns` maps each pattern (tuple of str, the items of the pattern) to a list ``[support,
+    periodicity]`` of the pattern (list of int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the
+    items of the pattern joined by a tab) and ``Support``, ``Period``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+    * ``Period`` (int) -- periodicity of the pattern
+
     How it works
     ------------
     GPFPMiner searches the itemset lattice depth-first over equivalence classes, as ECLAT does, with the list of
@@ -227,6 +232,9 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
 
        $ python -m PAMI.geoReferencedPeriodicFrequentPattern.basic.GPFPMiner inputFile outputFile neighbourFile minSup maxPer [sep]
     """
+    _resultsTitle = 'Total number of Spatial Periodic-Frequent Patterns'
+    _frameColumns = ('Patterns', 'Support', 'Period')
+    _frameStyle = 'tabJoined'
 
     _minSup = " "
     _maxPer = " "
@@ -497,17 +505,6 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
                 except IOError:
                     raise
 
-    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self):
-        """Mine the complete set of geo-referenced periodic-frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self):
         """Mine the complete set of geo-referenced periodic-frequent patterns from the input database.
 
@@ -564,59 +561,6 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
         self._memoryRSS = process.memory_info().rss
         print("Spatial Periodic Frequent patterns were generated successfully using GPFPMiner algorithm")
 
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self._endTime - self._startTime
-
-    def getPatternsAsDataFrame(self):
-        """Return the geo-referenced periodic-frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a tab) and ``Support``, ``Period``:
-
-            * ``Support`` (int) -- number of transactions that contain the pattern
-            * ``Period`` (int) -- periodicity of the pattern
-        """
-
-        dataFrame = {}
-        data = []
-        for a, b in self._finalPatterns.items():
-            pat = "\t".join(str(i) for i in a)
-            data.append([pat, b[0], b[1]])
-        dataFrame = _ab._pd.DataFrame(data, columns=['Patterns', 'Support', 'Period'])
-        return dataFrame
-
     def save(self, outFile, fileFormat="csv"):
         """Write the geo-referenced periodic-frequent patterns to a file.
 
@@ -638,23 +582,6 @@ class GPFPMiner(CandidatePatternsMixin, _ab._geoReferencedPeriodicFrequentPatter
                     pat += str(i) + "\t"
                 patternsAndSupport = pat + ": " + str(y[0]) + ": " + str(y[1])
                 writer.write("%s \n" % patternsAndSupport)
-
-    def getPatterns(self):
-        """Return the geo-referenced periodic-frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (tuple of str, the items of the pattern) to a list ``[support, periodicity]`` of the pattern (list of int).
-        """
-        return self._finalPatterns
-    
-    def printResults(self):
-        """Print the number of geo-referenced periodic-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Spatial Periodic-Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":

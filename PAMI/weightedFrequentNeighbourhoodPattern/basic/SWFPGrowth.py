@@ -22,7 +22,6 @@ __copyright__ = """
 
 from PAMI.weightedFrequentNeighbourhoodPattern.basic import abstract as _fp
 import pandas as pd
-from deprecated import deprecated
 from typing import List, Dict, Tuple, Union, Iterable
 from PAMI import _databaseIO as _dbIO
 
@@ -300,10 +299,9 @@ class _Tree:
                 for q in conditionalTree.generatePatterns(pattern):
                     yield q
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
 
 
-class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
+class SWFPGrowth(_fp._weightedFrequentSpatialPatterns):
     r"""Spatial weighted frequent pattern mining with the SWFP-growth algorithm.
 
     SWFP-growth [1]_ discovers the spatial weighted frequent patterns in a weighted transactional database whose
@@ -369,6 +367,9 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
+
     See Also
     --------
     FSPGrowth : Geo-referenced frequent patterns without weights.
@@ -392,6 +393,12 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
     weighted sum the algorithm counts in the database and compares with minWS.
 
     The complete program was written by P.Likhitha under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab) to the weighted
+    sum of the pattern (int, or float for fractional weights). :meth:`getPatternsAsDataFrame` returns the columns
+    ``Patterns`` (the items of the pattern joined by a space) and ``WeightedSum``:
+
+    * ``WeightedSum`` (int or float) -- weighted sum of the pattern
 
     How it works
     ------------
@@ -491,15 +498,19 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
 
        $ python -m PAMI.weightedFrequentNeighbourhoodPattern.basic.SWFPGrowth inputFile outputFile neighbourFile minWS [sep]
     """
+    _resultsTitle = 'Total number of  Weighted Spatial Frequent Patterns'
+    _frameColumns = ('Patterns', 'WeightedSum')
+    _frameStyle = 'spacedStripped'
+    _textStyle = 'stripped'
 
-    __startTime = float()
-    __endTime = float()
+    _startTime = float()
+    _endTime = float()
     _minWS = str()
     _iFile = " "
     _oFile = " "
     _sep = " "
-    __memoryUSS = float()
-    __memoryRSS = float()
+    _memoryUSS = float()
+    _memoryRSS = float()
     __lno = 0
 
     def __init__(self, iFile: Union[str, _fp._pd.DataFrame], nFile: Union[str, _fp._pd.DataFrame], minWS: Union[int, float, str], sep='\t') -> None:
@@ -510,7 +521,7 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
         self.__tree = _Tree()
         super().__init__(iFile, nFile, minWS, sep)
         self._minWSInput = minWS  # the user's value, converted again at every call of mine()
-        self.__finalPatterns = {}
+        self._finalPatterns = {}
         self.__rank = {}
         self.__rankDup = {}
 
@@ -727,17 +738,6 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
         """
         return "\t".join(self.__rankDup[i] for i in itemSet)
 
-    @deprecated(
-         "'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self) -> None:
-        """Mine the complete set of spatial weighted frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self) -> None:
         """Mine the complete set of spatial weighted frequent patterns from the input database.
 
@@ -753,12 +753,12 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
-        self.__startTime = _fp._time.time()
+        self._startTime = _fp._time.time()
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
         if self._minWSInput is None:
             raise Exception("Please enter the Minimum Support")
-        self.__finalPatterns = {}
+        self._finalPatterns = {}
         self.__creatingItemSets()
         self._scanNeighbours()
         self._minWS = self.__convert(self._minWSInput)
@@ -771,7 +771,7 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
         self._neighbourList = {item: set(neighbours) for item, neighbours in self._neighbourList.items()}
         __Tree = self.__buildTree(updatedTransactions, info)
         patterns = __Tree.generatePatterns([])
-        self.__finalPatterns = {}
+        self._finalPatterns = {}
         # The tree yields candidate itemsets with an upper bound on their weighted sum. The weighted sum
         # of a candidate is the sum of the weights of its items over the transactions that hold all of
         # them; it is counted here, and the candidates that reach minWS are the patterns.
@@ -793,101 +793,14 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
                     weightedSum += weight
             if weightedSum >= self._minWS:
                 s = self.__savePeriodic(k[0])
-                self.__finalPatterns[str(s)] = weightedSum
+                self._finalPatterns[str(s)] = weightedSum
         print("Weighted Frequent patterns were generated successfully using SWFPGrowth algorithm")
-        self.__endTime = _fp._time.time()
-        self.__memoryUSS = float()
-        self.__memoryRSS = float()
+        self._endTime = _fp._time.time()
+        self._memoryUSS = float()
+        self._memoryRSS = float()
         process = _fp._psutil.Process(_fp._os.getpid())
-        self.__memoryUSS = process.memory_full_info().uss
-        self.__memoryRSS = process.memory_info().rss
-
-    def getMemoryUSS(self) -> float:
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self.__memoryUSS
-
-    def getMemoryRSS(self) -> float:
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self.__memoryRSS
-
-    def getRuntime(self) -> float:
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self.__endTime - self.__startTime
-
-    def getPatternsAsDataFrame(self) -> _fp._pd.DataFrame:
-        """Return the spatial weighted frequent patterns as a data frame, one row per pattern.
-
-        Returns
-        -------
-        pandas.DataFrame
-            Columns ``Patterns`` (the items of the pattern joined by a space) and ``WeightedSum``:
-
-            * ``WeightedSum`` (int or float) -- weighted sum of the pattern
-        """
-
-        dataframe = {}
-        data = []
-        for a, b in self.__finalPatterns.items():
-            data.append([a.strip().replace('\t', ' '), b])
-        dataframe = _fp._pd.DataFrame(data, columns=['Patterns', 'WeightedSum'])
-        return dataframe
-
-    def save(self, outFile: str, fileFormat: str = "csv") -> None:
-        """Write the spatial weighted frequent patterns to a file.
-
-        Parameters
-        ----------
-        outFile : str or os.PathLike
-            Name of the output file.
-        fileFormat : str, default='csv'
-            Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
-        """
-        if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
-            return
-        self._oFile = outFile
-        with open(self._oFile, 'w+') as writer:
-            for x, y in self.__finalPatterns.items():
-                s1 = x.strip() + ":" + str(y)
-                writer.write("%s \n" % s1)
-
-    def getPatterns(self) -> Dict[str, float]:
-        """Return the spatial weighted frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items of the pattern joined by a tab) to the weighted sum of the pattern (int, or float for fractional weights).
-        """
-        return self.__finalPatterns
-
-    def printResults(self) -> None:
-        """Print the number of spatial weighted frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of  Weighted Spatial Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
+        self._memoryUSS = process.memory_full_info().uss
+        self._memoryRSS = process.memory_info().rss
 
 
 if __name__ == "__main__":

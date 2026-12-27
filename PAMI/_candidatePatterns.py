@@ -71,6 +71,8 @@ class CandidatePatternsMixin(MiningTimeoutMixin):
         # a miner defines its entry point or its own constructor; a constructor that is inherited is wrapped already
         if not any(name in cls.__dict__ for name in ('__init__', 'mine', 'Mine', 'startMine', 'run')):
             return
+        if getattr(getattr(cls, 'mine', None), '__isabstractmethod__', False):
+            return                                        # an abstract base class (see MiningTimeoutMixin)
         original = cls.__init__
         if original is object.__init__ or getattr(original, '_acceptsKeepCandidates', False):
             return
@@ -95,8 +97,18 @@ class CandidatePatternsMixin(MiningTimeoutMixin):
         init._acceptsKeepCandidates = True
         cls.__init__ = init
 
+    def _keepsCandidates(self):
+        """Whether the candidates are kept: as the constructor was told, or else by the class attribute
+        ``keepCandidates`` that a user has set on an algorithm or defined in a subclass."""
+        if '_keepCandidates' not in self.__dict__:
+            for cls in type(self).__mro__:
+                value = cls.__dict__.get('keepCandidates')
+                if value is not None and not isinstance(value, property):
+                    return bool(value)
+        return self._keepCandidates
+
     def _resetCandidatePatterns(self):
-        self._candidatePatterns = _CandidateStore(self._keepCandidates)
+        self._candidatePatterns = _CandidateStore(self._keepsCandidates())
 
     def _candidateStore(self):
         store = self.__dict__.get('_candidatePatterns')

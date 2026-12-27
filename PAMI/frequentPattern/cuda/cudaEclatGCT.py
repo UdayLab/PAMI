@@ -20,7 +20,6 @@ Copyright (C)  2021 Rage Uday Kiran
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
-from deprecated import deprecated
 from PAMI.frequentPattern.basic import abstract as _ab
 
 #minSup = str()
@@ -35,13 +34,13 @@ import pycuda.autoinit
 import psutil
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import renamedParameters as _renamedParameters
 from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
-class cudaEclatGCT(CandidatePatternsMixin):
+class cudaEclatGCT(_TabularPatternMiner):
     r"""Frequent pattern mining with ECLAT-style prefix joins over a vertical bit matrix on a CUDA GPU (cudaEclatGCT).
 
     cudaEclatGCT discovers the complete set of frequent patterns in a transactional database with the vertical
@@ -132,6 +131,9 @@ class cudaEclatGCT(CandidatePatternsMixin):
 
        The running example of the frequent-pattern miners: five transactions and the frequent patterns at minSup = 3.
 
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items in ascending string order, separated by a space)
+    to the support of the pattern (int).
+
     How it works
     ------------
     cudaEclatGCT combines the vertical matrix of :class:`cudaAprioriGCT` with the joins of patterns of the same
@@ -202,10 +204,11 @@ class cudaEclatGCT(CandidatePatternsMixin):
 
        $ python -m PAMI.frequentPattern.cuda.cudaEclatGCT inputFile outputFile minSup [sep]
     """
+    _resultsTitle = 'Total number of Frequent Patterns'
 
     __time = 0
-    __memRSS = 0
-    __memUSS = 0
+    _memoryRSS = 0
+    _memoryUSS = 0
     __GPU_MEM = 0
     _minSup = 0
 
@@ -217,8 +220,8 @@ class cudaEclatGCT(CandidatePatternsMixin):
         self._minSup = minSup
         self._minSupInput = minSup
         self.__time = 0
-        self.__memRSS = 0
-        self.__memUSS = 0
+        self._memoryRSS = 0
+        self._memoryUSS = 0
 
     """def read_data(self, data_path, sep):
 
@@ -325,26 +328,6 @@ class cudaEclatGCT(CandidatePatternsMixin):
         """
         return self.__time
 
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self.__memRSS
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-        return self.__memUSS
-
     def getGPUMemory(self):
         """
         To calculate the total memory consumed by GPU
@@ -353,16 +336,6 @@ class cudaEclatGCT(CandidatePatternsMixin):
         """
 
         return self.__GPU_MEM
-
-    def getPatterns(self):
-        """Return the frequent patterns found by the last call of :meth:`mine`.
-
-        Returns
-        -------
-        dict
-            Maps each pattern (str, the items in ascending string order, separated by a space) to the support of the pattern (int).
-        """
-        return self._finalPatterns
 
     def getNumberOfPatterns(self):
 
@@ -439,16 +412,6 @@ class cudaEclatGCT(CandidatePatternsMixin):
         if len(newBasePattern) > 0:
             self.eclat(newBasePattern, final, vb_data, idx2item, item2idx)
 
-    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self):
-        """Mine the complete set of frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self):
         """Mine the complete set of frequent patterns from the input database.
 
@@ -483,8 +446,8 @@ class cudaEclatGCT(CandidatePatternsMixin):
         item2idx = {idx2item[i]: i for i in idx2item}
         self.eclat(basePattern, final, vb_data, idx2item, item2idx)
         self.__time = time.time() - startTime
-        self.__memRSS = psutil.Process(os.getpid()).memory_info().rss
-        self.__memUSS = psutil.Process(os.getpid()).memory_full_info().uss
+        self._memoryRSS = psutil.Process(os.getpid()).memory_info().rss
+        self._memoryUSS = psutil.Process(os.getpid()).memory_full_info().uss
         self._finalPatterns = final
         self.__GPU_MEM = vb_data.nbytes
         print("Frequent patterns were generated successfully using cudaEclatGCT algorithm ")

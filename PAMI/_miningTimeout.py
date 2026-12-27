@@ -197,9 +197,11 @@ class MiningTimeoutMixin:
     __signature__ = _ConstructorSignature()
 
     def __new__(cls, *args, **kwargs):
-        # the arguments as the user gave them, before any constructor converts them (see getParameters)
+        # the arguments as the user gave them, before any constructor converts them (see getParameters); a subclass
+        # whose own __new__ does not pass them on has them recorded by its constructor (PAMI._thresholds)
         self = super().__new__(cls)
-        self._constructorArguments = (args, kwargs)
+        if args or kwargs:
+            self._constructorArguments = (args, kwargs)
         return self
 
     @property
@@ -231,7 +233,7 @@ class MiningTimeoutMixin:
         :return: {canonical parameter name: value}, in the order of the signature
         :rtype: dict
         """
-        args, kwargs = self._constructorArguments
+        args, kwargs = self.__dict__.get('_constructorArguments', ((), {}))
         parameters = _constructorParameters(type(self), args, kwargs)
         if 'timeout' in parameters and 'timeout' not in kwargs:             # a keyword-only parameter
             parameters['timeout'] = self._timeout
@@ -262,6 +264,13 @@ class MiningTimeoutMixin:
         # given (minSup, maxPer, ...): see PAMI._thresholds. Mixins such as CandidatePatternsMixin, which define
         # neither, are skipped, so that they do not hide the constructor of a base class that follows them.
         from PAMI._thresholds import checkingThresholds
+        if getattr(getattr(cls, 'mine', None), '__isabstractmethod__', False):
+            # an abstract base class: its constructor is wrapped in the algorithm classes that derive from it, and the
+            # entry points that it implements itself (startMine) are limited here
+            for name in ('Mine', 'startMine', 'run'):
+                if name in cls.__dict__ and not getattr(cls.__dict__[name], '__isabstractmethod__', False):
+                    setattr(cls, name, _timed(cls.__dict__[name]))
+            return
         algorithm = '__init__' in cls.__dict__ or any(name in cls.__dict__ for name in ('mine', 'Mine', 'startMine', 'run'))
         if algorithm and cls.__init__ is not object.__init__ and not getattr(cls.__init__, '_checksThresholds', False):
             cls.__init__ = checkingThresholds(cls.__init__)

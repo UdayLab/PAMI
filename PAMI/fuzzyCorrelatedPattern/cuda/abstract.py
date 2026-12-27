@@ -19,7 +19,7 @@ The GPU miners share the abstract class of the basic miners; this module adds cu
 ``_np``), so that, as in the other cuda packages of PAMI, importing a GPU miner requires cupy.
 """
 
-from PAMI.fuzzyCorrelatedPattern.basic.abstract import (_ABC, _abstractmethod, _time, _csv, _pd, _defaultdict, _c, _os, _ospath,
+from PAMI.fuzzyCorrelatedPattern.basic.abstract import (_time, _csv, _pd, _defaultdict, _c, _os, _ospath,
                                       _psutil, _sys, _validators, _urlopen, _corelatedFuzzyFrequentPatterns)
 import cupy as _cp
 import numpy as _np

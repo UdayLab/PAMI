@@ -15,7 +15,6 @@
 #      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 from PAMI.multipleMinimumSupportBasedFrequentPattern.basic import abstract as _fp
-from deprecated import deprecated
 
 _fp._sys.setrecursionlimit(20000)
 
@@ -195,10 +194,7 @@ class _Tree:
                     yield q
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
-class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
+class CFPGrowthPlus(_fp._frequentPatterns):
     """
 
     :Description:
@@ -322,18 +318,18 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
 
     """
 
-    __startTime = float()
-    __endTime = float()
+    _startTime = float()
+    _endTime = float()
     _MIS = str
     _iFile = " "
     _oFile = " "
     _sep = " "
-    __memoryUSS = float()
-    __memoryRSS = float()
+    _memoryUSS = float()
+    _memoryRSS = float()
     __lno = 0
 
     def __init__(self, iFile, MIS, sep='\t'):
-        self.__finalPatterns = {}
+        self._finalPatterns = {}
         self.__Database = []
         self.__mapSupport = {}
         self.__tree = _Tree()
@@ -497,22 +493,13 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
             temp = temp + self.__rankDup[i] + " "
         return temp
 
-    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
-    def startMine(self):
-        """
-        main program to start the operation
-
-        """
-        self._resetCandidatePatterns()
-        self.mine()
-
     def mine(self):
         """
         main program to start the operation
 
         """
         self._resetCandidatePatterns()
-        self.__startTime = _fp._time.time()
+        self._startTime = _fp._time.time()
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
         self.__creatingItemSets()
@@ -524,60 +511,18 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
         info = {self.__rank[k]: v for k, v in self.__mapSupport.items()}
         __Tree = self.__buildTree(updatedTransactions, info)
         patterns = __Tree.generatePatterns([])
-        self.__finalPatterns = {}
+        self._finalPatterns = {}
         for k in patterns:
             s = self.__savePeriodic(k[0])
-            self.__finalPatterns[str(s)] = k[1]
+            self._finalPatterns[str(s)] = k[1]
         print("Frequent patterns were generated successfully using frequentPatternGrowth algorithm")
-        self.__endTime = _fp._time.time()
-        self.__memoryUSS = float()
-        self.__memoryRSS = float()
+        self._endTime = _fp._time.time()
+        self._memoryUSS = float()
+        self._memoryRSS = float()
         process = _fp._psutil.Process(_fp._os.getpid())
-        self.__memoryUSS = process.memory_full_info().uss
-        self.__memoryRSS = process.memory_info().rss
+        self._memoryUSS = process.memory_full_info().uss
+        self._memoryRSS = process.memory_info().rss
 
-
-    def getMemoryUSS(self):
-        """Total amount of USS memory consumed by the mining process will be retrieved from this function
-
-        :return: returning USS memory consumed by the mining process
-        :rtype: float
-        """
-
-        return self.__memoryUSS
-
-    def getMemoryRSS(self):
-        """Total amount of RSS memory consumed by the mining process will be retrieved from this function
-
-        :return: returning RSS memory consumed by the mining process
-        :rtype: float
-        """
-
-        return self.__memoryRSS
-
-    def getRuntime(self):
-        """Calculating the total amount of runtime taken by the mining process
-
-
-        :return: returning total amount of runtime taken by the mining process
-        :rtype: float
-        """
-
-        return self.__endTime - self.__startTime
-
-    def getPatternsAsDataFrame(self):
-        """Storing final frequent patterns in a dataframe
-
-        :return: returning frequent patterns in a dataframe
-        :rtype: pd.DataFrame
-        """
-
-        dataframe = {}
-        data = []
-        for a, b in self.__finalPatterns.items():
-            data.append([a, b])
-        dataframe = _fp._pd.DataFrame(data, columns=['Patterns', 'Support'])
-        return dataframe
 
     def save(self, outFile):
         """Complete set of frequent patterns will be loaded in to a output file
@@ -587,27 +532,9 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
         """
         self._oFile = outFile
         with open(self._oFile, 'w+') as writer:
-            for x, y in self.__finalPatterns.items():
+            for x, y in self._finalPatterns.items():
                 s1 = x + ":" + str(y)
                 writer.write("%s \n" % s1)
-
-    def getPatterns(self):
-        """ Function to send the set of frequent patterns after completion of the mining process
-
-        :return: returning frequent patterns
-        :rtype: dict
-        """
-        return self.__finalPatterns
-
-    def printResults(self) -> None:
-        """
-        this function is used to print the results
-        :return: None
-        """
-        print("Total number of  Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:",  self.getRuntime())
 
 
 if __name__ == "__main__":

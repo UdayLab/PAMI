@@ -7,7 +7,6 @@ import pandas as pd
 #import numpy as np
 #import math
 from PAMI.contiguousFrequentPattern.basic import abstract as _ab
-from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
@@ -26,14 +25,14 @@ class Node:
 
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._minerBase import TabularPatternMiner as _TabularPatternMiner
 
 
 @_deprecatedAttributes(current_candidate='_currentCandidate', data='_data', datapath='_dataPath',
                        frequentPatterns='_frequentPatterns', maxlength='_maxLength', min_sup='_minSup',
                        seq_prefixes='_seqPrefixes', symbol_freq='_symbolFreq', table='_table',
                        total_length='_totalLength')
-class PositionMining(CandidatePatternsMixin):
+class PositionMining(_TabularPatternMiner):
     r"""Contiguous frequent pattern mining in DNA sequences with position lists.
 
     PositionMining discovers the contiguous frequent patterns of a set of DNA sequences, the substrings (over the
@@ -184,6 +183,7 @@ class PositionMining(CandidatePatternsMixin):
     >>> sorted(miner.getPatterns().items())
     [('A', 4), ('AA', 2)]
     """
+    _resultsTitle = 'Total number of Contiguous Frequent Patterns'
 
     @_renamedParameters('minsup', 'datapath', 'maxlength')
     def __init__(self,minSup,iFile,maxLength=20):
@@ -330,45 +330,6 @@ class PositionMining(CandidatePatternsMixin):
 
     getPattern_positions = _deprecatedMethod('getPatternPositions', 'getPattern_positions')
 
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-        return self._endTime-self._startTime
-    
-    def printResults(self):
-        """Print the number of contiguous frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Contiguous Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
-
-
     def join(self,db,length):
         """
         Generating l+1 frequent patterns using two l length frequent patterns
@@ -399,17 +360,6 @@ class PositionMining(CandidatePatternsMixin):
             self._currentCandidate+=1
 
     mineNext_candidates = _deprecatedMethod('_mineNextCandidates', 'mineNext_candidates')
-
-    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
-    def startMine(self):
-        """Mine the complete set of contiguous frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        # pass
-        self._resetCandidatePatterns()
-        self.mine()
 
     def mine(self):
         """Mine the complete set of contiguous frequent patterns from the input database.

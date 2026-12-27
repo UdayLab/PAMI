@@ -115,6 +115,12 @@ class GFPBitDFSPlus(_GFPVerticalMiner):
 
     Since ``numba`` is an optional dependency, the example is not run by the tests.
 
+    *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab) to the support of
+    the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items of the pattern
+    joined by a space) and ``Support``:
+
+    * ``Support`` (int) -- number of transactions that contain the pattern
+
     How it works
     ------------
     GFP-BitDFS+ searches the same space as GFP-BitDFS, but it mines the class of every frequent item as an independent

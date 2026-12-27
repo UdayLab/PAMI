@@ -11,7 +11,6 @@ import numpy as _np
 import psutil as _psutil
 
 from PAMI.uncertainGraphMining.muse import abstract as _ab
-from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI.subgraphMining.basic.gspan import GSpan as _GSpan
 from PAMI.subgraphMining.basic.dfsCode import DFSCode as _DFSCode
 from PAMI.subgraphMining.basic.extendedEdge import ExtendedEdge as _ExtendedEdge
@@ -19,6 +18,7 @@ from PAMI.subgraphMining.basic.graph import Graph as _Graph
 from PAMI.subgraphMining.basic.vertex import Vertex as _Vertex
 from PAMI.subgraphMining.basic.edge import Edge as _Edge
 from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
+from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 # gSpan's minimum-DFS-code test (isCanonical) depends only on its argument, so one instance without mining state
 # serves every Muse object
@@ -180,7 +180,7 @@ def karpLubyEstimate(clauses, probabilities, samples, rng):
 @_deprecatedAttributes(F='_f', approximateComputations='_approximateComputations', delta='_delta',
                        epsilon='_epsilon', exactComputations='_exactComputations', graphCount='_graphCount',
                        graphDatabase='_graphDatabase', minsup='_minSup', mode='_mode', seed='_seed')
-class Muse(CandidatePatternsMixin, _ab._MUSE):
+class Muse(_ab._MUSE):
     r"""Frequent subgraph mining in uncertain graph databases with the MUSE algorithm.
 
     MUSE (Mining Uncertain Subgraph pattErns) [1]_ mines frequent subgraph patterns from a database of uncertain
@@ -404,6 +404,7 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
     <BLANKLINE>
     >>> miner.save("uncertainSubgraphs.txt")  # doctest: +SKIP
     """
+    _resultsTitle = 'Total number of Frequent Subgraphs'
 
     @_renamedParameters('file_path')
     def __init__(self, iFile):
@@ -686,6 +687,8 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
         self._recordMemory()
         return self._f
 
+    startMine = _deprecatedMethod('mine', 'startMine')       # mine() takes the thresholds
+
     def getPatterns(self):
         """Return the patterns of the last call of :meth:`mine` with their estimated expected supports.
 
@@ -750,26 +753,6 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
         process = _psutil.Process()
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-        return self._memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-        return self._memoryRSS
 
     @_renamedParameters('oFile')
     def save(self, outFile):

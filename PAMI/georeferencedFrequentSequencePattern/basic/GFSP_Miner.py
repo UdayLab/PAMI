@@ -90,6 +90,9 @@ class GFSP_Miner(GFSPminer):
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
+
     See Also
     --------
     GFSPminer : The current version of this algorithm.
@@ -111,6 +114,12 @@ class GFSP_Miner(GFSPminer):
     ``"('a', -1, 'c', 'd', -1)"`` is the sequence ``(a)(c d)``.
 
     The complete program was written by Shota Suzuki under the supervision of Professor Rage Uday Kiran.
+
+    *Output.* :meth:`getPatterns` maps each pattern (str, the string form of a tuple of the items, in which ``-1``
+    closes each itemset) to the support of the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns
+    ``Patterns`` (the key of :meth:`getPatterns`) and ``Support``:
+
+    * ``Support`` (int) -- number of sequences that contain the pattern
 
     How it works
     ------------

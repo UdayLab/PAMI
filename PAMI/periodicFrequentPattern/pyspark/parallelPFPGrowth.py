@@ -38,7 +38,6 @@ from pyspark import SparkContext, SparkConf
 from PAMI.periodicFrequentPattern.basic import abstract as _ab
 from PAMI import _sparkStorage as _storage
 import pandas as pd
-from deprecated import deprecated
 from PAMI._parameterNames import renamedParameters as _renamedParameters
 from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
@@ -272,10 +271,7 @@ class Summary(object):
         self.tids = set()
 
 
-from PAMI._candidatePatterns import CandidatePatternsMixin
-
-
-class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
+class parallelPFPGrowth(_ab._periodicFrequentPatterns):
     r"""Periodic-frequent pattern mining with the first Spark version of parallel PF-growth (support only).
 
     This parallelPFPGrowth discovers the periodic-frequent patterns of a temporal database with Apache Spark by the
@@ -438,16 +434,17 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
 
        $ python -m PAMI.periodicFrequentPattern.pyspark.parallelPFPGrowth inputFile outputFile minSup maxPer numWorkers sep
     """
-    __startTime = float()
-    __endTime = float()
+    _resultsTitle = 'Total number of Periodic-Frequent Patterns'
+    _startTime = float()
+    _endTime = float()
     _minSup = str()
     _maxPer = str()
     _numWorkers = str()
     _iFile = " "
     _oFile = " "
     _sep = " "
-    __memoryUSS = float()
-    __memoryRSS = float()
+    _memoryUSS = float()
+    _memoryRSS = float()
     __lno = 0
     # __tree = _Tree()
     _numTrans = str()
@@ -456,7 +453,7 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
 
     @_renamedParameters('numWorker')
     def __init__(self, iFile, minSup, maxPer, numWorkers, sep='\t'):
-        self.__finalPatterns = {}
+        self._finalPatterns = {}
         self.__Database = []
         self.__mapSupport = {}
         self.__rank = {}
@@ -666,22 +663,13 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                 value = int(value)
         return value
 
-    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
-    def startMine(self):
-        """Mine the complete set of periodic-frequent patterns.
-
-        .. deprecated:: 2024.1
-            Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
-        """
-        self.mine()
-
     def mine(self):
         """
         Start the mining process
 
         """
         self._resetCandidatePatterns()
-        self.__startTime = _ab._time.time()
+        self._startTime = _ab._time.time()
 
         APP_NAME = "parallelPFPGrowth"
         # the active context of the user is used and kept; a context started here (local[*] unless a master is
@@ -706,51 +694,18 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._maxPer = self.__convert(self._maxPerInput, self._maxTS.value)
         self._perFreqItems = self.getFrequentItems(data)
         freqItemsets = self.getFrequentItemsets(data, self._perFreqItems)
-        self.__finalPatterns = self.__tarunpat
+        self._finalPatterns = self.__tarunpat
         data.unpersist()
         if createdContext:
             sc.stop()
-        self.__endTime = _ab._time.time()
-        self.__memoryUSS = float()
-        self.__memoryRSS = float()
+        self._endTime = _ab._time.time()
+        self._memoryUSS = float()
+        self._memoryRSS = float()
         process = _ab._psutil.Process(_ab._os.getpid())
-        self.__memoryUSS = process.memory_full_info().uss
-        self.__memoryRSS = process.memory_info().rss
+        self._memoryUSS = process.memory_full_info().uss
+        self._memoryRSS = process.memory_info().rss
 
     Mine = _deprecatedMethod('mine', 'Mine')
-
-    def getMemoryUSS(self):
-        """Return the unique set size (USS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Memory in bytes that is private to the process.
-        """
-
-        return self.__memoryUSS
-
-    def getMemoryRSS(self):
-        """Return the resident set size (RSS) memory of the process after the last mining run.
-
-        Returns
-        -------
-        float
-            Resident memory in bytes, including shared libraries.
-        """
-
-        return self.__memoryRSS
-
-    def getRuntime(self):
-        """Return the wall-clock time of the last mining run.
-
-        Returns
-        -------
-        float
-            Runtime in seconds.
-        """
-
-        return self.__endTime - self.__startTime
 
     def getPatternsAsDataFrame(self):
         """Return the periodic-frequent patterns as a data frame, one row per pattern.
@@ -794,13 +749,6 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             Maps each pattern (str, the item identifiers of the pattern joined by a tab) to the support of the pattern (int).
         """
         return self.__tarunpat
-
-    def printResults(self):
-        """Print the number of periodic-frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of Periodic-Frequent Patterns:", len(self.getPatterns()))
-        print("Total Memory in USS:", self.getMemoryUSS())
-        print("Total Memory in RSS", self.getMemoryRSS())
-        print("Total ExecutionTime in seconds:", self.getRuntime())
 
 
 if __name__ == "__main__":
