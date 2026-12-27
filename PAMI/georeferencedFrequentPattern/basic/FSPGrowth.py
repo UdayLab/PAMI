@@ -26,6 +26,7 @@ from PAMI.georeferencedFrequentPattern.basic import abstract as _ab
 from typing import List, Dict, Union
 from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 class _FPNode:
@@ -116,9 +117,9 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("FSPGrowth", ...)``, which
        raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters.
@@ -129,6 +130,9 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -727,20 +731,21 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
             data.append([pattern.replace("\t", " "), support])
         return _ab._pd.DataFrame(data, columns=["Patterns", "Support"])
 
-    def save(self, oFile, fileFormat="csv"):
+    @_renamedParameters('oFile')
+    def save(self, outFile, fileFormat="csv"):
         """Write the geo-referenced frequent patterns to a file.
 
         Parameters
         ----------
-        oFile : str or os.PathLike
+        outFile : str or os.PathLike
             Name of the output file.
         fileFormat : str, default='csv'
             Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), oFile, fileFormat)
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
-        self._oFile = oFile
+        self._oFile = outFile
         with open(self._oFile, "w+", encoding="utf-8") as writer:
             for pattern, support in self._finalPatterns.items():
                 writer.write("%s:%s \n" % (pattern.strip(), str(support)))
@@ -814,9 +819,9 @@ class SpatialFPGrowth(FSPGrowth):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("SpatialFPGrowth", ...)``,
        which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters.
@@ -827,6 +832,9 @@ class SpatialFPGrowth(FSPGrowth):
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------

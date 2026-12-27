@@ -7,6 +7,7 @@ from PAMI.fuzzyCorrelatedPattern.basic import abstract as _ab
 from typing import List, Dict, Tuple, Set, Union, Any, Generator
 from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 class _FFList:
@@ -122,7 +123,7 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
 
     FCPGrowth discovers the correlated fuzzy frequent patterns of a quantitative transactional database, in the model of
     fuzzy correlation rules [1]_. Unlike the other fuzzy miners, it reads quantities and applies membership functions
-    itself: every quantity is fuzzified into the regions low (L), middle (M) and high (H), the ``k`` regions of every
+    itself: every quantity is fuzzified into the regions low (L), middle (M) and high (H), the ``numRegions`` regions of every
     item with the largest fuzzy support are kept, and a pattern is reported if its fuzzy support reaches minSup and its
     all-confidence ratio reaches minAllConf.
 
@@ -141,7 +142,7 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
         Minimum all-confidence ratio (minAllConf), in [0, 1]; converted with ``float()``.
     sep : str, default='\t'
         Separator of the items and of the quantities in a line of a file.
-    k : int, default=1
+    numRegions : int, default=1
         Number of fuzzy regions kept per item: for every item, only the k regions (of L, M and H) with the largest
         fuzzy support are kept. A k smaller than 1 keeps the three regions. A pattern never contains two regions of
         one item.
@@ -172,19 +173,22 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("FCPGrowth", ...)``, which
        raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every item carries a membership in [0, 1].
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``minAllConf``: a number in (0, 1].
        - ``sep``: a non-empty str that does not occur inside an item.
-       - ``k``: an int of at least 0 (fuzzy regions kept per item; 0 keeps every region).
+       - ``numRegions``: an int of at least 0 (fuzzy regions kept per item; 0 keeps every region).
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``k`` (use ``numRegions``). They are still accepted, with a DeprecationWarning,
+       and will be removed in a future version.
 
     See Also
     --------
@@ -243,7 +247,7 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
     .. math:: ratio(X) = \frac{fsup(X)}{\max(1, \max_{i.R \in X} n(i.R))},
 
     and :math:`X` is reported if :math:`fsup(X) \geq minSup` and :math:`ratio(X) \geq minAllConf`. A pattern contains
-    at most one region of each item, also when ``k`` is 2 or more.
+    at most one region of each item, also when ``numRegions`` is 2 or more.
 
     The running example of this class is the quantitative form of the running example of the fuzzy families. A
     candidate is a pattern whose fuzzy list the algorithm visits and whose fuzzy support it compares with minSup.
@@ -259,7 +263,7 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
     1. *Fuzzification.* A first scan applies the membership functions to every quantity, accumulates the fuzzy
        support of every region of every item and counts :math:`n(i.R)`, the number of transactions in which the
        degree of :math:`i.R` is positive (for all three regions, also those that are not kept later).
-    2. *Selection of regions.* For every item the ``k`` regions with the largest fuzzy support are kept (ties in the
+    2. *Selection of regions.* For every item the ``numRegions`` regions with the largest fuzzy support are kept (ties in the
        order L, M, H); a kept fuzzy item whose fuzzy support is below minSup is discarded, which is safe since the
        fuzzy support is anti-monotone. The remaining fuzzy items are sorted in ascending order of fuzzy support.
     3. *Fuzzy lists.* A second scan builds the fuzzy list of every remaining fuzzy item: for every transaction in
@@ -332,10 +336,11 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
     _memoryUSS = float()
     _memoryRSS = float()
 
-    def __init__(self, iFile: str, minSup: int, minAllConf: float, sep: str="\t", k: int = 1) -> None:
+    @_renamedParameters(k='numRegions')
+    def __init__(self, iFile: str, minSup: int, minAllConf: float, sep: str="\t", numRegions: int = 1) -> None:
         self._Database = []
         super().__init__(iFile, minSup, minAllConf, sep)
-        self._k = k
+        self._k = numRegions
         self._temp = {}
         self._mapItemRegionSum = {}
         self._itemsCnt = 0

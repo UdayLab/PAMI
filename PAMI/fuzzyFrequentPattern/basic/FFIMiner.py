@@ -28,6 +28,7 @@ from deprecated import deprecated
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
@@ -36,7 +37,7 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
     FFI-Miner [1]_ discovers the complete set of fuzzy frequent patterns in a fuzzy transactional database, in which
     every item of a transaction carries a membership degree for each of its fuzzy regions. A pattern is fuzzy frequent
     if the sum of its degrees (the minimum degree of its fuzzy items in each transaction) reaches minSup. This
-    implementation keeps only the ``k`` strongest regions of every item and searches the patterns depth-first over
+    implementation keeps only the ``numRegions`` strongest regions of every item and searches the patterns depth-first over
     vertical lists that map each transaction to the degree of the pattern, unlike :class:`MFFIMiner`, which keeps every
     region. In both miners a pattern contains at most one region of each item.
 
@@ -54,7 +55,7 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
         point and as an int otherwise.
     sep : str, default='\t'
         Separator of the labels and of the degrees in a line of a text file.
-    k : int, default=1
+    numRegions : int, default=1
         Number of fuzzy regions kept per item. The label of a fuzzy item is split at its last ``.`` into the item
         and the region, and for every item only the k regions with the largest fuzzy support (scalar cardinality)
         are kept; the other regions are deleted before mining. k=1 keeps the representative region of every item; a
@@ -86,18 +87,21 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("FFIMiner", ...)``, which
        raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every item carries a membership in [0, 1].
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
-       - ``k``: an int of at least 0 (fuzzy regions kept per item; 0 keeps every region).
+       - ``numRegions``: an int of at least 0 (fuzzy regions kept per item; 0 keeps every region).
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``k`` (use ``numRegions``). They are still accepted, with a DeprecationWarning,
+       and will be removed in a future version.
 
     See Also
     --------
@@ -141,7 +145,7 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
     1. *Vertical lists of the fuzzy items.* One scan builds, for every fuzzy item, the map from the number of a
        transaction to the degree of the item in it. Every fuzzy item is a candidate.
     2. *Selection of the regions.* The labels are grouped by item (the part before the last ``.``), and for every
-       item only the ``k`` regions of largest fuzzy support are kept (every region if ``k`` is below 1).
+       item only the ``numRegions`` regions of largest fuzzy support are kept (every region if ``numRegions`` is below 1).
     3. *First level.* The kept fuzzy items with :math:`fsup \geq minSup` are output and sorted in descending order
        of fuzzy support; since the fuzzy support is anti-monotone, no pattern that contains another fuzzy item can
        reach minSup. In this order, the resting value :math:`rf(x, T)` of a fuzzy item :math:`x` in a transaction
@@ -162,7 +166,7 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
     in :math:`T` is at most :math:`rf(x, T)`. If :math:`\sum_{T} rf(x, T) < minSup` over the transactions that contain
     :math:`X`, no extension of :math:`X` is fuzzy frequent and none is formed; this is the pruning by the remaining
     maximal degree (the resting fuzzy value) of the fuzzy-list of FFI-Miner [1]_. The code differs from [1]_ in that
-    it keeps ``k`` regions per item instead of one.
+    it keeps ``numRegions`` regions per item instead of one.
 
     *Invariant.* Every pattern of a level is fuzzy frequent, its list is exact, and it contains at most one region
     of each item; since the patterns of a level are joined only with later patterns, every pattern is generated
@@ -235,7 +239,8 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
     _memoryRSS = float()
     _sep = "\t"
 
-    def __init__(self, iFile: str, minSup: float, sep: str = "\t", k: int = 1) -> None:
+    @_renamedParameters(k='numRegions')
+    def __init__(self, iFile: str, minSup: float, sep: str = "\t", numRegions: int = 1) -> None:
         super().__init__(iFile, minSup, sep)
         self._Database = None
         self._startTime = 0
@@ -245,7 +250,7 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
         self._minSupInput = minSup
         self._iFile = iFile
         self._sep = sep
-        self._k = k
+        self._k = numRegions
         self._finalPatterns = {}
         self._memoryUSS = 0
         self._memoryRSS = 0

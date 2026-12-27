@@ -17,6 +17,7 @@ from PAMI.subgraphMining.basic.extendedEdge import ExtendedEdge as _ExtendedEdge
 from PAMI.subgraphMining.basic.graph import Graph as _Graph
 from PAMI.subgraphMining.basic.vertex import Vertex as _Vertex
 from PAMI.subgraphMining.basic.edge import Edge as _Edge
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 # gSpan's minimum-DFS-code test (isCanonical) depends only on its argument, so one instance without mining state
 # serves every Muse object
@@ -180,16 +181,16 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
 
     MUSE (Mining Uncertain Subgraph pattErns) [1]_ mines frequent subgraph patterns from a database of uncertain
     graphs, whose edges exist only with a probability. Under the possible-world semantics a pattern is frequent if its
-    expected support reaches a user-specified threshold minsup; since computing the expected support is #P-complete,
-    MUSE encloses it in an interval of width at most epsilon * minsup, built from exact or Monte-Carlo probabilities of
+    expected support reaches a user-specified threshold minSup; since computing the expected support is #P-complete,
+    MUSE encloses it in an interval of width at most epsilon * minSup, built from exact or Monte-Carlo probabilities of
     DNF formulas over the embeddings of the pattern, and reports a pattern when the interval passes the test of the
-    paper. Every pattern with expected support at least minsup is reported, none below (1 - epsilon) minsup is, and the
+    paper. Every pattern with expected support at least minSup is reported, none below (1 - epsilon) minSup is, and the
     decision between the two is arbitrary. Unlike the other PAMI miners, the database is read by the constructor and
     the thresholds are given to :meth:`mine`.
 
     Parameters
     ----------
-    file_path : str or os.PathLike
+    iFile : str or os.PathLike
         Input uncertain graph database, read by the constructor. Every graph starts with a line ``t # <graph id>``,
         followed by lines ``v <vertex id> <label>`` and ``e <vertex id> <vertex id> <label> <probability>``; ids and
         labels are integers, the fields are separated by white space, and the edges are undirected. Every ``t`` line
@@ -220,7 +221,7 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
         Number of uncertain graphs read by the constructor, :math:`|D|`.
     F : set of tuple
         The patterns found by the last call of :meth:`mine` (see Notes for the format).
-    minsup, epsilon, delta, mode, seed
+    minSup, epsilon, delta, mode, seed
         The arguments of the last call of :meth:`mine`.
     exactComputations, approximateComputations : int
         Number of occurrence probabilities :math:`P(S \sqsubseteq G)` computed exactly and by the Monte-Carlo
@@ -233,25 +234,29 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("Muse", ...)``, which
        raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
-       - ``file_path``: the name of an existing local file (a str or os.PathLike), in the format described under
+       - ``iFile``: the name of an existing local file (a str or os.PathLike), in the format described under
          Parameters; a URL or a pandas DataFrame is not accepted; every edge carries an existential probability in
          [0, 1], and an edge of probability 0 is dropped.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
+       Deprecated parameter names: ``file_path`` (use ``iFile``), ``minsup`` of mine() (use ``minSup``) and
+       ``oFile`` of save() (use ``outFile``). They are still accepted, with a DeprecationWarning, and will be
+       removed in a future version.
+
        .. rubric:: Arguments of mine()
 
-       ``minsup``, ``epsilon``, ``delta``, ``mode`` and ``seed`` are arguments of ``mine()``, not of the
+       ``minSup``, ``epsilon``, ``delta``, ``mode`` and ``seed`` are arguments of ``mine()``, not of the
        constructor, which therefore does not examine them; ``check`` examines them only when they are passed as
-       ``mine={...}``, as in ``PAMI.constraints.check("Muse", mine={"minsup": ...})``. Each bullet states whether
+       ``mine={...}``, as in ``PAMI.constraints.check("Muse", mine={"minSup": ...})``. Each bullet states whether
        the argument is required or gives its default, as the signature of ``mine()`` does.
 
-       - ``minsup`` (required): a number in [0, 1] (the minimum expected support, a proportion of the graphs).
+       - ``minSup`` (required): a number in [0, 1] (the minimum expected support, a proportion of the graphs).
        - ``epsilon`` (default 0.1): a number in [0, 1] (the relative error tolerance).
        - ``delta`` (default 0.1): a number in [0, 1] (the probability that a Monte-Carlo interval misses the
          occurrence probability).
@@ -281,11 +286,11 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
     :math:`P(S \sqsubseteq G) = Pr(F)` for the monotone DNF formula :math:`F = C_1 \lor \cdots \lor C_n`, in which
     :math:`C_i` is the conjunction of the edges of :math:`S_i`, each true with probability :math:`P(e)`.
 
-    *Approximate set.* With minsup in [0, 1] and a relative error tolerance :math:`\epsilon \in [0, 1]`, every pattern
-    with :math:`esup(S) \geq minsup` is reported and no pattern with :math:`esup(S) < (1 - \epsilon) minsup`; the
+    *Approximate set.* With minSup in [0, 1] and a relative error tolerance :math:`\epsilon \in [0, 1]`, every pattern
+    with :math:`esup(S) \geq minSup` is reported and no pattern with :math:`esup(S) < (1 - \epsilon) minSup`; the
     decision is arbitrary in between. The intervals of the Monte-Carlo estimator hold with probability
     :math:`1 - \delta` each, so that these guarantees hold with that confidence; in the exact computation they are
-    certain, and ``mode='exact'`` returns exactly the patterns with :math:`esup(S) \geq minsup` (up to a rounding
+    certain, and ``mode='exact'`` returns exactly the patterns with :math:`esup(S) \geq minSup` (up to a rounding
     allowance of :math:`10^{-12}`).
 
     *Output.* A pattern is the tuple of the edges of its minimum DFS code, each a tuple ``(i, j, label of i,
@@ -310,16 +315,16 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
        incrementally from those of its parent, by mapping the one new edge (Appendix A of [1]_). The distinct edge
        sets of the isomorphisms are the embeddings, that is, the clauses of the DNF formula of each graph.
     4. *Occurrence probabilities* (Algorithms 1 and 2). For every graph :math:`G_i` with :math:`n` embeddings, the
-       Monte-Carlo estimator is used if :math:`2^{n - 5} / n \geq \ln(2 / \delta) / (\epsilon \cdot minsup)^2`, the
+       Monte-Carlo estimator is used if :math:`2^{n - 5} / n \geq \ln(2 / \delta) / (\epsilon \cdot minSup)^2`, the
        point at which its cost is lower than that of the exact computation, and otherwise :math:`P(S \sqsubseteq G_i)`
        is computed exactly, giving :math:`\alpha = \beta`. The estimator is the Karp-Luby FPRAS with
-       :math:`\epsilon' = \epsilon \cdot minsup / 2` and :math:`N = \lceil 4 n \ln(2 / \delta) / \epsilon'^2 \rceil`
+       :math:`\epsilon' = \epsilon \cdot minSup / 2` and :math:`N = \lceil 4 n \ln(2 / \delta) / \epsilon'^2 \rceil`
        samples, which returns :math:`[\hat{p} - \epsilon', \hat{p} + \epsilon']` (clipped to [0, 1]). The interval of
        :math:`esup(S)` is :math:`[l, u]` with :math:`l = \sum_i \alpha_i / |D|` and :math:`u = \sum_i \beta_i / |D|`,
-       of width at most :math:`\epsilon \cdot minsup`.
-    5. *Test.* :math:`S` is reported if :math:`u \geq minsup` and :math:`l \geq (1 - \epsilon) minsup` (condition 1 of
-       the paper). Because the width of :math:`[l, u]` is at most :math:`\epsilon \cdot minsup`, a pattern that fails
-       has :math:`u < minsup` (condition 2), so that :math:`esup(S) < minsup` and no further refinement is needed.
+       of width at most :math:`\epsilon \cdot minSup`.
+    5. *Test.* :math:`S` is reported if :math:`u \geq minSup` and :math:`l \geq (1 - \epsilon) minSup` (condition 1 of
+       the paper). Because the width of :math:`[l, u]` is at most :math:`\epsilon \cdot minSup`, a pattern that fails
+       has :math:`u < minSup` (condition 2), so that :math:`esup(S) < minSup` and no further refinement is needed.
     6. *Extension and pruning.* The rightmost path extensions of a reported pattern are collected from its
        isomorphisms, as in gSpan, and a superpattern is pushed only if its code is its minimum DFS code (gSpan's
        canonical test), that is, if :math:`S` is its parent in the search tree. A pattern that is not reported is not
@@ -351,7 +356,7 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
     ``mode='approximate'`` uses the estimator for every graph and ``mode='exact'`` never; ``seed`` makes it
     reproducible.
 
-    *Running example* (the database of the Examples, minsup = 0.25, epsilon = 0.1, delta = 0.1; vertex labels 1 and
+    *Running example* (the database of the Examples, minSup = 0.25, epsilon = 0.1, delta = 0.1; vertex labels 1 and
     2, all edge labels 0). Graph 0 has the vertices 1, 2, 2, 1 and the edges 0-1 (0.5), 1-2 (0.5) and 0-3 (1.0);
     graph 1 has the vertices 1, 2, 2 and the edges 0-1 (0.8) and 0-2 (0.6). Every graph has at most two embeddings,
     and :math:`2^{2 - 5} / 2 = 0.0625` is far below :math:`\ln 20 / 0.025^2 \approx 4793`, so that all probabilities
@@ -361,7 +366,7 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
     :math:`esup = (1.0 + 0) / 2 = 0.5` and 2-2 has :math:`0.5 / 2 = 0.25`, and all three are reported. The canonical
     extensions are the path 2-1-1 (0.5 / 2 = 0.25, reported), its extension 2-2-1-1 (0.125), and the patterns
     2-1-2 (:math:`0.8 \cdot 0.6 / 2 = 0.24`) and 1-2-2 (0.125) of 1-2, which fail; 2-1-2 lies in
-    [(1 - epsilon) minsup, minsup) = [0.225, 0.25), where the decision is free, and is rejected because its
+    [(1 - epsilon) minSup, minSup) = [0.225, 0.25), where the decision is free, and is rejected because its
     probability is exact. Four patterns are reported, and :meth:`getNumberOfCandidates` returns 7.
 
     References
@@ -382,7 +387,7 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
     ...     "t # 1\nv 0 1\nv 1 2\nv 2 2\ne 0 1 0 0.8\ne 0 2 0 0.6\n")
     >>> from PAMI.uncertainGraphMining.muse.muse import Muse
     >>> miner = Muse("uncertainGraphs.txt")
-    >>> patterns = miner.mine(minsup=0.25, epsilon=0.1, delta=0.1, seed=0)
+    >>> patterns = miner.mine(minSup=0.25, epsilon=0.1, delta=0.1, seed=0)
     >>> for pattern, esup in sorted(miner.getPatterns().items()):
     ...     print(pattern, round(esup, 6))
     ((0, 1, 1, 1, 0),) 0.5
@@ -410,9 +415,10 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
     >>> miner.save("uncertainSubgraphs.txt")  # doctest: +SKIP
     """
 
-    def __init__(self, file_path):
+    @_renamedParameters('file_path')
+    def __init__(self, iFile):
         self.graphCount = 0
-        self.graphDatabase = self.readGraph(file_path)
+        self.graphDatabase = self.readGraph(iFile)
         self.F = set()
         self._patterns = {}
         self._runtime = 0.0
@@ -589,7 +595,8 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
         n = self.graphCount
         return lower / n, upper / n, estimate / n
 
-    def mine(self, minsup, epsilon=0.1, delta=0.1, mode='auto', seed=None):
+    @_renamedParameters('minsup')
+    def mine(self, minSup, epsilon=0.1, delta=0.1, mode='auto', seed=None):
         """Mine the approximate set of frequent subgraph patterns from the input database.
 
         Returns the set of patterns found, each the tuple of the edges of its minimum DFS code; it replaces the
@@ -597,17 +604,17 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
 
         Parameters
         ----------
-        minsup : float
-            Minimum expected support (minsup), a proportion in [0, 1].
+        minSup : float
+            Minimum expected support (minSup), a proportion in [0, 1].
         epsilon : float, default=0.1
             Relative error tolerance (epsilon) in [0, 1]: a pattern whose expected support is below
-            (1 - epsilon) minsup is not reported.
+            (1 - epsilon) minSup is not reported.
         delta : float, default=0.1
             Probability (delta) in [0, 1] that one Monte-Carlo interval misses the probability it approximates.
         mode : {'auto', 'exact', 'approximate'}, default='auto'
             'auto' chooses, for every pattern and graph, the exact or the Monte-Carlo computation of the occurrence
             probability by the cost rule of the paper; 'exact' always computes it exactly; 'approximate' always
-            uses the Monte-Carlo estimator (when epsilon, minsup and delta are positive).
+            uses the Monte-Carlo estimator (when epsilon, minSup and delta are positive).
         seed : int or None, default=None
             Seed of the random number generator of the Monte-Carlo estimator; an int makes the result reproducible.
 
@@ -620,14 +627,14 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
         MemoryError
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
-        for name, value in (('minsup', minsup), ('epsilon', epsilon), ('delta', delta)):
+        for name, value in (('minsup', minSup), ('epsilon', epsilon), ('delta', delta)):
             if not 0.0 <= float(value) <= 1.0:
                 raise ValueError(f"{name} must be in [0, 1], got {value}")
         if mode not in _MODES:
             raise ValueError(f"mode must be one of {_MODES}, got {mode!r}")
         start = _time.time()
         self._resetCandidatePatterns()
-        self.minsup, self.epsilon, self.delta = float(minsup), float(epsilon), float(delta)
+        self.minsup, self.epsilon, self.delta = float(minSup), float(epsilon), float(delta)
         self.mode, self.seed = mode, seed
         self.exactComputations = self.approximateComputations = 0
         self.F = set()
@@ -744,16 +751,17 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
         """Return the wall-clock time of the last call of :meth:`mine`, in seconds."""
         return self._runtime
 
-    def save(self, oFile):
+    @_renamedParameters('oFile')
+    def save(self, outFile):
         """Write the frequent subgraphs to a file, in the format of :meth:`getFrequentSubgraphs`.
 
         Parameters
         ----------
-        oFile : str or os.PathLike
+        outFile : str or os.PathLike
             Name of the output file.
         """
         text = self.getFrequentSubgraphs()
-        with open(oFile, 'w') as f:
+        with open(outFile, 'w') as f:
             f.write(text + "\n" if text else "")
 
 

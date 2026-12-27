@@ -26,6 +26,7 @@ import psutil as _psutil
 import sys as _sys
 import validators as _validators
 from urllib.request import urlopen as _urlopen
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 class _stablePeriodicFrequentPatterns(_ABC):
@@ -47,13 +48,13 @@ class _stablePeriodicFrequentPatterns(_ABC):
             If the program detects the data type of maxPer is integer, then it treats maxPer is expressed in count.
             Otherwise, it will be treated as float.
             Example: maxPer=10 will be treated as integer, while maxPer=10.0 will be treated as float
-         maxLA : int or float or str
-            The user can specify maxLA either in count or proportion of database size.
-            If the program detects the data type of maxLA is integer, then it treats maxLA is expressed in count.
+         maxLa : int or float or str
+            The user can specify maxLa either in count or proportion of database size.
+            If the program detects the data type of maxLa is integer, then it treats maxLa is expressed in count.
             Otherwise, it will be treated as float.
-            Example: maxLA=10 will be treated as integer, while maxLA=10.0 will be treated as float
+            Example: maxLa=10 will be treated as integer, while maxLa=10.0 will be treated as float
         sep : str
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
+            This variable is used to distinguish items from one another in a transaction. The default separator is tab space or \t.
             However, the users can override their default separator.
         startTime : float
             To record the start time of the algorithm
@@ -61,7 +62,7 @@ class _stablePeriodicFrequentPatterns(_ABC):
             To record the completion time of the algorithm
         finalPatterns : dict
             Storing the complete set of patterns in a dictionary variable
-        oFile : str
+        outFile : str
             Name of the output file to store complete set of periodic-frequent patterns
         memoryUSS : float
             To store the total amount of USS memory consumed by the program
@@ -86,7 +87,8 @@ class _stablePeriodicFrequentPatterns(_ABC):
             Total amount of runtime taken by the program will be retrieved from this function
     """
 
-    def __init__(self, iFile, minSup, maxPer, maxLA, sep = '\t'):
+    @_renamedParameters('maxLA')
+    def __init__(self, iFile, minSup, maxPer, maxLa, sep = '\t'):
         """
         :param iFile: Input file name or path of the input file
         :type iFile: str
@@ -100,11 +102,11 @@ class _stablePeriodicFrequentPatterns(_ABC):
             Otherwise, it will be treated as float.
             Example: maxPer=10 will be treated as integer, while maxPer=10.0 will be treated as float
         :type maxPer: int or float or str
-        :param maxLA: The user can specify maxLA either in count or proportion of database size.
-            If the program detects the data type of maxLA is integer, then it treats maxLA is expressed in count.
+        :param maxLa: The user can specify maxLa either in count or proportion of database size.
+            If the program detects the data type of maxLa is integer, then it treats maxLa is expressed in count.
             Otherwise, it will be treated as float.
-            Example: maxLA=10 will be treated as integer, while maxLA=10.0 will be treated as float
-        :type maxLA: int or float or str
+            Example: maxLa=10 will be treated as integer, while maxLa=10.0 will be treated as float
+        :type maxLa: int or float or str
         :param sep: separator used in user specified input file
         :type sep: str
         """
@@ -112,7 +114,7 @@ class _stablePeriodicFrequentPatterns(_ABC):
         self._iFile = iFile
         self._minSup = minSup
         self._maxPer = maxPer
-        self._maxLA = maxLA
+        self._maxLA = maxLa
         self._sep = sep
         self._finalPatterns = {}
         self._startTime = float()
@@ -133,12 +135,13 @@ class _stablePeriodicFrequentPatterns(_ABC):
 
         pass
 
+    @_renamedParameters('oFile')
     @_abstractmethod
-    def save(self, oFile, fileFormat="csv"):
+    def save(self, outFile, fileFormat="csv"):
         """Complete set of periodic-frequent patterns will be saved in to an output file from this function
 
-        :param oFile: Name of the output file
-        :type oFile: csv file
+        :param outFile: Name of the output file
+        :type outFile: csv file
         """
 
         pass

@@ -146,7 +146,14 @@ def runAlgorithm(algorithm, database, parameters=None, timeout=RUN_TIMEOUT):
     path = resolve(algorithm)
     module, cls = path.rsplit(".", 1)
     parameters = dict(parameters or {})
-    # the arguments of mine() (MINE_ARGUMENTS), such as minsup of Muse, are passed to mine(), the others to the
+    # a deprecated parameter name (PAMI._parameterNames), such as period of PPPGrowth, is replaced by its canonical
+    # name (maxPer), as PAMI.agent does
+    from PAMI.agent._execute import canonicalParameters
+    from PAMI.agent._registry import registry
+    entry = registry().get(path)
+    if entry is not None:
+        parameters = canonicalParameters(entry, parameters)
+    # the arguments of mine() (MINE_ARGUMENTS), such as minSup of Muse, are passed to mine(), the others to the
     # constructor; a name of both is a constructor parameter
     try:
         ofConstructor = {item["parameter"] for item in constraints.constraints(path)}
@@ -156,7 +163,7 @@ def runAlgorithm(algorithm, database, parameters=None, timeout=RUN_TIMEOUT):
     mineArguments = {name: value for name, value in parameters.items() if name in ofMine}
     constructorArguments = {name: value for name, value in parameters.items() if name not in ofMine}
     try:                                    # the same check that users are advised to make before mine()
-        # mine= is always given, so that a required argument of mine(), such as minsup of Muse, is reported
+        # mine= is always given, so that a required argument of mine(), such as minSup of Muse, is reported
         constraints.check(path, mine=mineArguments, **constructorArguments)
     except constraints.InvalidParameterError as error:
         # the caller gives the arguments of mine() among the parameters, not as mine={...}
@@ -243,7 +250,7 @@ TOOLS = {
                                        "database in the input format of the algorithm."},
                           "parameters": {"type": "object", "description": "Keyword arguments after the input file, "
                                          "such as {\"minSup\": 2}; the arguments of mine() that "
-                                         "describe_algorithm lists (argumentOf: mine()), such as minsup of Muse, "
+                                         "describe_algorithm lists (argumentOf: mine()), such as minSup of Muse, "
                                          "are given here as well and are passed to mine()."},
                       }, ["algorithm", "database"]),
     "terminal_usage": (usage, "The terminal help of an algorithm: what python -m <module> prints.", {

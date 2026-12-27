@@ -45,6 +45,7 @@ def test_valid_parameters_of_the_correctness_benchmark_are_accepted():
     ("FPGrowth", {"minSup": "abc"}, "it must be an int or a number with a decimal point"),
     ("FPGrowth", {"minSup": "1e-1"}, "it must be an int or a number with a decimal point"),
     ("FPGrowth", {"minSup": None}, "it is not a number"),
+    # FPGrowth never had a parameter minsup, so that the name is not an alias of minSup there
     ("FPGrowth", {"minsup": 3}, "no parameter 'minsup'"),
     ("FPGrowth", {"iFile": "no_such_file.txt"}, "does not exist"),
     ("FPGrowth", {"sep": ""}, "non-empty"),
@@ -210,17 +211,18 @@ def test_rule_resolves_the_algorithm_as_check_does():
 
 
 @pytest.mark.parametrize("name", ["FFIMiner", "FCPGrowth", "FPFPMiner", "F3PMiner", "FFSPMiner", "FGPFPMiner"])
-def test_k_of_the_fuzzy_miners_is_a_number_of_regions(name):
-    # k is the number of fuzzy regions kept per item, and a k below 1 keeps every region
-    assert constraints.check(name, k=0) == {"k": 0} and constraints.check(name, k=2) == {"k": 2}
-    assert "fuzzy regions kept per item" in constraints.describe(name, ["k"])
+def test_numRegions_of_the_fuzzy_miners_is_a_number_of_regions(name):
+    # numRegions (formerly k) is the number of fuzzy regions kept per item, and a value below 1 keeps every region
+    assert constraints.check(name, numRegions=0) == {"numRegions": 0}
+    assert constraints.check(name, numRegions=2) == {"numRegions": 2}
+    assert "fuzzy regions kept per item" in constraints.describe(name, ["numRegions"])
     with pytest.raises(constraints.InvalidParameterError):
-        constraints.check(name, k=1.5)
+        constraints.check(name, numRegions=1.5)
 
 
-def test_k_of_cuFGPFPMiner_accepts_its_default():
-    assert constraints.check("cuFGPFPMiner", k=None) == {"k": None}
-    assert constraints.check("cuFGPFPMiner", k=0) == {"k": 0}
+def test_numRegions_of_cuFGPFPMiner_accepts_its_default():
+    assert constraints.check("cuFGPFPMiner", numRegions=None) == {"numRegions": None}
+    assert constraints.check("cuFGPFPMiner", numRegions=0) == {"numRegions": 0}
 
 
 @pytest.mark.parametrize("name", ["GSpan", "TKG"])
@@ -232,7 +234,7 @@ def test_maxNumberOfEdges_accepts_its_default(name):
 
 
 def test_count_of_graphs_is_worded_as_a_count():
-    assert "an int of at least 1 (a count of graphs)" in constraints.describe("GTCP", ["minsup"])
+    assert "an int of at least 1 (a count of graphs)" in constraints.describe("GTCP", ["minSup"])
 
 
 def test_every_default_value_satisfies_its_rule():
@@ -296,18 +298,18 @@ def test_every_argument_of_mine_is_catalogued():
 
 
 def test_arguments_of_mine_are_checked_when_passed_as_mine():
-    assert constraints.check("Muse", mine={"minsup": 0.5, "epsilon": 0.1, "delta": 0.1, "mode": "exact",
+    assert constraints.check("Muse", mine={"minSup": 0.5, "epsilon": 0.1, "delta": 0.1, "mode": "exact",
                                            "seed": 3}) == {}
     assert constraints.check("ECLAT", minSup=2, mine={"memorySaver": False}) == {"minSup": 2}
     with pytest.raises(constraints.InvalidParameterError) as raised:
-        constraints.check("Muse", mine={"minsup": 1.5, "mode": "fast", "seed": -1, "noSuch": 1})
+        constraints.check("Muse", mine={"minSup": 1.5, "mode": "fast", "seed": -1, "noSuch": 1})
     assert raised.value.problems == [
-        "mine(minsup=1.5) is invalid: it must be in [0, 1]",
+        "mine(minSup=1.5) is invalid: it must be in [0, 1]",
         "mine(mode='fast') is invalid: it must be one of 'auto', 'exact' or 'approximate'",
         "mine(seed=-1) is invalid: it must be an int of at least 0",
-        "mine() has no catalogued argument 'noSuch' (its catalogued arguments are minsup, epsilon, delta, mode, seed)"]
-    with pytest.raises(constraints.InvalidParameterError, match=r"minsup is an argument of mine\(\)"):
-        constraints.check("Muse", minsup=0.5)
+        "mine() has no catalogued argument 'noSuch' (its catalogued arguments are minSup, epsilon, delta, mode, seed)"]
+    with pytest.raises(constraints.InvalidParameterError, match=r"minSup is an argument of mine\(\)"):
+        constraints.check("Muse", minSup=0.5)
     with pytest.raises(constraints.InvalidParameterError, match="no catalogued argument 'memorySaver'"):
         constraints.check("FPGrowth", mine={"memorySaver": True})
 
@@ -319,13 +321,13 @@ def test_the_rules_of_mine_are_those_that_mine_enforces(tmp_path):
     graph = tmp_path / "graph.txt"
     graph.write_text("t # 0\nv 0 1\nv 1 2\ne 0 1 3 0.9\n")
     miner = Muse(str(graph))
-    for name, bad in (("minsup", 1.5), ("epsilon", -0.1), ("delta", 1.1), ("mode", "fast")):
-        arguments = {"minsup": 0.5, name: bad}
+    for name, bad in (("minSup", 1.5), ("epsilon", -0.1), ("delta", 1.1), ("mode", "fast")):
+        arguments = {"minSup": 0.5, name: bad}
         with pytest.raises(constraints.InvalidParameterError):
             constraints.check("Muse", mine=arguments)
         with pytest.raises(ValueError):
             miner.mine(**arguments)
-    arguments = {"minsup": 0.0, "epsilon": 1.0, "delta": 0.5, "mode": "exact", "seed": 0}
+    arguments = {"minSup": 0.0, "epsilon": 1.0, "delta": 0.5, "mode": "exact", "seed": 0}
     constraints.check("Muse", mine=arguments)
     miner.mine(**arguments)
 
@@ -333,7 +335,7 @@ def test_the_rules_of_mine_are_those_that_mine_enforces(tmp_path):
 def test_the_section_of_muse_states_the_arguments_of_mine():
     section = constraints.docstringSection("Muse")
     assert ".. rubric:: Arguments of mine()" in section
-    for name, state in (("minsup", "required"), ("epsilon", "default 0.1"), ("delta", "default 0.1"),
+    for name, state in (("minSup", "required"), ("epsilon", "default 0.1"), ("delta", "default 0.1"),
                         ("mode", "default 'auto'"), ("seed", "default None")):
         assert f"- ``{name}`` ({state}):" in section
     assert "not of the constructor, which therefore does not examine them;" in " ".join(section.split())
@@ -346,19 +348,19 @@ def test_describe_lists_the_arguments_of_mine():
     import subprocess
     import sys
     text = constraints.describe("Muse")
-    assert "- ``minsup`` (argument of mine(), required): a number in [0, 1]" in text
+    assert "- ``minSup`` (argument of mine(), required): a number in [0, 1]" in text
     assert "- ``epsilon`` (argument of mine(), default 0.1)" in text
     assert "argument of mine()" not in constraints.describe("Muse", mine=False)
     assert constraints.describe("Muse", parameters=["seed"]).startswith("- ``seed`` (argument of mine(), default None)")
     assert "argument of mine()" not in constraints.describe("FPGrowth")
     printed = subprocess.run([sys.executable, "-m", "PAMI.agent", "--constraints", "Muse"], capture_output=True,
                              text=True, timeout=300).stdout
-    assert "- ``minsup`` (argument of mine(), required)" in printed
+    assert "- ``minSup`` (argument of mine(), required)" in printed
 
 
 @pytest.mark.parametrize("algorithm, parameter, accepted", [
-    ("Muse", "file_path", "the name of a local file"), ("GSpan", "iFile", "the name of a local file"),
-    ("TKG", "iFile", "the name of a local file"), ("PositionMining", "datapath", "a file name or a URL")])
+    ("Muse", "iFile", "the name of a local file"), ("GSpan", "iFile", "the name of a local file"),
+    ("TKG", "iFile", "the name of a local file"), ("PositionMining", "iFile", "a file name or a URL")])
 def test_the_graph_miners_and_PositionMining_take_no_DataFrame(tmp_path, algorithm, parameter, accepted):
     """The rule of the input of Muse, GSpan, TKG and PositionMining said that a URL or a pandas DataFrame is accepted,
     although the graph miners open the file by its name (a TypeError for a DataFrame and a FileNotFoundError for a
@@ -392,13 +394,13 @@ def test_the_input_of_muse_is_a_database_of_uncertain_graphs():
 def test_check_reports_a_missing_required_argument_of_mine():
     from PAMI import constraints
     with pytest.raises(constraints.InvalidParameterError,
-                       match=r"the required argument 'minsup' of mine\(\) is missing"):
+                       match=r"the required argument 'minSup' of mine\(\) is missing"):
         constraints.check("Muse", mine={"mode": "exact"})
-    with pytest.raises(constraints.InvalidParameterError, match="'minsup' of mine"):
+    with pytest.raises(constraints.InvalidParameterError, match="'minSup' of mine"):
         constraints.check("Muse", mine={})
     # without mine= the arguments of mine() are not checked, as before mine= was introduced
     assert constraints.check("Muse") == {}
-    assert constraints.check("Muse", mine={"minsup": 0.5}) == {}
+    assert constraints.check("Muse", mine={"minSup": 0.5}) == {}
     # an algorithm whose mine() takes no required argument accepts an empty mine=
     assert constraints.check("FPGrowth", mine={}, minSup=2) == {"minSup": 2}
 

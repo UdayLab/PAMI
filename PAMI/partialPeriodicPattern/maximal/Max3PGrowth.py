@@ -28,6 +28,7 @@ from urllib.request import urlopen as _urlopen
 from PAMI.partialPeriodicPattern.maximal import abstract as _abstract
 import deprecated
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 
@@ -385,11 +386,11 @@ class Max3PGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         column ``TS`` with the timestamps and a column ``Transactions`` with the items of each transaction, as a
         list or as a string joined by ``sep``. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl or
         xlsx) is detected from its extension; any other extension is read as text.
-    periodicSupport : int, float or str
+    minPS : int, float or str
         Minimum periodic support (minPS): the least number of inter-arrival times of the pattern that are at most
-        ``period``. An int is a count; a float, or a str with a decimal point, is multiplied by the number of
+        ``maxPer``. An int is a count; a float, or a str with a decimal point, is multiplied by the number of
         transactions, and a str without a decimal point is read as an int.
-    period : int, float or str
+    maxPer : int, float or str
         Maximum inter-arrival time (period) of a periodic occurrence, in the unit of the timestamps. An int is used
         as it is; a float, or a str with a decimal point, is multiplied by the largest timestamp.
     sep : str, default='\t'
@@ -423,21 +424,23 @@ class Max3PGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("Max3PGrowth", ...)``,
        which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
          the next.
-       - ``periodicSupport``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a
-         number.
-       - ``period``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+       - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
          largest timestamp); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``periodicSupport`` (use ``minPS``) and ``period`` (use ``maxPer``). They are
+       still accepted, with a DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -450,7 +453,7 @@ class Max3PGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
     :math:`(ts, Y)` with a timestamp :math:`ts` and :math:`Y \subseteq I`. Let :math:`TS^X = (ts_1, \ldots, ts_m)` be the
     ordered timestamps of the transactions that contain a pattern :math:`X`. The inter-arrival times of :math:`X` are
     :math:`iat_k = ts_{k+1} - ts_k` for :math:`1 \leq k < m`, and the periodic support of :math:`X` is
-    :math:`PS(X) = |\{k : iat_k \leq period\}|`, the number of periodic occurrences. :math:`X` is a partial periodic
+    :math:`PS(X) = |\{k : iat_k \leq maxPer\}|`, the number of periodic occurrences. :math:`X` is a partial periodic
     pattern if :math:`PS(X) \geq minPS`. Unlike the periodicity of a periodic-frequent pattern, a long gap only costs one
     periodic occurrence instead of disqualifying the pattern, and the gaps before the first and after the last
     occurrence are not counted. The periodic support is anti-monotone, so that a pattern whose periodic support is below
@@ -460,7 +463,7 @@ class Max3PGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
     (:math:`PS = 4`), milk has 1, 2 and 2 (:math:`PS = 3`), butter has 1 and 3 (:math:`PS = 1`), and {bread, milk} has
     :math:`PS = 3`.
 
-    Here the threshold minPS is the parameter ``periodicSupport``. A partial periodic pattern :math:`X` is maximal
+    Here the threshold minPS is the parameter ``minPS``. A partial periodic pattern :math:`X` is maximal
     if no :math:`Y \supset X` is partial periodic. The maximal-pattern tree (MP-tree) is a prefix tree of the maximal
     patterns found so far, each inserted with its items in ascending order of rank.
 
@@ -523,7 +526,7 @@ class Max3PGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
     ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
     ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
     >>> from PAMI.partialPeriodicPattern.maximal.Max3PGrowth import Max3PGrowth
-    >>> miner = Max3PGrowth(db, periodicSupport=2, period=2)
+    >>> miner = Max3PGrowth(db, minPS=2, maxPer=2)
     >>> miner.mine()
     Maximal Partial Periodic Frequent patterns were generated successfully using MAX-3PGrowth algorithm
     >>> for pattern, value in sorted(miner.getPatterns().items()):
@@ -551,14 +554,15 @@ class Max3PGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
     _lno = 0
     _maximalTree = str()
 
-    def __init__(self, iFile, periodicSupport, period, sep='\t'):
+    @_renamedParameters('periodicSupport', 'period')
+    def __init__(self, iFile, minPS, maxPer, sep='\t'):
         self._finalPatterns = {}
         self._Database = []
         self._rank = {}
         self._rankDup = {}
         self._patterns = {}
         self._pfList = {}
-        super().__init__(iFile, periodicSupport, period, sep)
+        super().__init__(iFile, minPS, maxPer, sep)
 
     def _creatingitemSets(self):
         """

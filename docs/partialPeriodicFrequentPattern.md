@@ -168,11 +168,11 @@ minSup = 5                     #specify the minSup value
 maxPer = 3                     #specify the maxPer value
 minPR = 0.4                   #specify the minSup value
 separator = ' '                #specify the separator. Default separator is tab space.
-oFile = 'partialPeriodicFrequentPatterns.txt'   #specify the output file name
+outFile = 'partialPeriodicFrequentPatterns.txt'   #specify the output file name
 
 obj = alg.PPF_DFS(iFile, minSup, maxPer, minPR, separator) #initialize the algorithm 
 obj.mine()                       #start the mining process 
-obj.savePatterns(oFile)               #store the patterns in file 
+obj.save(outFile)               #store the patterns in file 
 df = obj.getPatternsAsDataFrame()     #Get the patterns discovered into a dataframe 
 obj.printResults()                      #Print the stats of mining process
 ```
@@ -187,7 +187,7 @@ obj.printResults()                      #Print the stats of mining process
           8 oFile = 'partialPeriodicFrequentPatterns.txt'   #specify the output file name
     ---> 10 obj = alg.PPF_DFS(iFile, minSup, maxPer, minPR, separator) #initialize the algorithm 
          11 obj.mine()                       #start the mining process 
-         12 obj.savePatterns(oFile)               #store the patterns in file 
+         12 obj.save(outFile)               #store the patterns in file 
 
 
     TypeError: Can't instantiate abstract class PPF_DFS with abstract method printResults

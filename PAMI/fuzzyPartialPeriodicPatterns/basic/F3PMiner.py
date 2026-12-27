@@ -37,6 +37,7 @@ Copyright (C)  2021 Rage Uday Kiran
 from PAMI.fuzzyPartialPeriodicPatterns.basic import abstract as _ab
 from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 class _FFList:
@@ -123,7 +124,7 @@ class F3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
 
     F3P-Miner [1]_ discovers the fuzzy partial periodic patterns of a fuzzy irregular multiple time series that is split
     into periods: the sets of timed fuzzy events whose fuzzy support over the periods reaches minSup. It reads the
-    degrees of the events (it applies no membership function), keeps the ``k`` strongest regions of every timed item and
+    degrees of the events (it applies no membership function), keeps the ``numRegions`` strongest regions of every timed item and
     grows the patterns depth-first over fuzzy lists.
 
     Parameters
@@ -141,7 +142,7 @@ class F3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
         point and as an int otherwise.
     sep : str, default='\t'
         Separator of the labels and of the degrees in a line of a text file.
-    k : int, default=1
+    numRegions : int, default=1
         Number of fuzzy regions kept per timed item. A label is split at its last ``.`` into the timed item, such as
         ``(1,a``, and the region, and for every timed item only the k regions with the largest fuzzy support are
         kept. A k smaller than 1 keeps every region. A pattern never contains two regions of one timed item.
@@ -172,18 +173,21 @@ class F3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("F3PMiner", ...)``, which
        raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every item carries a membership in [0, 1].
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
-       - ``k``: an int of at least 0 (fuzzy regions kept per item; 0 keeps every region).
+       - ``numRegions``: an int of at least 0 (fuzzy regions kept per item; 0 keeps every region).
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``k`` (use ``numRegions``). They are still accepted, with a DeprecationWarning,
+       and will be removed in a future version.
 
     See Also
     --------
@@ -218,7 +222,7 @@ class F3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
     1. *Fuzzy supports of the events.* One scan merges repeated events of a transaction (keeping the larger
        degree) and sums the degrees of every event.
     2. *Selection of regions.* The label of every event is split at its last ``.`` into the timed item and the
-       region, and only the ``k`` regions of each timed item with the largest fuzzy support are kept (``k=1`` is
+       region, and only the ``numRegions`` regions of each timed item with the largest fuzzy support are kept (``k=1`` is
        the maximum scalar cardinality strategy of the fuzzy-mining literature: one representative region per
        item).
     3. *Fuzzy lists.* The events whose fuzzy support reaches minSup are sorted in ascending order of fuzzy
@@ -282,9 +286,10 @@ class F3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
     _memoryRSS = float()
     _sep = "\t"
 
-    def __init__(self, iFile, minSup, sep="\t", k=1):
+    @_renamedParameters(k='numRegions')
+    def __init__(self, iFile, minSup, sep="\t", numRegions=1):
         super().__init__(iFile, minSup, sep)
-        self._k = k
+        self._k = numRegions
         self._startTime = 0
         self._endTime = 0
         self._itemsCnt = 0

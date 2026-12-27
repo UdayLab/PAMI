@@ -6,6 +6,8 @@ The algorithm is implemented by the class :class:`GSpan`.
 from PAMI.subgraphMining.basic import abstract as _ab
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
 class GSpan(CandidatePatternsMixin, _ab._gSpan):
@@ -25,9 +27,9 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
         <label>`` per undirected edge; the fields are separated by single spaces. Vertex and edge labels that are
         not digits are mapped to integers that no other label uses; :meth:`save` and :meth:`getFrequentSubgraphs`
         map them back.
-    minSupport : int, float or str
+    minSup : int, float or str
         Minimum support (minSup). An int is a number of graphs, and a float a proportion of the graphs, for which
-        :meth:`mine` uses ``ceil(minSupport * number of graphs)``. A str is read as a float if it contains a
+        :meth:`mine` uses ``ceil(minSup * number of graphs)``. A str is read as a float if it contains a
         decimal point and as an int otherwise.
     outputSingleVertices : bool, default=True
         If True, frequent single vertices are reported as subgraphs.
@@ -85,19 +87,22 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("GSpan", ...)``, which
        raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing local file (a str or os.PathLike), in the format described under
          Parameters; a URL or a pandas DataFrame is not accepted.
-       - ``minSupport``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``outputSingleVertices``: True or False.
        - ``maxNumberOfEdges``: an int of at least 1, or inf (edges; inf, the default, sets no limit).
        - ``outputGraphIds``: True or False.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``minSupport`` (use ``minSup``) and ``oFile`` of save() (use ``outFile``). They
+       are still accepted, with a DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -109,7 +114,7 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
     A graph database :math:`GDB` is a list of labelled undirected graphs. A graph :math:`S` is a subgraph of
     :math:`G` if there is an injective mapping of the vertices of :math:`S` to vertices of :math:`G` that preserves the
     vertex labels, the edges and the edge labels (a subgraph isomorphism). The support of :math:`S`, :math:`sup(S)`, is
-    the number of graphs of :math:`GDB` that contain :math:`S`. :math:`S` is a frequent subgraph if :math:`sup(S) \geq \lceil minSupport \cdot |GDB| \rceil`.
+    the number of graphs of :math:`GDB` that contain :math:`S`. :math:`S` is a frequent subgraph if :math:`sup(S) \geq \lceil minSup \cdot |GDB| \rceil`.
 
     The running example of the graph miners has three graphs: graph 0 is the path 1 -(1)- 2 -(2)- 3, graph 1 the edge
     1 -(1)- 2, and graph 2 the vertex 1 joined to 2 by an edge with label 1 and to 3 by an edge with label 2 (vertex
@@ -128,7 +133,7 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
     following steps.
 
     1. *Reading the graphs.* The graphs are read into adjacency lists, and the vertex and edge labels are encoded as
-       integers; minSupport is converted into a number of graphs, minSup.
+       integers, and minSup is converted into a number of graphs.
     2. *Frequent vertices.* The support of every vertex label (counting only vertices with an edge) is the number of
        graphs that contain it. The frequent labels are kept, and reported as one-vertex subgraphs if
        outputSingleVertices is True; the vertices of infrequent labels are removed from the graphs, since a subgraph
@@ -156,7 +161,7 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
     minSup graphs, and the graph ids passed to a recursive call are exactly the graphs that contain its code; hence
     every frequent connected subgraph is reported exactly once.
 
-    *Running example* (the database of the Examples, minSupport = 0.6, that is, minSup = 2). The vertex labels 1, 2 and
+    *Running example* (the database of the Examples, minSup = 0.6, that is, minSup = 2). The vertex labels 1, 2 and
     3 have the supports 3, 3 and 2 and are reported as single vertices. The label pairs (2, 3) and (1, 3) occur in one
     graph each, so that both edges with label 2 are removed, which leaves one edge per graph. The only extension of the
     empty code is the edge 1 -(1)- 2, with the graph ids {0, 1, 2}; it is frequent and canonical, and it is reported.
@@ -175,7 +180,7 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
     ...     "t # 1\nv 0 1\nv 1 2\ne 0 1 1\n"
     ...     "t # 2\nv 0 1\nv 1 2\nv 2 3\ne 0 1 1\ne 0 2 2\n")
     >>> from PAMI.subgraphMining.basic.gspan import GSpan
-    >>> miner = GSpan("graphs.txt", minSupport=0.6)
+    >>> miner = GSpan("graphs.txt", minSup=0.6)
     >>> miner.mine()
     >>> print(miner.getFrequentSubgraphs())
     t # 0 * 3
@@ -201,7 +206,7 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
 
     >>> _ = open("labelled.txt", "w").write(
     ...     "t # 0\nv 0 x\nv 1 0\ne 0 1 p\nt # 1\nv 0 x\nv 1 0\ne 0 1 p\nt # 2\nv 0 0\nv 1 0\ne 0 1 0\n")
-    >>> miner = GSpan("labelled.txt", minSupport=2)
+    >>> miner = GSpan("labelled.txt", minSup=2)
     >>> miner.mine()
     >>> print(miner.getFrequentSubgraphs())
     t # 0 * 2
@@ -218,14 +223,15 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
     eliminate_infrequent_edge_labels = True
     edge_count_pruning = True
 
-    def __init__(self, iFile, minSupport, outputSingleVertices=True, maxNumberOfEdges=float('inf'), outputGraphIds=False) -> None:
+    @_renamedParameters('minSupport')
+    def __init__(self, iFile, minSup, outputSingleVertices=True, maxNumberOfEdges=float('inf'), outputGraphIds=False) -> None:
         """
         Initialize variables
         """
         
-        self.minSup = minSupport
+        self.minSup = minSup
         # the threshold as given by the user, so that every call of mine() converts the same value
-        self._userMinSup = minSupport
+        self._userMinSup = minSup
         self.frequentSubgraphs = []
         self._runtime = 0
         self.maxMem = 0
@@ -339,15 +345,16 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
                 lines.append(f"e {ee.v1} {ee.v2} {edgeLabel.get(ee.edgeLabel, ee.edgeLabel)}")
         return lines
 
-    def save(self, oFile):
+    @_renamedParameters('oFile')
+    def save(self, outFile):
         """Write the frequent subgraphs to a file.
 
         Parameters
         ----------
-        oFile : str or os.PathLike
+        outFile : str or os.PathLike
             Name of the output file.
         """
-        with open(oFile, 'w') as bw:
+        with open(outFile, 'w') as bw:
             for i, subgraph in enumerate(self.frequentSubgraphs):
                 lines = [f"t # {i} * {subgraph.support}"] + self._subgraphLines(subgraph)
                 if self.outputGraphIds:
@@ -382,19 +389,23 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
         self.graphCount = len(graphDatabase)
         return graphDatabase
 
-    def get_label(self, label_char):
+    def _getLabel(self, label_char):
         """Return the integer code of a vertex label, assigning the next free code to a new label."""
         if label_char not in self.label_mapping:
             self.label_mapping[label_char] = self.current_label
             self.current_label += 1
         return self.label_mapping[label_char]
 
-    def get_edge_label(self, label_char):
+    get_label = _deprecatedMethod('_getLabel', 'get_label')
+
+    def _getEdgeLabel(self, label_char):
         """Return the integer code of an edge label, assigning the next free code to a new label."""
         if label_char not in self.edge_label_mapping:
             self.edge_label_mapping[label_char] = self.current_edge_label
             self.current_edge_label += 1
         return self.edge_label_mapping[label_char]
+
+    get_edge_label = _deprecatedMethod('_getEdgeLabel', 'get_edge_label')
 
     def subgraphIsomorphisms(self, c: _ab.DFSCode, g: _ab.Graph):
         """The function ``subgraphIsomorphisms`` takes a DFS code and a graph as input, and finds all subgraph isomorphisms between the DFS code and the graph.

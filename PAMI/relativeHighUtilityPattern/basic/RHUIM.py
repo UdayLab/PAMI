@@ -26,6 +26,7 @@ import pandas as pd
 from deprecated import deprecated
 from PAMI.relativeHighUtilityPattern.basic import abstract as _ab
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
 class _Transaction:
@@ -330,9 +331,9 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("RHUIM", ...)``, which
        raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
@@ -802,10 +803,10 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
         :return: sorted transactions.
         :rtype: Transactions or list
         """
-        cmp_items = _ab._functools.cmp_to_key(self.sort_transaction)
+        cmp_items = _ab._functools.cmp_to_key(self._sortTransaction)
         transactions.sort(key=cmp_items)
 
-    def sort_transaction(self, trans1: _Transaction, trans2: _Transaction) -> int:
+    def _sortTransaction(self, trans1: _Transaction, trans2: _Transaction) -> int:
         """Compare two transactions for sorting, by their items from the last to the first.
 
         Parameters
@@ -846,6 +847,8 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
                 pos1 -= 1
                 pos2 -= 1
             return 0
+
+    sort_transaction = _deprecatedMethod('_sortTransaction', 'sort_transaction')
 
     def _useUtilityBinArrayToCalculateLocalUtilityFirstTime(self, dataset: _Dataset) -> None:
         """

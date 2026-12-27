@@ -101,6 +101,8 @@ void searchGPU(uint32_t *items, uint32_t *utils, uint32_t *indexesStart, uint32_
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
 class GPUEFIM(CandidatePatternsMixin):
@@ -114,7 +116,7 @@ class GPUEFIM(CandidatePatternsMixin):
 
     Parameters
     ----------
-    inputFile : str or os.PathLike
+    iFile : str or os.PathLike
         Input utility database: the name of a file. Each line of a text file is one transaction of the form
         ``items:transactionUtility:utilities``, in which ``items`` and ``utilities`` are lists separated by ``sep``
         and ``transactionUtility`` is the sum of the utilities of the transaction, e.g. ``bread milk:5:3 2`` for
@@ -145,7 +147,7 @@ class GPUEFIM(CandidatePatternsMixin):
         Whether :meth:`getCandidatePatterns` keeps the candidates tested by :meth:`mine` (see
         :meth:`getNumberOfCandidates`).
 
-    inputFile : str or os.PathLike
+    iFile : str or os.PathLike
         The input database given at construction.
     minUtil : int or float
         The minimum utility given at construction.
@@ -178,17 +180,19 @@ class GPUEFIM(CandidatePatternsMixin):
        ``PAMI.constraints.check("PAMI.highUtilityPattern.parallel.GPUEFIM.GPUEFIM", ...)``, which raises
        :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named ``min...``
        or ``max...`` that is 0, negative, not a number or a ratio above 1 (:class:`PAMI.InvalidThresholdError`);
-       every other threshold, such as ``period``, ``k`` or ``periodicSupport``, and any other value outside these
-       constraints can make the result empty or wrong without an error. PAMI.agent and PAMI.assistant check them
-       before every run.
+       every other threshold, such as ``k`` or ``numRegions``, and any other value outside these constraints can
+       make the result empty or wrong without an error. PAMI.agent and PAMI.assistant check them before every run.
 
-       - ``inputFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
        - ``minUtil``: a number greater than 0 (a utility).
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``inputFile`` (use ``iFile``) and ``outputFile`` of save() (use ``outFile``).
+       They are still accepted, with a DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -294,15 +298,16 @@ class GPUEFIM(CandidatePatternsMixin):
     >>> miner.save("highUtilityPatterns.txt", fileFormat="txt")  # doctest: +SKIP
     >>> miner.getPatternsAsDataFrame()  # doctest: +SKIP
 
-    From a terminal, the program reads ``inputFile``, mines it with the integer ``minUtil`` and writes the
-    patterns to ``outputFile``; the optional ``sep`` is the separator of the items:
+    From a terminal, the program reads ``iFile``, mines it with the integer ``minUtil`` and writes the
+    patterns to ``outFile``; the optional ``sep`` is the separator of the items:
 
     .. code-block:: console
 
        $ python -m PAMI.highUtilityPattern.parallel.GPUEFIM inputFile outputFile minUtil [sep]
     """
 
-    def __init__(self, inputFile, minUtil, sep = '\t'):
+    @_renamedParameters('inputFile')
+    def __init__(self, iFile, minUtil, sep = '\t'):
         # self.runtime = None
         # self.memoryUSS = None
         # self.memoryRSS = None
@@ -313,7 +318,7 @@ class GPUEFIM(CandidatePatternsMixin):
         # self.indexesStart = None
         # self.utils = None
         # self.items = None
-        self.inputFile = inputFile
+        self.inputFile = iFile
         self.minUtil = minUtil
         self.sep = sep
         self.Patterns = {}
@@ -321,7 +326,7 @@ class GPUEFIM(CandidatePatternsMixin):
 
 
     # Read input file
-    def read_file(self):
+    def _readFile(self):
         """
         Read the input file and return the filtered transactions, primary items, and secondary items.
 
@@ -432,6 +437,8 @@ class GPUEFIM(CandidatePatternsMixin):
         
         return primary, secondary
 
+    read_file = _deprecatedMethod('_readFile', 'read_file')
+
     def search(self, collection):
         """
         Search for frequent patterns in the given collections.
@@ -524,20 +531,21 @@ class GPUEFIM(CandidatePatternsMixin):
             collection = newCollections
 
 
-    def save(self, outputFile, fileFormat="csv"):
+    @_renamedParameters('outputFile')
+    def save(self, outFile, fileFormat="csv"):
         """Write the high utility patterns to a file.
 
         Parameters
         ----------
-        outputFile : str or os.PathLike
+        outFile : str or os.PathLike
             Name of the output file.
         fileFormat : str, default='csv'
             Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outputFile, fileFormat)
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
-        with open(outputFile, 'w') as f:
+        with open(outFile, 'w') as f:
             for key, value in self.Patterns.items():
                 joined = " ".join(key) + " #UTIL: " + str(value) + "\n"
                 f.write(joined)
@@ -589,7 +597,7 @@ class GPUEFIM(CandidatePatternsMixin):
         self.Patterns = {}
         self.rename = {}
 
-        primary, secondary = self.read_file()
+        primary, secondary = self._readFile()
 
         collection = [[[], primary, secondary]]
 

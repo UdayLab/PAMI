@@ -1,4 +1,4 @@
-"""The base of a float duration: every CPU algorithm with a duration parameter (maxPer, period, maxIAT, ...) must
+"""The base of a float duration: every CPU algorithm with a duration parameter (maxPer, maxSoPer, maxLa, ...) must
 multiply a float by the size of the database that PAMI.constraints documents for it, the largest timestamp or the
 number of transactions, so that the documentation and the code cannot diverge.
 
@@ -45,14 +45,14 @@ def _arguments(entry, durations):
         name = parameter["name"]
         if name in durations:
             arguments[name] = durations[name]
-        elif name in ("iFile", "inputFile"):
+        elif name == "iFile":
             arguments[name] = _database(entry)
         elif name == "nFile":
             arguments[name] = pd.DataFrame({"items": list("abcdef"), "Neighbours": [
                 list("bc"), list("ac"), list("abd"), list("ce"), list("df"), list("e")]})
-        elif name == "_wFile":
+        elif name == "wFile":
             arguments[name] = pd.DataFrame({"items": list("abcdef"), "weight": [0.5] * 6})
-        elif name in ("minSup", "minPS", "periodicSupport", "minSupport", "WS"):
+        elif name in ("minSup", "minPS", "minWS"):
             arguments[name] = 2
         elif name in ("minAllConf", "minPR", "minRS", "relativePS"):
             arguments[name] = 0.5
@@ -107,17 +107,18 @@ def test_float_duration_uses_the_documented_base(entry, names):
     assert found == expected, f"{entry['name']}: a float {names} is not a proportion of {set(documented.values())}"
 
 
-def test_absolute_maxIAT_of_the_fuzzy_partial_periodic_miners():
-    # FPPFPMiner and FPPFPTwoPhase read every maxIAT as a duration in the unit of the timestamps, a float included
+def test_absolute_maxPer_of_the_fuzzy_partial_periodic_miners():
+    # FPPFPMiner and FPPFPTwoPhase read every maxPer (formerly maxIAT) as a duration in the unit of the timestamps,
+    # a float included
     for name in ("FPPFPMiner", "FPPFPTwoPhase"):
-        assert constraints.durationBase(name, "maxIAT") is None
-        assert constraints.check(name, maxIAT=0.5) == {"maxIAT": 0.5}
-        assert constraints.check(name, maxIAT=2.5) == {"maxIAT": 2.5}
+        assert constraints.durationBase(name, "maxPer") is None
+        assert constraints.check(name, maxPer=0.5) == {"maxPer": 0.5}
+        assert constraints.check(name, maxPer=2.5) == {"maxPer": 2.5}
 
 
 def test_durationBase_is_None_for_a_parameter_the_algorithm_does_not_have():
     # the base is looked up for the resolved algorithm, not by the parameter name alone: FPGrowth has no maxPer, and
-    # PFPGrowth has a maxPer but no period
+    # PFPGrowth has a maxPer but no period (a deprecated name only of the algorithms that had it, such as PPPGrowth)
     from PAMI.periodicFrequentPattern.basic.PFPGrowth import PFPGrowth
 
     assert constraints.durationBase("FPGrowth", "maxPer") is None

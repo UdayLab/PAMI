@@ -26,6 +26,7 @@ Copyright (C)  2021 Rage Uday Kiran
 import PAMI.fuzzyGeoreferencedPeriodicFrequentPattern.basic.abstract as _ab
 from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 def _baseItem(label: str) -> str:
@@ -152,7 +153,7 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         point and as an int otherwise.
     sep : str, default='\t'
         Separator of the labels and of the degrees in a line of a text file.
-    k : int, default=1
+    numRegions : int, default=1
         Number of fuzzy regions kept per item. The label of a fuzzy item is split at its last ``.`` into the item
         and the region, and for every item only the k regions with the largest fuzzy support (scalar cardinality)
         are kept; the other regions are deleted before mining. k=1 keeps the representative region of every item; a
@@ -184,9 +185,9 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("FGPFPMiner", ...)``, which
        raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every item carries a membership in [0, 1]; every line starts with an int timestamp, and the
@@ -197,10 +198,13 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
        - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
          number of transactions); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
-       - ``k``: an int of at least 0 (fuzzy regions kept per item; 0 keeps every region).
+       - ``numRegions``: an int of at least 0 (fuzzy regions kept per item; 0 keeps every region).
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``k`` (use ``numRegions``). They are still accepted, with a DeprecationWarning,
+       and will be removed in a future version.
 
     See Also
     --------
@@ -237,7 +241,7 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
     neighbourhood of every item already in the pattern; with a symmetric neighbourhood every two items of a pattern are
     neighbours. Since an item is not its own neighbour, a pattern never contains two regions of one item. Patterns of
     one fuzzy item need no neighbour. Before mining, the label of every fuzzy item is split at its last ``.`` into the
-    item and the region, and only the ``k`` regions of each item with the largest fuzzy support are kept (``k=1`` is the
+    item and the region, and only the ``numRegions`` regions of each item with the largest fuzzy support are kept (``k=1`` is the
     maximum scalar cardinality strategy of the fuzzy-mining literature: one representative region per item). As for
     longer patterns, the periodicity of a single fuzzy item is computed from the transactions in which its degree is
     positive.
@@ -344,14 +348,15 @@ class FGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
     _sep = "\t"
 
 
-    def __init__(self, iFile, nFile, minSup, maxPer, sep="\t", k=1):
+    @_renamedParameters(k='numRegions')
+    def __init__(self, iFile, nFile, minSup, maxPer, sep="\t", numRegions=1):
         super().__init__(iFile, nFile, minSup, maxPer, sep)
         self.oFile = None
         self._mapItemNeighbours = {}
         self._startTime = 0
         self._endTime = 0
         self._itemsCnt = 0
-        self._k = k
+        self._k = numRegions
         self._minSupInput = minSup
         self._maxPerInput = maxPer
         self._itemSupData = {}

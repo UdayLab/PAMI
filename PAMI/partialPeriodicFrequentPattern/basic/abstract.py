@@ -12,6 +12,7 @@ import psutil
 import sys
 import validators
 from urllib.request import urlopen
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 class partialPeriodicPatterns(ABC):
@@ -32,7 +33,7 @@ class partialPeriodicPatterns(ABC):
             To record the completion time of the algorithm
         finalPatterns: dict
             Storing the complete set of patterns in a dictionary variable
-        oFile : str
+        outFile : str
             Name of the output file to store complete set of frequent patterns
         memoryUSS : float
             To store the total amount of USS memory consumed by the program
@@ -89,11 +90,12 @@ class partialPeriodicPatterns(ABC):
 
         pass
 
+    @_renamedParameters('oFile')
     @abstractmethod
-    def save(self, oFile, fileFormat="csv"):
+    def save(self, outFile, fileFormat="csv"):
         """Complete set of frequent patterns will be saved in to an output file from this function
-        :param oFile: Name of the output file
-        :type oFile: csv file
+        :param outFile: Name of the output file
+        :type outFile: csv file
         """
 
         pass

@@ -1,7 +1,7 @@
 """Validation of the user-specified thresholds of the mining algorithms.
 
 Every parameter of an algorithm whose name starts with ``min`` or ``max`` (minSup, maxPer, minPS, minPR, minUtil,
-maxIAT, minLength, ...) is a threshold that must be greater than 0, and a threshold that is a ratio (minAllConf,
+minWS, minLength, ...) is a threshold that must be greater than 0, and a threshold that is a ratio (minAllConf,
 minPR, minConf, ...) must in addition be at most 1. A violation raises :class:`InvalidThresholdError` when the
 algorithm is constructed, before any data is read. The minimum leverage ``minLev`` is exempt, since a leverage lies
 in [-0.25, 0.25] and 0 means independence, and ``None`` is accepted only for a threshold that has a default value,
@@ -169,6 +169,11 @@ def checkingThresholds(init, names=None):
     """
     if getattr(init, '_checksThresholds', False):
         return init
+    if getattr(init, '_parameterAliases', None):
+        # a constructor that accepts deprecated parameter names (PAMI._parameterNames): the check is applied below
+        # the aliases, so that it binds the canonical names and also checks a value given by a deprecated name
+        from PAMI._parameterNames import aliasesOutermost
+        return aliasesOutermost(init, lambda inner: checkingThresholds(inner, names))
     signature = inspect.signature(init)
     explicit = names is not None
     if not explicit:

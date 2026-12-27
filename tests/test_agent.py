@@ -1,6 +1,7 @@
 """Tests of PAMI.agent with small databases and a scripted language model (no model is downloaded)."""
 
 import json
+import os
 import random
 
 import pytest
@@ -287,10 +288,11 @@ def test_arguments_set_the_database_parameter_of_every_name(database):
     from PAMI.agent._registry import registry
 
     entries = registry()
-    for name, parameter, extra in (("SPPGrowth", "inputFile", {"minSup": 2, "maxPer": 3, "maxLa": 2}),
-                                   ("HMiner", "iFile1", {"minUtil": 10}),
-                                   ("PositionMining", "datapath", {"minsup": 2}),
-                                   ("Muse", "file_path", {"minsup": 0.5})):
+    # these algorithms named the parameter inputFile, iFile1, datapath and file_path; all of them now name it iFile
+    for name, parameter, extra in (("SPPGrowth", "iFile", {"minSup": 2, "maxPer": 3, "maxLa": 2}),
+                                   ("HMiner", "iFile", {"minUtil": 10}),
+                                   ("PositionMining", "iFile", {"minSup": 2}),
+                                   ("Muse", "iFile", {"minSup": 0.5})):
         entry = next(e for e in entries.values() if e["name"] == name and e["available"])
         assert _execute.arguments(entry, database, extra)[parameter] == database, name
 
@@ -329,17 +331,36 @@ def test_kill_ignores_an_ended_process():
 
 def test_candidates_that_reject_the_parameters_are_left_out(tmp_path, temporal):
     agent, _ = _agent(tmp_path, autonomy="full")
-    # SPPEclat names the threshold maxLA, the two SPPGrowth classes maxLa: no candidate accepts both
+    # no stable periodic-frequent miner has the parameter minPR, so that no candidate accepts the parameters
     result = agent.run(database=temporal, spec={"family": "stablePeriodicFrequentPattern",
-                                                "parameters": {"minSup": 10, "maxPer": 20, "maxLA": 5, "maxLa": 5}})
+                                                "parameters": {"minSup": 10, "maxPer": 20, "maxLa": 5, "minPR": 0.5}})
     assert result.state == "REQUIRES_USER_INPUT" and "no candidate algorithm accepts" in result.reason
     assert "SPPEclat" in result.reason and "SPPGrowth" in result.reason
+
+
+def test_the_deprecated_maxLA_is_accepted_by_every_stable_periodic_miner(tmp_path, temporal):
+    # SPPEclat named the threshold maxLA and the two SPPGrowth classes maxLa, so that no candidate accepted both;
+    # all three now name it maxLa, and maxLA is its deprecated alias
+    agent, _ = _agent(tmp_path, autonomy="full")
     result = agent.run(database=temporal, spec={"family": "stablePeriodicFrequentPattern",
                                                 "parameters": {"minSup": 10, "maxPer": 20, "maxLA": 5}})
+    assert result.state == "COMPLETED", result.reason
+    assert result.run["parameters"]["maxLA"] == 5       # the run records the parameters as the user gave them
+    excluded = [e for e in result.experiment.ledger.entries if e["action"] == "excluded"]
+    assert not excluded
+    assert result.experiment.ledger.verify()
+
+
+def test_the_candidates_that_lack_a_parameter_are_recorded_as_excluded(tmp_path, temporal):
+    # of the partial periodic miners, only GThreePGrowth has the parameter relativePS
+    agent, _ = _agent(tmp_path, autonomy="full")
+    result = agent.run(database=temporal, spec={"family": "partialPeriodicPattern",
+                                                "parameters": {"minPS": 2, "maxPer": 20, "relativePS": 0.5}})
     assert result.state in ("COMPLETED", "VALIDATION_FAILED", "FAILED"), result.reason
     excluded = [e for e in result.experiment.ledger.entries if e["action"] == "excluded"]
-    assert excluded and sorted(a.rsplit(".", 1)[-1] for a in excluded[0]["result"]) == ["SPPGrowth", "SPPGrowth"]
-    assert all("maxLA" in why for why in excluded[0]["result"].values())
+    names = [a.rsplit(".", 1)[-1] for a in excluded[0]["result"]]
+    assert "PPPGrowth" in names and "GThreePGrowth" not in names
+    assert all("relativePS" in why for why in excluded[0]["result"].values())
     assert result.experiment.ledger.verify()
 
 
@@ -510,6 +531,32 @@ def test_registry_key_depends_on_the_optional_packages(monkeypatch):
     key = _registry._key()
     monkeypatch.setattr(_registry, "_optionalVersions", lambda: {"numba": "numba==0.0"})
     assert _registry._key() != key
+
+
+def test_installed_packages_are_read_again_only_when_they_change(tmp_path, monkeypatch):
+    # PAMI.constraints.check looks up the registry at every call, and reading the metadata of all installed packages
+    # takes about half a second; a package installed later in the same process must still be noticed
+    from importlib import metadata
+
+    from PAMI.agent import _registry
+
+    folder = tmp_path / "site-packages"
+    folder.mkdir()
+    monkeypatch.syspath_prepend(str(folder))
+    scans, original = [], metadata.packages_distributions
+    monkeypatch.setattr(metadata, "packages_distributions", lambda: scans.append(1) or original())
+    monkeypatch.setattr(_registry, "OPTIONAL", ("pamiTestPackage",))
+    monkeypatch.setattr(_registry, "_VERSIONS", {})
+    assert _registry._optionalVersions() == {"pamiTestPackage": None}
+    _registry._optionalVersions()["pamiTestPackage"] = "changed by the caller"
+    assert _registry._optionalVersions() == {"pamiTestPackage": None} and len(scans) == 1
+
+    information = folder / "pamiTestPackage-1.0.dist-info"
+    information.mkdir()
+    (information / "METADATA").write_text("Metadata-Version: 2.1\nName: pamiTestPackage\nVersion: 1.0\n")
+    (information / "top_level.txt").write_text("pamiTestPackage\n")
+    os.utime(folder, ns=(1, 1))                         # a time that surely differs from that of the first scan
+    assert _registry._optionalVersions() == {"pamiTestPackage": "pamiTestPackage==1.0"} and len(scans) == 2
 
 
 def test_manifest_has_no_commit_outside_a_checkout(tmp_path, monkeypatch, database):
@@ -971,20 +1018,22 @@ def test_run_muse_with_the_arguments_of_mine(tmp_path):
     without arguments; the registry now records the arguments of mine(), which the agent checks and passes."""
     from PAMI.agent._registry import registry
     entry = registry()["PAMI.uncertainGraphMining.muse.muse.Muse"]
-    assert entry["thresholds"] == ["minsup"]
-    assert [p["name"] for p in entry["mineParameters"]] == ["minsup", "epsilon", "delta", "mode", "seed"]
-    assert _execute.mineArguments(entry, {"minsup": 0.25, "seed": 0}) == {"minsup": 0.25, "seed": 0}
+    assert entry["thresholds"] == ["minSup"]
+    assert [p["name"] for p in entry["mineParameters"]] == ["minSup", "epsilon", "delta", "mode", "seed"]
+    assert _execute.mineArguments(entry, {"minSup": 0.25, "seed": 0}) == {"minSup": 0.25, "seed": 0}
     database = tmp_path / "graphs.txt"
     database.write_text(_GRAPHS)
     agent, _ = _agent(tmp_path, autonomy="full")
+    # the threshold of Muse was called minsup, which the agent could not advise; it is now minSup, which it advises
     result = agent.run(database=str(database), spec={"family": "uncertainGraphMining", "parameters": {}})
-    assert result.state == "REQUIRES_USER_INPUT" and "give a value for minsup" in result.reason
+    assert result.state == "COMPLETED", result.reason
+    assert 0 < result.run["parameters"]["minSup"] <= 1
     result = agent.run(database=str(database), spec={"family": "uncertainGraphMining",
-                                                     "parameters": {"minsup": 0.25, "seed": 0}})
+                                                     "parameters": {"minSup": 0.25, "seed": 0}})
     assert result.state == "COMPLETED", result.reason
     assert result.run["patterns"] == 4
-    result = agent.run(database=str(database), spec={"family": "uncertainGraphMining", "parameters": {"minsup": 2}})
-    assert result.state == "REQUIRES_USER_INPUT" and "mine(minsup=2) is invalid" in result.reason
+    result = agent.run(database=str(database), spec={"family": "uncertainGraphMining", "parameters": {"minSup": 2}})
+    assert result.state == "REQUIRES_USER_INPUT" and "mine(minSup=2) is invalid" in result.reason
 
 
 def _graphFile(path, graphs, probabilities=False, seed=3):
@@ -1024,12 +1073,12 @@ def test_graph_sample_draws_whole_graphs(tmp_path):
     original = {block.split("\n", 1)[0]: block for block in open(path).read().split("t # ")[1:]}
     assert all(block == original[block.split("\n", 1)[0]] for block in blocks)
     miner = Muse(samples[0.3])
-    miner.mine(minsup=0.3, seed=0, mode="exact")                 # no "edge between undeclared vertices"
+    miner.mine(minSup=0.3, seed=0, mode="exact")                 # no "edge between undeclared vertices"
 
 
 @pytest.mark.parametrize("family, parameters, probabilities", [
-    ("uncertainGraphMining", {"minsup": 0.3, "seed": 0, "mode": "exact"}, True),
-    ("subgraphMining", {"minSupport": 200}, False)])
+    ("uncertainGraphMining", {"minSup": 0.3, "seed": 0, "mode": "exact"}, True),
+    ("subgraphMining", {"minSup": 200}, False)])
 @pytest.mark.parametrize("graphs", [80, 1100])
 def test_graph_miners_end_to_end(tmp_path, family, parameters, probabilities, graphs):
     path = _graphFile(tmp_path / "g.txt", graphs, probabilities)
@@ -1050,7 +1099,7 @@ def test_graph_plan_and_report_count_graphs(tmp_path):
     count graphs, vertex labels, vertices and edges, without a density."""
     path = _graphFile(tmp_path / "g.txt", 80)
     agent, asked = _agent(tmp_path / "exp")
-    result = agent.run(spec={"family": "subgraphMining", "parameters": {"minSupport": 40}}, database=path)
+    result = agent.run(spec={"family": "subgraphMining", "parameters": {"minSup": 40}}, database=path)
     assert result.state == "COMPLETED", result.reason
     assert "(80 graphs)" in asked[0]["summary"] and "transactions" not in asked[0]["summary"]
     report = (result.folder / "report.md").read_text()
@@ -1062,6 +1111,6 @@ def test_graph_family_on_a_transactional_database_requires_user_input(tmp_path, 
     """A graph family on a database without graphs ended FAILED, whereas a transactional family on a graph database
     ends REQUIRES_USER_INPUT; both mismatches now end REQUIRES_USER_INPUT."""
     agent, _ = _agent(tmp_path, autonomy="full")
-    result = agent.run(database=database, spec={"family": "subgraphMining", "parameters": {"minSupport": 2}})
+    result = agent.run(database=database, spec={"family": "subgraphMining", "parameters": {"minSup": 2}})
     assert result.state == "REQUIRES_USER_INPUT", result.reason
     assert "subgraphMining reads graph databases" in result.reason and "has no graphs" in result.reason

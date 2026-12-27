@@ -209,8 +209,10 @@ yield an empty or a wrong result. The following procedure avoids these failures,
       ``python -m PAMI.agent --constraints <Algorithm>``, or from the *Validity constraints* section of its page. They
       list every constructor parameter and its valid range, followed by the arguments of ``mine()`` that some
       algorithms take as thresholds, each marked "(argument of mine(), required)" or with its default, as the
-      ``minsup``, ``epsilon`` and ``delta`` of Muse are; only the parameter names that appear there should be used,
-      since the names differ between families (``minSup`` and ``minsup``, ``iFile`` and ``inputFile``).
+      ``minSup``, ``epsilon`` and ``delta`` of Muse are; only the parameter names that appear there should be used.
+      Every algorithm names a concept with the same parameter (:ref:`parameters-names`), such as ``iFile`` and
+      ``minSup``, and a deprecated name such as ``minsup`` or ``inputFile`` is replaced by its canonical name before
+      the check, with a :class:`DeprecationWarning`.
    #. **State the constraints to the user.** Give the valid range and the unit of every threshold that the code uses,
       that is, whether it is a count, a proportion of the transactions, a number of timestamps or a proportion of the
       largest timestamp.
@@ -220,9 +222,9 @@ yield an empty or a wrong result. The following procedure avoids these failures,
    #. **Then give the code,** with ``PAMI.constraints.check("<Algorithm>", **arguments)`` before the constructor, an
       ``int`` for a count and a ``float`` for a proportion, a string threshold with a decimal point, and the limits
       ``timeout`` and ``memoryLimitMB``. The arguments of ``mine()`` are checked with
-      ``PAMI.constraints.check("Muse", mine={"minsup": 0.25})`` and passed to ``mine()``, as in
-      ``miner.mine(minsup=0.25)``. Given ``mine=``, the check also reports a required argument of ``mine()`` that
-      the dict lacks, such as ``minsup`` in ``mine={}``, whereas ``check("Muse")`` without ``mine=`` checks only the
+      ``PAMI.constraints.check("Muse", mine={"minSup": 0.25})`` and passed to ``mine()``, as in
+      ``miner.mine(minSup=0.25)``. Given ``mine=``, the check also reports a required argument of ``mine()`` that
+      the dict lacks, such as ``minSup`` in ``mine={}``, whereas ``check("Muse")`` without ``mine=`` checks only the
       constructor arguments, so that existing calls are unaffected. The tool ``run_algorithm`` of
       ``PAMI.assistant`` and ``PAMI.agent`` take these arguments among the parameters and pass them to ``mine()``
       themselves, and since the assistant always passes ``mine=``, a run of Muse without ``minsup`` returns an

@@ -41,7 +41,7 @@ Copyright (C)  2021 Rage Uday Kiran
 #     :param  iFile: str :
 #                    Name of the Input file
 #     :param  sep: str :
-#                     This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+#                     This variable is used to distinguish items from one another in a transaction. The default separator is tab space. However, the users can override their default separator.
 
 #     **Importing this algorithm into a python program**
 #     --------------------------------------------------------
@@ -358,7 +358,7 @@ class CSV2Parquet:
 
         :**Parameters**:    - **inputFile** (*str*) -- *Path to the input CSV file.*
                             - **outputFile** (*str*) -- *Path to the output Parquet file.*
-                            - **sep** (*str*) -- *This variable is used to distinguish items from one another. The default seperator is tab space. However, the users can override their default separator.*
+                            - **sep** (*str*) -- *This variable is used to distinguish items from one another. The default separator is tab space. However, the users can override their default separator.*
 
         :**Attributes**:    - **getMemoryUSS** (*float*) -- *Returns the memory used by the process in USS.*
                             - **getMemoryRSS** (*float*) -- *Returns the memory used by the process in RSS.*
@@ -499,7 +499,7 @@ class Parquet2CSV:
 
         :**Parameters**:    - **inputFile** (*str*) -- *Path to the input Parquet file.*
                             - **outputFile** (*str*) -- *Path to the output CSV file.*
-                            - **sep** (*str*) -- *This variable is used to distinguish items from one another. The default seperator is tab space. However, the users can override their default separator.*
+                            - **sep** (*str*) -- *This variable is used to distinguish items from one another. The default separator is tab space. However, the users can override their default separator.*
 
         :**Attributes**:    - **getMemoryUSS** (*int*) -- *Returns the memory used by the process in USS.*
                             - **getMemoryRSS** (*int*) -- *Returns the memory used by the process in RSS.*

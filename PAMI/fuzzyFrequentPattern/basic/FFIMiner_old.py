@@ -198,7 +198,7 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
                     The user can specify fuzFile.
 
     :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+                   This variable is used to distinguish items from one another in a transaction. The default separator is tab space. However, the users can override their default separator.
 
 
     :Attributes:

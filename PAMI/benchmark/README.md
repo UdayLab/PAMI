@@ -60,8 +60,9 @@ python -m PAMI.benchmark.check --all                                          # 
 ```
 
 The constructor of an algorithm receives the case parameters by name: `iFile` (the database), `nFile` (the
-neighbourhood file), `minSup`, `maxPer` and `sep` (a tab). Use these names; a type may map other names in `aliases` (for
-example `period` to `maxPer`). `getPatterns()` must return a dictionary from patterns (a tuple of items or a string of
+neighbourhood file), `minSup`, `maxPer` and `sep` (a tab), which are the canonical parameter names of every PAMI
+algorithm (see "Names of parameters" in the user guide). A case parameter given by a deprecated name, such as `period`,
+is passed by its canonical name, `maxPer`; a type may still map other names in `aliases`. `getPatterns()` must return a dictionary from patterns (a tuple of items or a string of
 items separated by tabs or spaces) to the support, or to a list of the values of the type in the order of `values`.
 
 ## Checking an installed PAMI

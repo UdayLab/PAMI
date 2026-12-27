@@ -81,11 +81,11 @@ import PAMI.uncertainFrequentPattern.basic.PUFGrowth as alg
 iFile = 'sampleInputFile.txt'  #specify the input transactional database <br>
 minSup = 0.5                  #specify the minSup value <br>
 separator = ' '                #specify the separator. Default separator is tab space. <br>
-oFile = 'frequentPatterns.txt'   #specify the output file name<br>
+outFile = 'frequentPatterns.txt'   #specify the output file name<br>
 
 obj = alg.PUFGrowth(iFile, minSup, separator) #initialize the algorithm <br>
 obj.mine()                       #start the mining process <br>
-obj.savePatterns(oFile)               #store the patterns in file <br>
+obj.save(outFile)               #store the patterns in file <br>
 df = obj.getPatternsAsDataFrame()     #Get the patterns discovered into a dataframe <br>
 obj.printStats()                      #Print the stats of mining process
 ```

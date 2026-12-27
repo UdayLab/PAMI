@@ -103,6 +103,8 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 from PAMI import _transactionBits as _tb
 from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
+from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
 class gPFMinerBit(CandidatePatternsMixin):
@@ -116,14 +118,14 @@ class gPFMinerBit(CandidatePatternsMixin):
 
     Parameters
     ----------
-    filePath : str, os.PathLike or pandas.DataFrame
+    iFile : str, os.PathLike or pandas.DataFrame
         Input temporal database, read through ``PAMI._databaseIO.openDatabase`` (a text file of any supported
         format, or a data frame with the columns ``TS`` and ``Transactions``). Every transaction is a positive
         integer timestamp followed by its items; the transactions may come in any order of timestamp.
     minSup : int, float or str
         Minimum support (minSup). An int is a number of transactions; a float, or a str with a decimal point, is
         multiplied by the number of transactions, and a str without a decimal point is read as an int.
-    maxPeriod : int, float or str
+    maxPer : int, float or str
         Maximum periodicity (maxPer), in the unit of the timestamps. An int is used as it is; a float, or a str with
         a decimal point, is multiplied by the largest timestamp, and a str without a decimal point is read as an
         int.
@@ -141,13 +143,13 @@ class gPFMinerBit(CandidatePatternsMixin):
 
     Attributes
     ----------
-    filePath : str, os.PathLike or pandas.DataFrame
+    iFile : str, os.PathLike or pandas.DataFrame
         The input database, as given to the constructor.
     sep : str
         Separator of the timestamp and the items in a line of a text file.
     minSupInput, maxPeriodInput : int, float or str
         The thresholds as given to the constructor; :meth:`mine` converts them anew on every call.
-    minSup, maxPeriod : int or float
+    minSup, maxPer : int or float
         The thresholds in absolute units (a number of transactions and a number of timestamp units), set by
         :meth:`mine`.
     maxTimeStamp : int
@@ -179,20 +181,23 @@ class gPFMinerBit(CandidatePatternsMixin):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("gPFMinerBit", ...)``,
        which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
-       - ``filePath``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
          the next.
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-       - ``maxPeriod``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of
-         the largest timestamp); a str is read as a number.
+       - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+         largest timestamp); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``filePath`` (use ``iFile``) and ``maxPeriod`` (use ``maxPer``). They are still
+       accepted, with a DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -277,7 +282,7 @@ class gPFMinerBit(CandidatePatternsMixin):
     ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
     ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
     >>> from PAMI.periodicFrequentPattern.cuda.gPFMinerBit import gPFMinerBit  # doctest: +SKIP
-    >>> miner = gPFMinerBit(db, minSup=3, maxPeriod=2)  # doctest: +SKIP
+    >>> miner = gPFMinerBit(db, minSup=3, maxPer=2)  # doctest: +SKIP
     >>> miner.mine()  # doctest: +SKIP
     >>> patterns = miner.getPatterns()  # doctest: +SKIP
 
@@ -288,20 +293,21 @@ class gPFMinerBit(CandidatePatternsMixin):
 
     .. code-block:: console
 
-       $ python -m PAMI.periodicFrequentPattern.cuda.gPFMinerBit inputFile minSup maxPeriod sep outputFile
+       $ python -m PAMI.periodicFrequentPattern.cuda.gPFMinerBit inputFile minSup maxPer sep outputFile
     """
 
     # the kernel is called as self.supportAndPeriod in __eclat
     supportAndPeriod = supportAndPeriod.get_function("supportAndPeriod")
 
-    def __init__(self, filePath, minSup, maxPeriod, sep="\t"):
-        self.filePath = filePath
+    @_renamedParameters('filePath', 'maxPeriod')
+    def __init__(self, iFile, minSup, maxPer, sep="\t"):
+        self.filePath = iFile
         self.sep = sep
         self.minSupInput = minSup
         self.minSup = minSup
         self.Patterns = {}
-        self.maxPeriodInput = maxPeriod
-        self.maxPeriod = maxPeriod
+        self.maxPeriodInput = maxPer
+        self.maxPeriod = maxPer
         self.__time = 0
         self.__memRSS = 0
         self.__memUSS = 0
@@ -477,8 +483,7 @@ class gPFMinerBit(CandidatePatternsMixin):
         self.__memUSS = psutil.Process(os.getpid()).memory_full_info().uss
 
     # 'Mine' was the original name of this method; kept so that existing code keeps working.
-    Mine = mine
-
+    Mine = _deprecatedMethod('mine', 'Mine')
     def __eclat(self, bitValues, keys, index2id):
         """
         Recursive Eclat

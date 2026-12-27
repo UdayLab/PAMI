@@ -29,13 +29,15 @@ import psutil as _psutil
 from array import *
 import functools as _functools
 import sys as _sys
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 class GTCP(ABC):
-    def __init__(self,iFile,minsup,minGTC,minGTPC,maxOR=0.2):
+    @_renamedParameters('minsup')
+    def __init__(self,iFile,minSup,minGTC,minGTPC,maxOR=0.2):
         """
             iFile : input file
-            minsup : Minimum support 
+            minSup : Minimum support 
             minGTC : Minimum Graph transaction coverage
             minGTPC : Minimum graph pattern coverage 
             maxOR : Maximum overlap ratio
@@ -54,7 +56,7 @@ class GTCP(ABC):
         """
 
     @_abstractmethod    
-    def Coverage(self,g):
+    def coverage(self,g):
         """
             Get coverage of a graph
             param
@@ -70,7 +72,7 @@ class GTCP(ABC):
         """
 
     @_abstractmethod
-    def OverlapRatio(self,pattern):
+    def overlapRatio(self,pattern):
         """
             Get Overlap ratio of a pattern
             param
@@ -79,7 +81,7 @@ class GTCP(ABC):
 
 
     @_abstractmethod
-    def GetFIDBasedFlatTransactions(self):
+    def getFIDBasedFlatTransactions(self):
         """
             Convert into FID based transactions
         """
@@ -101,7 +103,7 @@ class GTCP(ABC):
         """
 
     @_abstractmethod
-    def Cmine(self):
+    def cMine(self):
        """
         Cmine Algorithm for mining coverage patterns
 

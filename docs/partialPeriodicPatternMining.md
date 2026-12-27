@@ -4,7 +4,7 @@
 
 Periodic-Frequent Pattern Mining (PFPM) is an important knowledge discovery technique in data mining with many real-world applications. It involves identifying all patterns that have exhibited perfect periodic behavior in a temporal database. A major limitation of this technique is that it fails to discover those interesting patterns that have exhibited partial periodic behavior in a temporal database. **Partial periodic pattern mining** (PPPM) has been introduced to tackle this problem.
 
-Partial periodic pattern mining aims to discover all interesting patterns in a temporal database that satisfy the user-specified **maximum inter-arrival time (maxIAT)** and **minimum periodic support** (**minPS**) constraints. The *maxIAT* controls the maximum inter-arrival time within which a pattern must reappear in order to consider its reoccurrence periodic in a database. The *minPS* coontrols the minimum number of periodic occurrences a pattern must have in a temporal database.
+Partial periodic pattern mining aims to discover all interesting patterns in a temporal database that satisfy the user-specified **maximum inter-arrival time (maxPer)** and **minimum periodic support** (**minPS**) constraints. The *maxPer* controls the maximum inter-arrival time within which a pattern must reappear in order to consider its reoccurrence periodic in a database. The *minPS* coontrols the minimum number of periodic occurrences a pattern must have in a temporal database.
  
 Reference: R. Uday Kiran, Haichuan Shang, Masashi Toyoda, and Masaru Kitsuregawa. 2017. Discovering Partial Periodic Itemsets in Temporal Databases. In Proceedings of the 29th International Conference on Scientific and Statistical Database Management (SSDBM '17). Association for Computing Machinery, New York, NY, USA, Article 30, 1–6. [Link](https://doi.org/10.1145/3085504.3085535)
 
@@ -115,13 +115,13 @@ import PAMI.partialPeriodicPattern.basic.PPPGrowth as alg
 
 iFile = 'sampleTemporalDatabase.txt'  #specify the input temporal database 
 minPS = 5                       #specify the minPS value 
-maxIAT = 2                      #specify the maxIAT value 
+maxPer = 2                      #specify the maxPer value 
 separator = ' '                  #specify the separator. Default separator is tab space. 
-oFile = 'partialPatterns.txt'   #specify the output file name
+outFile = 'partialPatterns.txt'   #specify the output file name
 
-obj = alg.PPPGrowth(iFile, minPS, maxIAT, separator) #initialize the algorithm 
+obj = alg.PPPGrowth(iFile, minPS, maxPer, separator) #initialize the algorithm 
 obj.mine()                       #start the mining process 
-obj.save(oFile)               #store the patterns in file
+obj.save(outFile)               #store the patterns in file
 df = obj.getPatternsAsDataFrame()     #Get the patterns discovered into a dataframe
 obj.printResults()                      #Print the stats of mining process
 ```

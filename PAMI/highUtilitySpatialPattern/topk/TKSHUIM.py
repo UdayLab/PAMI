@@ -27,6 +27,7 @@ from functools import cmp_to_key
 import heapq
 from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 class Transaction:
     """
@@ -307,9 +308,9 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("TKSHUIM", ...)``, which
        raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
@@ -595,7 +596,7 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
                         utilityPe += projectedTransaction.prefixUtility
                         if previousTransaction == transactionsOfP[0]:
                             previousTransaction = projectedTransaction
-                        elif self.is_equal(projectedTransaction, previousTransaction):
+                        elif self._isEqual(projectedTransaction, previousTransaction):
                             if consecutiveMergeCount == 0:
                                 items = previousTransaction.items[previousTransaction.offset:]
                                 utilities = previousTransaction.utilities[previousTransaction.offset:]
@@ -732,7 +733,7 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
                 s1 += "\t"
         self.additemset(s1, utility)
 
-    def is_equal(self, transaction1, transaction2):
+    def _isEqual(self, transaction1, transaction2):
         """Return whether two projected transactions hold the same items after their offsets.
 
         Parameters
@@ -758,6 +759,8 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
             position1 += 1
             position2 += 1
         return True
+
+    is_equal = _deprecatedMethod('_isEqual', 'is_equal')
     
     def intersection(self, lst1, lst2):
         """Return the items of ``lst1`` that also occur in ``lst2``.
@@ -809,10 +812,10 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
         :return: sorted transaction
         :rtype: Transaction
         """
-        cmp_items = cmp_to_key(self.sort_transaction)
+        cmp_items = cmp_to_key(self._sortTransaction)
         transactions.sort(key=cmp_items)
 
-    def sort_transaction(self, trans1, trans2):
+    def _sortTransaction(self, trans1, trans2):
         """Compare two transactions for sorting, by their items from the last to the first.
 
         Parameters
@@ -853,6 +856,8 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
                 pos1 -= 1
                 pos2 -= 1
             return 0
+
+    sort_transaction = _deprecatedMethod('_sortTransaction', 'sort_transaction')
 
     def useUtilityBinArrayToCalculateLocalUtilityFirstTime(self, dataset):
         """

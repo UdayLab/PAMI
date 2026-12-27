@@ -52,7 +52,7 @@ def test_count_PrefixSpan(tmp_path):
 def test_count_PrefixSpanPlus(tmp_path):
     from PAMI.sequentialPattern.basic.PrefixSpanPlus import PrefixSpanPlus
     path = _groupDSequences(tmp_path, "a b -1 c -1 d\na -1 c -1 d\na b -1 c\nb -1 c -1 d\n")
-    count, _ = _groupDCounts(lambda keep: PrefixSpanPlus(path, minSup=2, maxlen=2, keepCandidates=keep))
+    count, _ = _groupDCounts(lambda keep: PrefixSpanPlus(path, minSup=2, maxLength=2, keepCandidates=keep))
     assert count == 35
 
 
@@ -160,7 +160,7 @@ def _groupBCovered(miner, separator=None):
 def test_count_PPPGrowth():
     from PAMI.partialPeriodicPattern.basic.PPPGrowth import PPPGrowth
     # 4 items in the first scan, and bread in the conditional database of milk
-    count, miner = _groupBCounts(lambda k: PPPGrowth(_groupBTemporal([1, 2, 3, 4, 6]), minPS=2, period=2,
+    count, miner = _groupBCounts(lambda k: PPPGrowth(_groupBTemporal([1, 2, 3, 4, 6]), minPS=2, maxPer=2,
                                                      keepCandidates=k))
     assert count == 5
     _groupBCovered(miner, '\t')
@@ -168,7 +168,7 @@ def test_count_PPPGrowth():
 
 def test_count_GThreePGrowth():
     from PAMI.partialPeriodicPattern.basic.GThreePGrowth import GThreePGrowth
-    count, miner = _groupBCounts(lambda k: GThreePGrowth(_groupBTemporal([1, 2, 3, 4, 6]), minPS=2, period=2,
+    count, miner = _groupBCounts(lambda k: GThreePGrowth(_groupBTemporal([1, 2, 3, 4, 6]), minPS=2, maxPer=2,
                                                          relativePS=0.5, keepCandidates=k))
     assert count == 5
     _groupBCovered(miner, ' ')
@@ -176,8 +176,8 @@ def test_count_GThreePGrowth():
 
 def test_count_Max3PGrowth():
     from PAMI.partialPeriodicPattern.maximal.Max3PGrowth import Max3PGrowth
-    count, miner = _groupBCounts(lambda k: Max3PGrowth(_groupBTemporal([1, 2, 3, 4, 6]), periodicSupport=2,
-                                                       period=2, keepCandidates=k))
+    count, miner = _groupBCounts(lambda k: Max3PGrowth(_groupBTemporal([1, 2, 3, 4, 6]), minPS=2,
+                                                       maxPer=2, keepCandidates=k))
     assert count == 5
     _groupBCovered(miner, '\t')
 
@@ -204,8 +204,8 @@ def test_count_WFRIMiner():
     import pandas as pd
     from PAMI.weightedFrequentRegularPattern.basic.WFRIMiner import WFRIMiner
     weights = pd.DataFrame({"items": ["bread", "milk", "butter", "jam"], "weight": [0.6, 0.8, 0.9, 0.5]})
-    count, miner = _groupBCounts(lambda k: WFRIMiner(_groupBTemporal([1, 2, 3, 5, 6]), weights, WS=0.5,
-                                                     regularity=3, keepCandidates=k))
+    count, miner = _groupBCounts(lambda k: WFRIMiner(_groupBTemporal([1, 2, 3, 5, 6]), weights, minWS=0.5,
+                                                     maxPer=3, keepCandidates=k))
     assert count == 7
     _groupBCovered(miner, '\t')
 
@@ -229,14 +229,14 @@ def test_count_GPFPMiner(tmp_path):
 def test_count_FPPFPMiner():
     from PAMI.fuzzyPartialPeriodicFrequentPattern.basic.FPPFPMiner import FPPFPMiner
     # 6 fuzzy terms in the first scan (the retained ones are not counted again) and 3 pairs
-    count, miner = _groupBCounts(lambda k: FPPFPMiner(_groupBFuzzy(), minSup=1, maxIAT=1, minPS=2, keepCandidates=k))
+    count, miner = _groupBCounts(lambda k: FPPFPMiner(_groupBFuzzy(), minSup=1, maxPer=1, minPS=2, keepCandidates=k))
     assert count == 9
     _groupBCovered(miner, '\t')
 
 
 def test_count_FPPFPTwoPhase():
     from PAMI.fuzzyPartialPeriodicFrequentPattern.basic.FPPFPTwoPhase import FPPFPTwoPhase
-    count, miner = _groupBCounts(lambda k: FPPFPTwoPhase(_groupBFuzzy(), minSup=1, maxIAT=1, minPS=2,
+    count, miner = _groupBCounts(lambda k: FPPFPTwoPhase(_groupBFuzzy(), minSup=1, maxPer=1, minPS=2,
                                                          keepCandidates=k))
     assert count == 10
     _groupBCovered(miner, '\t')
@@ -378,8 +378,8 @@ def test_count_EPCPGrowth():
 
 def test_count_PPGrowth_multipleTimeSeries():
     from PAMI.partialPeriodicPatternInMultipleTimeSeries.PPGrowth import PPGrowth
-    count, miner = _groupACounts(lambda keep: PPGrowth(_groupATemporal([1, 2, 3, 5, 6]), periodicSupport=2,
-                                                       period=1, keepCandidates=keep))
+    count, miner = _groupACounts(lambda keep: PPGrowth(_groupATemporal([1, 2, 3, 5, 6]), minPS=2,
+                                                       maxPer=1, keepCandidates=keep))
     # the four items, then bread in the conditional database of milk (it counted only the four items before)
     assert count == 5
     assert set(miner.getCandidatePatterns()) == _groupAItemsTested | {('milk', 'bread')}

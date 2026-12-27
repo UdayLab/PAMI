@@ -42,7 +42,7 @@ class _highUtilityPatternStreamMining(_ABC):
         minUtil: integer 
             The user can specify minUtil either in count
         sep : str
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
+            This variable is used to distinguish items from one another in a transaction. The default separator is tab space or \t.
             However, the users can override their default separator
         startTime:float
             To record the start time of the algorithm

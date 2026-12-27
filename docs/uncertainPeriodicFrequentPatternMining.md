@@ -81,11 +81,11 @@ iFile = 'samplefuncertain.txt'  #specify the input transactional database <br>
 minSup = 0.8  #specify the minSupvalue <br>
 maxPer = 4    #specify the maxPer value <br>
 separator = ' ' #specify the separator. Default separator is tab space. <br>
-oFile = 'periodicFrequentPatterns.txt'   #specify the output file name<br>
+outFile = 'periodicFrequentPatterns.txt'   #specify the output file name<br>
 
 obj = alg.UPFPGrowth(iFile, minSup, maxPer, separator) #initialize the algorithm <br>
 obj.mine()                       #start the mining process <br>
-obj.savePatterns(oFile)               #store the patterns in file <br>
+obj.save(outFile)               #store the patterns in file <br>
 df = obj.getPatternsAsDataFrame()     #Get the patterns discovered into a dataframe <br>
 obj.printStats()                      #Print the stats of mining process
 ```

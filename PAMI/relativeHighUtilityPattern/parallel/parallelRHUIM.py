@@ -34,6 +34,7 @@ from deprecated import deprecated
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
 class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
@@ -118,9 +119,9 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
        ``PAMI.constraints.check("PAMI.relativeHighUtilityPattern.parallel.parallelRHUIM.efimParallel", ...)``,
        which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
@@ -565,12 +566,7 @@ class efimParallel(CandidatePatternsMixin, _ab._utilityPatterns):
         """
         self.mine()
 
-    def Mine(self):
-        """Mine the complete set of relative high utility patterns.
-
-        Kept for compatibility; it calls :meth:`mine`.
-        """
-        self.mine()
+    Mine = _deprecatedMethod('mine', 'Mine')
 
     def mine(self):
         """Mine the complete set of relative high utility patterns from the input database.

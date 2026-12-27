@@ -25,6 +25,7 @@ import pandas as pd
 from deprecated import deprecated
 from typing import List, Dict
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 _fp._sys.setrecursionlimit(20000)
@@ -328,11 +329,11 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
     wFile : str or pandas.DataFrame
         Weights of the items: the name or URL of a file whose every line is ``item<sep>weight``, or a data frame
         with the columns ``items`` and ``weight``. An item without a weight has weight 0.
-    WS : int, float or str
+    minWS : int, float or str
         Minimum weighted support (WS). An int is used as it is, and a float is multiplied by the number of
         transactions (lines) of the database. A str is read as a float if it contains a decimal point and as an int
         otherwise.
-    regularity : int, float or str
+    maxPer : int, float or str
         Maximum periodicity (regularity), in units of the timestamps. An int is used as it is, and a
         float is multiplied by the number of transactions (lines) of the database, not by the largest timestamp. A
         str is read as a float if it contains a decimal point and as an int otherwise.
@@ -365,22 +366,25 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("WFRIMiner", ...)``, which
        raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
          the next.
-       - ``_wFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+       - ``wFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters.
-       - ``WS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-       - ``regularity``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of
-         the number of transactions); a str is read as a number.
+       - ``minWS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+         number of transactions); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``_wFile`` (use ``wFile``), ``WS`` (use ``minWS``) and ``regularity`` (use
+       ``maxPer``). They are still accepted, with a DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -468,7 +472,7 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
     ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
     >>> weights = pd.DataFrame({"items": ["bread", "milk", "butter", "jam"], "weight": [0.6, 0.8, 0.9, 0.5]})
     >>> from PAMI.weightedFrequentRegularPattern.basic.WFRIMiner import WFRIMiner
-    >>> miner = WFRIMiner(db, weights, WS=0.5, regularity=3)
+    >>> miner = WFRIMiner(db, weights, minWS=0.5, maxPer=3)
     >>> miner.mine()
     Weighted Frequent Regular patterns were generated successfully using WFRIM algorithm
     >>> for pattern, (support, per, ws) in sorted(miner.getPatterns().items()):
@@ -486,8 +490,8 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
     >>> miner.getPatternsAsDataFrame().shape
     (4, 4)
 
-    From a terminal, the program reads ``inputFile`` and the weights in ``weightFile``, mines them with ``WS`` and
-    ``regularity`` and writes the patterns to ``outputFile``; the optional ``sep`` is the separator of a line:
+    From a terminal, the program reads ``inputFile`` and the weights in ``weightFile``, mines them with ``minWS`` and
+    ``maxPer`` and writes the patterns to ``outputFile``; the optional ``sep`` is the separator of a line:
 
     .. code-block:: console
 
@@ -506,7 +510,8 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
     _memoryRSS = float()
     _lno = 0
 
-    def __init__(self, iFile, _wFile, WS, regularity, sep='\t') -> None:
+    @_renamedParameters('_wFile', 'WS', 'regularity')
+    def __init__(self, iFile, wFile, minWS, maxPer, sep='\t') -> None:
         self._weight = {}
         self._finalPatterns = {}
         self._Database = []
@@ -514,8 +519,8 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
         self._tree = _Tree()
         self._rank = {}
         self._rankDup = {}
-        super().__init__(iFile, _wFile, WS, regularity, sep)
-        self._WSInput, self._regularityInput = WS, regularity
+        super().__init__(iFile, wFile, minWS, maxPer, sep)
+        self._WSInput, self._regularityInput = minWS, maxPer
 
     def _creatingItemSets(self) -> None:
         """

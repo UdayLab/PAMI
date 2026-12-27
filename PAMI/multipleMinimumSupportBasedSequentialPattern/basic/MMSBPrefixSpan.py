@@ -25,6 +25,7 @@ sys.setrecursionlimit(10000)
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 from PAMI.sequentialPattern.basic import abstract as _sequential
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 class MMSBprefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
@@ -52,8 +53,8 @@ class MMSBprefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
         point and as an int otherwise.
     sep : str, default='\t'
         Separator of the tokens in a line of a text file.
-    maxlen : int or float, default=inf
-        Maximum number of itemsets of a pattern (maxlen).
+    maxLength : int or float, default=inf
+        Maximum number of itemsets of a pattern (maxLength).
     maxGap : int or float, default=inf
         Maximum gap (maxGap) between two consecutive itemsets of a pattern, counted in itemsets of the sequence:
         with maxGap = 1 the itemsets of a pattern must match consecutive itemsets.
@@ -84,21 +85,24 @@ class MMSBprefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("MMSBprefixSpan", ...)``,
        which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters.
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``X``: a number greater than 0.
        - ``sep``: a non-empty str that does not occur inside an item.
-       - ``maxlen``: an int of at least 1, or inf (itemsets; inf, the default, sets no limit).
+       - ``maxLength``: an int of at least 1, or inf (itemsets; inf, the default, sets no limit).
        - ``maxGap``: an int of at least 1, or inf (itemsets; 1 admits no extension by a new itemset; inf, the
          default, sets no limit).
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``maxlen`` (use ``maxLength``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -155,7 +159,7 @@ class MMSBprefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
        copying the sequences).
     3. *Pattern growth.* A prefix is extended by an item in the same itemset (an I-extension, by an item larger
        than its last item) or in a later itemset (an S-extension, at most maxGap itemsets after an end position,
-       and only while the prefix has fewer than maxlen itemsets). The extension is kept, with its support, if at
+       and only while the prefix has fewer than maxLength itemsets). The extension is kept, with its support, if at
        least minSup sequences contain it, and is grown recursively; since every occurrence of an extension
        extends an occurrence of the prefix, the support cannot increase, which implies that an infrequent
        extension has no frequent extension.
@@ -205,7 +209,8 @@ class MMSBprefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
     >>> len(miner.getPatterns())
     13
     """
-    def __init__(self,iFile, minSup,X, sep="\t",maxlen=float("inf"),maxGap=float("inf")):
+    @_renamedParameters('maxlen')
+    def __init__(self,iFile, minSup,X, sep="\t",maxLength=float("inf"),maxGap=float("inf")):
         super().__init__( iFile, minSup, sep)
         # the threshold as given by the user, so that every call of mine() converts the same value
         self._userMinSup = minSup
@@ -219,7 +224,7 @@ class MMSBprefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
         self._memoryRSS = float()
         self._Database = []
         self._sepDatabase={}
-        self._maxLength=maxlen
+        self._maxLength=maxLength
         self._maxGap=maxGap
         self._MIS={}
         self._X=X
@@ -406,7 +411,7 @@ class MMSBprefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
 
 if __name__ == "__main__":
     def _number(value):
-        """Read X, maxlen or maxGap from the command line: an int, a float if it has a decimal point, or inf."""
+        """Read X, maxLength or maxGap from the command line: an int, a float if it has a decimal point, or inf."""
         return float(value) if '.' in value or value.lower() == 'inf' else int(value)
 
     if 5 <= len(_ab._sys.argv) <= 8:

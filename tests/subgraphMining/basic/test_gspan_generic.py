@@ -24,13 +24,13 @@ class TestGSpan(unittest.TestCase):
 
     def test_initialization(self):
         self.generate_graph_data()
-        gspan = GSpan(iFile=self.input_file, minSupport=0.5)
+        gspan = GSpan(iFile=self.input_file, minSup=0.5)
         self.assertEqual(gspan.inPath, self.input_file)
         self.assertEqual(gspan.minSup, 0.5)
 
     def test_mine(self):
         self.generate_graph_data()
-        gspan = GSpan(iFile=self.input_file, minSupport=0.5)
+        gspan = GSpan(iFile=self.input_file, minSup=0.5)
         gspan.mine()
 
         num_patterns = gspan.getFrequentSubgraphs()
@@ -38,7 +38,7 @@ class TestGSpan(unittest.TestCase):
 
     def test_save(self):
         self.generate_graph_data()
-        gspan = GSpan(iFile=self.input_file, minSupport=0.5)
+        gspan = GSpan(iFile=self.input_file, minSup=0.5)
         gspan.mine()
         gspan.save(self.output_file)
 
@@ -48,28 +48,28 @@ class TestGSpan(unittest.TestCase):
 
     def test_get_memory_uss(self):
         self.generate_graph_data()
-        gspan = GSpan(iFile=self.input_file, minSupport=0.5)
+        gspan = GSpan(iFile=self.input_file, minSup=0.5)
         gspan.mine()
         mem_uss = gspan.getMemoryUSS()
         self.assertGreater(mem_uss, 0)
 
     def test_get_memory_rss(self):
         self.generate_graph_data()
-        gspan = GSpan(iFile=self.input_file, minSupport=0.5)
+        gspan = GSpan(iFile=self.input_file, minSup=0.5)
         gspan.mine()
         mem_rss = gspan.getMemoryRSS()
         self.assertGreater(mem_rss, 0)
 
     def test_get_runtime(self):
         self.generate_graph_data()
-        gspan = GSpan(iFile=self.input_file, minSupport=0.5)
+        gspan = GSpan(iFile=self.input_file, minSup=0.5)
         gspan.mine()
         runtime = gspan.getRuntime()
         self.assertGreater(runtime, 0)
 
     def test_max_number_of_edges(self):
         self.generate_graph_data()
-        gspan = GSpan(iFile=self.input_file, minSupport=0.5, outputSingleVertices=True, maxNumberOfEdges=1)
+        gspan = GSpan(iFile=self.input_file, minSup=0.5, outputSingleVertices=True, maxNumberOfEdges=1)
         gspan.mine()
         num_patterns = gspan.getFrequentSubgraphs()
         self.assertGreater(num_patterns.count('#'), 0)

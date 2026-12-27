@@ -103,6 +103,8 @@ void searchGPU(uint32_t *items, uint32_t *utils, uint32_t *indexesStart, uint32_
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
 class GPUEFIM(CandidatePatternsMixin):
@@ -117,7 +119,7 @@ class GPUEFIM(CandidatePatternsMixin):
 
     Parameters
     ----------
-    inputFile : str or os.PathLike
+    iFile : str or os.PathLike
         Input utility database: the name of a file. Each line of a text file is one transaction of the form
         ``items:transactionUtility:utilities``, in which ``items`` and ``utilities`` are lists separated by ``sep``
         and ``transactionUtility`` is the sum of the utilities of the transaction, e.g. ``bread milk:5:3 2`` for
@@ -143,7 +145,7 @@ class GPUEFIM(CandidatePatternsMixin):
 
     Attributes
     ----------
-    inputFile : str or os.PathLike
+    iFile : str or os.PathLike
         The input database, as given.
     minUtil : int or float
         The minimum utility, as given.
@@ -187,11 +189,10 @@ class GPUEFIM(CandidatePatternsMixin):
        ``PAMI.constraints.check("PAMI.relativeHighUtilityPattern.parallel.cuREFIM.GPUEFIM", ...)``, which raises
        :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named ``min...``
        or ``max...`` that is 0, negative, not a number or a ratio above 1 (:class:`PAMI.InvalidThresholdError`);
-       every other threshold, such as ``period``, ``k`` or ``periodicSupport``, and any other value outside these
-       constraints can make the result empty or wrong without an error. PAMI.agent and PAMI.assistant check them
-       before every run.
+       every other threshold, such as ``k`` or ``numRegions``, and any other value outside these constraints can
+       make the result empty or wrong without an error. PAMI.agent and PAMI.assistant check them before every run.
 
-       - ``inputFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
        - ``minUtil``: a number greater than 0 (a utility).
        - ``ratio``: a number in (0, 1]; a fraction, unlike the percentage minUR of RHUIM.
@@ -199,6 +200,9 @@ class GPUEFIM(CandidatePatternsMixin):
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``inputFile`` (use ``iFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -323,7 +327,7 @@ class GPUEFIM(CandidatePatternsMixin):
     ratio of the pattern. The patterns can also be returned as a data frame with the columns ``Patterns``,
     ``Utility`` and ``UtilityRatio``.
 
-    From a terminal, the program reads ``inputFile``, mines it with the integer ``minUtil`` and the float ``ratio``
+    From a terminal, the program reads ``iFile``, mines it with the integer ``minUtil`` and the float ``ratio``
     and writes the patterns to ``outputFile``; the optional ``sep`` is the separator of the items:
 
     .. code-block:: console
@@ -332,7 +336,8 @@ class GPUEFIM(CandidatePatternsMixin):
     """
 
 
-    def __init__(self, inputFile, minUtil, ratio, sep = '\t'):
+    @_renamedParameters('inputFile')
+    def __init__(self, iFile, minUtil, ratio, sep = '\t'):
         self.runtime = None
         self.start = None
         self.memoryUSS = None
@@ -343,7 +348,7 @@ class GPUEFIM(CandidatePatternsMixin):
         self.indexesStart = None
         self.utils = None
         self.items = None
-        self.inputFile = inputFile
+        self.inputFile = iFile
         self.minUtil = minUtil
         self.sep = sep
         self.Patterns = {}
@@ -353,7 +358,7 @@ class GPUEFIM(CandidatePatternsMixin):
 
 
     # Read input file
-    def read_file(self):
+    def _readFile(self):
         """
         Read the input file and return the filtered transactions, primary items, and secondary items.
 
@@ -469,6 +474,8 @@ class GPUEFIM(CandidatePatternsMixin):
         self.numTransactions = len(filtered_transactions)
         
         return primary, secondary
+
+    read_file = _deprecatedMethod('_readFile', 'read_file')
 
     def search(self, collection):
         """
@@ -605,12 +612,7 @@ class GPUEFIM(CandidatePatternsMixin):
         """
         self.mine()
 
-    def Mine(self):
-        """Mine the complete set of relative high utility patterns.
-
-        Kept for compatibility; it calls :meth:`mine`.
-        """
-        self.mine()
+    Mine = _deprecatedMethod('mine', 'Mine')
 
     def mine(self):
         """Mine the complete set of relative high utility patterns from the input database.
@@ -628,7 +630,7 @@ class GPUEFIM(CandidatePatternsMixin):
         self.storeAll = {}
         self.ratio = float(self.ratio)
 
-        primary, secondary = self.read_file()
+        primary, secondary = self._readFile()
 
         collection = [[[], primary, secondary]]
 

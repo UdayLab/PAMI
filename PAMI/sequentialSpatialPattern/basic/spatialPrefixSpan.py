@@ -19,6 +19,7 @@ sys.setrecursionlimit(10000)
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
@@ -48,7 +49,7 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
         number of sequences. A str is read as a float if it contains a decimal point and as an int otherwise.
     sep : str, default='\t'
         Separator of the items in a line of the neighbourhood file.
-    maxlen : int or float, default=inf
+    maxLength : int or float, default=inf
         Maximum number of itemsets of a pattern.
     maxGap : int or float, default=inf
         Maximum gap: an itemset of a pattern must occur within the next ``maxGap - 1`` itemsets after the itemset
@@ -80,9 +81,9 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("spatialPrefixSpan",
        ...)``, which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a
        parameter named ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters.
@@ -90,12 +91,15 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
          Parameters; every line is ``item<sep>neighbour<sep>...``.
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
-       - ``maxlen``: an int of at least 1, or inf (itemsets; inf, the default, sets no limit).
+       - ``maxLength``: an int of at least 1, or inf (itemsets; inf, the default, sets no limit).
        - ``maxGap``: an int of at least 1, or inf (itemsets; 1 admits no extension by a new itemset; inf, the
          default, sets no limit).
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``maxlen`` (use ``maxLength``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -134,7 +138,7 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
        each of its items, the other items cannot occur in a frequent pattern.
     2. *Counting the extensions.* For a prefix :math:`P` and its projected database, one pass collects, per
        candidate item :math:`h`, the sequences and the positions of the S-extensions (the items of the itemsets that
-       follow an end position, within ``maxGap - 1`` itemsets of it, provided that :math:`P` has fewer than ``maxlen``
+       follow an end position, within ``maxGap - 1`` itemsets of it, provided that :math:`P` has fewer than ``maxLength``
        itemsets) and of the I-extensions (the items of the itemset at an end position that follow the last item of
        :math:`P` in sorted order). The positions are kept for every occurrence of :math:`P`, and not only for the
        first, so that the gap constraint is checked for each of them.
@@ -214,14 +218,15 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
     (8, 2)
 
     From a terminal, the program reads ``inputFile`` and ``neighbourFile``, mines them with ``minSup`` and writes the
-    patterns to ``outputFile``; the optional ``sep``, ``maxlen`` and ``maxGap`` are the separator of the
+    patterns to ``outputFile``; the optional ``sep``, ``maxLength`` and ``maxGap`` are the separator of the
     neighbourhood file and the two constraints:
 
     .. code-block:: console
 
-       $ python -m PAMI.sequentialSpatialPattern.basic.spatialPrefixSpan inputFile outputFile neighbourFile minSup [sep [maxlen [maxGap]]]
+       $ python -m PAMI.sequentialSpatialPattern.basic.spatialPrefixSpan inputFile outputFile neighbourFile minSup [sep [maxLength [maxGap]]]
     """
-    def __init__(self,iFile,nFile, minSup, sep="\t",maxlen=float("inf"),maxGap=float("inf")):
+    @_renamedParameters('maxlen')
+    def __init__(self,iFile,nFile, minSup, sep="\t",maxLength=float("inf"),maxGap=float("inf")):
         super().__init__( iFile,nFile, minSup, sep)
 
 
@@ -231,7 +236,7 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
         self._memoryUSS = float()
         self._memoryRSS = float()
         self._Database = []
-        self._maxLength=maxlen
+        self._maxLength=maxLength
         self._maxGap=maxGap
         self._NeighboursMap = {}
         self._minSupInput = minSup  # the user's value, converted again at every call of mine()
@@ -578,7 +583,7 @@ class spatialPrefixSpan(CandidatePatternsMixin, _ab._sequentialSpatialPatterns):
 if __name__ == "__main__":
     _ap = str()
     if 5 <= len(_ab._sys.argv) <= 8:
-        # inputFile outputFile neighbourFile minSup [sep [maxlen [maxGap]]]; the numbers are read from str
+        # inputFile outputFile neighbourFile minSup [sep [maxLength [maxGap]]]; the numbers are read from str
         _args = [_ab._sys.argv[1], _ab._sys.argv[3], _ab._sys.argv[4]]
         if len(_ab._sys.argv) >= 6:
             _args.append(_ab._sys.argv[5])
@@ -593,5 +598,5 @@ if __name__ == "__main__":
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
-        print("Usage: spatialPrefixSpan.py <inputFile> <outputFile> <neighbourFile> <minSup> [<separator> [<maxlen> [<maxGap>]]]")
+        print("Usage: spatialPrefixSpan.py <inputFile> <outputFile> <neighbourFile> <minSup> [<separator> [<maxLength> [<maxGap>]]]")
         _ab._sys.exit(1)

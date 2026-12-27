@@ -12,6 +12,7 @@ import sys as _sys
 import validators as _validators
 from urllib.request import urlopen as _urlopen
 from typing import Union
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 class _partialPeriodicPatterns(_ABC):
     """
@@ -31,7 +32,7 @@ class _partialPeriodicPatterns(_ABC):
             To record the completion time of the algorithm
         finalPatterns: dict
             Storing the complete set of patterns in a dictionary variable
-        oFile : str
+        outFile : str
             Name of the output file to store complete set of frequent patterns
         memoryUSS : float
             To store the total amount of USS memory consumed by the program
@@ -56,7 +57,8 @@ class _partialPeriodicPatterns(_ABC):
             Total amount of runtime taken by the program will be retrieved from this function
     """
 
-    def __init__(self, iFile: str, minPS: Union[int, float, str], period: Union[int, float, str], relativePS: float, sep: str='\t') -> None:
+    @_renamedParameters('period')
+    def __init__(self, iFile: str, minPS: Union[int, float, str], maxPer: Union[int, float, str], relativePS: float, sep: str='\t') -> None:
         """
         :param iFile: Input file name or path of the input file
         :type iFile: str
@@ -67,7 +69,7 @@ class _partialPeriodicPatterns(_ABC):
 
         self._iFile = iFile
         self._minPS = minPS
-        self._period = period
+        self._period = maxPer
         self._relativePS = relativePS
         self._sep = sep
         self._finalPatterns = {}
@@ -89,12 +91,13 @@ class _partialPeriodicPatterns(_ABC):
 
         pass
 
+    @_renamedParameters('oFile')
     @_abstractmethod
-    def save(self, oFile, fileFormat="csv") -> None:
+    def save(self, outFile, fileFormat="csv") -> None:
         """Complete set of frequent patterns will be saved in to an output file from this function
 
-        :param oFile: Name of the output csvFile
-        :type oFile: file
+        :param outFile: Name of the output csvFile
+        :type outFile: file
         """
 
         pass

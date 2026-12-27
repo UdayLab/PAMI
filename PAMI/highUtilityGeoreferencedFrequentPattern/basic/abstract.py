@@ -38,6 +38,7 @@ import os as _os
 import os.path as _ospath
 import psutil as _psutil
 import sys as _sys
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 class _utilityPatterns(_ABC):
@@ -56,7 +57,7 @@ class _utilityPatterns(_ABC):
         maxDist: integer
             The user specified maximum distance constraint
         sep : str
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
+            This variable is used to distinguish items from one another in a transaction. The default separator is tab space or \t.
             However, the users can override their default separator
         startTime:float
             To record the start time of the algorithm
@@ -64,7 +65,7 @@ class _utilityPatterns(_ABC):
             To record the completion time of the algorithm
         finalPatterns: dict
             Storing the complete set of patterns in a dictionary variable
-        oFile : str
+        outFile : str
             Name of the output file to store complete set of patterns generated
         memoryUSS : float
             To store the total amount of USS memory consumed by the program
@@ -131,12 +132,13 @@ class _utilityPatterns(_ABC):
 
         pass
 
+    @_renamedParameters('oFile')
     @_abstractmethod
-    def save(self, oFile, fileFormat="csv"):
+    def save(self, outFile, fileFormat="csv"):
         """
         Complete set of patterns generated will be saved in to an output file from this function
-        :param oFile: Name of the output file
-        :type oFile: csv file
+        :param outFile: Name of the output file
+        :type outFile: csv file
         """
 
         pass

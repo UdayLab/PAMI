@@ -13,6 +13,7 @@ except ImportError as _error:
 from PAMI import _databaseIO as _dbIO
 from PAMI.georeferencedFrequentPattern.basic.FSPGrowth import FSPGrowth, _ab
 from PAMI.georeferencedFrequentPattern.basic._gfpFastIO import TokenTable, csr_transpose, remap
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 _DEB = np.uint64(0x03F79D71B4CA8B09)
 _TAB = np.zeros(64, dtype=np.int64)
@@ -365,7 +366,7 @@ class PGeoBitGrowth(FSPGrowth):
     threads : int or None, default=None
         Number of threads that mine the local bases. None reads the environment variable ``GEOBIT_THREADS``, and one
         thread is used if it is not set.
-    fastio : bool, default=True
+    fastIO : bool, default=True
         If True, local text files (csv, tsv, txt) with a one-byte separator are read by the compiled reader
         ``TokenTable`` of PAMI's module ``_gfpFastIO``; any other input (a data frame, a URL or another file
         format), and every input if False, is read by the reader of :class:`FSPGrowth` and the item names are mapped
@@ -391,7 +392,7 @@ class PGeoBitGrowth(FSPGrowth):
         :meth:`getNumberOfCandidates`).
     threads : int
         Number of threads that mine the local bases.
-    fastio : bool
+    fastIO : bool
         Whether local text files are read by the compiled reader.
     phases : dict
         Wall-clock times of the phases ``read``, ``prepare``, ``mine`` and ``output`` of the last call of
@@ -406,9 +407,9 @@ class PGeoBitGrowth(FSPGrowth):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("PGeoBitGrowth", ...)``,
        which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters.
@@ -417,10 +418,13 @@ class PGeoBitGrowth(FSPGrowth):
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``threads``: None or an int of at least 1 (threads; None reads the environment variable GFP_THREADS).
-       - ``fastio``: True or False.
+       - ``fastIO``: True or False.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``fastio`` (use ``fastIO``) and ``oFile`` of save() (use ``outFile``). They are
+       still accepted, with a DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -461,7 +465,7 @@ class PGeoBitGrowth(FSPGrowth):
     PGeoBit-growth performs the search of GeoBit-growth, but the local base of every item is an independent task,
     built and mined by compiled kernels on several threads. The algorithm has the following steps.
 
-    1. *Input.* If ``fastio`` is True and both inputs are local text files with a one-byte separator, the compiled
+    1. *Input.* If ``fastIO`` is True and both inputs are local text files with a one-byte separator, the compiled
        reader ``TokenTable`` maps the item names to integers; otherwise the reader of :class:`FSPGrowth` reads the
        inputs and the names are mapped to integers.
     2. *Supports and lists.* The supports are counted, the frequent items are ranked in the order of :math:`L`, and
@@ -549,10 +553,11 @@ class PGeoBitGrowth(FSPGrowth):
     (9, 2)
     """
 
-    def __init__(self, iFile, nFile, minSup, sep="\t", threads=None, fastio=True):
+    @_renamedParameters('fastio')
+    def __init__(self, iFile, nFile, minSup, sep="\t", threads=None, fastIO=True):
         super().__init__(iFile, nFile, minSup, sep)
         self.threads = int(threads or os.environ.get("GEOBIT_THREADS", 1))
-        self.fastio = fastio
+        self.fastio = fastIO
         self.phases = {}
 
     def _canReadFast(self):
@@ -761,7 +766,7 @@ class PGeoBitGrowth1(PGeoBitGrowth):
         :meth:`getNumberOfCandidates`); False unless it is assigned after construction.
     threads : int
         Number of threads, always 1.
-    fastio : bool
+    fastIO : bool
         Whether local text files are read by the compiled reader; always True.
     phases : dict
         Wall-clock times of the phases ``read``, ``prepare``, ``mine`` and ``output`` of the last call of
@@ -776,9 +781,9 @@ class PGeoBitGrowth1(PGeoBitGrowth):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("PGeoBitGrowth1", ...)``,
        which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters.
@@ -787,6 +792,9 @@ class PGeoBitGrowth1(PGeoBitGrowth):
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -827,7 +835,7 @@ class PGeoBitGrowth1(PGeoBitGrowth):
     after the other. The search is that of GeoBit-growth, and the local base of every item is built and mined
     by compiled kernels. The algorithm has the following steps.
 
-    1. *Input.* If ``fastio`` is True and both inputs are local text files with a one-byte separator, the compiled
+    1. *Input.* If ``fastIO`` is True and both inputs are local text files with a one-byte separator, the compiled
        reader ``TokenTable`` maps the item names to integers; otherwise the reader of :class:`FSPGrowth` reads the
        inputs and the names are mapped to integers.
     2. *Supports and lists.* The supports are counted, the frequent items are ranked in the order of :math:`L`, and

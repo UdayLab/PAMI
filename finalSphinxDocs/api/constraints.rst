@@ -4,9 +4,9 @@ Validity constraints of all algorithms
 .. important::
 
    The constructor rejects only a parameter named ``min...`` or ``max...`` that is 0, negative, not a number
-   or a ratio above 1 (``PAMI.InvalidThresholdError``). Every other threshold, such as ``period``, ``k`` or
-   ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-   without an error; ``minSup=1.5``, for example, makes the result of FPGrowth empty. Check the values with
+   or a ratio above 1 (``PAMI.InvalidThresholdError``). Every other threshold, such as ``k`` or ``numRegions``,
+   and any other value outside these constraints can make the result empty or wrong without an error;
+   ``minSup=1.5``, for example, makes the result of FPGrowth empty. Check the values with
    ``PAMI.constraints.check`` before calling ``mine()``, as PAMI.agent and PAMI.assistant do before every run:
 
    .. code-block:: python
@@ -18,10 +18,12 @@ Validity constraints of all algorithms
 
 The rules are those of ``PAMI/constraints.py``; the same text is the *Validity constraints* section of the page of
 each algorithm. A support threshold (``minSup``, ``minPS``, ...) is read as a count when it is an int and as a
-proportion of the database when it is a float; a duration (``maxPer``, ``period``, ...) is in the unit of the
+proportion of the database when it is a float; a duration (``maxPer``, ``maxLa``, ...) is in the unit of the
 timestamps when it is an int, whereas a float is a proportion of the largest timestamp for some algorithms,
 such as PFPGrowth, and of the number of transactions for others, such as GPFgrowth, as the constraint of each
-duration below states and ``PAMI.constraints.durationBase`` returns.
+duration below states and ``PAMI.constraints.durationBase`` returns. The parameters have the canonical names
+of the user guide (``iFile``, ``minSup``, ``maxPer``, ...); the deprecated names that an algorithm still
+accepts are listed after its constraints.
 
 The lists below omit the following parameters, which most algorithms share: every algorithm accepts
 ``keepCandidates`` (True, False or None, where None takes the default of the class); every algorithm except
@@ -45,6 +47,9 @@ Apriori (basic)
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``memorySaver`` *(mine(), default True)*: True or False; kept for compatibility; it has no effect.
 
+Deprecated parameter names: ``oFile`` of save() (use ``outFile``) and ``seperator`` of save() (use ``sep``). They
+are still accepted, with a DeprecationWarning, and will be removed in a future version.
+
 Aprioribitset (basic)
 ~~~~~~~~~~~~~~~~~~~~~
 
@@ -53,6 +58,9 @@ Aprioribitset (basic)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``memorySaver`` *(mine(), default True)*: True or False; True keeps fewer intermediate vectors or tid-sets; both settings give the same patterns.
+
+Deprecated parameter names: ``seperator`` of save() (use ``sep``). They are still accepted, with a
+DeprecationWarning, and will be removed in a future version.
 
 ECLAT (basic)
 ~~~~~~~~~~~~~
@@ -63,6 +71,9 @@ ECLAT (basic)
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``memorySaver`` *(mine(), default True)*: True or False; True keeps fewer intermediate vectors or tid-sets; both settings give the same patterns.
 
+Deprecated parameter names: ``seperator`` of save() (use ``sep``). They are still accepted, with a
+DeprecationWarning, and will be removed in a future version.
+
 ECLATDiffset (basic)
 ~~~~~~~~~~~~~~~~~~~~
 
@@ -70,6 +81,9 @@ ECLATDiffset (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+Deprecated parameter names: ``seperator`` of save() (use ``sep``). They are still accepted, with a
+DeprecationWarning, and will be removed in a future version.
 
 ECLATbitset (basic)
 ~~~~~~~~~~~~~~~~~~~
@@ -80,6 +94,9 @@ ECLATbitset (basic)
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``memorySaver`` *(mine(), default True)*: True or False; True keeps fewer intermediate vectors or tid-sets; both settings give the same patterns.
 
+Deprecated parameter names: ``seperator`` of save() (use ``sep``). They are still accepted, with a
+DeprecationWarning, and will be removed in a future version.
+
 FPGrowth (basic)
 ~~~~~~~~~~~~~~~~
 
@@ -87,6 +104,9 @@ FPGrowth (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+Deprecated parameter names: ``seperator`` of save() (use ``sep``). They are still accepted, with a
+DeprecationWarning, and will be removed in a future version.
 
 BinaryApriori (binary)
 ~~~~~~~~~~~~~~~~~~~~~~
@@ -96,6 +116,9 @@ BinaryApriori (binary)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 
+Deprecated parameter names: ``seperator`` of save() (use ``sep``). They are still accepted, with a
+DeprecationWarning, and will be removed in a future version.
+
 BinaryECLAT (binary)
 ~~~~~~~~~~~~~~~~~~~~
 
@@ -104,6 +127,9 @@ BinaryECLAT (binary)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 
+Deprecated parameter names: ``seperator`` of save() (use ``sep``). They are still accepted, with a
+DeprecationWarning, and will be removed in a future version.
+
 BinaryFPGrowth (binary)
 ~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -111,6 +137,9 @@ BinaryFPGrowth (binary)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+Deprecated parameter names: ``seperator`` of save() (use ``sep``). They are still accepted, with a
+DeprecationWarning, and will be removed in a future version.
 
 CHARM (closed)
 ~~~~~~~~~~~~~~
@@ -157,9 +186,11 @@ cudaAprioriGCT (cuda)
 
 :class:`PAMI.frequentPattern.cuda.cudaAprioriGCT.cudaAprioriGCT`
 
-- ``filePath``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
-- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+Deprecated parameter names: ``filePath`` (use ``iFile``). They are still accepted, with a DeprecationWarning, and
+will be removed in a future version.
 
 cudaAprioriTID (cuda)
 ~~~~~~~~~~~~~~~~~~~~~
@@ -174,8 +205,11 @@ cudaEclatGCT (cuda)
 
 :class:`PAMI.frequentPattern.cuda.cudaEclatGCT.cudaEclatGCT`
 
-- ``filePath``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+Deprecated parameter names: ``filePath`` (use ``iFile``). They are still accepted, with a DeprecationWarning, and
+will be removed in a future version.
 
 GenMax (maximal)
 ~~~~~~~~~~~~~~~~
@@ -256,6 +290,9 @@ ADFPGrowth (pyspark)
 - ``splitPatience``: see Parameters.
 - ``splitMinSeconds``: see Parameters.
 - ``splitInterval``: see Parameters.
+
+Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+DeprecationWarning, and will be removed in a future version.
 
 parallelApriori (pyspark)
 ~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -472,6 +509,9 @@ FuzzyCMine (basic)
 - ``minCS``: a number in (0, 1].
 - ``maxOR``: a number in (0, 1].
 
+Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+DeprecationWarning, and will be removed in a future version.
+
 cuCMine (cuda)
 ~~~~~~~~~~~~~~
 
@@ -576,9 +616,12 @@ gPFMinerBit (cuda)
 
 :class:`PAMI.periodicFrequentPattern.cuda.gPFMinerBit.gPFMinerBit`
 
-- ``filePath``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``maxPeriod``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
+
+Deprecated parameter names: ``filePath`` (use ``iFile``) and ``maxPeriod`` (use ``maxPer``). They are still
+accepted, with a DeprecationWarning, and will be removed in a future version.
 
 MaxPFGrowth (maximal)
 ~~~~~~~~~~~~~~~~~~~~~
@@ -597,7 +640,10 @@ parallelPFPGrowth (pyspark)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
-- ``numWorker``: an int of at least 1 (workers).
+- ``numWorkers``: an int of at least 1 (workers).
+
+Deprecated parameter names: ``numWorker`` (use ``numWorkers``). They are still accepted, with a DeprecationWarning,
+and will be removed in a future version.
 
 TopkPFPGrowth (topk)
 ~~~~~~~~~~~~~~~~~~~~
@@ -626,8 +672,11 @@ GThreePGrowth (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``period``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 - ``relativePS``: a number in (0, 1].
+
+Deprecated parameter names: ``period`` (use ``maxPer``). They are still accepted, with a DeprecationWarning, and
+will be removed in a future version.
 
 PPPGrowth (basic)
 ~~~~~~~~~~~~~~~~~
@@ -636,7 +685,10 @@ PPPGrowth (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``period``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
+
+Deprecated parameter names: ``period`` (use ``maxPer``). They are still accepted, with a DeprecationWarning, and
+will be removed in a future version.
 
 PPP_ECLAT (basic)
 ~~~~~~~~~~~~~~~~~
@@ -645,7 +697,10 @@ PPP_ECLAT (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``period``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
+
+Deprecated parameter names: ``period`` (use ``maxPer``). They are still accepted, with a DeprecationWarning, and
+will be removed in a future version.
 
 PPPClose (closed)
 ~~~~~~~~~~~~~~~~~
@@ -653,8 +708,11 @@ PPPClose (closed)
 :class:`PAMI.partialPeriodicPattern.closed.PPPClose.PPPClose`
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
-- ``periodicSupport``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``period``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
+- ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
+
+Deprecated parameter names: ``periodicSupport`` (use ``minPS``) and ``period`` (use ``maxPer``). They are still
+accepted, with a DeprecationWarning, and will be removed in a future version.
 
 cpucuGPPMiner (cuda)
 ~~~~~~~~~~~~~~~~~~~~
@@ -662,8 +720,11 @@ cpucuGPPMiner (cuda)
 :class:`PAMI.partialPeriodicPattern.cuda.cpucuGPPMiner.cpucuGPPMiner`
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
-- ``periodicSupport``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``period``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
+- ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
+
+Deprecated parameter names: ``periodicSupport`` (use ``minPS``) and ``period`` (use ``maxPer``). They are still
+accepted, with a DeprecationWarning, and will be removed in a future version.
 
 cuGPPMiner (cuda)
 ~~~~~~~~~~~~~~~~~
@@ -671,17 +732,23 @@ cuGPPMiner (cuda)
 :class:`PAMI.partialPeriodicPattern.cuda.cuGPPMiner.cuGPPMiner`
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
-- ``periodicSupport``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``period``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
+- ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
+
+Deprecated parameter names: ``periodicSupport`` (use ``minPS``) and ``period`` (use ``maxPer``). They are still
+accepted, with a DeprecationWarning, and will be removed in a future version.
 
 gPPMiner (cuda)
 ~~~~~~~~~~~~~~~
 
 :class:`PAMI.partialPeriodicPattern.cuda.gPPMiner.gPPMiner`
 
-- ``filePath``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
-- ``periodicSupport``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``maxPeriod``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
+
+Deprecated parameter names: ``filePath`` (use ``iFile``), ``periodicSupport`` (use ``minPS``) and ``maxPeriod`` (use
+``maxPer``). They are still accepted, with a DeprecationWarning, and will be removed in a future version.
 
 gdscuGPPMiner (cuda)
 ~~~~~~~~~~~~~~~~~~~~
@@ -689,8 +756,11 @@ gdscuGPPMiner (cuda)
 :class:`PAMI.partialPeriodicPattern.cuda.gdscuGPPMiner.gdscuGPPMiner`
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
-- ``periodicSupport``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``period``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
+- ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
+
+Deprecated parameter names: ``periodicSupport`` (use ``minPS``) and ``period`` (use ``maxPer``). They are still
+accepted, with a DeprecationWarning, and will be removed in a future version.
 
 Max3PGrowth (maximal)
 ~~~~~~~~~~~~~~~~~~~~~
@@ -698,8 +768,11 @@ Max3PGrowth (maximal)
 :class:`PAMI.partialPeriodicPattern.maximal.Max3PGrowth.Max3PGrowth`
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
-- ``periodicSupport``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``period``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
+- ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
+
+Deprecated parameter names: ``periodicSupport`` (use ``minPS``) and ``period`` (use ``maxPer``). They are still
+accepted, with a DeprecationWarning, and will be removed in a future version.
 
 parallel3PGrowth (pyspark)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -708,8 +781,11 @@ parallel3PGrowth (pyspark)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``period``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 - ``numWorkers``: an int of at least 1 (workers).
+
+Deprecated parameter names: ``period`` (use ``maxPer``). They are still accepted, with a DeprecationWarning, and
+will be removed in a future version.
 
 k3PMiner (topk)
 ~~~~~~~~~~~~~~~
@@ -718,7 +794,10 @@ k3PMiner (topk)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``k``: an int of at least 1 (the number of patterns to find).
-- ``period``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
+
+Deprecated parameter names: ``period`` (use ``maxPer``). They are still accepted, with a DeprecationWarning, and
+will be removed in a future version.
 
 Partial periodic-frequent patterns
 ----------------------------------
@@ -820,27 +899,36 @@ SPPEclat (basic)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
-- ``maxLA``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
+- ``maxLa``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
+
+Deprecated parameter names: ``maxLA`` (use ``maxLa``). They are still accepted, with a DeprecationWarning, and will
+be removed in a future version.
 
 SPPGrowth (basic)
 ~~~~~~~~~~~~~~~~~
 
 :class:`PAMI.stablePeriodicFrequentPattern.basic.SPPGrowth.SPPGrowth`
 
-- ``inputFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
 - ``maxLa``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
+
+Deprecated parameter names: ``inputFile`` (use ``iFile``). They are still accepted, with a DeprecationWarning, and
+will be removed in a future version.
 
 SPPGrowth (basic)
 ~~~~~~~~~~~~~~~~~
 
 :class:`PAMI.stablePeriodicFrequentPattern.basic.SPPGrowthDump.SPPGrowth`
 
-- ``inputFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
 - ``maxLa``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
+
+Deprecated parameter names: ``inputFile`` (use ``iFile``). They are still accepted, with a DeprecationWarning, and
+will be removed in a future version.
 
 TSPIN (topK)
 ~~~~~~~~~~~~
@@ -875,9 +963,12 @@ WFRIMiner (basic)
 :class:`PAMI.weightedFrequentRegularPattern.basic.WFRIMiner.WFRIMiner`
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
-- ``_wFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
-- ``WS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``regularity``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
+- ``wFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
+- ``minWS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
+
+Deprecated parameter names: ``_wFile`` (use ``wFile``), ``WS`` (use ``minWS``) and ``regularity`` (use ``maxPer``).
+They are still accepted, with a DeprecationWarning, and will be removed in a future version.
 
 Partial periodic patterns in multiple time series
 -------------------------------------------------
@@ -888,8 +979,11 @@ PPGrowth (basic)
 :class:`PAMI.partialPeriodicPatternInMultipleTimeSeries.PPGrowth.PPGrowth`
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
-- ``periodicSupport``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``period``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
+- ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
+
+Deprecated parameter names: ``periodicSupport`` (use ``minPS``) and ``period`` (use ``maxPer``). They are still
+accepted, with a DeprecationWarning, and will be removed in a future version.
 
 Georeferenced frequent patterns
 -------------------------------
@@ -903,6 +997,9 @@ FSPGrowth (basic)
 - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 
+Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+DeprecationWarning, and will be removed in a future version.
+
 GFPBitDFS (basic)
 ~~~~~~~~~~~~~~~~~
 
@@ -911,6 +1008,9 @@ GFPBitDFS (basic)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+DeprecationWarning, and will be removed in a future version.
 
 GFPBitDFSPlus (basic)
 ~~~~~~~~~~~~~~~~~~~~~
@@ -922,6 +1022,9 @@ GFPBitDFSPlus (basic)
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``threads``: None or an int of at least 1 (threads; None reads the environment variable GFP_THREADS).
 
+Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+DeprecationWarning, and will be removed in a future version.
+
 GFPCBitDFS (basic)
 ~~~~~~~~~~~~~~~~~~
 
@@ -930,6 +1033,9 @@ GFPCBitDFS (basic)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+DeprecationWarning, and will be removed in a future version.
 
 GFPCBitDFSPlus (basic)
 ~~~~~~~~~~~~~~~~~~~~~~
@@ -941,6 +1047,9 @@ GFPCBitDFSPlus (basic)
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``threads``: None or an int of at least 1 (threads; None reads the environment variable GFP_THREADS).
 
+Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+DeprecationWarning, and will be removed in a future version.
+
 GFPGrowthLocal (basic)
 ~~~~~~~~~~~~~~~~~~~~~~
 
@@ -950,6 +1059,9 @@ GFPGrowthLocal (basic)
 - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 
+Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+DeprecationWarning, and will be removed in a future version.
+
 GFPTidDFS (basic)
 ~~~~~~~~~~~~~~~~~
 
@@ -958,6 +1070,9 @@ GFPTidDFS (basic)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+DeprecationWarning, and will be removed in a future version.
 
 GFPTidDFSPlus (basic)
 ~~~~~~~~~~~~~~~~~~~~~
@@ -969,6 +1084,9 @@ GFPTidDFSPlus (basic)
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``threads``: None or an int of at least 1 (threads; None reads the environment variable GFP_THREADS).
 
+Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+DeprecationWarning, and will be removed in a future version.
+
 GeoBitGrowth (basic)
 ~~~~~~~~~~~~~~~~~~~~
 
@@ -977,6 +1095,9 @@ GeoBitGrowth (basic)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+DeprecationWarning, and will be removed in a future version.
 
 GeoBitGrowthNoMerge (basic)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -987,6 +1108,9 @@ GeoBitGrowthNoMerge (basic)
 - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 
+Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+DeprecationWarning, and will be removed in a future version.
+
 PGeoBitGrowth (basic)
 ~~~~~~~~~~~~~~~~~~~~~
 
@@ -996,7 +1120,10 @@ PGeoBitGrowth (basic)
 - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``threads``: None or an int of at least 1 (threads; None reads the environment variable GFP_THREADS).
-- ``fastio``: True or False.
+- ``fastIO``: True or False.
+
+Deprecated parameter names: ``fastio`` (use ``fastIO``) and ``oFile`` of save() (use ``outFile``). They are still
+accepted, with a DeprecationWarning, and will be removed in a future version.
 
 PGeoBitGrowth1 (basic)
 ~~~~~~~~~~~~~~~~~~~~~~
@@ -1006,6 +1133,9 @@ PGeoBitGrowth1 (basic)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+DeprecationWarning, and will be removed in a future version.
 
 SpatialECLAT (basic)
 ~~~~~~~~~~~~~~~~~~~~
@@ -1024,6 +1154,9 @@ SpatialFPGrowth (basic)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+DeprecationWarning, and will be removed in a future version.
 
 Georeferenced periodic-frequent patterns
 ----------------------------------------
@@ -1049,7 +1182,10 @@ STEclat (basic)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
 - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``maxIAT``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
+
+Deprecated parameter names: ``maxIAT`` (use ``maxPer``). They are still accepted, with a DeprecationWarning, and
+will be removed in a future version.
 
 Georeferenced frequent sequential patterns
 ------------------------------------------
@@ -1095,8 +1231,11 @@ spatialPrefixSpan (basic)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``maxlen``: an int of at least 1, or inf (itemsets; inf, the default, sets no limit).
+- ``maxLength``: an int of at least 1, or inf (itemsets; inf, the default, sets no limit).
 - ``maxGap``: an int of at least 1, or inf (itemsets; 1 admits no extension by a new itemset; inf, the default, sets no limit).
+
+Deprecated parameter names: ``maxlen`` (use ``maxLength``). They are still accepted, with a DeprecationWarning, and
+will be removed in a future version.
 
 High-utility patterns
 ---------------------
@@ -1114,8 +1253,11 @@ HMiner (basic)
 
 :class:`PAMI.highUtilityPattern.basic.HMiner.HMiner`
 
-- ``iFile1``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
 - ``minUtil``: a number greater than 0 (a utility).
+
+Deprecated parameter names: ``iFile1`` (use ``iFile``). They are still accepted, with a DeprecationWarning, and will
+be removed in a future version.
 
 UPGrowth (basic)
 ~~~~~~~~~~~~~~~~
@@ -1139,8 +1281,11 @@ GPUEFIM (parallel)
 
 :class:`PAMI.highUtilityPattern.parallel.GPUEFIM.GPUEFIM`
 
-- ``inputFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
 - ``minUtil``: a number greater than 0 (a utility).
+
+Deprecated parameter names: ``inputFile`` (use ``iFile``) and ``outputFile`` of save() (use ``outFile``). They are
+still accepted, with a DeprecationWarning, and will be removed in a future version.
 
 efimParallel (parallel)
 ~~~~~~~~~~~~~~~~~~~~~~~
@@ -1223,9 +1368,12 @@ GPUEFIM (parallel)
 
 :class:`PAMI.relativeHighUtilityPattern.parallel.cuREFIM.GPUEFIM`
 
-- ``inputFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
+- ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
 - ``minUtil``: a number greater than 0 (a utility).
 - ``ratio``: a number in (0, 1]; a fraction, unlike the percentage minUR of RHUIM.
+
+Deprecated parameter names: ``inputFile`` (use ``iFile``). They are still accepted, with a DeprecationWarning, and
+will be removed in a future version.
 
 efimParallel (parallel)
 ~~~~~~~~~~~~~~~~~~~~~~~
@@ -1246,10 +1394,13 @@ HUPMS (basic)
 :class:`PAMI.highUtilityPatternsInStreams.HUPMS.HUPMS`
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
-- ``oFile``: the output file, written by save().
+- ``outFile``: the output file, written by save().
 - ``minUtil``: a number greater than 0 (a utility).
 - ``windowSize``: an int of at least 1 (panes per window).
 - ``paneSize``: an int of at least 1 (transactions per pane).
+
+Deprecated parameter names: ``oFile`` (use ``outFile``). They are still accepted, with a DeprecationWarning, and
+will be removed in a future version.
 
 SHUGrowth (basic)
 ~~~~~~~~~~~~~~~~~
@@ -1257,10 +1408,13 @@ SHUGrowth (basic)
 :class:`PAMI.highUtilityPatternsInStreams.SHUGrowth.SHUGrowth`
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
-- ``oFile``: the output file, written by save().
+- ``outFile``: the output file, written by save().
 - ``minUtil``: a number greater than 0 (a utility).
 - ``windowSize``: an int of at least 1 (panes per window).
 - ``paneSize``: an int of at least 1 (transactions per pane).
+
+Deprecated parameter names: ``oFile`` (use ``outFile``). They are still accepted, with a DeprecationWarning, and
+will be removed in a future version.
 
 Fuzzy frequent patterns
 -----------------------
@@ -1272,7 +1426,10 @@ FFIMiner (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries a membership in [0, 1].
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``k``: an int of at least 0 (fuzzy regions kept per item; 0 keeps every region).
+- ``numRegions``: an int of at least 0 (fuzzy regions kept per item; 0 keeps every region).
+
+Deprecated parameter names: ``k`` (use ``numRegions``). They are still accepted, with a DeprecationWarning, and will
+be removed in a future version.
 
 MFFIMiner (basic)
 ~~~~~~~~~~~~~~~~~
@@ -1310,7 +1467,10 @@ FCPGrowth (basic)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries a membership in [0, 1].
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``minAllConf``: a number in (0, 1].
-- ``k``: an int of at least 0 (fuzzy regions kept per item; 0 keeps every region).
+- ``numRegions``: an int of at least 0 (fuzzy regions kept per item; 0 keeps every region).
+
+Deprecated parameter names: ``k`` (use ``numRegions``). They are still accepted, with a DeprecationWarning, and will
+be removed in a future version.
 
 cuFCPGrowth (cuda)
 ~~~~~~~~~~~~~~~~~~
@@ -1331,8 +1491,11 @@ FPFPMiner (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries a membership in [0, 1]; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``period``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
-- ``k``: an int of at least 0 (fuzzy regions kept per item; 0 keeps every region).
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
+- ``numRegions``: an int of at least 0 (fuzzy regions kept per item; 0 keeps every region).
+
+Deprecated parameter names: ``period`` (use ``maxPer``) and ``k`` (use ``numRegions``). They are still accepted,
+with a DeprecationWarning, and will be removed in a future version.
 
 cuFPFPMiner (cuda)
 ~~~~~~~~~~~~~~~~~~
@@ -1353,7 +1516,10 @@ F3PMiner (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries a membership in [0, 1].
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``k``: an int of at least 0 (fuzzy regions kept per item; 0 keeps every region).
+- ``numRegions``: an int of at least 0 (fuzzy regions kept per item; 0 keeps every region).
+
+Deprecated parameter names: ``k`` (use ``numRegions``). They are still accepted, with a DeprecationWarning, and will
+be removed in a future version.
 
 cuF3PMiner (cuda)
 ~~~~~~~~~~~~~~~~~
@@ -1373,9 +1539,12 @@ FPPFPMiner (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries a membership in [0, 1]; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``maxIAT``: a number greater than 0 (a duration in the unit of the timestamps; a float is not a proportion).
+- ``maxPer``: a number greater than 0 (a duration in the unit of the timestamps; a float is not a proportion).
 - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``termOrder``: a list of linguistic terms from the lowest to the highest.
+
+Deprecated parameter names: ``maxIAT`` (use ``maxPer``). They are still accepted, with a DeprecationWarning, and
+will be removed in a future version.
 
 FPPFPTwoPhase (basic)
 ~~~~~~~~~~~~~~~~~~~~~
@@ -1384,9 +1553,12 @@ FPPFPTwoPhase (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries a membership in [0, 1]; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``maxIAT``: a number greater than 0 (a duration in the unit of the timestamps; a float is not a proportion).
+- ``maxPer``: a number greater than 0 (a duration in the unit of the timestamps; a float is not a proportion).
 - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``termOrder``: a list of linguistic terms from the lowest to the highest.
+
+Deprecated parameter names: ``maxIAT`` (use ``maxPer``). They are still accepted, with a DeprecationWarning, and
+will be removed in a future version.
 
 Fuzzy georeferenced frequent patterns
 -------------------------------------
@@ -1399,7 +1571,10 @@ FFSPMiner (basic)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries a membership in [0, 1].
 - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``k``: an int of at least 0 (fuzzy regions kept per item; 0 keeps every region).
+- ``numRegions``: an int of at least 0 (fuzzy regions kept per item; 0 keeps every region).
+
+Deprecated parameter names: ``k`` (use ``numRegions``). They are still accepted, with a DeprecationWarning, and will
+be removed in a future version.
 
 cuFFSPMiner (cuda)
 ~~~~~~~~~~~~~~~~~~
@@ -1422,7 +1597,10 @@ FGPFPMiner (basic)
 - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
-- ``k``: an int of at least 0 (fuzzy regions kept per item; 0 keeps every region).
+- ``numRegions``: an int of at least 0 (fuzzy regions kept per item; 0 keeps every region).
+
+Deprecated parameter names: ``k`` (use ``numRegions``). They are still accepted, with a DeprecationWarning, and will
+be removed in a future version.
 
 cuFGPFPMiner (cuda)
 ~~~~~~~~~~~~~~~~~~~
@@ -1433,7 +1611,10 @@ cuFGPFPMiner (cuda)
 - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line is ``item<sep>neighbour<sep>...``.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
-- ``k``: None or an int of at least 0 (fuzzy regions kept per item; None or 0, the default, keeps every region).
+- ``numRegions``: None or an int of at least 0 (fuzzy regions kept per item; None or 0, the default, keeps every region).
+
+Deprecated parameter names: ``k`` (use ``numRegions``). They are still accepted, with a DeprecationWarning, and will
+be removed in a future version.
 
 Uncertain frequent patterns
 ---------------------------
@@ -1493,6 +1674,9 @@ UVEclat (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in [0, 1], and an item of probability 0 does not occur.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+
+Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+DeprecationWarning, and will be removed in a future version.
 
 Uncertain periodic-frequent patterns
 ------------------------------------
@@ -1582,9 +1766,12 @@ PrefixSpanPlus (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``maxlen``: an int of at least 1, or inf (itemsets; inf, the default, sets no limit).
+- ``maxLength``: an int of at least 1, or inf (itemsets; inf, the default, sets no limit).
 - ``maxGap``: an int of at least 1, or inf (itemsets; 1 admits no extension by a new itemset; inf, the default, sets no limit).
 - ``sepSeq``: a non-empty str that does not occur inside an item.
+
+Deprecated parameter names: ``maxlen`` (use ``maxLength``). They are still accepted, with a DeprecationWarning, and
+will be removed in a future version.
 
 SPADE (basic)
 ~~~~~~~~~~~~~
@@ -1602,9 +1789,12 @@ SPADEPlus (basic)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``maxlen``: an int of at least 1, or inf (itemsets; inf, the default, sets no limit).
+- ``maxLength``: an int of at least 1, or inf (itemsets; inf, the default, sets no limit).
 - ``maxGap``: an int of at least 1, or inf (itemsets; 1 admits no extension by a new itemset; inf, the default, sets no limit).
 - ``sepSeq``: a non-empty str that does not occur inside an item.
+
+Deprecated parameter names: ``maxlen`` (use ``maxLength``). They are still accepted, with a DeprecationWarning, and
+will be removed in a future version.
 
 SPAM (basic)
 ~~~~~~~~~~~~
@@ -1635,8 +1825,11 @@ MMSBprefixSpan (basic)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
 - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``X``: a number greater than 0.
-- ``maxlen``: an int of at least 1, or inf (itemsets; inf, the default, sets no limit).
+- ``maxLength``: an int of at least 1, or inf (itemsets; inf, the default, sets no limit).
 - ``maxGap``: an int of at least 1, or inf (itemsets; 1 admits no extension by a new itemset; inf, the default, sets no limit).
+
+Deprecated parameter names: ``maxlen`` (use ``maxLength``). They are still accepted, with a DeprecationWarning, and
+will be removed in a future version.
 
 Contiguous frequent patterns
 ----------------------------
@@ -1646,9 +1839,12 @@ PositionMining (basic)
 
 :class:`PAMI.contiguousFrequentPattern.basic.PositionMining.PositionMining`
 
-- ``minsup``: an int of at least 1 (start positions; no proportion is accepted).
-- ``datapath``: the name of an existing file (a str or os.PathLike) or a URL, in the format described under Parameters; a pandas DataFrame is not accepted.
-- ``maxlength``: an int of at least 1 (items).
+- ``minSup``: an int of at least 1 (start positions; no proportion is accepted).
+- ``iFile``: the name of an existing file (a str or os.PathLike) or a URL, in the format described under Parameters; a pandas DataFrame is not accepted.
+- ``maxLength``: an int of at least 1 (items).
+
+Deprecated parameter names: ``minsup`` (use ``minSup``), ``datapath`` (use ``iFile``) and ``maxlength`` (use
+``maxLength``). They are still accepted, with a DeprecationWarning, and will be removed in a future version.
 
 Frequent subgraphs
 ------------------
@@ -1659,10 +1855,13 @@ GSpan (basic)
 :class:`PAMI.subgraphMining.basic.gspan.GSpan`
 
 - ``iFile``: the name of an existing local file (a str or os.PathLike), in the format described under Parameters; a URL or a pandas DataFrame is not accepted.
-- ``minSupport``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``outputSingleVertices``: True or False.
 - ``maxNumberOfEdges``: an int of at least 1, or inf (edges; inf, the default, sets no limit).
 - ``outputGraphIds``: True or False.
+
+Deprecated parameter names: ``minSupport`` (use ``minSup``) and ``oFile`` of save() (use ``outFile``). They are
+still accepted, with a DeprecationWarning, and will be removed in a future version.
 
 TKG (topK)
 ~~~~~~~~~~
@@ -1675,6 +1874,9 @@ TKG (topK)
 - ``outputSingleVertices``: True or False.
 - ``outputGraphIds``: True or False.
 
+Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+DeprecationWarning, and will be removed in a future version.
+
 Frequent subgraphs in uncertain graphs
 --------------------------------------
 
@@ -1683,12 +1885,16 @@ Muse (muse)
 
 :class:`PAMI.uncertainGraphMining.muse.muse.Muse`
 
-- ``file_path``: the name of an existing local file (a str or os.PathLike), in the format described under Parameters; a URL or a pandas DataFrame is not accepted; every edge carries an existential probability in [0, 1], and an edge of probability 0 is dropped.
-- ``minsup`` *(mine(), required)*: a number in [0, 1] (the minimum expected support, a proportion of the graphs).
+- ``iFile``: the name of an existing local file (a str or os.PathLike), in the format described under Parameters; a URL or a pandas DataFrame is not accepted; every edge carries an existential probability in [0, 1], and an edge of probability 0 is dropped.
+- ``minSup`` *(mine(), required)*: a number in [0, 1] (the minimum expected support, a proportion of the graphs).
 - ``epsilon`` *(mine(), default 0.1)*: a number in [0, 1] (the relative error tolerance).
 - ``delta`` *(mine(), default 0.1)*: a number in [0, 1] (the probability that a Monte-Carlo interval misses the occurrence probability).
 - ``mode`` *(mine(), default 'auto')*: one of 'auto', 'exact' or 'approximate'.
 - ``seed`` *(mine(), default None)*: None or an int of at least 0; None draws a new seed in every call.
+
+Deprecated parameter names: ``file_path`` (use ``iFile``), ``minsup`` of mine() (use ``minSup``) and ``oFile`` of
+save() (use ``outFile``). They are still accepted, with a DeprecationWarning, and will be removed in a future
+version.
 
 Graph transactional coverage patterns
 -------------------------------------
@@ -1699,10 +1905,13 @@ GTCP (basic)
 :class:`PAMI.graphTransactionalCoveragePattern.basic.GTCP.GTCP`
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters.
-- ``minsup``: an int of at least 1 (a count of graphs) or a float in (0, 1] (a proportion); a str is read as a number.
+- ``minSup``: an int of at least 1 (a count of graphs) or a float in (0, 1] (a proportion); a str is read as a number.
 - ``minGTC``: a number in (0, 1].
 - ``minGTPC``: a number in (0, 1].
 - ``maxOR``: a number in (0, 1].
+
+Deprecated parameter names: ``minsup`` (use ``minSup``). They are still accepted, with a DeprecationWarning, and
+will be removed in a future version.
 
 Association rules
 -----------------

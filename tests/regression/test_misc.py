@@ -696,7 +696,7 @@ def test_bug26_maxgap_and_maxlen(tmp_path):
     path = writeSequences(SEQUENCES, tmp_path / "seq.txt")
     for name in ("SPADEPlus", "PrefixSpanPlus"):
         for maxlen, maxGap in [(1, float("inf")), (2, 1), (float("inf"), 1), (3, 2)]:
-            got = seqPatterns(mine(seqClass(name)(path, 2, maxlen=maxlen, maxGap=maxGap)))
+            got = seqPatterns(mine(seqClass(name)(path, 2, maxLength=maxlen, maxGap=maxGap)))
             expected = seqBrute(SEQUENCES, 2, None if maxlen == float("inf") else maxlen,
                                 None if maxGap == float("inf") else maxGap)
             assert got == expected, (name, maxlen, maxGap)
@@ -803,9 +803,9 @@ def test_bug33_mmsb_against_brute_force(tmp_path):
 # contiguousFrequentPattern
 # ---------------------------------------------------------------------------------------------------------------
 
-def positionMining(path, minsup, maxlength=20):
+def positionMining(path, minSup, maxLength=20):
     from PAMI.contiguousFrequentPattern.basic.PositionMining import PositionMining
-    return mine(PositionMining(minsup, str(path), maxlength))
+    return mine(PositionMining(minSup, str(path), maxLength))
 
 
 def contiguousBrute(seqs, minsup, maxlength):
@@ -826,7 +826,7 @@ def test_bug34_positionmining_self_join(tmp_path):
 def test_bug35_positionmining_alphabet_maxlength_brute(tmp_path):
     (tmp_path / "n.csv").write_text("id,seq\n1,ACN\n2,ACN\n")
     assert positionMining(tmp_path / "n.csv", 2).getPatterns() == {"A": 2, "C": 2, "N": 2, "AC": 2, "CN": 2, "ACN": 2}
-    assert "ACN" in positionMining(tmp_path / "n.csv", 2, maxlength=3).getPatterns()
+    assert "ACN" in positionMining(tmp_path / "n.csv", 2, maxLength=3).getPatterns()
     rng = random.Random(2)
     for trial in range(30):
         seqs = ["".join(rng.choice("ACGT") for _ in range(rng.randint(1, 10))) for _ in range(rng.randint(1, 4))]
@@ -919,20 +919,20 @@ def test_bug45_gtcp_constructor_does_not_mine(tmp_path):
     (tmp_path / "g.txt").write_text(GRAPHS)
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
-        obj = gtcp(tmp_path / "g.txt", minsup=0.3, minGTC=0.4, minGTPC=1.0, maxOR=0.5)
+        obj = gtcp(tmp_path / "g.txt", minSup=0.3, minGTC=0.4, minGTPC=1.0, maxOR=0.5)
     assert out.getvalue() == "" and obj.Sf == []
     assert mine(obj).getPatterns() == [([0, 2], 1.0)]
 
 
 def test_bug46_gtcp_labels_need_not_be_integers(tmp_path):
     (tmp_path / "l.txt").write_text(LABELLED)
-    obj = mine(gtcp(tmp_path / "l.txt", minsup=2, minGTC=0.1, minGTPC=1.0, maxOR=0.5))
+    obj = mine(gtcp(tmp_path / "l.txt", minSup=2, minGTC=0.1, minGTPC=1.0, maxOR=0.5))
     assert obj.getPatterns() == [([0], 1.0), ([1], 1.0)]
 
 
 def test_bug47_gtcp_second_run(tmp_path):
     (tmp_path / "g.txt").write_text(GRAPHS)
-    obj = mine(gtcp(tmp_path / "g.txt", minsup=0.3, minGTC=0.4, minGTPC=1.0, maxOR=0.5))
+    obj = mine(gtcp(tmp_path / "g.txt", minSup=0.3, minGTC=0.4, minGTPC=1.0, maxOR=0.5))
     assert mine(obj).getPatterns() == [([0, 2], 1.0)]
 
 

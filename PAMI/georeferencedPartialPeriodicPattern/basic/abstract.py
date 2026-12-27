@@ -25,6 +25,7 @@ import psutil as _psutil
 import sys as _sys
 import validators as _validators
 from urllib.request import urlopen as _urlopen
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 class _partialPeriodicSpatialPatterns(_ABC):
@@ -37,11 +38,11 @@ class _partialPeriodicSpatialPatterns(_ABC):
             Input file name or path of the input file
         nFile: str
             Neighbourhood file name
-        maxIAT: integer or float or str
-            The user can specify maxIAT either in count or proportion of database size.
-            If the program detects the data type of maxIAT is integer, then it treats maxIAT is expressed in count.
+        maxPer: integer or float or str
+            The user can specify maxPer either in count or proportion of database size.
+            If the program detects the data type of maxPer is integer, then it treats maxPer is expressed in count.
             Otherwise, it will be treated as float.
-            Example: maxIAT=10 will be treated as integer, while maxIAT=10.0 will be treated as float
+            Example: maxPer=10 will be treated as integer, while maxPer=10.0 will be treated as float
         minPS: integer or float or str
             The user can specify minPS either in count or proportion of database size.
             If the program detects the data type of minPS is integer, then it treats minPS is expressed in count.
@@ -56,7 +57,7 @@ class _partialPeriodicSpatialPatterns(_ABC):
             To record the completion time of the algorithm
         finalPatterns: dict
             Storing the complete set of patterns in a dictionary variable
-        oFile : str
+        outFile : str
             Name of the output file to store complete set of frequent patterns
         memoryUSS : float
             To store the total amount of USS memory consumed by the program
@@ -81,14 +82,15 @@ class _partialPeriodicSpatialPatterns(_ABC):
             This function outputs the total runtime of a mining algorithm
     """
 
-    def __init__(self, iFile, nFile, minPS, maxIAT, sep="\t"):
+    @_renamedParameters('maxIAT')
+    def __init__(self, iFile, nFile, minPS, maxPer, sep="\t"):
         """
         :param iFile: Input file name or path of the input file
         :type iFile: str
         :param nFile: Neighbourhood name of the input
         :type nFile: str
-        :param maxIAT: constraint to prune the itemsest which are < maxIAT
-        :type maxIAT: int or float or str
+        :param maxPer: constraint to prune the itemsest which are < maxPer
+        :type maxPer: int or float or str
         :param minPS: constraint to prune the itemsets which are > minPS
         :type minPS: int or float or str
         :param sep: separator used to distinguish items from each other. The default separator is tab space. However, users can override the default separator
@@ -98,7 +100,7 @@ class _partialPeriodicSpatialPatterns(_ABC):
         self._iFile = iFile
         self._nFile = nFile
         self._sep = sep
-        self._maxIAT = maxIAT
+        self._maxIAT = maxPer
         self._minPS = minPS
         self._startTime = float()
         self._endTime = float()
@@ -119,12 +121,13 @@ class _partialPeriodicSpatialPatterns(_ABC):
 
         pass
 
+    @_renamedParameters('oFile')
     @_abstractmethod
-    def save(self, oFile, fileFormat="csv"):
+    def save(self, outFile, fileFormat="csv"):
         """Complete set of frequent patterns will be saved in to an output file from this function
 
-        :param oFile: Name of the output file
-        :type oFile: csv file
+        :param outFile: Name of the output file
+        :type outFile: csv file
         """
 
         pass

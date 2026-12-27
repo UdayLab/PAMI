@@ -128,11 +128,11 @@ minSup = 4  #specify the minSup value <br>
 maxPer = 4   #specify the maxPer value <br>
 minRec = 1.5    #specify the maxRec Value <br>
 separator = ' ' #specify the separator. Default separator is tab space. <br>
-oFile = 'recurringPatterns.txt'   #specify the output file name<br>
+outFile = 'recurringPatterns.txt'   #specify the output file name<br>
 
 obj = alg.RPGrowth(iFile, minSup, maxPer, minRec, separator) #initialize the algorithm <br>
 obj.mine()                       #start the mining process <br>
-obj.save(oFile)               #store the patterns in file <br>
+obj.save(outFile)               #store the patterns in file <br>
 df = obj.getPatternsAsDataFrame()     #Get the patterns discovered into a dataframe <br>
 obj.printResults()                      #Print the stats of mining process
 ```

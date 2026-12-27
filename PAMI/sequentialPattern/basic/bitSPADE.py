@@ -32,6 +32,7 @@ _ab._sys.setrecursionlimit(10000)
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
 class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
@@ -88,9 +89,9 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("bitSPADE", ...)``, which
        raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters.
@@ -302,7 +303,7 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
         self._Database={i :idDatabase[i] for i in idDatabase.keys() if len(idDatabase[i]) >=self._minSup}
         
         self._finalPatterns={key:len(idDatabase[key]) for key in self._Database.keys()}
-    def transform_binary(self,n):
+    def _transformBinary(self,n):
         """Do the S-step on the bits of the itemsets of one sequence.
 
         Bit k stands for the k-th itemset of the sequence (bit 0 for the first), so that the S-step keeps every
@@ -319,6 +320,8 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
         lowest = n & -n
         return self._fullMask & ~((lowest << 1) - 1)
 
+    transform_binary = _deprecatedMethod('_transformBinary', 'transform_binary')
+
     def sStep(self,database):
         """Make new database by sStep.
 
@@ -332,7 +335,7 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
         object
             SStepDatabase: dict database converted by sStep.
         """
-        sStepDatabase={k:self.transform_binary(v) for k,v in database.items() if self.transform_binary(v)!=0}
+        sStepDatabase={k:self._transformBinary(v) for k,v in database.items() if self._transformBinary(v)!=0}
         
         return sStepDatabase
 

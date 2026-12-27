@@ -24,6 +24,7 @@ sys.setrecursionlimit(10000)
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 class PrefixSpanPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
@@ -31,7 +32,7 @@ class PrefixSpanPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
 
     PrefixSpanPlus discovers the sequential patterns of a sequence database with the pattern growth of
     PrefixSpan [1]_, restricted by two user-specified constraints: the maximum number of itemsets of a pattern
-    (maxlen) and the maximum gap (maxGap) between consecutive itemsets of a pattern. Unlike
+    (maxLength) and the maximum gap (maxGap) between consecutive itemsets of a pattern. Unlike
     :class:`PrefixSpan`, it separates the itemsets of a line by ``sepSeq`` (``'-1'``).
 
     Parameters
@@ -51,8 +52,8 @@ class PrefixSpanPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
     sep : str, default='\t'
         Separator of the items of an itemset in a line of a text file; white space (the default tab) splits on any
         white space.
-    maxlen : int or float, default=inf
-        Maximum number of itemsets of a pattern (maxlen).
+    maxLength : int or float, default=inf
+        Maximum number of itemsets of a pattern (maxLength).
     maxGap : int or float, default=inf
         Maximum gap (maxGap) between two consecutive itemsets of a pattern, counted in itemsets of the sequence:
         with maxGap = 1 the itemsets of a pattern must match consecutive itemsets.
@@ -87,21 +88,24 @@ class PrefixSpanPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("PrefixSpanPlus", ...)``,
        which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters.
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
-       - ``maxlen``: an int of at least 1, or inf (itemsets; inf, the default, sets no limit).
+       - ``maxLength``: an int of at least 1, or inf (itemsets; inf, the default, sets no limit).
        - ``maxGap``: an int of at least 1, or inf (itemsets; 1 admits no extension by a new itemset; inf, the
          default, sets no limit).
        - ``sepSeq``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``maxlen`` (use ``maxLength``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -136,7 +140,7 @@ class PrefixSpanPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
 
     A pattern :math:`\alpha'` is an I-extension of :math:`\alpha` by an item :math:`x` if :math:`x` is added to the
     last itemset of :math:`\alpha`, and an S-extension if :math:`x` is appended as a new itemset. The length of a
-    pattern, which maxlen bounds, is its number of itemsets. An occurrence of :math:`\alpha` in a sequence
+    pattern, which maxLength bounds, is its number of itemsets. An occurrence of :math:`\alpha` in a sequence
     :math:`s` is a choice of indices :math:`j_1 < \ldots < j_m` as in the definition of containment; it satisfies
     the gap constraint if :math:`j_{k+1} - j_k \leq maxGap` for every :math:`k`, and :math:`sup(\alpha)` then counts
     the sequences with at least one such occurrence. For a prefix :math:`\alpha`, the pseudo-projected database
@@ -163,7 +167,7 @@ class PrefixSpanPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
     3. *I-extensions.* For every frequent item :math:`y` greater than the last item of the prefix :math:`\alpha`,
        the projection of the I-extension keeps the end positions whose itemset also contains :math:`y`; the gap
        constraint is unaffected, since no itemset is added.
-    4. *S-extensions.* If :math:`\alpha` has fewer than maxlen itemsets, for every frequent item :math:`y` the
+    4. *S-extensions.* If :math:`\alpha` has fewer than maxLength itemsets, for every frequent item :math:`y` the
        projection of the S-extension keeps, in every sequence, the positions :math:`k` of the itemsets that contain
        :math:`y` and satisfy :math:`j < k \leq j + maxGap` for some end position :math:`j` of :math:`\alpha`.
        Since a gap constraint applies to every occurrence and not only to the first one, all end positions are
@@ -172,17 +176,17 @@ class PrefixSpanPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
        extension whose support is at least minSup is recorded and extended recursively, and any other is
        discarded with its subtree; this is safe since every constrained occurrence of an extension extends a
        constrained occurrence of the prefix, so that :math:`sup(\alpha') \leq sup(\alpha)`, and a prefix with
-       maxlen itemsets has no admissible S-extension.
+       maxLength itemsets has no admissible S-extension.
     6. *Termination.* A branch ends when no extension of its prefix is frequent or admissible, and the patterns
        are returned by :meth:`getPatterns`.
 
-    *Deviation from [1]_.* PrefixSpan has no constraints; maxlen and maxGap follow the usual constrained variants.
+    *Deviation from [1]_.* PrefixSpan has no constraints; maxLength and maxGap follow the usual constrained variants.
     As in :class:`PrefixSpan`, every globally frequent item is tested against the projection instead of the items
     that are frequent in the projected database. Every such test is a candidate, so that
     :meth:`getNumberOfCandidates` counts the items of the first scan and every extension whose support is computed
     in a projection.
 
-    *Running example* (the database of the Examples, minSup = 2, maxlen = 2). The first scan gives the supports
+    *Running example* (the database of the Examples, minSup = 2, maxLength = 2). The first scan gives the supports
     a 3, b 3, c 4 and d 3. The projection of :math:`\langle a \rangle` is {1: [0], 2: [0], 3: [0]} (the sequence
     ids of the table, and the itemset positions counted from 0); its I-extension by b gives :math:`(a b)` (2), and
     its S-extensions by c and d give :math:`\langle a c \rangle` (3) and :math:`\langle a d \rangle` (2). The
@@ -201,7 +205,7 @@ class PrefixSpanPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
     --------
     >>> _ = open("sequences.txt", "w").write("a b -1 c -1 d\na -1 c -1 d\na b -1 c\nb -1 c -1 d\n")
     >>> from PAMI.sequentialPattern.basic.PrefixSpanPlus import PrefixSpanPlus
-    >>> miner = PrefixSpanPlus("sequences.txt", minSup=2, maxlen=2)
+    >>> miner = PrefixSpanPlus("sequences.txt", minSup=2, maxLength=2)
 
     :meth:`mine` prints two timing lines before its success line, so the output is captured here:
 
@@ -225,7 +229,7 @@ class PrefixSpanPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
     "['c', '-1']" 4
     "['d', '-1']" 3
 
-    With maxlen = 2 the patterns <a c d> and <b c d> are not reported.
+    With maxLength = 2 the patterns <a c d> and <b c d> are not reported.
 
     >>> miner.getPatternsAsDataFrame().shape
     (11, 2)
@@ -234,9 +238,10 @@ class PrefixSpanPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
 
     .. code-block:: console
 
-       $ python -m PAMI.sequentialPattern.basic.PrefixSpanPlus inputFile outputFile minSup [sep [maxlen [maxGap]]]
+       $ python -m PAMI.sequentialPattern.basic.PrefixSpanPlus inputFile outputFile minSup [sep [maxLength [maxGap]]]
     """
-    def __init__(self,iFile, minSup, sep="\t",maxlen=float("inf"),maxGap=float("inf"),sepSeq="-1"):
+    @_renamedParameters('maxlen')
+    def __init__(self,iFile, minSup, sep="\t",maxLength=float("inf"),maxGap=float("inf"),sepSeq="-1"):
         super().__init__( iFile, minSup, sep,sepSeq)
 
 
@@ -248,7 +253,7 @@ class PrefixSpanPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
         self._memoryRSS = float()
         self._Database = []
         self._sepDatabase={}
-        self._maxLength=maxlen
+        self._maxLength=maxLength
         self._maxGap=maxGap
     def _creatingItemSets(self):
         """
@@ -407,7 +412,7 @@ class PrefixSpanPlus(CandidatePatternsMixin, _ab._sequentialPatterns):
 
 if __name__ == "__main__":
     def _number(value):
-        """Read maxlen or maxGap from the command line: an int, a float if it has a decimal point, or inf."""
+        """Read maxLength or maxGap from the command line: an int, a float if it has a decimal point, or inf."""
         return float(value) if '.' in value or value.lower() == 'inf' else int(value)
 
     if 4 <= len(_ab._sys.argv) <= 7:

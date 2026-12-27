@@ -11,6 +11,7 @@ import psutil as _psutil
 import sys as _sys
 import validators as _validators
 from urllib.request import urlopen as _urlopen
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 class _partialPeriodicPatterns(_ABC):
     """
@@ -30,7 +31,7 @@ class _partialPeriodicPatterns(_ABC):
             To record the completion time of the algorithm
         finalPatterns: dict
             Storing the complete set of patterns in a dictionary variable
-        oFile : str
+        outFile : str
             Name of the output file to store complete set of frequent patterns
         memoryUSS : float
             To store the total amount of USS memory consumed by the program
@@ -55,7 +56,8 @@ class _partialPeriodicPatterns(_ABC):
             Total amount of runtime taken by the program will be retrieved from this function
     """
 
-    def __init__(self, iFile, periodicSupport, period, sep = '\t'):
+    @_renamedParameters('periodicSupport', 'period')
+    def __init__(self, iFile, minPS, maxPer, sep = '\t'):
         """
         :param iFile: Input file name or path of the input file
         :type iFile: str
@@ -65,8 +67,8 @@ class _partialPeriodicPatterns(_ABC):
         """
 
         self._iFile = iFile
-        self._periodicSupport = periodicSupport
-        self._period = period
+        self._periodicSupport = minPS
+        self._period = maxPer
         self._sep = sep
         self._finalPatterns = {}
         self._oFile = str()
@@ -147,11 +149,12 @@ class _partialPeriodicPatterns(_ABC):
 
         pass
 
+    @_renamedParameters('oFile')
     @_abstractmethod
-    def save(self, oFile, fileFormat="csv"):
+    def save(self, outFile, fileFormat="csv"):
         """Complete set of frequent patterns will be saved in to an output file from this function
-        :param oFile: Name of the output file
-        :type oFile: file
+        :param outFile: Name of the output file
+        :type outFile: file
         """
 
         pass

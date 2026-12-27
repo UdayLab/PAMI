@@ -98,7 +98,7 @@ The input parameters to a weighted frequent regular pattern mining algorithm are
 > * __count (beween 0 to length of a database)__ or 
 > * [0, 1]
 
-* __regularity__  <br> specified in 
+* __maxPer__  <br> specified in 
 > * __count (beween 0 to length of a database)__ or 
 > * [0, 1]
 
@@ -132,13 +132,13 @@ from PAMI.weightedFrequentRegularPattern.basic import WFRIMiner as alg
 iFile = 'WFRISample.txt'  #specify the input transactional database <br>
 wFile = 'WFRIWeightSample.txt'  #specify the input transactional database <br>
 minWS = 2  #specify the minSupvalue <br>
-regularity = 3    #specify the minWeight value <br>
+maxPer = 3    #specify the maxPer value <br>
 separator = ' ' #specify the separator. Default separator is tab space. <br>
-oFile = 'weightedFrequentRegularPatterns.txt'   #specify the output file name<br>
+outFile = 'weightedFrequentRegularPatterns.txt'   #specify the output file name<br>
 
-obj = alg.WFRIMiner(iFile, wFile, minWS, regularity, separator) #initialize the algorithm <br>
+obj = alg.WFRIMiner(iFile, wFile, minWS, maxPer, separator) #initialize the algorithm <br>
 obj.mine()                       #start the mining process <br>
-obj.save(oFile)               #store the patterns in file <br>
+obj.save(outFile)               #store the patterns in file <br>
 df = obj.getPatternsAsDataFrame()     #Get the patterns discovered into a dataframe <br>
 obj.printResults()                      #Print the stats of mining process
 ```

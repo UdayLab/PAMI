@@ -26,6 +26,7 @@ import pandas as pd
 from deprecated import deprecated
 from PAMI.partialPeriodicPatternInMultipleTimeSeries import abstract as _ab
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 def _countCandidates(tree, pattern, items):
@@ -318,11 +319,11 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         ``timestamp<sep>item<sep>item...``, with an integer timestamp; several lines may share a timestamp. Lines
         need not be sorted by timestamp. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl or xlsx)
         is detected from its extension; any other extension is read as text.
-    periodicSupport : int, float or str
+    minPS : int, float or str
         Minimum periodic support (minPS). An int is used as it is, and a float is multiplied by the number of
         transactions (lines) of the database. A str is read as a float if it contains a decimal point and as an int
         otherwise.
-    period : int, float or str
+    maxPer : int, float or str
         Period (per), in units of the timestamps. An int is used as it is, and a float is multiplied by the number
         of transactions (lines) of the database, not by the largest timestamp. A str is read as a float if it
         contains a decimal point and as an int otherwise.
@@ -355,21 +356,23 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("PPGrowth", ...)``, which
        raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
          the next.
-       - ``periodicSupport``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a
-         number.
-       - ``period``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+       - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
          number of transactions); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``periodicSupport`` (use ``minPS``) and ``period`` (use ``maxPer``). They are
+       still accepted, with a DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -454,7 +457,7 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
     ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
     >>> from PAMI.partialPeriodicPatternInMultipleTimeSeries.PPGrowth import PPGrowth
-    >>> miner = PPGrowth(db, periodicSupport=2, period=1)
+    >>> miner = PPGrowth(db, minPS=2, maxPer=1)
     >>> miner.mine()
     Periodic Frequent patterns were generated successfully using PPGrowth algorithm
     >>> for pattern, ps in sorted(miner.getPatterns().items()):
@@ -464,13 +467,13 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     ['milk', 'bread'] 2
 
     The patterns can also be written to a file, or returned as a data frame with the columns ``Patterns`` and
-    ``periodicSupport``:
+    ``minPS``:
 
     >>> miner.save("partialPeriodicPatterns.txt")  # doctest: +SKIP
     >>> miner.getPatternsAsDataFrame().shape
     (3, 2)
 
-    From a terminal, the program reads ``inputFile``, mines it with ``periodicSupport`` and ``period`` and writes
+    From a terminal, the program reads ``inputFile``, mines it with ``minPS`` and ``maxPer`` and writes
     the patterns to ``outputFile``; the optional ``sep`` is the separator of a line:
 
     .. code-block:: console
@@ -488,12 +491,13 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     _memoryRSS = float()
     _lno = 0
 
-    def __init__(self, iFile, periodicSupport, period, sep='\t'):
+    @_renamedParameters('periodicSupport', 'period')
+    def __init__(self, iFile, minPS, maxPer, sep='\t'):
         self._finalPatterns = {}
         self._Database = []
         self._rank = {}
         self._rankedUp = {}
-        super().__init__(iFile, periodicSupport, period, sep)
+        super().__init__(iFile, minPS, maxPer, sep)
 
     def _creatingItemSets(self):
         """

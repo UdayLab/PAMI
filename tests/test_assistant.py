@@ -64,23 +64,23 @@ def test_tools_run_muse_with_the_arguments_of_mine():
     mine() without arguments, so that Muse raised TypeError; the arguments of mine() are now listed and passed."""
     described = _tools.call("describe_algorithm", {"name": "Muse"})
     ofMine = {rule["parameter"]: rule for rule in described["constraints"] if rule.get("argumentOf") == "mine()"}
-    assert list(ofMine) == ["minsup", "epsilon", "delta", "mode", "seed"]
-    assert ofMine["minsup"]["default"] is None and ofMine["epsilon"]["default"] == "0.1"
+    assert list(ofMine) == ["minSup", "epsilon", "delta", "mode", "seed"]
+    assert ofMine["minSup"]["default"] is None and ofMine["epsilon"]["default"] == "0.1"
     result = _tools.call("run_algorithm", {"algorithm": "Muse", "database": _GRAPHS,
-                                           "parameters": {"minsup": 0.25, "seed": 0}})
+                                           "parameters": {"minSup": 0.25, "seed": 0}})
     assert result.get("numberOfPatterns") == 4, result
-    assert result["parameters"] == {"minsup": 0.25, "seed": 0}
+    assert result["parameters"] == {"minSup": 0.25, "seed": 0}
     invalid = _tools.call("run_algorithm", {"algorithm": "Muse", "database": _GRAPHS,
-                                            "parameters": {"minsup": 1.5}})
-    assert "mine(minsup=1.5) is invalid" in invalid["error"]
+                                            "parameters": {"minSup": 1.5}})
+    assert "mine(minSup=1.5) is invalid" in invalid["error"]
     assert "(argument of mine(), required)" in invalid["constraints"]
 
 
 def test_tools_report_a_missing_required_argument_of_mine():
-    """run_algorithm('Muse', ..., {}) called mine() without minsup and returned the raw TypeError; the constraint
+    """run_algorithm('Muse', ..., {}) called mine() without minSup and returned the raw TypeError; the constraint
     check now names the missing argument before any run."""
     result = _tools.call("run_algorithm", {"algorithm": "Muse", "database": _GRAPHS, "parameters": {}})
-    assert result["error"].startswith("InvalidParameterError: Muse: the required argument 'minsup' of mine() is "
+    assert result["error"].startswith("InvalidParameterError: Muse: the required argument 'minSup' of mine() is "
                                       "missing"), result
 
 
@@ -331,8 +331,8 @@ def test_benchmark_ranks_and_records_the_best_model(tmp_path, monkeypatch):
 
 
 def test_tools_hint_for_a_missing_argument_of_mine():
-    """The hint "pass it as mine={'minsup': ...}" is that of PAMI.constraints.check; run_algorithm takes the
+    """The hint "pass it as mine={'minSup': ...}" is that of PAMI.constraints.check; run_algorithm takes the
     arguments of mine() among the parameters, so its message now says so."""
     result = _tools.call("run_algorithm", {"algorithm": "Muse", "database": _GRAPHS, "parameters": {}})
-    assert "the required argument 'minsup' of mine() is missing: give minsup among the parameters" in result["error"]
+    assert "the required argument 'minSup' of mine() is missing: give minSup among the parameters" in result["error"]
     assert "mine={" not in result["error"]

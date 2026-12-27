@@ -29,6 +29,7 @@ from deprecated import deprecated
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
@@ -36,7 +37,7 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
 
     STEclat (spatiotemporal ECLAT) [1]_ discovers geo-referenced partial periodic patterns in a geo-referenced
     temporal database: sets of neighbouring items whose periodic support, the number of consecutive occurrences
-    that are at most maxIAT apart, reaches minPS. In contrast to periodic-frequent patterns, which require every
+    that are at most maxPer apart, reaches minPS. In contrast to periodic-frequent patterns, which require every
     inter-arrival time to be at most maxPer, a partial periodic pattern may occur irregularly at some times. The
     search is the depth-first search of ECLAT over the lists of timestamps of the items.
 
@@ -57,8 +58,8 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
         Minimum periodic support (minPS). An int is a number of periodic occurrences, and a float in (0, 1] is a
         proportion of the number of transactions. A str is read as a float if it contains a decimal point and as an
         int otherwise.
-    maxIAT : int, float or str
-        Maximum inter-arrival time (maxIAT), in units of the timestamps. A float in (0, 1] is a proportion of the
+    maxPer : int, float or str
+        Maximum inter-arrival time (maxPer), in units of the timestamps. A float in (0, 1] is a proportion of the
         number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
     sep : str, default='\t'
         Separator of the items in a line of a text file, and of the items of a pattern in the output.
@@ -89,9 +90,9 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("STEclat", ...)``, which
        raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
@@ -99,12 +100,15 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
        - ``nFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every line is ``item<sep>neighbour<sep>...``.
        - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-       - ``maxIAT``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+       - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
          number of transactions); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``maxIAT`` (use ``maxPer``). They are still accepted, with a DeprecationWarning,
+       and will be removed in a future version.
 
     See Also
     --------
@@ -118,12 +122,12 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
     be the neighbours of item :math:`i`. Let :math:`ts_1 \leq ts_2 \leq \dots \leq ts_k` be the timestamps of the
     :math:`k \geq 1` transactions that contain a pattern :math:`X`, one for each transaction, so that a timestamp
     shared by two transactions appears twice. An inter-arrival time :math:`ts_{j+1} - ts_j` is periodic if it is
-    at most maxIAT (an inter-arrival time of 0, between two transactions that share a timestamp, is periodic), and
+    at most maxPer (an inter-arrival time of 0, between two transactions that share a timestamp, is periodic), and
     the periodic support of :math:`X` is the number of periodic inter-arrival times,
 
     .. math::
 
-       ps(X) = |\{j : 1 \leq j < k,\ ts_{j+1} - ts_j \leq maxIAT\}|.
+       ps(X) = |\{j : 1 \leq j < k,\ ts_{j+1} - ts_j \leq maxPer\}|.
 
     :math:`X` is a geo-referenced partial periodic pattern if :math:`ps(X) \geq minPS` and its items are pairwise
     neighbours, that is, :math:`j \in N(i)` for every two distinct items :math:`i, j \in X`. A pattern occurs in
@@ -161,7 +165,7 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
     5. *Termination.* The search ends when every item has been processed; the patterns are returned as tuples
        of items with their periodic supports.
 
-    *Running example* (the files of the Examples, minPS = 2, maxIAT = 2). The periodic supports are
+    *Running example* (the files of the Examples, minPS = 2, maxPer = 2). The periodic supports are
     ``Point(0 0)`` 5, ``Point(0 1)`` 4, ``Point(1 0)`` 4, ``Point(2 0)`` 3 and ``Point(5 5)`` 2, so that every
     item is kept. ``Point(0 0)`` with ``Point(0 1)`` occurs at the timestamps 1, 2, 3 and 7 (periodic support 2),
     and ``Point(0 0)`` with ``Point(1 0)`` at 1, 2, 4 and 7 (periodic support 2); their join, the three mutual
@@ -194,7 +198,7 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
     ...     for item, near in neighbours.items():
     ...         _ = f.write("\t".join([item] + near) + "\n")
     >>> from PAMI.georeferencedPartialPeriodicPattern.basic.STEclat import STEclat
-    >>> miner = STEclat("geoTemporalDB.txt", "geoNeighbours.txt", minPS=2, maxIAT=2)
+    >>> miner = STEclat("geoTemporalDB.txt", "geoNeighbours.txt", minPS=2, maxPer=2)
     >>> miner.mine()
     Geo-referenced partial periodic patterns were generated successfully using STEclat algorithm
     >>> patterns = {tuple(sorted(p)): ps for p, ps in miner.getPatterns().items()}
@@ -217,12 +221,12 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
     >>> miner.getPatternsAsDataFrame().shape
     (8, 2)
 
-    From a terminal, the program reads ``inputFile`` and ``neighbourFile``, mines them with ``minPS`` and ``maxIAT``
+    From a terminal, the program reads ``inputFile`` and ``neighbourFile``, mines them with ``minPS`` and ``maxPer``
     and writes the patterns to ``outputFile``; the optional ``sep`` is the separator of the items:
 
     .. code-block:: console
 
-       $ python -m PAMI.georeferencedPartialPeriodicPattern.basic.STEclat inputFile outputFile neighbourFile minPS maxIAT [sep]
+       $ python -m PAMI.georeferencedPartialPeriodicPattern.basic.STEclat inputFile outputFile neighbourFile minPS maxPer [sep]
     """
 
     _maxIAT = " "
@@ -237,14 +241,15 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
     _sep = "\t"
     _lno = 0
 
-    def __init__(self, iFile, nFile, minPS, maxIAT, sep="\t"):
+    @_renamedParameters('maxIAT')
+    def __init__(self, iFile, nFile, minPS, maxPer, sep="\t"):
         self._finalPatterns = {}
         self._Database = []
-        super().__init__(iFile, nFile, minPS, maxIAT,  sep)
+        super().__init__(iFile, nFile, minPS, maxPer,  sep)
         self._NeighboursMap = {}
         # the user's thresholds, converted again at every call of mine()
         self._minPSInput = minPS
-        self._maxIATInput = maxIAT
+        self._maxIATInput = maxPer
 
     def _creatingItemSets(self):
         """
@@ -647,7 +652,7 @@ if __name__ == "__main__":
         print("Total Memory in RSS", _ap.getMemoryRSS())
         print("Total ExecutionTime in seconds:",  _ap.getRuntime())
     else:
-        print("Usage: STEclat.py <inputFile> <outputFile> <neighbourFile> <minPS> <maxIAT> [<separator>]")
+        print("Usage: STEclat.py <inputFile> <outputFile> <neighbourFile> <minPS> <maxPer> [<separator>]")
         _ab._sys.exit(1)
 
 

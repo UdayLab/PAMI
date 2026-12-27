@@ -25,6 +25,7 @@ Copyright (C)  2021 Rage Uday Kiran
 from PAMI.highUtilityPattern.basic import abstract as _ab
 from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 class _Element:
@@ -123,7 +124,7 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
 
     Parameters
     ----------
-    iFile1 : str, os.PathLike or pandas.DataFrame
+    iFile : str, os.PathLike or pandas.DataFrame
         Input utility database: the name or URL of a file, or a data frame. Each line of a text file is one
         transaction of the form ``items:transactionUtility:utilities``, in which ``items`` and ``utilities`` are
         lists separated by ``sep`` and ``transactionUtility`` is the sum of the utilities of the transaction, e.g.
@@ -166,17 +167,20 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("HMiner", ...)``, which
        raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
-       - ``iFile1``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
        - ``minUtil``: a number greater than 0 (a utility).
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``iFile1`` (use ``iFile``). They are still accepted, with a DeprecationWarning,
+       and will be removed in a future version.
 
     See Also
     --------
@@ -326,12 +330,13 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
     _memoryUSS = float()
     _memoryRSS = float()
 
-    def __init__(self, iFile1, minUtil, sep="\t"):
+    @_renamedParameters('iFile1')
+    def __init__(self, iFile, minUtil, sep="\t"):
         self._Database = {}
         self._transactions = []
         self._utilities = []
         self._utilitySum = []
-        super().__init__(iFile1, minUtil, sep)
+        super().__init__(iFile, minUtil, sep)
         self.oFile = None
         self._huiCount = 0
         self._candidates = 0

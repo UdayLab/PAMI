@@ -58,7 +58,7 @@ def construct(algorithm, database, companions, sep=_db.SEP, outputFile=None):
     """
     cls = _registry.load(algorithm)
     if algorithm.name == 'PositionMining':
-        # PositionMining(minsup, datapath): the minimum support comes first
+        # PositionMining(minSup, iFile): the minimum support comes first
         return cls(4, database)
     arguments = []
     for argument in algorithm.arguments:

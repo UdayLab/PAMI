@@ -331,7 +331,7 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                    Controls the maximum number of transactions in which any two items within a pattern can reappear.
 
     :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+                   This variable is used to distinguish items from one another in a transaction. The default separator is tab space. However, the users can override their default separator.
 
     :Attributes:
 
@@ -352,7 +352,7 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         numWorker: int
             The user can specify the number of worker machines to be employed for finding periodic-frequent patterns.
         sep : str
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
+            This variable is used to distinguish items from one another in a transaction. The default separator is tab space or \t.
             However, the users can override their default separator.
         memoryUSS : float
             To store the total amount of USS memory consumed by the program

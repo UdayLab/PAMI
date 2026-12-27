@@ -39,9 +39,8 @@ MemoryError
 """
 
 SAVE_PARAMS = {
-    "oFile": ("str or os.PathLike", "Name of the output file."),
     "outFile": ("str or os.PathLike", "Name of the output file."),
-    "seperator": ("str, default='\\t'", "Separator of the items of a pattern in a csv, tsv or txt file."),
+    "sep": ("str, default='\\t'", "Separator of the items of a pattern in a csv, tsv or txt file."),
     "fileFormat": ("str, default='csv'", "Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, "
                    "``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``."),
 }

@@ -221,7 +221,8 @@ def test_instances_share_no_state(tmp_path):
         for klass in type(first).__mro__:
             if klass.__module__.startswith("PAMI"):
                 for name, value in vars(klass).items():
-                    if isinstance(value, (dict, list, set)):
+                    # __slotnames__ is the cache that copyreg adds to a class whose instance was pickled (Spark)
+                    if isinstance(value, (dict, list, set)) and name != "__slotnames__":
                         problems.append(f"{algorithmId}: class attribute {klass.__name__}.{name} is a container")
         a, b = _containers(first), _containers(second)
         shared = sorted(name for name in a if name in b and a[name] is b[name])

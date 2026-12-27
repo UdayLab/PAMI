@@ -146,11 +146,11 @@ iFile = 'SWFPWeightSample.txt'     #specify the input transactional database
 nFile = 'SWFPNeighbourSample.txt'  #specify the input neighbourhood database 
 minWS = 150  #specify the minSupvalue  
 separator = ' ' #specify the separator. Default separator is tab space. 
-oFile = 'weightedSpatialPatterns.txt'   #specify the output file name
+outFile = 'weightedSpatialPatterns.txt'   #specify the output file name
 
 obj = alg.SWFPGrowth(iFile, nFile, minWS, separator) #initialize the algorithm 
 obj.mine()                       #start the mining process 
-obj.save(oFile)               #store the patterns in file
+obj.save(outFile)               #store the patterns in file
 df = obj.getPatternsAsDataFrame()     #Get the patterns discovered into a dataframe 
 obj.printResults()                      #Print the stats of mining process
 ```

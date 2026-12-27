@@ -9,6 +9,8 @@ import pandas as pd
 from PAMI.contiguousFrequentPattern.basic import abstract as _ab
 from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
 class Node:
@@ -39,14 +41,14 @@ class PositionMining(CandidatePatternsMixin):
 
     Parameters
     ----------
-    minsup : int
-        Minimum support (minsup): the minimum number of start positions of a pattern, counted over all sequences. No
+    minSup : int
+        Minimum support (minSup): the minimum number of start positions of a pattern, counted over all sequences. No
         proportion is accepted.
-    datapath : str or os.PathLike
+    iFile : str or os.PathLike
         Input file read by :func:`pandas.read_csv` (or by the reader of its extension): a table with a header row
         whose second column holds one DNA sequence per row, e.g. the columns ``id,seq``. Every character of a
         sequence is a symbol.
-    maxlength : int, default=20
+    maxLength : int, default=20
         Maximum length of a pattern.
     timeout : float or None, default=2700
         Maximum wall-clock time of one call of :meth:`mine`, in seconds; None disables the limit. When the
@@ -62,9 +64,9 @@ class PositionMining(CandidatePatternsMixin):
     ----------
     min_sup : int
         The user-specified minimum support.
-    datapath : str or os.PathLike
+    iFile : str or os.PathLike
         The input file.
-    maxlength : int
+    maxLength : int
         The maximum length of a pattern.
     table : dict of int to dict
         After :meth:`mine`, maps every length :math:`k` to the frequent patterns of length :math:`k` and their position
@@ -86,17 +88,20 @@ class PositionMining(CandidatePatternsMixin):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("PositionMining", ...)``,
        which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
-       - ``minsup``: an int of at least 1 (start positions; no proportion is accepted).
-       - ``datapath``: the name of an existing file (a str or os.PathLike) or a URL, in the format described under
+       - ``minSup``: an int of at least 1 (start positions; no proportion is accepted).
+       - ``iFile``: the name of an existing file (a str or os.PathLike) or a URL, in the format described under
          Parameters; a pandas DataFrame is not accepted.
-       - ``maxlength``: an int of at least 1 (items).
+       - ``maxLength``: an int of at least 1 (items).
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``minsup`` (use ``minSup``), ``datapath`` (use ``iFile``) and ``maxlength`` (use
+       ``maxLength``). They are still accepted, with a DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -109,7 +114,7 @@ class PositionMining(CandidatePatternsMixin):
     :math:`p \in \Sigma^+` occurs at position :math:`j` of :math:`s_i` if :math:`s_i[j..j+|p|-1] = p`. The positions of
     all sequences are numbered consecutively, with one unused position between two sequences so that no occurrence
     crosses a sequence boundary. The support of :math:`p` is its number of occurrences (start positions), and :math:`p`
-    is a contiguous frequent pattern if its support is at least minsup and :math:`|p| \leq maxlength`.
+    is a contiguous frequent pattern if its support is at least minSup and :math:`|p| \leq maxLength`.
 
     The position set :math:`P(p)` of a pattern :math:`p` is the set of its start positions in this numbering, so that the
     support of :math:`p` is :math:`|P(p)|`.
@@ -127,13 +132,13 @@ class PositionMining(CandidatePatternsMixin):
 
     1. *Position sets of the symbols.* One scan of the sequences numbers their positions consecutively, with one unused
        position between two sequences, and collects the position set of every symbol. Every symbol is a candidate, and
-       the symbols with at least minsup positions form level 1 of the table.
+       the symbols with at least minSup positions form level 1 of the table.
     2. *Join.* For every ordered pair :math:`(u, v)` of frequent patterns of length :math:`k`, including :math:`u = v`,
        with :math:`u[2..k] = v[1..k-1]` (every pair when :math:`k = 1`), the pattern :math:`w = u \cdot v[k]` is a
        candidate, and its position set is :math:`P(w) = P(u) \cap \{j - 1 : j \in P(v)\}`, since :math:`w` starts at
        :math:`j` exactly when :math:`u` starts at :math:`j` and :math:`v` starts at :math:`j + 1`.
-    3. *Level.* The candidates with :math:`|P(w)| \geq minsup` form level :math:`k + 1` of the table, and steps 2 and 3
-       are repeated for :math:`k = 1, \ldots, maxlength - 1`.
+    3. *Level.* The candidates with :math:`|P(w)| \geq minSup` form level :math:`k + 1` of the table, and steps 2 and 3
+       are repeated for :math:`k = 1, \ldots, maxLength - 1`.
     4. *Output.* All the patterns of the table are output with the sizes of their position sets.
 
     *Pruning.* Every occurrence of :math:`w` contains an occurrence of its prefix :math:`u` and of its suffix :math:`v`
@@ -142,9 +147,9 @@ class PositionMining(CandidatePatternsMixin):
     level :math:`k` loses no frequent pattern. The unused position between two sequences ensures that no position set
     contains an occurrence that crosses a sequence boundary.
 
-    *Termination.* The loop runs up to maxlength; a level that is empty produces no candidates.
+    *Termination.* The loop runs up to maxLength; a level that is empty produces no candidates.
 
-    *Running example* (the first database of the Examples, minsup = 2). The symbols have the supports A 6, C 4, G 3 and
+    *Running example* (the first database of the Examples, minSup = 2). The symbols have the supports A 6, C 4, G 3 and
     T 2, and all are frequent. The 16 joins of level 1 yield the frequent patterns AC (3), CG (3), GT (2) and TA (2). The
     joins of level 2 are ACG, CGT, GTA and TAC, of which TAC does not occur; the joins of level 3 are ACGT, which occurs
     once, and CGTA, which occurs at the positions 1 and 6. The candidates number :math:`4 + 16 + 4 + 2 = 26`, so
@@ -158,7 +163,7 @@ class PositionMining(CandidatePatternsMixin):
     --------
     >>> _ = open("dna.csv", "w").write("id,seq\n1,ACGTA\n2,CGTAA\n3,ACGAC\n")
     >>> from PAMI.contiguousFrequentPattern.basic.PositionMining import PositionMining
-    >>> miner = PositionMining(minsup=2, datapath="dna.csv")
+    >>> miner = PositionMining(minSup=2, iFile="dna.csv")
     >>> miner.mine()
     Contiguous frequent patterns were generated successfully using PositionMining algorithm
     >>> for pattern, support in sorted(miner.getPatterns().items()):
@@ -175,7 +180,7 @@ class PositionMining(CandidatePatternsMixin):
     GTA 2
     T 2
     TA 2
-    >>> sorted(miner.getPattern_positions("CGT"))
+    >>> sorted(miner.getPatternPositions("CGT"))
     [1, 6]
     >>> miner.getPatternsAsDataFrame().shape
     (12, 2)
@@ -183,17 +188,18 @@ class PositionMining(CandidatePatternsMixin):
     A pattern can repeat a symbol: ``AA`` occurs at the start of both sequences below.
 
     >>> _ = open("dna2.csv", "w").write("id,seq\n1,AAC\n2,AAG\n")
-    >>> miner = PositionMining(minsup=2, datapath="dna2.csv")
+    >>> miner = PositionMining(minSup=2, iFile="dna2.csv")
     >>> miner.mine()
     Contiguous frequent patterns were generated successfully using PositionMining algorithm
     >>> sorted(miner.getPatterns().items())
     [('A', 4), ('AA', 2)]
     """
 
-    def __init__(self,minsup,datapath,maxlength=20):
-        self.min_sup=minsup
-        self.datapath=datapath
-        self.maxlength=maxlength
+    @_renamedParameters('minsup', 'datapath', 'maxlength')
+    def __init__(self,minSup,iFile,maxLength=20):
+        self.min_sup=minSup
+        self.datapath=iFile
+        self.maxlength=maxLength
         self.seq_prefixes = None
         self.data = None
         self.symbol_freq = None
@@ -300,7 +306,7 @@ class PositionMining(CandidatePatternsMixin):
 
 
         
-    def get_Klength_patterns(self,k):
+    def getKLengthPatterns(self,k):
         """
         Get frequent patterns of klength
 
@@ -310,16 +316,18 @@ class PositionMining(CandidatePatternsMixin):
 
         dic={i:len(self.table[k][i]) for i in self.table[k]}
         return dic
+
+    get_Klength_patterns = _deprecatedMethod('getKLengthPatterns', 'get_Klength_patterns')
     
 
 
-    def getPattern_positions(self,pattern):
+    def getPatternPositions(self,pattern):
         """Return the start positions of a frequent pattern found by :meth:`mine`.
 
         Parameters
         ----------
         pattern : str
-            A frequent pattern of length at most ``maxlength``.
+            A frequent pattern of length at most ``maxLength``.
 
         Returns
         -------
@@ -329,6 +337,8 @@ class PositionMining(CandidatePatternsMixin):
         length=len(pattern)
         positions=self.table[length][pattern]
         return positions
+
+    getPattern_positions = _deprecatedMethod('getPatternPositions', 'getPattern_positions')
 
     def getMemoryUSS(self):
         """Return the unique set size (USS) memory of the process after the last mining run.
@@ -389,7 +399,7 @@ class PositionMining(CandidatePatternsMixin):
                     if len(positions) >= self.min_sup:
                         self.table[length + 1].update({word: positions})
 
-    def mineNext_candidates(self):
+    def _mineNextCandidates(self):
         """
         Mining frequent patterns along with their positions from length 1 frequent candidates
         """
@@ -397,6 +407,8 @@ class PositionMining(CandidatePatternsMixin):
             curr=self.table[self.current_candidate]
             self.join(curr,self.current_candidate)
             self.current_candidate+=1
+
+    mineNext_candidates = _deprecatedMethod('_mineNextCandidates', 'mineNext_candidates')
 
     @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
     def startMine(self):
@@ -433,7 +445,7 @@ class PositionMining(CandidatePatternsMixin):
         temp = self.symbol_freq
         self.table.update({1: temp})
         self.current_candidate = 1
-        self.mineNext_candidates()
+        self._mineNextCandidates()
         self.frequentPatterns = {}
         for length in self.table:
             temp = self.table[length]

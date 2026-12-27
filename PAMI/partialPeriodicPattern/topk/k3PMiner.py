@@ -32,6 +32,7 @@ from deprecated import deprecated
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 class k3PMiner(CandidatePatternsMixin, _abstract.partialPeriodicPatterns):
@@ -53,7 +54,7 @@ class k3PMiner(CandidatePatternsMixin, _abstract.partialPeriodicPatterns):
     k : int, float or str
         Number of patterns to find. A float, or a str with a decimal point, is multiplied by the number of
         transactions and truncated to an int.
-    period : int, float or str
+    maxPer : int, float or str
         Maximum inter-arrival time (period) of a periodic occurrence, in the unit of the timestamps. An int is used
         as it is; a float, or a str with a decimal point, is multiplied by the largest timestamp.
     sep : str, default='\t'
@@ -87,20 +88,23 @@ class k3PMiner(CandidatePatternsMixin, _abstract.partialPeriodicPatterns):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("k3PMiner", ...)``, which
        raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
          the next.
        - ``k``: an int of at least 1 (the number of patterns to find).
-       - ``period``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+       - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
          largest timestamp); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``period`` (use ``maxPer``). They are still accepted, with a DeprecationWarning,
+       and will be removed in a future version.
 
     See Also
     --------
@@ -113,7 +117,7 @@ class k3PMiner(CandidatePatternsMixin, _abstract.partialPeriodicPatterns):
     :math:`(ts, Y)` with a timestamp :math:`ts` and :math:`Y \subseteq I`. Let :math:`TS^X = (ts_1, \ldots, ts_m)` be the
     ordered timestamps of the transactions that contain a pattern :math:`X`. The inter-arrival times of :math:`X` are
     :math:`iat_k = ts_{k+1} - ts_k` for :math:`1 \leq k < m`, and the periodic support of :math:`X` is
-    :math:`PS(X) = |\{k : iat_k \leq period\}|`, the number of periodic occurrences. :math:`X` is a partial periodic
+    :math:`PS(X) = |\{k : iat_k \leq maxPer\}|`, the number of periodic occurrences. :math:`X` is a partial periodic
     pattern if :math:`PS(X) \geq minPS`. Unlike the periodicity of a periodic-frequent pattern, a long gap only costs one
     periodic occurrence instead of disqualifying the pattern, and the gaps before the first and after the last
     occurrence are not counted. The periodic support is anti-monotone, so that a pattern whose periodic support is below
@@ -177,7 +181,7 @@ class k3PMiner(CandidatePatternsMixin, _abstract.partialPeriodicPatterns):
     ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
     ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
     >>> from PAMI.partialPeriodicPattern.topk.k3PMiner import k3PMiner
-    >>> miner = k3PMiner(db, k=3, period=2)
+    >>> miner = k3PMiner(db, k=3, maxPer=2)
     >>> miner.mine()
     TopK partial periodic patterns were generated successfully
     >>> for pattern, value in sorted(miner.getPatterns().items()):
@@ -210,12 +214,13 @@ class k3PMiner(CandidatePatternsMixin, _abstract.partialPeriodicPatterns):
     _lno = int()
     _minimum = int()
 
-    def __init__(self, iFile, k, period, sep='\t'):
+    @_renamedParameters('period')
+    def __init__(self, iFile, k, maxPer, sep='\t'):
         self._finalPatterns = {}
         self._Database = []
         self._tidList = {}
         self._mapSupport = {}
-        super().__init__(iFile, k, period, sep)
+        super().__init__(iFile, k, maxPer, sep)
 
     def _creatingItemSets(self):
         """

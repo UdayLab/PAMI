@@ -6,7 +6,7 @@ This module is a repaired copy of PAMI 2026.11.30, ``PAMI/periodicFrequentPatter
 used as the base model ("basic DPF-growth") of the DPF-growth experiments. The algorithm is unchanged; three
 defects that prevented the shipped file from running were repaired: (R1) SparkConf and SparkContext were looked
 up in the abstract module, which does not define them; (R2) the call of getFrequentItemsets() was commented out
-in startMine() and Mine(), so that no pattern was mined; (R3) the constructor passed numWorker to the base class
+in startMine() and Mine(), so that no pattern was mined; (R3) the constructor passed numWorkers to the base class
 as the separator. Later repairs: (R4) thresholds given as proportions were multiplied by the length of an empty
 list and became 0; (R5) a SparkContext was created without a master and always stopped, so that mine() failed
 outside spark-submit and stopped a context of the user. The output maps a pattern to its support only (no
@@ -39,6 +39,8 @@ from PAMI.periodicFrequentPattern.basic import abstract as _ab
 from PAMI import _sparkStorage as _storage
 import pandas as pd
 from deprecated import deprecated
+from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 _maxPer = float()
 _minSup = float()
@@ -294,7 +296,7 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     maxPer : int, float or str
         Maximum periodicity (maxPer), in the unit of the timestamps. An int is used as it is; a float, or a str with
         a decimal point, is multiplied by the largest timestamp (the time span of the database).
-    numWorker : int
+    numWorkers : int
         Minimum number of partitions of the input (``minPartitions`` of ``textFile``).
     sep : str, default='\t'
         Separator of the timestamp and the items in a line of a text file, and of the items of a string in the
@@ -327,9 +329,9 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("parallelPFPGrowth",
        ...)``, which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a
        parameter named ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
@@ -337,11 +339,14 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
          largest timestamp); a str is read as a number.
-       - ``numWorker``: an int of at least 1 (workers).
+       - ``numWorkers``: an int of at least 1 (workers).
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``numWorker`` (use ``numWorkers``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -434,7 +439,7 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
 
     .. code-block:: console
 
-       $ python -m PAMI.periodicFrequentPattern.pyspark.parallelPFPGrowth inputFile outputFile minSup maxPer numWorker sep
+       $ python -m PAMI.periodicFrequentPattern.pyspark.parallelPFPGrowth inputFile outputFile minSup maxPer numWorkers sep
     """
     __startTime = float()
     __endTime = float()
@@ -452,7 +457,8 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     _maxTS = None
     _perFreqItems = None
 
-    def __init__(self, iFile, minSup, maxPer, numWorker, sep='\t'):
+    @_renamedParameters('numWorker')
+    def __init__(self, iFile, minSup, maxPer, numWorkers, sep='\t'):
         self.__finalPatterns = {}
         self.__Database = []
         self.__mapSupport = {}
@@ -460,7 +466,7 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self.__rankDup = {}
         self.__tarunpat = {}
         super().__init__(iFile, minSup, maxPer, sep)
-        self._numWorkers = int(numWorker)
+        self._numWorkers = int(numWorkers)
 
     def func1(self, ps1, tid):
         """Add a timestamp to a set of timestamps.
@@ -670,9 +676,9 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         .. deprecated:: 2024.1
             Use :meth:`mine` instead; ``startMine`` is kept only for compatibility.
         """
-        self.Mine()
+        self.mine()
 
-    def Mine(self):
+    def mine(self):
         """
         Start the mining process
 
@@ -712,8 +718,7 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self.__memoryUSS = process.memory_full_info().uss
         self.__memoryRSS = process.memory_info().rss
 
-    # the usage shown at the top of this file and the other miners call mine()
-    mine = Mine
+    Mine = _deprecatedMethod('mine', 'Mine')
 
     def getMemoryUSS(self):
         """Return the unique set size (USS) memory of the process after the last mining run.
@@ -819,5 +824,5 @@ if __name__ == "__main__":
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
         print("Usage: python -m PAMI.periodicFrequentPattern.pyspark.parallelPFPGrowth inputFile outputFile minSup"
-              " maxPer numWorker [sep]")
+              " maxPer numWorkers [sep]")
         _ab._sys.exit(1)

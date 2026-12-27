@@ -39,6 +39,7 @@ import psutil as _psutil
 import sys as _sys
 import validators as _validators
 from urllib.request import urlopen as _urlopen
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 class _localPeriodicPatterns(_ABC):
@@ -133,12 +134,13 @@ class _localPeriodicPatterns(_ABC):
 
         pass
 
+    @_renamedParameters('oFile')
     @_abstractmethod
-    def save(self, oFile, fileFormat="csv"):
+    def save(self, outFile, fileFormat="csv"):
         """Complete set of local periodic patterns will be saved in to an output file from this function
 
-        :param oFile: Name of the output file
-        :type oFile: csv file
+        :param outFile: Name of the output file
+        :type outFile: csv file
         """
 
         pass

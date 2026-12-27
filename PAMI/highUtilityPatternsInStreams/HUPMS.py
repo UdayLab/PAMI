@@ -28,6 +28,7 @@ from functools import reduce
 from operator import and_ 
 from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 _minSup = str()
 _hus._sys.setrecursionlimit(20000)
@@ -373,7 +374,7 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
         the columns ``Transactions`` (lists of items), ``Utilities`` (lists of utilities) and ``UtilitySum``
         (transaction utilities). A stream with fewer than windowSize * paneSize transactions has no complete window,
         so that no patterns are found.
-    oFile : str or os.PathLike
+    outFile : str or os.PathLike
         Name of the output file that :meth:`save` writes by default.
     minUtil : int, float or str
         Minimum utility (minUtil) of a pattern in a window; it is converted with ``float``.
@@ -410,13 +411,13 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("HUPMS", ...)``, which
        raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every line is ``items:transactionUtility:utilities``, with one non-negative utility per item.
-       - ``oFile``: the output file, written by save().
+       - ``outFile``: the output file, written by save().
        - ``minUtil``: a number greater than 0 (a utility).
        - ``windowSize``: an int of at least 1 (panes per window).
        - ``paneSize``: an int of at least 1 (transactions per pane).
@@ -424,6 +425,9 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` (use ``outFile``). They are still accepted, with a DeprecationWarning,
+       and will be removed in a future version.
 
     See Also
     --------
@@ -535,7 +539,7 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
     (2, 4) [('bread jam milk', 13.0), ('jam milk', 12.0)]
     (3, 5) [('bread butter milk', 12.0), ('bread jam milk', 13.0), ('jam milk', 12.0)]
 
-    The patterns can also be written to ``oFile``, or returned as a data frame with one
+    The patterns can also be written to ``outFile``, or returned as a data frame with one
     row per pattern and window:
 
     >>> miner.save(fileFormat="txt")  # doctest: +SKIP
@@ -563,13 +567,14 @@ class HUPMS(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
     __windowSize = 0
     __paneSize = 0
 
-    def __init__(self, iFile, oFile, minUtil, windowSize, paneSize, sep = ","):
+    @_renamedParameters('oFile')
+    def __init__(self, iFile, outFile, minUtil, windowSize, paneSize, sep = ","):
         self.__finalPatterns = {}
         self.__transactions = []
         self.__utilities = []
         self.__utilitySum = []
         super().__init__(iFile, minUtil, windowSize, paneSize, sep)
-        self._oFile = oFile
+        self._oFile = outFile
 
     def _createItemsets(self):
         """

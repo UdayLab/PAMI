@@ -23,6 +23,7 @@ from deprecated import deprecated as _deprecated
 from PAMI import _databaseIO as _dbIO
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI.frequentPattern.basic import abstract as _abstract
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 Pattern = Tuple[int, ...]            # a pattern of encoded items
 
@@ -280,21 +281,22 @@ class FrequentPatternMiner(CandidatePatternsMixin, _abstract._frequentPatterns):
         return _pd.DataFrame([[sep.join(self._items(k)), v] for k, v in self._finalPatterns.items()],
                              columns=['Patterns', 'Support'])
 
-    def save(self, outFile, seperator: str = '\t', fileFormat: str = 'csv') -> None:
+    @_renamedParameters('seperator')
+    def save(self, outFile, sep: str = '\t', fileFormat: str = 'csv') -> None:
         """Write the patterns to a file.
 
         Parameters
         ----------
         outFile : str or os.PathLike
             Name of the output file.
-        seperator : str, default='\t'
+        sep : str, default='\t'
             Separator of the items of a pattern in a csv, tsv or txt file.
         fileFormat : str, default='csv'
             ``'csv'``, ``'tsv'`` or ``'txt'`` write one line per pattern, the items followed by ``:support``;
             ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` and ``'xlsx'`` write a table of the patterns.
         """
         self._oFile = outFile
-        _dbIO.savePatterns(self._finalPatterns, outFile, fileFormat, seperator)
+        _dbIO.savePatterns(self._finalPatterns, outFile, fileFormat, sep)
 
     def getMemoryUSS(self) -> float:
         """Return the unique set size (USS) memory of the process after the last mining run, in bytes."""

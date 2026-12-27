@@ -25,7 +25,7 @@ sys.path.insert(0, str(REPO))
 import _common as c  # noqa: E402
 
 INVALID = [("negative", -1), ("zero", 0), ("fraction above 1", 1.5), ("non-numeric string", "abc"), ("None", None)]
-NOT_THRESHOLDS = {"sep", "k", "nFile", "iFile", "oFile"}
+NOT_THRESHOLDS = {"sep", "k", "numRegions", "nFile", "iFile", "outFile"}
 
 CHILD = r"""
 import json, sys

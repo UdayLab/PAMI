@@ -34,6 +34,8 @@ import psutil
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
+from PAMI._parameterNames import renamedParameters as _renamedParameters, warnDeprecated as _warnDeprecated
+from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
 def _itemOrder(item):
@@ -55,15 +57,17 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
 
     Parameters
     ----------
-    filePath : str or pandas.DataFrame
+    iFile : str or pandas.DataFrame
         Input transactional database: the name or URL of a text file with one transaction per line and the items
         separated by ``sep``, or a data frame with a column ``Transactions`` whose rows are lists of items.
     minSup : int, float or str
         Minimum support (minSup). An int is a number of transactions, and a float is a proportion of the number of
         transactions (multiplied by the number of transactions and not rounded). A str is read as a float if it
         contains a decimal point and as an int otherwise.
-    iFile : object, default=None
-        Not used; it is kept so that calls that pass it as the third positional argument still work.
+    *legacy
+        Not used: earlier versions took an unused third argument, ``cudaAprioriGCT(filePath, minSup, iFile, sep)``.
+        A call that passes three or four values by position still works, with the third value ignored and a
+        :class:`DeprecationWarning`; the fourth is the separator.
     sep : str, default='\t'
         Separator of the items in a line of a text file, and of the items of a pattern in the output.
     timeout : float or None, default=2700
@@ -93,19 +97,20 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("cudaAprioriGCT", ...)``,
        which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
-       - ``filePath``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
-         Parameters.
-       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters.
+       - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``filePath`` (use ``iFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -222,10 +227,21 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
     __GPU_MEM = 0
     _minSup = 0
 
-    def __init__(self, filePath, minSup, iFile=None, sep='\t'):
+    @_renamedParameters('filePath')
+    def __init__(self, iFile, minSup, *legacy, sep='\t'):
+        # Earlier versions were cudaAprioriGCT(filePath, minSup, iFile=None, sep='\t') and ignored their third
+        # argument. A call that still passes it by position keeps working, with the value ignored as before and a
+        # DeprecationWarning, so that cudaAprioriGCT(f, 3, ',') does not silently change its separator.
+        if len(legacy) > 2:
+            raise TypeError(f"cudaAprioriGCT() takes at most 4 positional arguments but {len(legacy) + 2} were given")
+        if legacy:
+            if len(legacy) == 2:
+                sep = legacy[1]
+            _warnDeprecated("cudaAprioriGCT: the third positional argument is not used and will be removed in a "
+                            "future version; give the separator by keyword, as sep=...")
         self._finalPatterns = {}
-        super().__init__(filePath, minSup, sep)
-        self._iFile = filePath
+        super().__init__(iFile, minSup, sep)
+        self._iFile = iFile
         self._sep = sep
         self._minSup = minSup
         self._minSupInput = minSup
@@ -291,7 +307,7 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
                 value = int(value)
         return value
 
-    def compute_vertical_bitvector_data(self):
+    def _computeVerticalBitvectorData(self):
         """Build the vertical item-by-transaction matrix on the GPU and the map from row index to item."""
         # ---build item to idx mapping---#
         idx = 0
@@ -309,6 +325,8 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
                 vb_data[item2idx[item], trans_id] = 1
         vb_data = gpuarray.to_gpu(vb_data.astype(np.uint16))
         return vb_data, idx2item
+
+    compute_vertical_bitvector_data = _deprecatedMethod('_computeVerticalBitvectorData', 'compute_vertical_bitvector_data')
 
     def getRuntime(self):
         """Return the wall-clock time of the last mining run.
@@ -360,9 +378,11 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
         """
         return self._finalPatterns
 
-    def get_numberOfPatterns(self):
+    def getNumberOfPatterns(self):
         """Return the number of frequent patterns found by the last call of :meth:`mine`."""
         return len(self._finalPatterns)
+
+    get_numberOfPatterns = _deprecatedMethod('getNumberOfPatterns', 'get_numberOfPatterns')
 
     def getPatternsAsDataFrame(self):
         """Return the frequent patterns as a data frame, one row per pattern.
@@ -438,7 +458,7 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
 
         self.__creatingItemSets()
         self._minSup = self.__convert(self._minSupInput)
-        vb_data, idx2item = self.compute_vertical_bitvector_data()
+        vb_data, idx2item = self._computeVerticalBitvectorData()
 
         self._recordCandidates((idx2item[j],) for j in range(len(vb_data)))
         for i in range(len(vb_data)):

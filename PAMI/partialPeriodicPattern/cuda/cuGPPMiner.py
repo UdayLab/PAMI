@@ -29,6 +29,7 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 from PAMI import _transactionBits as _tb
 from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 class cuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
@@ -47,10 +48,10 @@ class cuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         timestamp (an int) followed by the items, separated by ``sep``. A data frame has a column ``TS`` with the
         timestamps and a column ``Transactions`` with the items of each transaction, as a list or as a string
         joined by ``sep``.
-    periodicSupport : int, float or str
+    minPS : int, float or str
         Minimum periodic support (minPS). An int is a count; a float, or a str with a decimal point, is multiplied
         by the number of transactions, and a str without a decimal point is read as an int.
-    period : int, float or str
+    maxPer : int, float or str
         Maximum inter-arrival time (period), in the unit of the timestamps. An int is used as it is; a float, or a
         str with a decimal point, is multiplied by the largest timestamp, and a str without a decimal point is read
         as an int.
@@ -90,21 +91,22 @@ class cuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
        ``PAMI.constraints.check("PAMI.partialPeriodicPattern.cuda.cuGPPMiner.cuGPPMiner", ...)``, which raises
        :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named ``min...``
        or ``max...`` that is 0, negative, not a number or a ratio above 1 (:class:`PAMI.InvalidThresholdError`);
-       every other threshold, such as ``period``, ``k`` or ``periodicSupport``, and any other value outside these
-       constraints can make the result empty or wrong without an error. PAMI.agent and PAMI.assistant check them
-       before every run.
+       every other threshold, such as ``k`` or ``numRegions``, and any other value outside these constraints can
+       make the result empty or wrong without an error. PAMI.agent and PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
          the next.
-       - ``periodicSupport``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a
-         number.
-       - ``period``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
-         largest timestamp); a str is read as a number.
+       - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+         number of transactions); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``periodicSupport`` (use ``minPS``) and ``period`` (use ``maxPer``). They are
+       still accepted, with a DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -117,7 +119,7 @@ class cuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     :math:`(ts, Y)` with a timestamp :math:`ts` and :math:`Y \subseteq I`. Let :math:`TS^X = (ts_1, \ldots, ts_m)` be the
     ordered timestamps of the transactions that contain a pattern :math:`X`. The inter-arrival times of :math:`X` are
     :math:`iat_k = ts_{k+1} - ts_k` for :math:`1 \leq k < m`, and the periodic support of :math:`X` is
-    :math:`PS(X) = |\{k : iat_k \leq period\}|`, the number of periodic occurrences. :math:`X` is a partial periodic
+    :math:`PS(X) = |\{k : iat_k \leq maxPer\}|`, the number of periodic occurrences. :math:`X` is a partial periodic
     pattern if :math:`PS(X) \geq minPS`. Unlike the periodicity of a periodic-frequent pattern, a long gap only costs one
     periodic occurrence instead of disqualifying the pattern, and the gaps before the first and after the last
     occurrence are not counted. The periodic support is anti-monotone, so that a pattern whose periodic support is below
@@ -146,7 +148,7 @@ class cuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
 
     1. *Items.* The database is read on the CPU, its transactions are ordered by timestamp (stably), and the
        positions of the transactions of every item in that order are collected. Every item is a candidate; its
-       periodic support is computed with CuPy (counting the differences of at most ``period`` between the ordered
+       periodic support is computed with CuPy (counting the differences of at most ``maxPer`` between the ordered
        timestamps of its transactions), and the items that reach minPS are output, numbered in the order of their
        first occurrence, and encoded as bit vectors of :math:`\lceil |TDB| / 32 \rceil` words of 32 bits, one bit
        per transaction; the ordered timestamps are copied to the GPU once.
@@ -157,12 +159,12 @@ class cuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     3. *Evaluation on the GPU.*
        One CUDA thread evaluates one candidate: it computes the bitwise AND of the vectors of its items word by
        word, visits the set bits in ascending order and, after the first set bit, adds one to the periodic support
-       for every set bit whose timestamp differs from that of the previous set bit by at most ``period``. The
+       for every set bit whose timestamp differs from that of the previous set bit by at most ``maxPer``. The
        candidates whose periodic support reaches minPS are output and form the next level.
 
     *Pruning.* Only partial periodic patterns are joined, so that a candidate below minPS is never extended. Since
     the periodic support is anti-monotone (removing timestamps either drops an end gap or merges two gaps, which
-    never increases the number of gaps of at most ``period``), none of its supersets is partial periodic, and no
+    never increases the number of gaps of at most ``maxPer``), none of its supersets is partial periodic, and no
     partial periodic pattern is lost. For the same reason the prune step loses no pattern, and every partial periodic
     pattern with :math:`k + 1` items is the join of its two subsets that omit one of its last two items, which are
     partial periodic, so that the search is complete. The search stops when a level produces no candidate, and :meth:`getPatterns` returns every pattern with its periodic
@@ -195,7 +197,7 @@ class cuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     ...     _ = f.write("1\tbread\tmilk\n2\tbread\tbutter\tmilk\n3\tbread\tbutter\n"
     ...                 "4\tbread\tmilk\tjam\n6\tbread\tbutter\tmilk\n")
     >>> from PAMI.partialPeriodicPattern.cuda.cuGPPMiner import cuGPPMiner  # doctest: +SKIP
-    >>> miner = cuGPPMiner("temporalDatabase.txt", periodicSupport=2, period=2)  # doctest: +SKIP
+    >>> miner = cuGPPMiner("temporalDatabase.txt", minPS=2, maxPer=2)  # doctest: +SKIP
     >>> miner.mine()  # doctest: +SKIP
     >>> patterns = miner.getPatterns()  # doctest: +SKIP
 
@@ -265,13 +267,14 @@ class cuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     }
     ''', 'supportAndPeriod')
 
-    def __init__(self, iFile, periodicSupport, period, sep='\t'):
+    @_renamedParameters('periodicSupport', 'period')
+    def __init__(self, iFile, minPS, maxPer, sep='\t'):
         self._finalPatterns = {}
         self._mapSupport = {}
-        super().__init__(iFile, periodicSupport, period, sep)
+        super().__init__(iFile, minPS, maxPer, sep)
         # the thresholds as the user gave them; mine() converts them anew on every call
-        self._periodicSupportInput = periodicSupport
-        self._periodInput = period
+        self._periodicSupportInput = minPS
+        self._periodInput = maxPer
 
     @staticmethod
     def _convert(value, base):

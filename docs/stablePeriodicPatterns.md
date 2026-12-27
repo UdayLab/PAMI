@@ -117,11 +117,11 @@ minSup = 5  #specify the minSupvalue <br>
 maxPer = 3   #specify the maxPervalue <br>
 maxLa = 3    #specify the minLavalue <br>
 separator = ' ' #specify the separator. Default separator is tab space. <br>
-oFile = 'stablePatterns.txt'   #specify the output file name<br>
+outFile = 'stablePatterns.txt'   #specify the output file name<br>
 
 obj = alg.SPPGrowth(iFile, minSup, maxPer, maxLa, separator) #initialize the algorithm <br>
 obj.mine()                       #start the mining process <br>
-obj.savePatterns(oFile)               #store the patterns in file <br>
+obj.save(outFile)               #store the patterns in file <br>
 df = obj.getPatternsAsDataFrame()     #Get the patterns discovered into a dataframe <br>
 obj.printStats()                      #Print the stats of mining process
 ```

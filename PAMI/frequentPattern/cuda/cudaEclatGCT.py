@@ -37,6 +37,8 @@ import psutil
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
 class cudaEclatGCT(CandidatePatternsMixin):
@@ -49,7 +51,7 @@ class cudaEclatGCT(CandidatePatternsMixin):
 
     Parameters
     ----------
-    filePath : str or pandas.DataFrame
+    iFile : str or pandas.DataFrame
         Input transactional database: the name or URL of a text file with one transaction per line and the items
         separated by ``sep``, or a data frame with a column ``Transactions`` whose rows are lists of items.
     minSup : int, float or str
@@ -85,17 +87,20 @@ class cudaEclatGCT(CandidatePatternsMixin):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("cudaEclatGCT", ...)``,
        which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
-       - ``filePath``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters.
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``filePath`` (use ``iFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -207,9 +212,10 @@ class cudaEclatGCT(CandidatePatternsMixin):
     __GPU_MEM = 0
     _minSup = 0
 
-    def __init__(self, filePath, minSup, sep='\t'):
+    @_renamedParameters('filePath')
+    def __init__(self, iFile, minSup, sep='\t'):
         self._finalPatterns = {}
-        self._iFile = filePath
+        self._iFile = iFile
         self._sep = sep
         self._minSup = minSup
         self._minSupInput = minSup
@@ -289,7 +295,7 @@ class cudaEclatGCT(CandidatePatternsMixin):
                 value = int(value)
         return value
 
-    def compute_vertical_bitvector_data(self):
+    def _computeVerticalBitvectorData(self):
         """
         Converting  database into bit vector
         """
@@ -309,6 +315,8 @@ class cudaEclatGCT(CandidatePatternsMixin):
                 vb_data[item2idx[item], trans_id] = 1
         vb_data = _gpuarray.to_gpu(vb_data.astype(np.uint16))
         return vb_data, idx2item
+
+    compute_vertical_bitvector_data = _deprecatedMethod('_computeVerticalBitvectorData', 'compute_vertical_bitvector_data')
 
     def getRuntime(self):
         """Return the wall-clock time of the last mining run.
@@ -359,10 +367,12 @@ class cudaEclatGCT(CandidatePatternsMixin):
         """
         return self._finalPatterns
 
-    def get_numberOfPatterns(self):
+    def getNumberOfPatterns(self):
 
         """Return the number of frequent patterns found by the last call of :meth:`mine`."""
         return len(self._finalPatterns)
+
+    get_numberOfPatterns = _deprecatedMethod('getNumberOfPatterns', 'get_numberOfPatterns')
 
     def getPatternsAsDataFrame(self):
         """Return the frequent patterns as a data frame, one row per pattern.
@@ -463,7 +473,7 @@ class cudaEclatGCT(CandidatePatternsMixin):
 
         self.__creatingItemSets()
         self._minSup = self.__convert(self._minSupInput)
-        vb_data, idx2item = self.compute_vertical_bitvector_data()
+        vb_data, idx2item = self._computeVerticalBitvectorData()
 
         self._recordCandidates((idx2item[j],) for j in range(len(vb_data)))
         for i in range(len(vb_data)):

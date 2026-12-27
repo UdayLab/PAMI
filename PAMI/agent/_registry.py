@@ -14,6 +14,9 @@ algorithm it records:
 - ``parameters``: the constructor parameters with their defaults; ``mineParameters``: the arguments of ``mine()``
   with their defaults, apart from the limits ``timeout`` and ``memoryLimitMB`` that every ``mine()`` accepts (the
   thresholds of Muse, for example); and ``thresholds``, the required ones of both apart from the input file;
+- ``aliases``: the deprecated parameter names that the constructor, ``mine()`` and ``save()`` still accept, as
+  {method: {old name: canonical name}} (see ``PAMI._parameterNames``), for example
+  ``{"__init__": {"period": "maxPer"}}``; empty for an algorithm whose parameters were never renamed;
 - ``available`` and ``error``: whether the module can be imported here;
 - ``benchmarkType`` and ``knownFailure``: the pattern type of the correctness benchmark that covers it, if any, and
   whether the benchmark lists it as a known failure.
@@ -45,9 +48,9 @@ OUTPUT = {"basic": "all", "cuda": "all", "pyspark": "all", "parallel": "all", "c
 # when a binary database is given explicitly
 _BACKEND_IMPORTS = (("spark", re.compile(r"^\s*(?:import|from)\s+pyspark\b", re.M)),
                     ("cuda", re.compile(r"^\s*(?:import|from)\s+(?:cupy|pycuda|cudf|numba\.cuda)\b", re.M)))
-# parameters that name files or the separator, which are not thresholds of the mining task
-NOT_THRESHOLDS = {"self", "iFile", "inputFile", "iFile1", "datapath", "file_path", "filePath", "nFile", "wFile",
-                  "_wFile", "oFile", "sep", "sepSeq"}
+# parameters that name files or the separator, which are not thresholds of the mining task (the canonical names;
+# a deprecated name, such as inputFile, is no longer a parameter of any signature)
+NOT_THRESHOLDS = {"self", "iFile", "nFile", "wFile", "outFile", "sep", "sepSeq"}
 
 OPTIONAL = ("cupy", "cupyx", "pycuda", "pyspark", "cudf", "bitarray", "numba")
 
@@ -76,6 +79,11 @@ def mineParameters(cls):
         result.append({"name": p.name, "required": p.default is p.empty, "keywordOnly": p.kind == p.KEYWORD_ONLY,
                       "default": default if plain else repr(default)})
     return result
+
+def aliases(cls):
+    # the deprecated parameter names of the constructor, mine() and save(): {method: {old name: canonical name}}
+    from PAMI._parameterNames import classAliases
+    return classAliases(cls)
 
 def lacksOptional(error):
     # a missing optional package: a ModuleNotFoundError of it anywhere in the chain of causes, or a message (such as
@@ -107,7 +115,7 @@ for module, name in json.loads(sys.argv[1]):
             parameters.append({"name": p.name, "required": p.default is p.empty,
                                "keywordOnly": p.kind == p.KEYWORD_ONLY, "default": default if plain else repr(default)})
         found[key] = {"module": module, "class": name, "available": True, "parameters": parameters,
-                      "mineParameters": mineParameters(cls), "error": None}
+                      "mineParameters": mineParameters(cls), "aliases": aliases(cls), "error": None}
     except BaseException as error:
         if lacksOptional(error):
             optionalMissing.add(key)
@@ -159,6 +167,7 @@ if missing:
                                    "default": default if plain else repr(default)})
             found[key]["parameters"] = parameters
             found[key]["mineParameters"] = mineParameters(cls)
+            found[key]["aliases"] = aliases(cls)
         except BaseException:
             pass
 print(json.dumps(found))
@@ -206,13 +215,33 @@ def _backend(module):
     return "cpu"
 
 
+_VERSIONS = {}      # state of sys.path (see _pathState) -> the versions found by _optionalVersions in that state
+
+
+def _pathState():
+    """The folders and archives of ``sys.path`` with their modification times. Installing, upgrading or removing a
+    distribution adds or removes its ``.dist-info`` folder, which changes the time of the folder that holds it."""
+    state = []
+    for entry in sys.path:
+        try:
+            state.append((entry, os.stat(entry or os.curdir).st_mtime_ns))
+        except OSError:
+            state.append((entry, None))
+    return tuple(state)
+
+
 def _optionalVersions():
     """{package: installed version or None} of the optional packages, whose presence decides what is available.
 
     The version is that of the distribution that provides the module (``cupy-cuda12x`` provides cupy), or None when no
-    distribution provides it."""
+    distribution provides it. Reading the metadata of every installed distribution takes about half a second, and
+    every call of :func:`PAMI.constraints.check` with the name of an algorithm looks up the registry, so the versions
+    are read again only when a folder of ``sys.path`` has changed (:func:`_pathState`)."""
     from importlib import metadata
 
+    state = _pathState()
+    if state in _VERSIONS:
+        return dict(_VERSIONS[state])
     providers = metadata.packages_distributions()
     versions = {}
     for package in OPTIONAL:
@@ -223,7 +252,9 @@ def _optionalVersions():
             except metadata.PackageNotFoundError:
                 pass
         versions[package] = ",".join(found) or None
-    return versions
+    _VERSIONS.clear()
+    _VERSIONS[state] = versions
+    return dict(versions)
 
 
 def _key():
@@ -279,6 +310,7 @@ def build(timeout=600):
             "id": algorithmId, "name": name, "family": family, "database": FAMILIES[family][1], "variant": variant,
             "output": OUTPUT.get(variant, variant), "backend": _backend(module),
             "parameters": found["parameters"], "mineParameters": found.get("mineParameters", []),
+            "aliases": found.get("aliases", {}),
             "thresholds": [p["name"] for p in found["parameters"] + found.get("mineParameters", [])
                            if p["required"] and p["name"] not in NOT_THRESHOLDS],
             "available": found["available"], "error": found["error"],

@@ -95,8 +95,8 @@ TASKS = [
         "examples": [
             ("Which parameter controls the minimum support in FPGrowth?",
              "minSup: an int is a number of transactions, a float in (0, 1] a fraction of the database."),
-            ("What does the oFile argument of save() do in FPGrowth?",
-             "It names the file into which save(oFile) writes the patterns that mine() found."),
+            ("What does the outFile argument of save() do in FPGrowth?",
+             "It names the file into which save(outFile) writes the patterns that mine() found."),
         ],
         "checks": [("mentions", r"\bsep\b"),
                    ("mentions", r"\\t|\btab"),

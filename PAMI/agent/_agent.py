@@ -296,7 +296,7 @@ def _userSpecSchema():
 _SPEC_SYSTEM = """You turn a pattern-mining request into a mining specification for the PAMI library. Choose the \
 family of patterns and the output (all, closed, maximal, topk) that the request asks for, from the lists given; \
 put only the thresholds that the user states into "parameters", as a list of {"name", "value"} objects with PAMI's \
-parameter names (minSup, maxPer, minPS, period, minUtil, ...); an int is a count and a float a proportion. Never \
+parameter names (minSup, maxPer, minPS, minUtil, k, ...); an int is a count and a float a proportion. Never \
 invent a threshold: list a required threshold that the user did not state in "missing". "primary" is memory if the \
 user asks to save memory, otherwise runtime."""
 
@@ -542,8 +542,10 @@ class PAMIAgent:
                                  [entry["id"] for entry in candidates])
         # thresholds
         required = sorted({name for entry in candidates for name in entry["thresholds"]})
-        missing = [name for name in required if name not in parameters
-                   and all(name in entry["thresholds"] for entry in candidates)]
+        # a threshold given by a deprecated name, such as maxLA for maxLa, is given (_execute.canonicalParameters)
+        missing = [name for name in required
+                   if all(name in entry["thresholds"] and name not in _execute.canonicalParameters(entry, parameters)
+                          for entry in candidates)]
         if missing and missing != ["minSup"]:
             return self._stop(experiment, "REQUIRES_USER_INPUT",
                               f"give a value for {', '.join(missing)}; only minSup can be advised", spec=spec)

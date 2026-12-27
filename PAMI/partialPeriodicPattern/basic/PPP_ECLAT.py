@@ -32,6 +32,7 @@ from deprecated import deprecated
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 class PPP_ECLAT(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
@@ -52,9 +53,9 @@ class PPP_ECLAT(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         xlsx) is detected from its extension; any other extension is read as text.
     minPS : int, float or str
         Minimum periodic support (minPS): the least number of inter-arrival times of the pattern that are at most
-        ``period``. An int is a count; a float, or a str with a decimal point, is multiplied by the number of
+        ``maxPer``. An int is a count; a float, or a str with a decimal point, is multiplied by the number of
         transactions, and a str without a decimal point is read as an int.
-    period : int, float or str
+    maxPer : int, float or str
         Maximum inter-arrival time (period) of a periodic occurrence, in the unit of the timestamps. An int is used
         as it is; a float, or a str with a decimal point, is multiplied by the largest timestamp.
     sep : str, default='\t'
@@ -88,20 +89,23 @@ class PPP_ECLAT(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("PPP_ECLAT", ...)``, which
        raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
          the next.
        - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-       - ``period``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+       - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
          largest timestamp); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``period`` (use ``maxPer``). They are still accepted, with a DeprecationWarning,
+       and will be removed in a future version.
 
     See Also
     --------
@@ -114,7 +118,7 @@ class PPP_ECLAT(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     :math:`(ts, Y)` with a timestamp :math:`ts` and :math:`Y \subseteq I`. Let :math:`TS^X = (ts_1, \ldots, ts_m)` be the
     ordered timestamps of the transactions that contain a pattern :math:`X`. The inter-arrival times of :math:`X` are
     :math:`iat_k = ts_{k+1} - ts_k` for :math:`1 \leq k < m`, and the periodic support of :math:`X` is
-    :math:`PS(X) = |\{k : iat_k \leq period\}|`, the number of periodic occurrences. :math:`X` is a partial periodic
+    :math:`PS(X) = |\{k : iat_k \leq maxPer\}|`, the number of periodic occurrences. :math:`X` is a partial periodic
     pattern if :math:`PS(X) \geq minPS`. Unlike the periodicity of a periodic-frequent pattern, a long gap only costs one
     periodic occurrence instead of disqualifying the pattern, and the gaps before the first and after the last
     occurrence are not counted. The periodic support is anti-monotone, so that a pattern whose periodic support is below
@@ -148,7 +152,7 @@ class PPP_ECLAT(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
 
     *Pruning.* The periodic support is anti-monotone: removing a timestamp from :math:`TS^X` either drops a gap at an
     end of the list or merges two consecutive gaps :math:`a` and :math:`b` into :math:`a + b`, and
-    :math:`[a + b \leq period] \leq [a \leq period] + [b \leq period]`, so that :math:`PS(Y) \leq PS(X)` for every
+    :math:`[a + b \leq maxPer] \leq [a \leq maxPer] + [b \leq maxPer]`, so that :math:`PS(Y) \leq PS(X)` for every
     :math:`Y \supseteq X`. An extension below minPS is therefore discarded together with its subtree, and no partial
     periodic pattern is lost.
 
@@ -156,7 +160,7 @@ class PPP_ECLAT(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     periodic support of a candidate requires only one intersection and no scan of the database. The search stops
     when no class has two patterns, and :meth:`getPatterns` returns every pattern with its periodic support.
 
-    *Running example* (the database of the Examples, minPS = 2, period = 2). With the rows numbered 0 to 4, the
+    *Running example* (the database of the Examples, minPS = 2, maxPer = 2). With the rows numbered 0 to 4, the
     tid-sets are bread {0, 1, 2, 3, 4} (:math:`PS = 4`), milk {0, 1, 3, 4} (:math:`PS = 3`), butter {1, 2, 4}
     (:math:`PS = 1`) and jam {3} (:math:`PS = 0`), so the first class is (bread, milk). Their join has the tid-set
     {0, 1, 3, 4}, whose timestamps 1, 2, 4 and 6 give :math:`PS = 3`, so {bread, milk} is output. Its class has a
@@ -176,7 +180,7 @@ class PPP_ECLAT(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
     ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
     >>> from PAMI.partialPeriodicPattern.basic.PPP_ECLAT import PPP_ECLAT
-    >>> miner = PPP_ECLAT(db, minPS=2, period=2)
+    >>> miner = PPP_ECLAT(db, minPS=2, maxPer=2)
     >>> miner.mine()
     Partial Periodic Patterns were generated successfully using 3PEclat algorithm
     >>> for pattern, value in sorted(miner.getPatterns().items()):
@@ -194,7 +198,7 @@ class PPP_ECLAT(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
 
     .. code-block:: console
 
-       $ python -m PAMI.partialPeriodicPattern.basic.PPP_ECLAT inputFile outputFile minPS period [sep]
+       $ python -m PAMI.partialPeriodicPattern.basic.PPP_ECLAT inputFile outputFile minPS maxPer [sep]
     """
 
     _startTime = float()
@@ -212,12 +216,13 @@ class PPP_ECLAT(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     _dbSize = None
 
 
-    def __init__(self, iFile, minPS, period, sep='\t'):
+    @_renamedParameters('period')
+    def __init__(self, iFile, minPS, maxPer, sep='\t'):
         self._finalPatterns = {}
         self._mapSupport = {}
         self._tidList = {}
         self._Database = []
-        super().__init__(iFile, minPS, period, sep)
+        super().__init__(iFile, minPS, maxPer, sep)
 
     def _convert(self, value, size=None) -> Union[int, float]:
         """
@@ -525,5 +530,5 @@ if __name__ == "__main__":
         print("Total ExecutionTime in seconds:", _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
-        print("Usage: python -m PAMI.partialPeriodicPattern.basic.PPP_ECLAT inputFile outputFile minPS period [sep]")
+        print("Usage: python -m PAMI.partialPeriodicPattern.basic.PPP_ECLAT inputFile outputFile minPS maxPer [sep]")
         _ab._sys.exit(1)

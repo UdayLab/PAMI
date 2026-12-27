@@ -32,6 +32,7 @@ _ab._sys.setrecursionlimit(10000)
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
 class GSP(CandidatePatternsMixin, _ab._sequentialPatterns):
@@ -88,9 +89,8 @@ class GSP(CandidatePatternsMixin, _ab._sequentialPatterns):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("GSP", ...)``, which raises
        :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named ``min...``
        or ``max...`` that is 0, negative, not a number or a ratio above 1 (:class:`PAMI.InvalidThresholdError`);
-       every other threshold, such as ``period``, ``k`` or ``periodicSupport``, and any other value outside these
-       constraints can make the result empty or wrong without an error. PAMI.agent and PAMI.assistant check them
-       before every run.
+       every other threshold, such as ``k`` or ``numRegions``, and any other value outside these constraints can
+       make the result empty or wrong without an error. PAMI.agent and PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters.
@@ -289,7 +289,7 @@ class GSP(CandidatePatternsMixin, _ab._sequentialPatterns):
         newDatabase={i:v for i,v in newDatabase.items() if v>=self._minSup}
         self._finalPatterns={str(i):v for i,v in newDatabase.items()}
         
-    def list_split(self,L):
+    def _listSplit(self,L):
         """
         To convert the list to list separated by sepSeq
 
@@ -306,6 +306,8 @@ class GSP(CandidatePatternsMixin, _ab._sequentialPatterns):
     
         return_L.append(tmp)
         return return_L
+
+    list_split = _deprecatedMethod('_listSplit', 'list_split')
     
     def checkPattern(self,pattern,tra):
         """To check the pattern is included in tra.
@@ -341,7 +343,7 @@ class GSP(CandidatePatternsMixin, _ab._sequentialPatterns):
         """
         sup=0
         self._recordCandidate(tuple(pattern))
-        pattern=self.list_split(pattern)
+        pattern=self._listSplit(pattern)
         for seq in self._Database:
             
             sup+=self.checkPattern(pattern,seq)
@@ -450,7 +452,7 @@ class GSP(CandidatePatternsMixin, _ab._sequentialPatterns):
         :param frequent: set of the token tuples of the sequential patterns with k items
         :return: bool
         """
-        itemsets = self.list_split(pattern)
+        itemsets = self._listSplit(pattern)
         for i, itemset in enumerate(itemsets):
             for j in range(len(itemset)):
                 shorter = itemsets[:i] + ([itemset[:j] + itemset[j + 1:]] if len(itemset) > 1 else []) \

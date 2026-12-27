@@ -28,6 +28,7 @@ import psutil as _psutil
 from array import *
 import functools as _functools
 import sys as _sys
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 class _utilityPatterns(_ABC):
     """
@@ -41,7 +42,7 @@ class _utilityPatterns(_ABC):
         minUtil: integer 
             The user can specify minUtil either in count
         sep : str
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
+            This variable is used to distinguish items from one another in a transaction. The default separator is tab space or \t.
             However, the users can override their default separator
         startTime:float
             To record the start time of the algorithm
@@ -49,7 +50,7 @@ class _utilityPatterns(_ABC):
             To record the completion time of the algorithm
         finalPatterns: dict
             Storing the complete set of patterns in a dictionary variable
-        oFile : str
+        outFile : str
             Name of the output file to store complete set of frequent patterns
         memoryUSS : float
             To store the total amount of USS memory consumed by the program
@@ -111,12 +112,13 @@ class _utilityPatterns(_ABC):
 
         pass
 
+    @_renamedParameters('oFile')
     @_abstractmethod
-    def save(self, oFile, fileFormat="csv"):
+    def save(self, outFile, fileFormat="csv"):
         """
         Complete set of frequent patterns will be saved in to an output file from this function
-        :param oFile: Name of the output file
-        :type oFile: csv file
+        :param outFile: Name of the output file
+        :type outFile: csv file
         """
 
         pass

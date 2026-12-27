@@ -126,11 +126,11 @@ maxPer = 3  #specify the maxPer value <br>
 maxSoPer = 5  #specify the maxSoPer value <br>
 minDur = 5  #specify the minDur value <br>
 separator = ' ' #specify the separator. Default separator is tab space. <br>
-oFile = 'localPeriodicPatterns.txt'   #specify the output file name<br>
+outFile = 'localPeriodicPatterns.txt'   #specify the output file name<br>
 
 obj = alg.LPPGrowth(iFile, maxPer, maxSoPer, minDur, separator) #initialize the algorithm <br>
 obj.mine()                       #start the mining process <br>
-obj.save(oFile)               #store the patterns in file <br>
+obj.save(outFile)               #store the patterns in file <br>
 df = obj.getPatternsAsDataFrame()     #Get the patterns discovered into a dataframe <br>
 #obj.printStats()                      #Print the stats of mining process
 ```

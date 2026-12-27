@@ -70,6 +70,7 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 from PAMI import _transactionBits as _tb
 from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 class gPPMiner(CandidatePatternsMixin):
@@ -84,14 +85,14 @@ class gPPMiner(CandidatePatternsMixin):
 
     Parameters
     ----------
-    filePath : str, os.PathLike or pandas.DataFrame
+    iFile : str, os.PathLike or pandas.DataFrame
         Input temporal database, read through ``PAMI._databaseIO.openDatabase`` (a text file of any supported
         format, or a data frame with the columns ``TS`` and ``Transactions``). Every transaction is a positive
         integer timestamp followed by its items; the transactions may come in any order of timestamp.
-    periodicSupport : int, float or str
+    minPS : int, float or str
         Minimum periodic support (minPS). An int is a count; a float, or a str with a decimal point, is multiplied
         by the number of transactions, and a str without a decimal point is read as an int.
-    maxPeriod : int, float or str
+    maxPer : int, float or str
         Maximum inter-arrival time (period), in the unit of the timestamps. An int is used as it is; a float, or a
         str with a decimal point, is multiplied by the largest timestamp, and a str without a decimal point is read
         as an int.
@@ -109,11 +110,11 @@ class gPPMiner(CandidatePatternsMixin):
 
     Attributes
     ----------
-    filePath : str, os.PathLike or pandas.DataFrame
+    iFile : str, os.PathLike or pandas.DataFrame
         The input database.
     sep : str
         Separator of the timestamp and the items in a line of a text file.
-    periodicSupport : int or float
+    minPS : int or float
         The minimum periodic support; after :meth:`mine`, the value converted to a count.
     period : int or float
         The maximum inter-arrival time; after :meth:`mine`, the value converted to the unit of the timestamps.
@@ -136,21 +137,24 @@ class gPPMiner(CandidatePatternsMixin):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("gPPMiner", ...)``, which
        raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
-       - ``filePath``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
          the next.
-       - ``periodicSupport``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a
-         number.
-       - ``maxPeriod``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of
-         the largest timestamp); a str is read as a number.
+       - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+         largest timestamp); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``filePath`` (use ``iFile``), ``periodicSupport`` (use ``minPS``) and
+       ``maxPeriod`` (use ``maxPer``). They are still accepted, with a DeprecationWarning, and will be removed in a
+       future version.
 
     See Also
     --------
@@ -163,7 +167,7 @@ class gPPMiner(CandidatePatternsMixin):
     :math:`(ts, Y)` with a timestamp :math:`ts` and :math:`Y \subseteq I`. Let :math:`TS^X = (ts_1, \ldots, ts_m)` be the
     ordered timestamps of the transactions that contain a pattern :math:`X`. The inter-arrival times of :math:`X` are
     :math:`iat_k = ts_{k+1} - ts_k` for :math:`1 \leq k < m`, and the periodic support of :math:`X` is
-    :math:`PS(X) = |\{k : iat_k \leq period\}|`, the number of periodic occurrences. :math:`X` is a partial periodic
+    :math:`PS(X) = |\{k : iat_k \leq maxPer\}|`, the number of periodic occurrences. :math:`X` is a partial periodic
     pattern if :math:`PS(X) \geq minPS`. Unlike the periodicity of a periodic-frequent pattern, a long gap only costs one
     periodic occurrence instead of disqualifying the pattern, and the gaps before the first and after the last
     occurrence are not counted. The periodic support is anti-monotone, so that a pattern whose periodic support is below
@@ -178,7 +182,7 @@ class gPPMiner(CandidatePatternsMixin):
     occurs in the :math:`r`-th transaction of that order; the kernel reads the timestamp of that transaction from an
     array of the ordered timestamps, so that the bitwise AND of the vectors of the items of a pattern marks exactly the
     transactions that contain the pattern. The timestamps must be non-negative integers. A pattern of any length is kept
-    if its periodic support is at least ``periodicSupport``. The keys of :meth:`getPatterns` are tuples of str (sorted
+    if its periodic support is at least ``minPS``. The keys of :meth:`getPatterns` are tuples of str (sorted
     for patterns of two or more items). The class needs an NVIDIA GPU and PyCUDA (``pycuda``); its module cannot be
     imported without it. It has no ``getPatternsAsDataFrame`` or ``save`` method. The example below was not run on a
     GPU; it shows the calls only.
@@ -204,12 +208,12 @@ class gPPMiner(CandidatePatternsMixin):
     3. *Evaluation on the GPU.* One CUDA thread evaluates one candidate: it computes the bitwise AND of the vectors
        of its items word by word, visits the set bits in ascending order and, after the first set bit, adds one to
        the periodic support for every set bit whose timestamp differs from that of the previous set bit by at most
-       ``maxPeriod``. The candidates whose periodic support reaches minPS are output (their items sorted by name),
+       ``maxPer``. The candidates whose periodic support reaches minPS are output (their items sorted by name),
        and the search continues recursively from them while they number at least two.
 
     *Pruning.* Only partial periodic patterns are joined, so that a candidate below minPS is never extended. Since
     the periodic support is anti-monotone (removing timestamps either drops an end gap or merges two gaps, which
-    never increases the number of gaps of at most ``maxPeriod``), none of its supersets is partial periodic, and no
+    never increases the number of gaps of at most ``maxPer``), none of its supersets is partial periodic, and no
     partial periodic pattern is lost. For the same reason the prune step loses no pattern, and every partial periodic
     pattern with :math:`k + 1` items is the join of its two subsets that omit one of its last two items, which are
     partial periodic, so that the search is complete. The search stops when a level produces no candidate, and :meth:`getPatterns` returns every pattern with its periodic
@@ -220,7 +224,7 @@ class gPPMiner(CandidatePatternsMixin):
     time of 0 between them; the periodic supports are those of :class:`PPP_ECLAT` and :class:`PPPGrowth` also when
     timestamps repeat or the input is not sorted by timestamp.
 
-    *Running example* (the database of the Examples, periodicSupport = 2, maxPeriod = 2). The supports are jam 1,
+    *Running example* (the database of the Examples, periodicSupport = 2, maxPer = 2). The supports are jam 1,
     butter 3, milk 4 and bread 5, and the periodic supports 0, 1, 3 and 4, so milk and bread become the items 0 and
     1. The five transactions, with the timestamps 1, 2, 3, 4 and 6, take the bit positions 0 to 4 of one word. The
     only candidate generated from milk and bread, (milk, bread), has the AND with the bits 0, 1, 3 and 4, whose
@@ -242,7 +246,7 @@ class gPPMiner(CandidatePatternsMixin):
     ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
     ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
     >>> from PAMI.partialPeriodicPattern.cuda.gPPMiner import gPPMiner  # doctest: +SKIP
-    >>> miner = gPPMiner(db, periodicSupport=2, maxPeriod=2)  # doctest: +SKIP
+    >>> miner = gPPMiner(db, minPS=2, maxPer=2)  # doctest: +SKIP
     >>> miner.mine()  # doctest: +SKIP
     >>> patterns = miner.getPatterns()  # doctest: +SKIP
 
@@ -250,18 +254,19 @@ class gPPMiner(CandidatePatternsMixin):
 
     .. code-block:: console
 
-       $ python -m PAMI.partialPeriodicPattern.cuda.gPPMiner inputFile periodicSupport maxPeriod [sep]
+       $ python -m PAMI.partialPeriodicPattern.cuda.gPPMiner inputFile periodicSupport maxPer [sep]
     """
     supportAndPeriod = supportAndPeriod.get_function("supportAndPeriod")
 
-    def __init__(self, filePath, periodicSupport, maxPeriod, sep="\t"):
-        self.filePath = filePath
+    @_renamedParameters('filePath', 'periodicSupport', 'maxPeriod')
+    def __init__(self, iFile, minPS, maxPer, sep="\t"):
+        self.filePath = iFile
         self.sep = sep
-        self.periodicSupportInput = periodicSupport
-        self.periodicSupport = periodicSupport
+        self.periodicSupportInput = minPS
+        self.periodicSupport = minPS
         self.Patterns = {}
-        self.periodInput = maxPeriod
-        self.period = maxPeriod
+        self.periodInput = maxPer
+        self.period = maxPer
         self.__time = 0
         self.__memRSS = 0
         self.__memUSS = 0

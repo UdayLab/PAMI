@@ -98,9 +98,9 @@ def page(entries):
         "Validity constraints of all algorithms", "======================================", "",
         ".. important::", "",
         "   The constructor rejects only a parameter named ``min...`` or ``max...`` that is 0, negative, not a number",
-        "   or a ratio above 1 (``PAMI.InvalidThresholdError``). Every other threshold, such as ``period``, ``k`` or",
-        "   ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong",
-        "   without an error; ``minSup=1.5``, for example, makes the result of FPGrowth empty. Check the values with",
+        "   or a ratio above 1 (``PAMI.InvalidThresholdError``). Every other threshold, such as ``k`` or ``numRegions``,",
+        "   and any other value outside these constraints can make the result empty or wrong without an error;",
+        "   ``minSup=1.5``, for example, makes the result of FPGrowth empty. Check the values with",
         "   ``PAMI.constraints.check`` before calling ``mine()``, as PAMI.agent and PAMI.assistant do before every run:",
         "",
         "   .. code-block:: python", "",
@@ -110,10 +110,12 @@ def page(entries):
         "      # FPGrowth: minSup=1.5 is invalid: it must be an int of at least 1 (a count) or a float in (0, 1] ...", "",
         "The rules are those of ``PAMI/constraints.py``; the same text is the *Validity constraints* section of the page of",
         "each algorithm. A support threshold (``minSup``, ``minPS``, ...) is read as a count when it is an int and as a",
-        "proportion of the database when it is a float; a duration (``maxPer``, ``period``, ...) is in the unit of the",
+        "proportion of the database when it is a float; a duration (``maxPer``, ``maxLa``, ...) is in the unit of the",
         "timestamps when it is an int, whereas a float is a proportion of the largest timestamp for some algorithms,",
         "such as PFPGrowth, and of the number of transactions for others, such as GPFgrowth, as the constraint of each",
-        "duration below states and ``PAMI.constraints.durationBase`` returns.", ""]
+        "duration below states and ``PAMI.constraints.durationBase`` returns. The parameters have the canonical names",
+        "of the user guide (``iFile``, ``minSup``, ``maxPer``, ...); the deprecated names that an algorithm still",
+        "accepts are listed after its constraints.", ""]
     text += textwrap.fill(
         "The lists below omit the following parameters, which most algorithms share: every algorithm accepts "
         "``keepCandidates`` (True, False or None, where None takes the default of the class); "
@@ -141,7 +143,10 @@ def page(entries):
             text += [f"- ``{item['parameter']}``: {item['constraint']}." for item in shown]
             text += [f"- ``{item['parameter']}`` *(mine(), "
                      f"{'required' if item['default'] is None else 'default ' + item['default']})*: "
-                     f"{item['constraint']}." for item in constraints.mineArguments(entry["id"])] + [""]
+                     f"{item['constraint']}." for item in constraints.mineArguments(entry["id"])]
+            deprecated = constraints.deprecatedNames(entry["id"])
+            text += ([""] + textwrap.wrap(deprecated, 116, break_long_words=False, break_on_hyphens=False)
+                     if deprecated else []) + [""]
     return "\n".join(text)
 
 

@@ -173,9 +173,9 @@ multiplied depends on the family of the algorithm. The miners of periodic-freque
 periodic-frequent patterns, among them periodic-frequent pattern growth (PFP-growth) [TAJL09]_, multiply it by
 :math:`ts_{max}`, whereas the miners of most other temporal families, such as those of partial periodic-frequent,
 local periodic, recurring and stable periodic-frequent patterns, multiply it by :math:`|TDB|`. The fuzzy partial
-periodic-frequent miners, in contrast, read a ``float`` *maxIAT* as a duration in the unit of the timestamps. Since
+periodic-frequent miners, in contrast, read a ``float`` *maxPer* (their maximum inter-arrival time) as a duration in the unit of the timestamps. Since
 the *Validity constraints* section of every algorithm states the base of each duration that accepts a proportion,
-which :func:`PAMI.constraints.durationBase` returns (``None`` for this *maxIAT*), the base need not be inferred from
+which :func:`PAMI.constraints.durationBase` returns (``None`` for the *maxPer* of these miners), the base need not be inferred from
 the family. The two sizes coincide on the running example, whose
 timestamps are 1, 2, ..., 10, but differ whenever the timestamps are not the line numbers.
 

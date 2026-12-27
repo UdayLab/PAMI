@@ -30,6 +30,7 @@ import validators as _validators
 from urllib.request import urlopen as _urlopen
 import sys as _sys
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 class _Node(object):
@@ -288,7 +289,7 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         Minimum periodic support (minPS). An int is a count; a float, or a str with a decimal point, is multiplied
         by the number of transactions; a str ending in ``%`` is a percentage of the number of transactions
         (``'40%'`` is 0.4 times it), and any other str is read as an int.
-    period : int, float or str
+    maxPer : int, float or str
         Maximum inter-arrival time (period) of a periodic occurrence, in the unit of the timestamps. An int is used
         as it is; a float, a str with a decimal point or a str ending in ``%`` is a proportion of the largest
         timestamp, and any other str is read as an int.
@@ -325,21 +326,24 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("GThreePGrowth", ...)``,
        which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
          the next.
        - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-       - ``period``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+       - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
          largest timestamp); a str is read as a number.
        - ``relativePS``: a number in (0, 1].
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``period`` (use ``maxPer``). They are still accepted, with a DeprecationWarning,
+       and will be removed in a future version.
 
     See Also
     --------
@@ -352,7 +356,7 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
     :math:`(ts, Y)` with a timestamp :math:`ts` and :math:`Y \subseteq I`. Let :math:`TS^X = (ts_1, \ldots, ts_m)` be the
     ordered timestamps of the transactions that contain a pattern :math:`X`. The inter-arrival times of :math:`X` are
     :math:`iat_k = ts_{k+1} - ts_k` for :math:`1 \leq k < m`, and the periodic support of :math:`X` is
-    :math:`PS(X) = |\{k : iat_k \leq period\}|`, the number of periodic occurrences. :math:`X` is a partial periodic
+    :math:`PS(X) = |\{k : iat_k \leq maxPer\}|`, the number of periodic occurrences. :math:`X` is a partial periodic
     pattern if :math:`PS(X) \geq minPS`. Unlike the periodicity of a periodic-frequent pattern, a long gap only costs one
     periodic occurrence instead of disqualifying the pattern, and the gaps before the first and after the last
     occurrence are not counted. The periodic support is anti-monotone, so that a pattern whose periodic support is below
@@ -408,7 +412,7 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
     of the transactions of the current conditional database that contain :math:`x`, since every item below
     :math:`x` on a path has already been removed and has passed its timestamps up.
 
-    *Running example* (the database of the Examples, minPS = 2, period = 2, relativePS = 0.5). The first scan
+    *Running example* (the database of the Examples, minPS = 2, maxPer = 2, relativePS = 0.5). The first scan
     gives bread :math:`PS = 4` (support 5), milk :math:`PS = 3` (support 4), butter :math:`PS = 1` and jam
     :math:`PS = 0`, so butter and jam are removed. The tree is the path bread, milk, in which the node of milk
     stores the timestamps 1, 2, 4 and 6 and the node of bread stores 3. Milk is processed first and reported as
@@ -429,7 +433,7 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
     ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
     ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
     >>> from PAMI.partialPeriodicPattern.basic.GThreePGrowth import GThreePGrowth
-    >>> miner = GThreePGrowth(db, minPS=2, period=2, relativePS=0.5)
+    >>> miner = GThreePGrowth(db, minPS=2, maxPer=2, relativePS=0.5)
     >>> miner.mine()
     Partial Periodic Patterns were generated successfully using Generalized 3PGrowth algorithm
     >>> for pattern, value in sorted(miner.getPatterns().items()):
@@ -448,7 +452,7 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
 
     .. code-block:: console
 
-       $ python -m PAMI.partialPeriodicPattern.basic.GThreePGrowth inputFile outputFile minPS period relativePS [sep]
+       $ python -m PAMI.partialPeriodicPattern.basic.GThreePGrowth inputFile outputFile minPS maxPer relativePS [sep]
     """
     _minPS = float()
     _period = float()
@@ -461,13 +465,14 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
     _memoryRSS = float()
     _lno = 0
 
-    def __init__(self, iFile, minPS, period, relativePS, sep='\t'):
+    @_renamedParameters('period')
+    def __init__(self, iFile, minPS, maxPer, relativePS, sep='\t'):
         self._relativePS = {}
         self._finalPatterns = {}
         self._Database = []
         self._rank = {}
         self._rankdup = {}
-        super().__init__(iFile, minPS, period, relativePS, sep)
+        super().__init__(iFile, minPS, maxPer, relativePS, sep)
 
     def _creatingItemSets(self) -> None:
         """
@@ -768,5 +773,5 @@ if __name__ == "__main__":
         print("Total ExecutionTime in seconds:", _run)
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
-        print("Usage: python -m PAMI.partialPeriodicPattern.basic.GThreePGrowth inputFile outputFile minPS period relativePS [sep]")
+        print("Usage: python -m PAMI.partialPeriodicPattern.basic.GThreePGrowth inputFile outputFile minPS maxPer relativePS [sep]")
         _sys.exit(1)

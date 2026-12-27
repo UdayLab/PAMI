@@ -126,9 +126,7 @@
         "periodicity"
       ],
       "requiredValues": 1,
-      "aliases": {
-        "period": "maxPer"
-      },
+      "aliases": {},
       "exclude": {},
       "knownFailures": {
         "parallelPFPGrowth": "Parses every item as an integer (int(y) in the Spark map), so it cannot read databases whose items are names, such as the GEOPAM cases; it also needs Apache Spark."
@@ -383,9 +381,7 @@
         "periodicity"
       ],
       "requiredValues": 1,
-      "aliases": {
-        "period": "maxPer"
-      },
+      "aliases": {},
       "exclude": {},
       "knownFailures": {},
       "provenance": "brute-force reference miner (benchmark/reference.py), independent of PAMI",
@@ -642,9 +638,7 @@
         "periodicity"
       ],
       "requiredValues": 1,
-      "aliases": {
-        "period": "maxPer"
-      },
+      "aliases": {},
       "exclude": {},
       "knownFailures": {},
       "provenance": "brute-force reference miner (benchmark/reference.py), independent of PAMI",
@@ -897,9 +891,7 @@
         "periodicity"
       ],
       "requiredValues": 1,
-      "aliases": {
-        "period": "maxPer"
-      },
+      "aliases": {},
       "exclude": {},
       "knownFailures": {},
       "provenance": "brute-force reference miner (benchmark/reference.py), independent of PAMI",

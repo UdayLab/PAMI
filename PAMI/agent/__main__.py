@@ -8,8 +8,9 @@ Examples::
     python -m PAMI.agent --database Mushroom.tsv "frequent patterns" --url http://127.0.0.1:8080
     python -m PAMI.agent --constraints PFPGrowth                     # the validity constraints of an algorithm
 
-Thresholds are given as ``--name value`` after the options (``--minSup 0.3 --maxPer 100``); an int is a count and a
-float a proportion; with a request in natural language they replace the thresholds that the model reads from it. In
+Thresholds are given as ``--name value`` after the options (``--minSup 0.3 --maxPer 100``), with the parameter names
+of PAMI (``--minSup``, ``--maxPer``, ``--minPS``, ...); a deprecated name, such as ``--minsup`` or ``--period``, is
+still accepted with a note and replaced by its canonical name. An int is a count and a float a proportion; with a request in natural language they replace the thresholds that the model reads from it. In
 the default semi-autonomous mode the plan is shown and must be approved before the full run; ``--yes`` approves every
 gated step, ``--autonomy full`` starts runs within the limits without asking.
 """
@@ -77,6 +78,13 @@ def main(argv=None):
         rest.append(token)
         index += 1
     args = parser.parse_args(rest)
+    from PAMI._parameterNames import ALIASES
+    for name in [name for name in parameters if name in ALIASES]:
+        new = ALIASES[name]
+        if new in parameters:
+            parser.error(f"--{name} is the deprecated name of --{new}; give only --{new}")
+        print(f"note: --{name} is deprecated; use --{new}", file=sys.stderr)
+        parameters[new] = parameters.pop(name)
 
     if args.constraints:
         from PAMI import constraints

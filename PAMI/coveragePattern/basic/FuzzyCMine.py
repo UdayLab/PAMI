@@ -12,6 +12,7 @@ import psutil
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI.coveragePattern.basic.abstract import _coveragePatterns
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 def _degree(value):
@@ -74,9 +75,9 @@ class FuzzyCMine(CandidatePatternsMixin, _coveragePatterns):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("FuzzyCMine", ...)``, which
        raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every item carries a membership in [0, 1].
@@ -88,6 +89,9 @@ class FuzzyCMine(CandidatePatternsMixin, _coveragePatterns):
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -283,20 +287,21 @@ class FuzzyCMine(CandidatePatternsMixin, _coveragePatterns):
         """
         return pd.DataFrame(self._finalPatterns.items(), columns=['Patterns', 'Coverage'])
 
-    def save(self, oFile, fileFormat="csv"):
+    @_renamedParameters('oFile')
+    def save(self, outFile, fileFormat="csv"):
         """Write the fuzzy coverage patterns to a file.
 
         Parameters
         ----------
-        oFile : str or os.PathLike
+        outFile : str or os.PathLike
             Name of the output file.
         fileFormat : str, default='csv'
             Format of the output file: ``'csv'``, ``'tsv'``, ``'txt'``, ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` or ``'xlsx'``.
         """
         if not _dbIO.isTextFormat(fileFormat):
-            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), oFile, fileFormat)
+            _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
-        with open(oFile, 'w', encoding='utf-8') as output:
+        with open(outFile, 'w', encoding='utf-8') as output:
             for pattern, coverage in self._finalPatterns.items():
                 output.write(f"{self._sep.join(pattern)}:{coverage}\n")
 

@@ -41,7 +41,7 @@ class plotPointOnMap:
 
     :param  inputPatterns: str :   Name of the Input file
     :param  k: str :   Name of the FuzFile to process set of data.
-    :param  sep: str :   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+    :param  sep: str :   This variable is used to distinguish items from one another in a transaction. The default separator is tab space. However, the users can override their default separator.
 
     **Importing this algorithm into a python program**
     --------------------------------------------------------

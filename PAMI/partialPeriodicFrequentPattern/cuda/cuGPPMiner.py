@@ -36,6 +36,7 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
 from PAMI import _transactionBits as _tb
 from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
+from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
 class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
@@ -100,9 +101,9 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
      ``PAMI.constraints.check("PAMI.partialPeriodicFrequentPattern.cuda.cuGPPMiner.cuGPPMiner", ...)``, which
      raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
      ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-     (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-     ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-     without an error. PAMI.agent and PAMI.assistant check them before every run.
+     (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+     value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+     PAMI.assistant check them before every run.
 
      - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
        Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
@@ -149,7 +150,7 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
   the item occurs in the :math:`r`-th transaction of that order. The bitwise AND of the vectors of the items of a
   pattern therefore marks exactly the transactions that contain the pattern, so that the support counts
   transactions, with repetition, and two transactions with one timestamp give a period of 0, as the definition
-  above and :class:`GPFgrowth` require. ``Mine`` is an alias of :meth:`mine`.
+  above and :class:`GPFgrowth` require. ``Mine`` is a deprecated alias of :meth:`mine`.
 
   How it works
   ------------
@@ -613,8 +614,7 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
     self._partialPeriodicPatterns__memoryRSS = process.memory_info().rss
     print("Partial periodic-frequent patterns were generated successfully using the gPPMiner algorithm")
 
-  Mine = mine
-
+  Mine = _deprecatedMethod('mine', 'Mine')
 if __name__ == "__main__":
     if len(sys.argv) in (6, 7):
         _ap = cuGPPMiner(sys.argv[1], *sys.argv[3:])

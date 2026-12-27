@@ -9,6 +9,8 @@ from PAMI.graphTransactionalCoveragePattern.basic import abstract as _ab
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
 class GTCP(CandidatePatternsMixin):
@@ -26,7 +28,7 @@ class GTCP(CandidatePatternsMixin):
         Input graph database in the format of gSpan: ``t # <id>``, ``v <vertex id> <label>`` and ``e <vertex id>
         <vertex id> <label>`` lines. Labels need not be integers (see
         :class:`~PAMI.subgraphMining.basic.gspan.GSpan`). The frequent subgraphs are mined by :meth:`mine`.
-    minsup : int, float or str
+    minSup : int, float or str
         Minimum support of the frequent subgraphs: an int is a number of graphs and a float a proportion of the
         graphs (see :class:`~PAMI.subgraphMining.basic.gspan.GSpan`); single vertices are not counted as subgraphs.
     minGTC : float
@@ -51,7 +53,7 @@ class GTCP(CandidatePatternsMixin):
     ----------
     iFile : str or os.PathLike
         Input graph database.
-    minsup : int, float or str
+    minSup : int, float or str
         Minimum support of the frequent subgraphs, as given.
     minGTC, minGTPC, maxOR : float
         Thresholds of the coverage patterns, as given.
@@ -79,13 +81,13 @@ class GTCP(CandidatePatternsMixin):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("GTCP", ...)``, which
        raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters.
-       - ``minsup``: an int of at least 1 (a count of graphs) or a float in (0, 1] (a proportion); a str is read as a
+       - ``minSup``: an int of at least 1 (a count of graphs) or a float in (0, 1] (a proportion); a str is read as a
          number.
        - ``minGTC``: a number in (0, 1].
        - ``minGTPC``: a number in (0, 1].
@@ -93,6 +95,9 @@ class GTCP(CandidatePatternsMixin):
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``minsup`` (use ``minSup``). They are still accepted, with a DeprecationWarning,
+       and will be removed in a future version.
 
     See Also
     --------
@@ -133,7 +138,7 @@ class GTCP(CandidatePatternsMixin):
     in which the graphs are the items and the frequent subgraphs are the transactions, and then applies the
     level-wise search of CMine [1]_. The algorithm has the following steps.
 
-    1. *Frequent subgraphs.* gSpan mines the frequent subgraphs of the database with minsup, without single vertices
+    1. *Frequent subgraphs.* gSpan mines the frequent subgraphs of the database with minSup, without single vertices
        and with the ids of the graphs that contain each subgraph.
     2. *Bit sets of the graphs.* For every graph :math:`g`, a bit set of length :math:`|F|` records :math:`F(g)`, so
        that :math:`GTC(g)` is the number of its set bits divided by :math:`|F|`, the coverage of a pattern is the
@@ -158,7 +163,7 @@ class GTCP(CandidatePatternsMixin):
     *Invariant.* At level :math:`k`, every pattern kept for joining satisfies minGTC and maxOR, lists its graphs in
     descending order of coverage, and has a coverage below minGTPC.
 
-    *Running example* (the database of the Examples, minsup = 0.3, minGTC = 0.4, minGTPC = 1.0, maxOR = 0.5). gSpan
+    *Running example* (the database of the Examples, minSup = 0.3, minGTC = 0.4, minGTPC = 1.0, maxOR = 0.5). gSpan
     finds five frequent subgraphs, and the bit sets are 11010 for graph 0, 10000 for graph 1 and 10101 for graph 2.
     Graph 1, with the coverage 0.2, fails minGTC; graphs 0 and 2, with the coverage 0.6 each, are below minGTPC and
     form the non-overlap patterns of length 1. Their join [0, 2] has the AND 10000, so that its overlap ratio is
@@ -177,12 +182,12 @@ class GTCP(CandidatePatternsMixin):
     ...     "t # 1\nv 0 1\nv 1 2\ne 0 1 1\n"
     ...     "t # 2\nv 0 1\nv 1 2\nv 2 3\ne 0 1 1\ne 0 2 2\n")
     >>> from PAMI.graphTransactionalCoveragePattern.basic.GTCP import GTCP
-    >>> miner = GTCP("graphs.txt", minsup=0.3, minGTC=0.4, minGTPC=1.0, maxOR=0.5)
+    >>> miner = GTCP("graphs.txt", minSup=0.3, minGTC=0.4, minGTPC=1.0, maxOR=0.5)
     >>> miner.mine()
     >>> miner.getPatterns()
     [([0, 2], 1.0)]
 
-    At minsup = 0.3 the five frequent subgraphs (of one or two edges) are contained by graph 0 (three subgraphs, coverage
+    At minSup = 0.3 the five frequent subgraphs (of one or two edges) are contained by graph 0 (three subgraphs, coverage
     0.6), graph 1 (one, 0.2) and graph 2 (three, 0.6); graphs 0 and 2 share one subgraph, so their overlap ratio is
     1/3 and together they cover all five subgraphs.
 
@@ -190,10 +195,11 @@ class GTCP(CandidatePatternsMixin):
       Patterns  Coverage
     0      0 2       1.0
     """
-    def __init__(self,iFile,minsup,minGTC,minGTPC,maxOR=0.2):
+    @_renamedParameters('minsup')
+    def __init__(self,iFile,minSup,minGTC,minGTPC,maxOR=0.2):
         """
             iFile : input file
-            minsup : Minimum support 
+            minSup : Minimum support 
             minGTC : Minimum Graph transaction coverage
             minGTPC : Minimum graph pattern coverage 
             maxOR : Maximum overlap ratio
@@ -215,7 +221,7 @@ class GTCP(CandidatePatternsMixin):
         self.maxOR=maxOR
         self.minGTC=minGTC 
         self.minGTPC=minGTPC
-        self.minsup=minsup
+        self.minsup=minSup
         self.numGraphs=0
 
     def mine(self):
@@ -240,8 +246,8 @@ class GTCP(CandidatePatternsMixin):
         gsp_obj.mine()
         self.numGraphs = gsp_obj.graphCount
         self.Sf = gsp_obj.getSubgraphGraphMapping()
-        self.GetFIDBasedFlatTransactions()
-        self.Cmine()
+        self.getFIDBasedFlatTransactions()
+        self.cMine()
     
 
     def getPatterns(self):
@@ -255,7 +261,7 @@ class GTCP(CandidatePatternsMixin):
         """
         return self.L
 
-    def Coverage(self,g):
+    def coverage(self,g):
         """Get coverage of a graph.
 
         Parameters
@@ -264,6 +270,8 @@ class GTCP(CandidatePatternsMixin):
             Graph id.
         """
         return self.Df[g].count()/len(self.Sf) if self.Sf else 0.0
+
+    Coverage = _deprecatedMethod('coverage', 'Coverage')
 
 
     def patternCoverage(self,pattern):
@@ -280,7 +288,7 @@ class GTCP(CandidatePatternsMixin):
             newset=newset | coverage
         return newset
 
-    def OverlapRatio(self,pattern):
+    def overlapRatio(self,pattern):
         """Get Overlap ratio of a pattern.
 
         Parameters
@@ -302,8 +310,10 @@ class GTCP(CandidatePatternsMixin):
             return 1.0, cs
         return intersection.count() / lastcoverage.count(), cs
 
+    OverlapRatio = _deprecatedMethod('overlapRatio', 'OverlapRatio')
 
-    def GetFIDBasedFlatTransactions(self):
+
+    def getFIDBasedFlatTransactions(self):
         """
             Convert into FID based transactions
         """
@@ -317,12 +327,14 @@ class GTCP(CandidatePatternsMixin):
             for GID in fragment["GIDs"]:
                 self.Df[GID][fragment["FID"]]=1
 
+    GetFIDBasedFlatTransactions = _deprecatedMethod('getFIDBasedFlatTransactions', 'GetFIDBasedFlatTransactions')
+
     def getallFreq1(self):
         """
             Get all the Patterns of size 1
 
         """
-        freq=[(graph,self.Coverage(graph)) for graph in self.Df if self.Coverage(graph)>=self.minGTC]
+        freq=[(graph,self.coverage(graph)) for graph in self.Df if self.coverage(graph)>=self.minGTC]
 
         sorted_list = sorted(freq, key=lambda x: x[1], reverse=True)
         final_list=list(map(lambda x: [x[0]],sorted_list))
@@ -345,13 +357,13 @@ class GTCP(CandidatePatternsMixin):
         for i in range(len(l1)):
             for j in range(i+1,len(l2)):
                 if l1[i][:-1]==l2[j][:-1]:
-                    if self.Coverage(l1[i][-1])>=self.Coverage(l2[j][-1]):
+                    if self.coverage(l1[i][-1])>=self.coverage(l2[j][-1]):
                         newpattern= l1[i]+[l2[j][-1]]
                     else:
                         newpattern=l2[j]+[l1[i][-1]]
                     
                     self._recordCandidate(newpattern)
-                    ov,cs=self.OverlapRatio(newpattern)
+                    ov,cs=self.overlapRatio(newpattern)
                     
                     if ov<=self.maxOR:
                         if cs>=self.minGTPC:
@@ -403,7 +415,7 @@ class GTCP(CandidatePatternsMixin):
         
         f.close()
     
-    def Cmine(self):
+    def cMine(self):
         """
         Cmine Algorithm for mining coverage patterns
         """
@@ -415,8 +427,8 @@ class GTCP(CandidatePatternsMixin):
         self.Nol_1_temp=[]
 
         for g in self.Nol_1:
-            if self.Coverage(g[0])>=self.minGTPC:
-                self.L.append((g,self.Coverage(g[0])))
+            if self.coverage(g[0])>=self.minGTPC:
+                self.L.append((g,self.coverage(g[0])))
             else:
                 self.Nol_1_temp.append(g)
         l+=1
@@ -437,6 +449,8 @@ class GTCP(CandidatePatternsMixin):
         self._memoryRSS = float()
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
+
+    Cmine = _deprecatedMethod('cMine', 'Cmine')
     
     def getMemoryUSS(self):
         """Return the unique set size (USS) memory of the process after the last mining run.

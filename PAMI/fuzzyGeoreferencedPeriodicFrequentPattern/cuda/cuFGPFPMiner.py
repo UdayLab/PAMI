@@ -29,6 +29,7 @@ from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
 from PAMI import _databaseIO as _dbIO
 from PAMI import _fuzzySupport as _fs
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
@@ -62,7 +63,7 @@ class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         point and as an int otherwise.
     sep : str, default='\t'
         Separator of the labels and of the degrees in a line of a text file.
-    k : int or None, default=0
+    numRegions : int or None, default=0
         Number of fuzzy regions kept per item, as in FGPFPMiner: the label of a fuzzy item is split at its last
         ``.`` into the item and the region, and for every item only the k regions with the largest fuzzy support
         (scalar cardinality) are kept, ties in the order of first occurrence; the other regions are removed before
@@ -95,9 +96,9 @@ class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("cuFGPFPMiner", ...)``,
        which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every item carries a membership in [0, 1]; every line starts with an int timestamp, and the
@@ -108,10 +109,14 @@ class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
        - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
          number of transactions); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
-       - ``k``: None or an int of at least 0 (fuzzy regions kept per item; None or 0, the default, keeps every region).
+       - ``numRegions``: None or an int of at least 0 (fuzzy regions kept per item; None or 0, the default, keeps
+         every region).
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``k`` (use ``numRegions``). They are still accepted, with a DeprecationWarning,
+       and will be removed in a future version.
 
     See Also
     --------
@@ -271,14 +276,15 @@ class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
     _memoryRSS = float()
     _dbLen = 0
 
-    def __init__(self, iFile, nFile, minSup, maxPer, sep="\t", k=0):
+    @_renamedParameters(k='numRegions')
+    def __init__(self, iFile, nFile, minSup, maxPer, sep="\t", numRegions=0):
         self._finalPatterns = {}
         self._transactions = []
         self._fuzzyValues = []
         self._ts = []
         self._mapItemNeighbours = {}
         super().__init__(iFile, nFile, minSup, maxPer, sep)
-        self._k = k
+        self._k = numRegions
 
     # double-precision fuzzy supports; see PAMI._fuzzySupport
     _supportKernel = _ab._cp.RawKernel(_fs.SUPPORT_KERNEL, 'supportKernel')

@@ -6,9 +6,9 @@ Input parameters, validity constraints and errors
 The thresholds of an algorithm determine which patterns it returns, so that a threshold outside its valid range
 yields a result that answers a question other than the one asked, or no result at all. This page therefore describes,
 in this order, (i) the input parameters of the algorithms and the convention by which their values are read, (ii) the
-validity constraints that state the valid values of every parameter and the module :mod:`PAMI.constraints` that
-checks them, and (iii) the errors that an algorithm class raises, or does not raise, when it receives an invalid
-value. The examples use the running example of :doc:`model`, the ten transactions of ``sample.txt`` and their
+names of the parameters, which are the same for a concept in every algorithm, (iii) the validity constraints that
+state the valid values of every parameter and the module :mod:`PAMI.constraints` that checks them, and (iv) the
+errors that an algorithm class raises, or does not raise, when it receives an invalid value. The examples use the running example of :doc:`model`, the ten transactions of ``sample.txt`` and their
 temporal form ``temporal.txt``, whose first value on every line is the timestamp 1, 2, ..., 10.
 
 .. contents:: On this page
@@ -21,14 +21,14 @@ Input parameters and the threshold convention
 ---------------------------------------------
 
 The thresholds of PAMI are user-specified values whose names follow the measures of the model in camel case:
-``minSup`` (minimum support), ``maxPer`` (maximum periodicity), ``minPS`` (minimum periodic support), ``period``,
+``minSup`` (minimum support), ``maxPer`` (maximum periodicity), ``minPS`` (minimum periodic support),
 ``minUtil`` (minimum utility), ``minAllConf`` (minimum all-confidence), ``maxOR`` (maximum overlap ratio), ``k``
-(the number of top patterns), and so on. Each threshold belongs to one of the following kinds, and the conversion of
+(the number of top patterns), and so on; :ref:`parameters-names` lists the name of every concept. Each threshold belongs to one of the following kinds, and the conversion of
 Definition 4 of :doc:`model` is made by a private method of the class (``_convert`` in the older families,
 ``_convertThreshold`` and ``convertMinSup`` in :doc:`../api/frequentPattern`) when ``mine()`` starts, after the
 database has been read.
 
-#. **Counts** (``minSup``, ``minPS``, ``minSupport``, ``expSup``, ...). An ``int`` is a number of transactions (or of
+#. **Counts** (``minSup``, ``minPS``, ``itemSup``, ``expSup``, ...). An ``int`` is a number of transactions (or of
    sequences or graphs), and a ``float`` is a proportion of the number of transactions, so that its internal value is
    :math:`v \times |TDB|`. A ``str`` is read as a ``float`` if it contains a decimal point and as an ``int``
    otherwise. The method ``_convert`` of PFP-growth (Example 5 of :doc:`model`), for example, is
@@ -41,7 +41,7 @@ database has been read.
           value = size * float(value) if '.' in value else int(value)
 
    where ``size`` is the number of transactions.
-#. **Durations** (``maxPer``, ``period``, ``maxIAT``, ``maxSoPer``, ``minDur``, ...). An ``int`` is in the unit of
+#. **Durations** (``maxPer``, ``maxSoPer``, ``minDur``, ``maxLa``, ...). An ``int`` is in the unit of
    the timestamps, whereas a ``float`` is a proportion of a size of the database that depends on the algorithm. That
    size is either the largest timestamp :math:`ts_{max}`, which PFP-growth and the other miners of periodic-frequent,
    partial periodic and uncertain periodic-frequent patterns pass to ``_convert`` as ``size``, or the number of
@@ -51,14 +51,15 @@ database has been read.
    :math:`0.3 \times 10 = 3` timestamps (Example 5 of :doc:`model`). On a database with the timestamps 2, 4, ..., 20,
    however, the same value is 6 timestamps for PFP-growth and 3 for GPF-growth. The fuzzy partial periodic-frequent
    pattern miner FPPFP-Miner (class FPPFPMiner) and its two-phase baseline FPPFPTwoPhase, in contrast, read
-   ``maxIAT`` as a duration in the unit of the timestamps even when it is a ``float``. Accordingly,
-   :func:`PAMI.constraints.durationBase` returns the base of every duration that accepts a proportion, and ``None``
-   for this ``maxIAT``.
+   ``maxPer`` (the maximum inter-arrival time, formerly ``maxIAT``) as a duration in the unit of the timestamps even
+   when it is a ``float``. Accordingly, :func:`PAMI.constraints.durationBase` returns the base of every duration that
+   accepts a proportion, and ``None`` for the ``maxPer`` of these two miners.
 #. **Ratios** (``minAllConf``, ``minRS``, ``minPR``, ``maxOR``, ``minConf``, ...), which are numbers in (0, 1] by
    definition and are not converted.
-#. **Absolute measures** (``minUtil``, ``minWeight``, ``minWS``). A minimum utility is a utility, for example a
+#. **Absolute measures** (``minUtil``, ``minWeight``, and ``minWS`` of SWFPGrowth). A minimum utility is a utility, for example a
    profit, and not a proportion of the database; EFIM, for example, truncates it with ``int(minUtil)``.
-#. **Integers and options**, such as ``k``, ``minLength``, ``maxGap`` and ``faultTolerance``, and the options ``sep``,
+#. **Integers and options**, such as ``k``, ``numRegions``, ``minLength``, ``maxGap`` and ``faultTolerance``, and the
+   options ``sep``,
    ``verbose``, ``timeout``, ``memoryLimitMB`` and ``keepCandidates`` of :ref:`miners-constructor`.
 
 Since the conversion depends on the type of a value, the following consequences of the convention deserve attention.
@@ -71,13 +72,170 @@ Since the conversion depends on the type of a value, the following consequences 
   ``numpy.float32(0.4)`` are both the proportion 0.4 and return the seven patterns of Example 3, whereas
   ``numpy.int64(4)`` is the count 4.
 
+.. _parameters-names:
+
+Names of parameters
+-------------------
+
+Every algorithm names a concept of the model with the same parameter, written in camel case, so that a user who has
+learnt the parameters of one algorithm can call any other algorithm of the same kind without consulting its page, and
+so that a language model that calls the library through ``PAMI.agent`` or ``PAMI.assistant`` (:doc:`agent`) needs to learn a single
+vocabulary. The input database is always ``iFile``, the minimum support ``minSup``, the maximum periodicity
+``maxPer``, the minimum periodic support ``minPS``, and the file that ``save()`` writes ``outFile``. Several
+algorithms, however, used other names for these concepts, such as ``inputFile`` for the database of SPPGrowth,
+``period`` for the maximum periodicity of 3P-growth (class PPPGrowth) and of the other partial periodic miners, and
+``maxIAT`` for the maximum inter-arrival time of STEclat and FPPFPMiner, which is a maximum periodicity as well. These
+names have been replaced by the canonical ones, which the following table lists by concept together with the
+algorithms that used each deprecated name.
+
+.. list-table:: Canonical names of the parameters and their deprecated aliases (``PAMI._parameterNames.CONCEPTS``)
+   :header-rows: 1
+   :widths: 18 13 31 38
+
+   * - Concept
+     - Name
+     - Deprecated names (algorithms that used them)
+     - Meaning
+   * - Input database
+     - ``iFile``
+     - ``inputFile`` (GPUEFIM, SPPGrowth); ``filePath`` (cudaAprioriGCT, cudaEclatGCT, gPFMinerBit, gPPMiner); ``iFile1`` (HMiner); ``datapath`` (PositionMining); ``file_path`` (Muse)
+     - The input database: a file name, a URL or a pandas DataFrame
+   * - Neighbourhood file
+     - ``nFile``
+     - none
+     - The file that lists the neighbours of every item
+   * - Weight file
+     - ``wFile``
+     - ``_wFile`` (WFRIMiner)
+     - The file that holds the weight of every item
+   * - Item separator
+     - ``sep``
+     - ``seperator`` (Apriori, Aprioribitset, BinaryApriori, BinaryECLAT, BinaryFPGrowth, ECLAT, ECLATbitset, ECLATDiffset, FPGrowth)
+     - The separator of the items of a line, and in ``save()`` of the items of a pattern (a tab by default)
+   * - Sequence separator
+     - ``sepSeq``
+     - none
+     - The separator of the itemsets of a sequence
+   * - Output file
+     - ``outFile``
+     - ``oFile`` (ADFPGrowth, Apriori, FSPGrowth, FuzzyCMine, GeoBitGrowth, GeoBitGrowthNoMerge, GFPBitDFS, GFPBitDFSPlus, GFPCBitDFS, GFPCBitDFSPlus, GFPGrowthLocal, GFPTidDFS, GFPTidDFSPlus, GSpan, HUPMS, Muse, PGeoBitGrowth, PGeoBitGrowth1, SHUGrowth, SpatialFPGrowth, TKG, UVEclat); ``outputFile`` (GPUEFIM)
+     - The file that ``save()`` writes, and that HUPMS and SHUGrowth write while they mine
+   * - Minimum support
+     - ``minSup``
+     - ``minsup`` (GTCP, Muse, PositionMining); ``minSupport`` (GSpan)
+     - The minimum support (a count or a proportion)
+   * - Minimum periodic support
+     - ``minPS``
+     - ``periodicSupport`` (cpucuGPPMiner, cuGPPMiner, gdscuGPPMiner, gPPMiner, Max3PGrowth, PPGrowth, PPPClose)
+     - The minimum periodic support
+   * - Maximum periodicity
+     - ``maxPer``
+     - ``period`` (cpucuGPPMiner, cuGPPMiner, FPFPMiner, gdscuGPPMiner, GThreePGrowth, k3PMiner, Max3PGrowth, parallel3PGrowth, PPGrowth, PPP_ECLAT, PPPClose, PPPGrowth); ``maxPeriod`` (gPFMinerBit, gPPMiner); ``regularity`` (WFRIMiner); ``maxIAT`` (FPPFPMiner, FPPFPTwoPhase, STEclat)
+     - The largest inter-arrival time of a periodic occurrence
+   * - Maximum lability
+     - ``maxLa``
+     - ``maxLA`` (SPPEclat)
+     - The maximum lability of a stable periodic-frequent pattern
+   * - Minimum utility
+     - ``minUtil``
+     - none
+     - The minimum utility of a high utility pattern
+   * - Minimum weighted support
+     - ``minWS``
+     - ``WS`` (WFRIMiner)
+     - The minimum weighted support
+   * - Maximum length
+     - ``maxLength``
+     - ``maxlen`` (MMSBprefixSpan, PrefixSpanPlus, SPADEPlus, spatialPrefixSpan); ``maxlength`` (PositionMining)
+     - The largest length of a pattern
+   * - Number of patterns
+     - ``k``
+     - none
+     - The number of patterns that a top-k miner finds
+   * - Number of fuzzy regions
+     - ``numRegions``
+     - ``k`` (cuFGPFPMiner, F3PMiner, FCPGrowth, FFIMiner, FFSPMiner, FGPFPMiner, FPFPMiner)
+     - The number of fuzzy regions kept per item of a fuzzy miner
+   * - Number of Spark workers
+     - ``numWorkers``
+     - ``numWorker`` (parallelPFPGrowth)
+     - The number of Spark executors
+   * - Number of threads
+     - ``threads``
+     - none
+     - The number of threads of a multi-threaded miner
+   * - Fast reader
+     - ``fastIO``
+     - ``fastio`` (PGeoBitGrowth)
+     - Whether PGeoBitGrowth reads the files with its fast reader
+
+A deprecated name is still accepted, so that existing code keeps working. A call that gives a value by a deprecated
+name passes it to the canonical parameter and emits one :class:`DeprecationWarning`, which names both parameters,
+whereas a call that gives both names raises :class:`TypeError`:
+
+.. code-block:: pycon
+
+   >>> import warnings
+   >>> from PAMI.partialPeriodicPattern.basic.PPPGrowth import PPPGrowth
+   >>> with warnings.catch_warnings(record=True) as caught:
+   ...     warnings.simplefilter("always")
+   ...     miner = PPPGrowth("temporal.txt", minPS=2, period=3)
+   >>> print(caught[0].category.__name__, caught[0].message)
+   DeprecationWarning PPPGrowth: the parameter 'period' is deprecated and will be removed in a future version; use 'maxPer' instead.
+   >>> PPPGrowth("temporal.txt", minPS=2, period=3, maxPer=3)
+   Traceback (most recent call last):
+     ...
+   TypeError: PPPGrowth got the parameter 'maxPer' and its deprecated name 'period'; give only 'maxPer'
+
+The positions of the parameters are unchanged, so that a call that passes the values by position, such as
+``PPPGrowth("temporal.txt", 2, 3)``, is not affected, whereas :func:`inspect.signature` and :func:`help` show only the
+canonical names. The functions of :mod:`PAMI.constraints` that take a parameter name, namely
+:func:`~PAMI.constraints.check`, :func:`~PAMI.constraints.describe`, :func:`~PAMI.constraints.rule` and
+:func:`~PAMI.constraints.durationBase`, also accept a deprecated name: they apply the rule of its canonical name and
+say so with a :class:`DeprecationWarning`, and ``check`` returns the arguments under their canonical names.
+``PAMI.agent`` and ``PAMI.assistant`` (:doc:`agent`) replace a deprecated name by its canonical name before they check and run an
+algorithm, and ``python -m PAMI.agent`` accepts, for example, ``--period 3`` with a note that ``--maxPer`` replaces
+it. The *Validity constraints* section of the page of every algorithm whose parameters were renamed ends with the line
+*Deprecated parameter names*, which lists them.
+
+Three consequences of the renaming deserve attention.
+
+* The parameter ``k`` is the number of patterns of a top-*k* miner (FAE, kPFPMiner, TopkPFPGrowth, k3PMiner, TSPIN,
+  TKSHUIM and TKG), whereas the fuzzy miners FFIMiner, FCPGrowth, FPFPMiner, F3PMiner, FFSPMiner, FGPFPMiner and
+  cuFGPFPMiner used it for the number of fuzzy regions kept per item. Since the two meanings differ, the latter
+  parameter is now called ``numRegions``, and ``k`` remains a deprecated alias of ``numRegions`` only in these seven
+  classes, so that ``k`` always means the number of patterns.
+* A renamed threshold is now examined by the constructor, which checks every parameter whose name starts with
+  ``min`` or ``max`` (:ref:`parameters-errors`). The constructor of 3P-growth therefore rejects ``maxPer=0``, a
+  negative value and a non-number with :class:`~PAMI.InvalidThresholdError`, as the constructor of PFP-growth always
+  did, whereas ``period=0`` was accepted before and returned no pattern. The same holds for ``minPS`` (formerly
+  ``periodicSupport``), for ``minWS`` (formerly ``WS``) of WFRIMiner and for ``maxPer`` (formerly ``regularity`` or
+  ``maxIAT``), also when the value is given by the deprecated name.
+* The constructor of cudaAprioriGCT was ``cudaAprioriGCT(filePath, minSup, iFile=None, sep='\t')``, whose third
+  argument was never used. It is now ``cudaAprioriGCT(iFile, minSup, *legacy, sep='\t')``: a call that passes three
+  or four values by position keeps its former result, since the third value is still ignored, now with a
+  :class:`DeprecationWarning`, and the fourth is the separator; the separator should therefore be given by keyword.
+
+The public methods whose names were not in camel case have been renamed in the same way, and each former name remains
+a deprecated alias that calls the new method with a :class:`DeprecationWarning`. ``getNumberOfPatterns`` replaces
+``get_numberOfPatterns`` of cudaAprioriGCT, cudaAprioriTID and cudaEclatGCT; ``mine`` replaces ``Mine`` of
+parallelPFPGrowth (pyspark), which had no ``mine``, and ``Mine`` of cuGPPMiner, cuGPFMiner, gPFMinerBit, cuREFIM
+(GPUEFIM), parallelRHUIM (efimParallel) and parallelPFPGrowth (basic) is deprecated likewise; ``printStats`` replaces
+``PrintStats`` of UPGrowth; ``getPatternPositions`` and ``getKLengthPatterns`` replace ``getPattern_positions`` and
+``get_Klength_patterns`` of PositionMining; and ``coverage``, ``overlapRatio``, ``getFIDBasedFlatTransactions`` and
+``cMine`` replace ``Coverage``, ``OverlapRatio``, ``GetFIDBasedFlatTransactions`` and ``Cmine`` of GTCP. The helper
+methods that are not part of the interface of a miner, such as ``sort_transaction`` of EFIM, RHUIM and TKSHUIM, have
+become private (``_sortTransaction``), again with a deprecated public alias. Two parameter names keep the symbols of
+their papers although they are not in camel case, namely ``MIS``, the file of the minimum item supports of CFPGrowth,
+CFPGrowthPlus and MSECLAT, and ``X``, the scaling factor of MMSBprefixSpan.
+
 .. _parameters-constraints:
 
 Validity constraints
 --------------------
 
 The valid values of every parameter follow from the definitions of the patterns: a minimum support is a count of at
-least one or a proportion in (0, 1], a membership lies in [0, 1], and a period is a positive duration. The module
+least one or a proportion in (0, 1], a membership lies in [0, 1], and a maximum periodicity is a positive duration. The module
 :mod:`PAMI.constraints` records these constraints for every parameter of every algorithm and checks a set of
 arguments against them. It is the single source of the constraints, since the *Validity constraints* section of every
 algorithm's page, and the page :doc:`../api/constraints` that lists them for all algorithms, are generated from it.
@@ -86,8 +244,8 @@ algorithm's page, and the page :doc:`../api/constraints` that lists them for all
 
    The constructor rejects only a parameter named ``min...`` or ``max...`` that is 0, negative, not a number or a
    ratio above 1, such as ``minAllConf=1.5`` (:class:`PAMI.InvalidThresholdError`, see :ref:`parameters-errors`).
-   Every other threshold, such as ``period``, ``k`` or ``periodicSupport``, and any other value outside these
-   constraints can make the result empty or wrong without an error: 3P-growth (PPPGrowth) accepts ``period=0`` and
+   Every other threshold, such as ``k`` or ``numRegions``, and any other value outside these constraints can make the
+   result empty or wrong without an error: the top-*k* periodic-frequent miner TopkPFPGrowth accepts ``k=0`` and
    returns no pattern, FP-growth accepts ``minSup=1.5`` and returns no pattern, and PFP-growth reads ``maxPer=1.5``
    as 1.5 times the largest timestamp of the database, so that it returns a pattern whose periodicity exceeds the one
    intended. Check the values with :func:`PAMI.constraints.check` before calling ``mine()``, as :doc:`agent` does
@@ -113,11 +271,11 @@ The module defines the following names, which :doc:`../api/agent` documents toge
   duration, the ``base`` of a ``float`` value (``"timestamp"`` or ``"transactions"``). Its method
   ``text()`` states the constraint in words, and ``problem(value)`` returns ``None`` for a valid value and the reason
   otherwise.
-* ``RULES`` maps a parameter name to its rule for every algorithm that has the parameter, whereas ``OVERRIDES`` maps
-  a pair (algorithm, parameter) to a rule where an algorithm reads a parameter differently from the others; for
-  example, ``k`` of FGPFPMiner is the number of fuzzy regions kept per item, ``minsup`` of GTCP is a count of
-  graphs or a proportion, and ``maxPer`` of GPFgrowth is a duration whose ``float`` value is a proportion of the
-  number of transactions.
+* ``RULES`` maps a canonical parameter name (:ref:`parameters-names`) to its rule for every algorithm that has the
+  parameter, whereas ``OVERRIDES`` maps a pair (algorithm, parameter) to a rule where an algorithm reads a parameter
+  differently from the others; for example, ``minSup`` of PositionMining is a count of start positions and not a
+  proportion, ``minSup`` of GTCP is a count of graphs or a proportion, and ``maxPer`` of GPFgrowth is a duration
+  whose ``float`` value is a proportion of the number of transactions.
 * ``rule(algorithm, parameter)`` returns the rule that applies, and ``Rule("free")`` if none is catalogued; the
   algorithm is given, as in ``check``, by its class, its name or its class path, so that
   ``rule(GPFgrowth, "maxPer").base`` is ``"transactions"``.
@@ -128,21 +286,22 @@ The module defines the following names, which :doc:`../api/agent` documents toge
 * ``constraints(algorithm)`` returns, for every constructor parameter, a dictionary with the keys ``parameter``,
   ``kind`` and ``constraint``; the constraint of the input file also states the invariant of its lines, for example
   that every line of a temporal database starts with an integer timestamp.
-* ``check(algorithm, *, mine=None, **arguments)`` checks the arguments and returns them unchanged, or
-  raises :class:`~PAMI.constraints.InvalidParameterError`. The algorithm is given by its class, its name
+* ``check(algorithm, *, mine=None, **arguments)`` checks the arguments and returns them, a deprecated name replaced
+  by its canonical name, or raises :class:`~PAMI.constraints.InvalidParameterError`. The algorithm is given by its class, its name
   (``"FPGrowth"``) or its full class path; a name shared by several families, such as cuGPPMiner, must be given as a
   class path, whereas a name shared by several variants of one family resolves to the variant ``basic``.
 * ``MINE_ARGUMENTS`` maps the name of an algorithm whose ``mine()`` takes arguments, other than the limits
   ``timeout`` and ``memoryLimitMB`` that every ``mine()`` accepts, to the rules of these arguments. The thresholds of
-  the uncertain-graph miner Muse (``minsup``, ``epsilon``, ``delta``, ``mode`` and ``seed``) are such arguments, and
+  the uncertain-graph miner Muse (``minSup``, ``epsilon``, ``delta``, ``mode`` and ``seed``) are such arguments, and
   so is the option ``memorySaver`` of Apriori, Aprioribitset, ECLAT and ECLATbitset. Since the constructor does not
   take them, ``check`` examines them only when they are passed as ``mine={...}``, as in
-  ``check("Muse", mine={"minsup": 0.5})``, and ``mineArguments(algorithm)`` lists them in the form of
+  ``check("Muse", mine={"minSup": 0.5})``, and ``mineArguments(algorithm)`` lists them in the form of
   ``constraints(algorithm)``. Given ``mine=``, ``check`` also reports a required argument of ``mine()`` that the dict
   lacks, so that ``check("Muse", mine={})`` raises, whereas without ``mine=`` it does not examine the arguments of
   ``mine()`` and ``check("Muse")`` returns ``{}``.
-* ``describe(algorithm, parameters=None)`` returns the constraints as a bullet list, and
-  ``docstringSection(algorithm)`` the *Validity constraints* section of a docstring.
+* ``describe(algorithm, parameters=None)`` returns the constraints as a bullet list, ``deprecatedNames(algorithm)``
+  the sentence that lists the deprecated parameter names of an algorithm, and ``docstringSection(algorithm)`` the
+  *Validity constraints* section of a docstring.
 
 Every rule has one of the following kinds.
 
@@ -192,24 +351,22 @@ every algorithm.
 
    * - Parameters
      - Valid values
-   * - ``iFile``, ``inputFile``, ``nFile``, ``wFile``, ``MIS``, ...
+   * - ``iFile``, ``nFile``, ``wFile``, ``MIS``
      - an existing file, a URL or a :class:`pandas.DataFrame`
    * - ``sep``, ``sepSeq``
      - a non-empty ``str`` that does not occur inside an item
-   * - ``minSup``, ``minSupport``, ``minPS``, ``periodicSupport``, ``itemSup``, ``expSup``, ``expWSup``, ``WS``,
-       ``minRF``, ``minCS``
+   * - ``minSup``, ``minPS``, ``itemSup``, ``expSup``, ``expWSup``, ``minRF``, ``minCS``, and ``minWS`` of WFRIMiner
      - an ``int`` of at least 1 (a count) or a ``float`` in (0, 1] (a proportion)
-   * - ``maxPer``, ``period``, ``maxIAT``, ``maxSoPer``, ``minDur``, ``maxLa``, ``maxLA``, ``regularity``,
-       ``maxPeriod``
+   * - ``maxPer``, ``maxSoPer``, ``minDur``, ``maxLa``
      - an ``int`` of at least 1 (in the unit of the timestamps) or a ``float`` in (0, 1], a proportion of
        :math:`ts_{max}` or, for the algorithms listed in ``OVERRIDES``, of :math:`|TDB|`; these include GPFgrowth,
        the local periodic pattern miner LPP-Growth (LPPGrowth), the recurring pattern miner RP-growth (RPGrowth) and
-       the stable periodic-frequent pattern miner SPP-growth (SPPGrowth). ``maxIAT`` of FPPFPMiner and
+       the stable periodic-frequent pattern miner SPP-growth (SPPGrowth). ``maxPer`` of FPPFPMiner and
        FPPFPTwoPhase is any number greater than 0, in the unit of the timestamps
    * - ``minAllConf``, ``minRS``, ``minPR``, ``maxOR``, ``relativePS``, ``minConf``, ``minGTC``, ``minGTPC``,
        ``ratio`` (efimParallel, GPUEFIM); ``minRF`` and ``minCS`` of FuzzyCMine
      - a number in (0, 1]
-   * - ``minUtil``, ``minWeight``, ``minWS``, ``X``, ``minLift``
+   * - ``minUtil``, ``minWeight``, ``minWS`` (SWFPGrowth), ``X``, ``minLift``
      - a number greater than 0
    * - ``minUR``
      - a number in (0, 100] (a percentage)
@@ -219,20 +376,21 @@ every algorithm.
      - a number of at least 1 (periodic intervals; not a proportion)
    * - ``maxPerAllConf``
      - a number of at least 1
-   * - ``k``, ``minLength``, ``maxlength`` (PositionMining), ``numWorkers``, ``numWorker``, ``batchSize``, and
-       ``windowSize`` and ``paneSize`` (HUPMS, SHUGrowth)
+   * - ``k``, ``minLength``, ``maxLength`` of PositionMining, ``numWorkers``, ``batchSize``, and ``windowSize`` and
+       ``paneSize`` (HUPMS, SHUGrowth)
      - an integer of at least 1
-   * - ``maxlen`` and ``maxGap`` (PrefixSpanPlus, SPADEPlus, MMSBprefixSpan, spatialPrefixSpan)
+   * - ``maxLength`` and ``maxGap`` (PrefixSpanPlus, SPADEPlus, MMSBprefixSpan, spatialPrefixSpan)
      - an integer of at least 1, or ``inf``, the default (no limit)
-   * - ``k`` of the fuzzy miners FFIMiner, FCPGrowth, FPFPMiner, F3PMiner, FFSPMiner, FGPFPMiner and cuFGPFPMiner
+   * - ``numRegions`` of the fuzzy miners FFIMiner, FCPGrowth, FPFPMiner, F3PMiner, FFSPMiner, FGPFPMiner and
+       cuFGPFPMiner
      - an integer of at least 0, the number of fuzzy regions kept per item, where 0 keeps every region (and, for
        cuFGPFPMiner, also ``None``, which is its default)
    * - ``maxNumberOfEdges`` (GSpan, TKG)
      - an integer of at least 1, the largest number of edges of a reported subgraph, or ``inf``, the default (no
        limit)
-   * - ``minsup`` of PositionMining (contiguous frequent patterns)
+   * - ``minSup`` of PositionMining (contiguous frequent patterns)
      - an integer of at least 1 (start positions; no proportion is accepted)
-   * - ``minsup`` of GTCP
+   * - ``minSup`` of GTCP
      - an ``int`` of at least 1 (a count of graphs) or a ``float`` in (0, 1] (a proportion)
    * - ``faultTolerance``
      - an integer of at least 0
@@ -240,11 +398,11 @@ every algorithm.
      - ``None`` or an integer of at least 1
    * - ``timeout``, ``memoryLimitMB``
      - ``None`` or a number greater than 0 (seconds, mebibytes)
-   * - ``verbose``, ``fastio``, ``outputSingleVertices``, ``outputGraphIds``
+   * - ``verbose``, ``fastIO``, ``outputSingleVertices``, ``outputGraphIds``
      - ``True`` or ``False``
    * - ``keepCandidates``
      - ``True``, ``False`` or ``None`` (the class default)
-   * - ``oFile``, ``dbFile``, ``termOrder`` and the tuning options of the Spark miners
+   * - ``outFile`` (HUPMS, SHUGrowth), ``dbFile``, ``termOrder`` and the tuning options of the Spark miners
      - not checked (kind ``free``)
 
 **Definition 7 (Validity constraint).** The validity constraint of a parameter :math:`p` of an algorithm
@@ -317,10 +475,13 @@ starts with ``min`` or ``max`` before any data is read, and raises :class:`~PAMI
 #. for a ratio (``minAllConf``, ``minPR``, ``minConf``, ``minRS``, ``maxOR``, ``minGTC``, ``minGTPC``), outside the
    range (0, 1].
 
-The wrapper does not examine a threshold whose name does not start with ``min`` or ``max``, such as ``period``,
-``k`` or ``periodicSupport``, so that 3P-growth accepts ``period=0`` and returns no pattern, and the top-*k*
-periodic-frequent miner TopkPFPGrowth accepts ``k=0`` and returns no pattern; only :func:`~PAMI.constraints.check`
-rejects these values. Conversely, a percentage string such as ``"40%"`` passes the wrapper, which reads it as 0.4,
+The wrapper does not examine a threshold whose name does not start with ``min`` or ``max``, such as ``k`` or
+``numRegions``, so that the top-*k* periodic-frequent miner TopkPFPGrowth accepts ``k=0`` and returns no pattern;
+only :func:`~PAMI.constraints.check` rejects such a value. Since the maximum periodicity of 3P-growth and of the
+other partial periodic miners is now called ``maxPer`` (formerly ``period``), and their minimum periodic support
+``minPS`` (formerly ``periodicSupport``), the wrapper examines both, so that ``PPPGrowth("temporal.txt", 2, 0)``
+raises ``InvalidThresholdError: PPPGrowth: maxPer must be greater than 0, but 0 was given.`` followed by its advice,
+whereas it returned no pattern before (:ref:`parameters-names`). Conversely, a percentage string such as ``"40%"`` passes the wrapper, which reads it as 0.4,
 although :func:`~PAMI.constraints.check` rejects it and most algorithms then fail in ``mine()``; FP-growth, for
 example, raises ``ValueError: invalid literal for int() with base 10: '40%'``.
 

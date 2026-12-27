@@ -65,6 +65,7 @@ import validators
 
 from PAMI import _databaseIO as _dbIO
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 #: Tolerance of the comparisons with minSup. Fuzzy supports are sums of floating-point degrees, so a support that
 #: equals minSup mathematically can differ from it in the last bits; such a support is accepted.
@@ -106,7 +107,7 @@ class _FuzzyList:
         return float(self.rfv.sum())
 
     def periodicSupport(self, maxIAT):
-        """Number of inter-arrival times (differences of consecutive timestamps) that do not exceed maxIAT."""
+        """Number of inter-arrival times (differences of consecutive timestamps) that do not exceed maxPer."""
         if len(self.ts) < 2:
             return 0
         return int(np.count_nonzero(np.diff(self.ts) <= maxIAT))
@@ -147,8 +148,8 @@ class _fuzzyPartialPeriodicFrequentPatterns(CandidatePatternsMixin, ABC):
     :param minSup: minimum fuzzy support. An int, or a str without '.', is a sum of membership degrees; a float, or a
                    str with '.', is a fraction of the number of transactions.
     :type minSup: int or float or str
-    :param maxIAT: maximum inter-arrival time, in the unit of the timestamps (always an absolute duration)
-    :type maxIAT: int or float or str
+    :param maxPer: maximum inter-arrival time, in the unit of the timestamps (always an absolute duration)
+    :type maxPer: int or float or str
     :param minPS: minimum periodic-support. An int, or a str without '.', is a number of inter-arrival times; a
                   float, or a str with '.', is a fraction of (number of transactions - 1).
     :type minPS: int or float or str
@@ -173,10 +174,11 @@ class _fuzzyPartialPeriodicFrequentPatterns(CandidatePatternsMixin, ABC):
             USS and RSS memory of the process after mining, in bytes
     """
 
-    def __init__(self, iFile, minSup, maxIAT, minPS, sep='\t', termOrder=None):
+    @_renamedParameters('maxIAT')
+    def __init__(self, iFile, minSup, maxPer, minPS, sep='\t', termOrder=None):
         self._iFile = iFile
         self._minSupInput = minSup
-        self._maxIATInput = maxIAT
+        self._maxIATInput = maxPer
         self._minPSInput = minPS
         self._sep = sep
         self._termOrder = list(termOrder) if termOrder is not None else None
@@ -261,7 +263,7 @@ class _fuzzyPartialPeriodicFrequentPatterns(CandidatePatternsMixin, ABC):
         Steps:
           1. Sort the transactions by timestamp; reject two transactions with the same timestamp.
           2. In one scan, compute for every fuzzy term its fuzzy support and its periodic-support; the latter is
-             incremented whenever the term occurs again within maxIAT of its last occurrence.
+             incremented whenever the term occurs again within maxPer of its last occurrence.
           3. Select the representative term of every item (largest support, then larger periodic-support, then
              higher linguistic term).
           4. Retain the representative terms with sup >= minSup and, if retainPS, PS >= minPS. No pattern that

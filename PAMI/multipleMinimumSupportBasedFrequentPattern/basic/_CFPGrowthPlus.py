@@ -213,7 +213,7 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
     :param  minSup: str:
                    minimum support thresholds were tuned to find the appropriate ranges in the limited memory
     :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+                   This variable is used to distinguish items from one another in a transaction. The default separator is tab space. However, the users can override their default separator.
 
 
 

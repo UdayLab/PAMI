@@ -8,6 +8,8 @@ from PAMI.subgraphMining.basic import abstract as _basic
 
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
+from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
 class TKG(CandidatePatternsMixin, _ab._TKG):
@@ -88,9 +90,9 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("TKG", ...)``, which raises
        :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named ``min...``
        or ``max...`` that is 0, negative, not a number or a ratio above 1 (:class:`PAMI.InvalidThresholdError`);
-       every other threshold, such as ``period``, ``k`` or ``periodicSupport``, and any other value outside these
-       constraints can make the result empty or wrong without an error, or, as a negative ``k`` does, make
-       ``mine()`` run until its timeout. PAMI.agent and PAMI.assistant check them before every run.
+       every other threshold, such as ``k`` or ``numRegions``, and any other value outside these constraints can
+       make the result empty or wrong without an error, or, as a negative ``k`` does, make ``mine()`` run until its
+       timeout. PAMI.agent and PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing local file (a str or os.PathLike), in the format described under
          Parameters; a URL or a pandas DataFrame is not accepted.
@@ -101,6 +103,9 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -301,7 +306,7 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
         return graphDatabase
 
 
-    def get_label(self, label_char):
+    def _getLabel(self, label_char):
         """
         Maps a character vertex label to a unique integer.
         If the label is already mapped, returns the existing integer.
@@ -313,15 +318,18 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
             self.current_label += 1
         return self.label_mapping[label_char]
 
-    def save(self, oFile):
+    get_label = _deprecatedMethod('_getLabel', 'get_label')
+
+    @_renamedParameters('oFile')
+    def save(self, outFile):
         """Write the top-k frequent subgraphs to a file.
 
         Parameters
         ----------
-        oFile : str or os.PathLike
+        outFile : str or os.PathLike
             Name of the output file.
         """
-        with open(oFile, 'w') as bw:
+        with open(outFile, 'w') as bw:
             # one blank line after every subgraph
             bw.write("".join(block + "\n\n" for block in self._subgraphBlocks()))
 

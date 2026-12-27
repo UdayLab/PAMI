@@ -44,7 +44,7 @@ class _periodicFrequentPatterns(_ABC):
         k: int
             The user specify k in int
         sep : str
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
+            This variable is used to distinguish items from one another in a transaction. The default separator is tab space or \t.
             However, the users can override their default separator.
         startTime:float
             To record the start time of the algorithm

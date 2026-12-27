@@ -31,6 +31,7 @@ from PAMI.periodicFrequentPattern.topk.kPFPMiner import abstract as _ab
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
 class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
@@ -84,9 +85,9 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("kPFPMiner", ...)``, which
        raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
@@ -235,7 +236,7 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                 except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
                     
-    def getPer_Sup(self, tids, bound=None):
+    def _getPerSup(self, tids, bound=None):
         """
         Periodicity of a pattern from the row indexes of the transactions containing it: the largest of its first
         timestamp, the gaps between its consecutive timestamps (0 for rows sharing a timestamp) and the gap from
@@ -256,6 +257,8 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                     return per
             cur = ts
         return max(per, self.lno - cur)
+
+    getPer_Sup = _deprecatedMethod('_getPerSup', 'getPer_Sup')
 
     def _bound(self):
         """
@@ -288,7 +291,7 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             for si in line[1:]:
                 self._tidList.setdefault(si, []).append(row)
         for si, rows in self._tidList.items():
-            self._mapSupport[si] = self.getPer_Sup(rows)
+            self._mapSupport[si] = self._getPerSup(rows)
         self._recordCandidates((item,) for item in self._tidList)
         # items in increasing order of periodicity: the k first ones give the initial top-k
         plist = sorted(self._mapSupport, key=lambda x: (self._mapSupport[x], x))
@@ -320,7 +323,7 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         else:
             prefix = prefix + suffix
         if val is None:
-            val = self.getPer_Sup(tidSetI)
+            val = self._getPerSup(tidSetI)
         if not self._accept(val):
             return
         sample = str()
@@ -349,7 +352,7 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             itemI = itemSets[i]
             tidSetI = tidSets[i]
             # the bound only falls while mining: test the class member again before extending it
-            per = self.getPer_Sup(tidSetI, self._bound())
+            per = self._getPerSup(tidSetI, self._bound())
             if not self._accept(per):
                 continue
             classItemSets = []
@@ -359,7 +362,7 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                 itemJ = itemSets[j]
                 self._recordCandidate(tuple(prefix) + (itemI, itemJ))
                 y = setI.intersection(tidSets[j])
-                if y and self._accept(self.getPer_Sup(y, self._bound())):
+                if y and self._accept(self._getPerSup(y, self._bound())):
                     classItemSets.append(itemJ)
                     classTidSets.append(y)
             if classItemSets:
@@ -426,7 +429,7 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                 itemJ = plist[j]
                 self._recordCandidate((itemI, itemJ))
                 y1 = setI.intersection(self._tidList[itemJ])
-                if y1 and self._accept(self.getPer_Sup(y1, self._bound())):
+                if y1 and self._accept(self._getPerSup(y1, self._bound())):
                     itemSets.append(itemJ)
                     tidSets.append(y1)
             if itemSets:

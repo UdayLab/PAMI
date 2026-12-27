@@ -33,6 +33,7 @@ from deprecated import deprecated
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
@@ -50,11 +51,11 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
         column ``TS`` with the timestamps and a column ``Transactions`` with the items of each transaction, as a
         list or as a string joined by ``sep``. The format of a file (csv, tsv, txt, parquet, feather, json, jsonl or
         xlsx) is detected from its extension; any other extension is read as text.
-    periodicSupport : int, float or str
+    minPS : int, float or str
         Minimum periodic support (minPS): the least number of inter-arrival times of the pattern that are at most
-        ``period``. An int is a count; a float, or a str with a decimal point, is multiplied by the number of
+        ``maxPer``. An int is a count; a float, or a str with a decimal point, is multiplied by the number of
         transactions, and a str without a decimal point is read as an int.
-    period : int, float or str
+    maxPer : int, float or str
         Maximum inter-arrival time (period) of a periodic occurrence, in the unit of the timestamps. An int is used
         as it is; a float, or a str with a decimal point, is multiplied by the largest timestamp.
     sep : str, default='\t'
@@ -88,21 +89,23 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("PPPClose", ...)``, which
        raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
          the next.
-       - ``periodicSupport``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a
-         number.
-       - ``period``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+       - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
+       - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
          largest timestamp); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``periodicSupport`` (use ``minPS``) and ``period`` (use ``maxPer``). They are
+       still accepted, with a DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -115,7 +118,7 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
     :math:`(ts, Y)` with a timestamp :math:`ts` and :math:`Y \subseteq I`. Let :math:`TS^X = (ts_1, \ldots, ts_m)` be the
     ordered timestamps of the transactions that contain a pattern :math:`X`. The inter-arrival times of :math:`X` are
     :math:`iat_k = ts_{k+1} - ts_k` for :math:`1 \leq k < m`, and the periodic support of :math:`X` is
-    :math:`PS(X) = |\{k : iat_k \leq period\}|`, the number of periodic occurrences. :math:`X` is a partial periodic
+    :math:`PS(X) = |\{k : iat_k \leq maxPer\}|`, the number of periodic occurrences. :math:`X` is a partial periodic
     pattern if :math:`PS(X) \geq minPS`. Unlike the periodicity of a periodic-frequent pattern, a long gap only costs one
     periodic occurrence instead of disqualifying the pattern, and the gaps before the first and after the last
     occurrence are not counted. The periodic support is anti-monotone, so that a pattern whose periodic support is below
@@ -125,7 +128,7 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
     (:math:`PS = 4`), milk has 1, 2 and 2 (:math:`PS = 3`), butter has 1 and 3 (:math:`PS = 1`), and {bread, milk} has
     :math:`PS = 3`.
 
-    Here the threshold minPS is the parameter ``periodicSupport``. A partial periodic pattern :math:`X` is closed if
+    Here the threshold minPS is the parameter ``minPS``. A partial periodic pattern :math:`X` is closed if
     no :math:`Y \supset X` has :math:`PS(Y) = PS(X)`. The tid-set of a pattern is the set of the row numbers of the
     transactions that contain it, and a candidate is a pattern whose tid-set the algorithm computes and compares
     with minPS.
@@ -151,7 +154,7 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
        items in ascending order of name, each followed by a tab.
 
     *Pruning and correctness.* Since the periodic support is anti-monotone (removing timestamps either drops an end
-    gap or merges two gaps, which never increases the number of gaps of at most ``period``), a discarded extension
+    gap or merges two gaps, which never increases the number of gaps of at most ``maxPer``), a discarded extension
     has no partial periodic superset, so the table holds the complete set of partial periodic patterns. Checking the
     supersets with one more item suffices: if :math:`Y \supset X` and :math:`PS(Y) = PS(X)`, every
     :math:`Z = X \cup \{i\}` with :math:`i \in Y \setminus X` satisfies :math:`PS(X) \geq PS(Z) \geq PS(Y)`, so that
@@ -178,7 +181,7 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
     ...     ["bread", "milk"], ["bread", "butter", "milk"], ["bread", "butter"],
     ...     ["bread", "milk", "jam"], ["bread", "butter", "milk"]]})
     >>> from PAMI.partialPeriodicPattern.closed.PPPClose import PPPClose
-    >>> miner = PPPClose(db, periodicSupport=2, period=2)
+    >>> miner = PPPClose(db, minPS=2, maxPer=2)
     >>> miner.mine()
     Closed partial periodic patterns were generated successfully using PPPClose algorithm
     >>> for pattern, value in sorted(miner.getPatterns().items()):
@@ -212,14 +215,15 @@ class PPPClose(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
     _tableSize = 10000
     _lno = 0
 
-    def __init__(self, iFile, periodicSupport, period, sep='\t'):
+    @_renamedParameters('periodicSupport', 'period')
+    def __init__(self, iFile, minPS, maxPer, sep='\t'):
         self._finalPatterns = {}
         self._Database = []
         self._transaction = []
         self._hashing = {}
         self._mapSupport = {}
         self._tidList = {}
-        super().__init__(iFile, periodicSupport, period, sep)
+        super().__init__(iFile, minPS, maxPer, sep)
 
     def _convert(self, value, size=None):
         """

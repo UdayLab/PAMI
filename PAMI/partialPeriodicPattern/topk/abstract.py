@@ -26,6 +26,7 @@ import psutil as _psutil
 import sys as _sys
 import validators as _validators
 from urllib.request import urlopen as _urlopen
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 class partialPeriodicPatterns(ABC):
@@ -41,13 +42,13 @@ class partialPeriodicPatterns(ABC):
             If the program detects the data type of minPS is integer, then it treats minPS is expressed in count.
             Otherwise, it will be treated as float.
             Example: minPS=10 will be treated as integer, while minPS=10.0 will be treated as float
-        period: int or float or str
+        maxPer: int or float or str
             The user can specify period either in count or proportion of database size.
             If the program detects the data type of period is integer, then it treats period is expressed in count.
             Otherwise, it will be treated as float.
             Example: period=10 will be treated as integer, while period=10.0 will be treated as float
         sep : str
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
+            This variable is used to distinguish items from one another in a transaction. The default separator is tab space or \t.
             However, the users can override their default separator.
         startTime:float
             To record the start time of the algorithm
@@ -55,7 +56,7 @@ class partialPeriodicPatterns(ABC):
             To record the completion time of the algorithm
         finalPatterns: dict
             Storing the complete set of patterns in a dictionary variable
-        oFile : str
+        outFile : str
             Name of the output file to store complete set of periodic-frequent patterns
         memoryUSS : float
             To store the total amount of USS memory consumed by the program
@@ -80,7 +81,8 @@ class partialPeriodicPatterns(ABC):
             Total amount of runtime taken by the program will be retrieved from this function
     """
 
-    def __init__(self, iFile, k, period, sep = '\t'):
+    @_renamedParameters('period')
+    def __init__(self, iFile, k, maxPer, sep = '\t'):
         """
         :param iFile: Input file name or path of the input file
         :type iFile: str
@@ -89,18 +91,18 @@ class partialPeriodicPatterns(ABC):
             Otherwise, it will be treated as float.
             Example: k=10 will be treated as integer, while minPS=10.0 will be treated as float
         :type k: int or float or str
-        :param period: The user can specify period either in count or proportion of database size.
+        :param maxPer: The user can specify period either in count or proportion of database size.
             If the program detects the data type of period is integer, then it treats period is expressed in count.
             Otherwise, it will be treated as float.
             Example: period=10 will be treated as integer, while period=10.0 will be treated as float
-        :type period: int or float or str
+        :type maxPer: int or float or str
         :param sep: separator used in user specified input file
         :type sep: str
         """
 
         self._iFile = iFile
         self._k = k
-        self._period = period
+        self._period = maxPer
         self._sep = sep
         self._oFile = str()
         self._finalPatterns = {}
@@ -122,12 +124,13 @@ class partialPeriodicPatterns(ABC):
 
         pass
 
+    @_renamedParameters('oFile')
     @abstractmethod
-    def save(self, oFile, fileFormat="csv"):
+    def save(self, outFile, fileFormat="csv"):
         """Complete set of periodic-frequent patterns will be saved in to an output file from this function
 
-        :param oFile: Name of the output file
-        :type oFile: file
+        :param outFile: Name of the output file
+        :type outFile: file
         """
 
         pass

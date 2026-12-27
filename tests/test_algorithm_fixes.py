@@ -1348,7 +1348,7 @@ def test_fix_FPFPMiner_restingMaximum(tmp_path):
         return original(self, prefix, prefixLen, lists)
     FPFPMiner._FPFPMining = spy
     try:
-        miner = FPFPMiner(db, minSup=1, period=3)
+        miner = FPFPMiner(db, minSup=1, maxPer=3)
         miner.mine()
     finally:
         FPFPMiner._FPFPMining = original
@@ -2177,7 +2177,7 @@ def _validValueForFixes(algorithm, name, tmp_path):
     missing file, an output file one in ``tmp_path``. Raises LookupError for a rule without a generic value."""
     from PAMI import constraints
     rule = constraints.rule(algorithm, name)
-    if name == "oFile":
+    if name == "outFile":
         return str(tmp_path / "out.txt")
     values = {"file": _MISSING_INPUT, "fileOrUrl": _MISSING_INPUT, "localFile": _MISSING_INPUT,
               "countOrFraction": 2, "duration": 2, "positiveInt": 2, "nonNegativeInt": 1,

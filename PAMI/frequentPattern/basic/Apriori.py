@@ -26,6 +26,7 @@ from math import comb as _comb
 from typing import Dict, Iterator, List, Sequence, Set, Tuple
 
 from PAMI.frequentPattern._miner import EncodedDatabase, FrequentPatternMiner, Pattern, runFromCommandLine
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 def _extensions(level: Sequence[Pattern], frequent: Set[Pattern]) -> Iterator[Tuple[Pattern, List[int]]]:
@@ -124,9 +125,9 @@ class Apriori(FrequentPatternMiner):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("Apriori", ...)``, which
        raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters.
@@ -136,6 +137,9 @@ class Apriori(FrequentPatternMiner):
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``) and ``seperator`` of save() (use ``sep``).
+       They are still accepted, with a DeprecationWarning, and will be removed in a future version.
 
        .. rubric:: Arguments of mine()
 
@@ -286,20 +290,21 @@ class Apriori(FrequentPatternMiner):
         """
         super().mine()
 
-    def save(self, oFile, seperator: str = '\t', fileFormat: str = 'csv') -> None:
+    @_renamedParameters('oFile', 'seperator')
+    def save(self, outFile, sep: str = '\t', fileFormat: str = 'csv') -> None:
         r"""Write the frequent patterns to a file.
 
         Parameters
         ----------
-        oFile : str or os.PathLike
+        outFile : str or os.PathLike
             Name of the output file.
-        seperator : str, default='\t'
+        sep : str, default='\t'
             Separator of the items of a pattern in a csv, tsv or txt file.
         fileFormat : str, default='csv'
             ``'csv'``, ``'tsv'`` or ``'txt'`` write one line per pattern, the items followed by ``:support``;
             ``'parquet'``, ``'feather'``, ``'json'``, ``'jsonl'`` and ``'xlsx'`` write a table of the patterns.
         """
-        super().save(oFile, seperator, fileFormat)
+        super().save(outFile, sep, fileFormat)
 
 
     def _search(self, database: EncodedDatabase, minSup: float) -> List[Tuple[Pattern, int]]:

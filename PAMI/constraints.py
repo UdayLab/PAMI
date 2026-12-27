@@ -2,21 +2,27 @@
 
 Every algorithm takes an input database and thresholds whose valid values follow from the definitions of its
 patterns: a minimum support is a count of at least 1 or a proportion in (0, 1], a fuzzy membership lies in [0, 1], a
-period is a positive duration in the unit of the timestamps, and so on. The constructor rejects only a parameter
-named ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1, such as ``minAllConf=1.5``,
-with :class:`PAMI.InvalidThresholdError`, a subclass of :class:`InvalidParameterError`. Every other threshold, such
-as ``period``, ``k`` or ``periodicSupport``, and any other value outside the ranges below can make the result empty
-or wrong without an error: PPPGrowth accepts ``period=0`` and finds no pattern, FPGrowth accepts ``minSup=1.5`` and
-finds no pattern, and PFPGrowth reads ``maxPer=1.5`` as 1.5 times the largest timestamp. Check the values with
+maximum periodicity is a positive duration in the unit of the timestamps, and so on. The constructor rejects only a
+parameter named ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1, such as
+``minAllConf=1.5``, with :class:`PAMI.InvalidThresholdError`, a subclass of :class:`InvalidParameterError`. Every
+other threshold, such as ``k`` or ``numRegions``, and any other value outside the ranges below can make the result
+empty or wrong without an error: FPGrowth accepts ``minSup=1.5`` and finds no pattern, and PFPGrowth reads
+``maxPer=1.5`` as 1.5 times the largest timestamp. Check the values with
 :func:`check` before calling ``mine()``, as PAMI.agent and PAMI.assistant do before every run. Every catalogued
 rule is at least as strict as the constructor, so that values that pass :func:`check` are not rejected by it; the
 exception is the parameters of kind ``free``, such as the tuning options ``maxRetries`` and ``maxSubSplits`` of the
 Spark miners, which :func:`check` does not examine.
 
-The thresholds of a few algorithms, such as ``minsup`` of Muse, are arguments of ``mine()`` rather than of the
+The thresholds of a few algorithms, such as ``minSup`` of Muse, are arguments of ``mine()`` rather than of the
 constructor; :data:`MINE_ARGUMENTS` catalogues them, :func:`check` examines them when they are passed as
 ``mine={...}``, and :func:`describe` lists them after the constructor parameters, each marked as an argument of
 ``mine()`` with whether it is required or its default.
+
+The rules are keyed by the canonical parameter names of ``PAMI._parameterNames`` (``iFile``, ``minSup``,
+``maxPer``, ``minPS``, ...). :func:`check`, :func:`describe`, :func:`rule` and :func:`durationBase` also accept a
+deprecated name that the algorithm still accepts, such as ``period`` of PPPGrowth: they use the rule of its
+canonical name and say so with a :class:`DeprecationWarning`, and :func:`check` returns the arguments under their
+canonical names, so that they can be passed to the constructor.
 
 A duration given as a float is a proportion of a size of the database that differs between the algorithms: most
 periodic-frequent and partial periodic miners, such as PFPGrowth, multiply it by the largest timestamp, whereas
@@ -241,19 +247,17 @@ _FILE = Rule("file")
 #: The rule of every parameter name, for every algorithm that has a parameter of that name; :data:`OVERRIDES`
 #: holds the exceptions. A float duration is a proportion of the largest timestamp unless an override says otherwise.
 RULES = {
-    "iFile": _FILE, "inputFile": _FILE, "iFile1": _FILE, "datapath": _FILE, "file_path": _FILE, "nFile": _FILE,
-    "wFile": _FILE, "_wFile": _FILE, "MIS": _FILE,
+    "iFile": _FILE, "nFile": _FILE, "wFile": _FILE, "MIS": _FILE,
     "sep": Rule("separator"),
     "timeout": Rule("limit", unit="seconds"), "memoryLimitMB": Rule("limit", unit="MB"),
     "verbose": Rule("flag"), "keepCandidates": Rule("optionalFlag", unit="None, the default, takes the default of the class"),
-    "minSup": _SUPPORT, "minsup": Rule("positiveInt", unit="start positions; no proportion is accepted"),
-    "minSupport": _SUPPORT, "minPS": _SUPPORT, "periodicSupport": _SUPPORT, "itemSup": _SUPPORT, "expSup": _SUPPORT,
-    "expWSup": _SUPPORT, "WS": _SUPPORT, "minRF": _SUPPORT, "minCS": _SUPPORT,
-    "maxPer": Rule("duration"), "period": Rule("duration"), "maxIAT": Rule("duration"), "maxSoPer": Rule("duration"),
-    "minDur": Rule("duration"), "maxLa": Rule("duration"), "maxLA": Rule("duration"), "regularity": Rule("duration"),
+    "minSup": _SUPPORT, "minPS": _SUPPORT, "itemSup": _SUPPORT, "expSup": _SUPPORT, "expWSup": _SUPPORT,
+    "minRF": _SUPPORT, "minCS": _SUPPORT,
+    "maxPer": Rule("duration"), "maxSoPer": Rule("duration"), "minDur": Rule("duration"), "maxLa": Rule("duration"),
     "minAllConf": _PROPORTION, "minRS": _PROPORTION, "minPR": _PROPORTION, "maxOR": _PROPORTION,
     "relativePS": _PROPORTION, "minConf": _PROPORTION,
     "k": Rule("positiveInt", unit="the number of patterns to find"),
+    "numRegions": Rule("nonNegativeInt", unit="fuzzy regions kept per item; 0 keeps every region"),
     "minLength": Rule("positiveInt", unit="items"),
     "faultTolerance": Rule("nonNegativeInt", unit="items that a transaction may miss"),
     "minUtil": Rule("positive", unit="a utility"), "minWeight": Rule("positive"), "minWS": Rule("positive"),
@@ -264,8 +268,8 @@ RULES = {
     "minLift": Rule("range", low=0, lowOpen=True),
     "maxPerAllConf": Rule("range", low=1),
     "threads": Rule("optionalPositiveInt", unit="threads; None reads the environment variable GFP_THREADS"),
-    "fastio": Rule("flag"), "outputSingleVertices": Rule("flag"), "outputGraphIds": Rule("flag"),
-    "maxlen": Rule("positiveIntOrInf", unit="itemsets; inf, the default, sets no limit"), "maxlength": Rule("positiveInt", unit="items"),
+    "fastIO": Rule("flag"), "outputSingleVertices": Rule("flag"), "outputGraphIds": Rule("flag"),
+    "maxLength": Rule("positiveIntOrInf", unit="itemsets; inf, the default, sets no limit"),
     "maxGap": Rule("positiveIntOrInf", unit="itemsets; 1 admits no extension by a new itemset; inf, the default, sets "
                                           "no limit"),
     "maxNumberOfEdges": Rule("positiveIntOrInf", unit="edges; inf, the default, sets no limit"),
@@ -273,54 +277,52 @@ RULES = {
     "dbLen": Rule("optionalPositiveInt", unit="transactions; None counts the lines of dbFile"),
     "dbFile": Rule("free", note="a file name or URL, used only when dbLen is None"),
     "termOrder": Rule("free", note="a list of linguistic terms from the lowest to the highest"),
-    "filePath": _FILE,
-    "numWorkers": Rule("positiveInt", unit="workers"), "numWorker": Rule("positiveInt", unit="workers"),
+    "numWorkers": Rule("positiveInt", unit="workers"),
     "numGroups": Rule("optionalPositiveInt", unit="item groups; None means numWorkers"),
-    "maxPeriod": Rule("duration"),
     "batchSize": Rule("positiveInt", unit="candidate patterns per kernel launch"),
     "minGTC": _PROPORTION, "minGTPC": _PROPORTION,
-    "oFile": Rule("free", note="the output file, written by save()"),
+    "outFile": Rule("free", note="the output file, written by save()"),
     "windowSize": Rule("positiveInt", unit="panes per window"),
     "paneSize": Rule("positiveInt", unit="transactions per pane"),
     "ratio": Rule("proportion", low=0, high=1, lowOpen=True, note="a fraction, unlike the percentage minUR of RHUIM"),
 }
 
 _BY_TRANSACTIONS = Rule("duration", base="transactions")
-_FUZZY_REGIONS = Rule("nonNegativeInt", unit="fuzzy regions kept per item; 0 keeps every region")
 
 #: The rule of a parameter of one algorithm, by (algorithm name, parameter name), where the algorithm reads the
 #: parameter differently from the others: the algorithms that multiply a float duration by the number of
-#: transactions instead of the largest timestamp, the fuzzy miners whose ``k`` is the number of fuzzy regions kept
-#: per item, and a few others.
+#: transactions instead of the largest timestamp, and a few others.
 OVERRIDES = {
     # a float duration is a proportion of the number of transactions |TDB| (measured with timestamps 2, 4, ..., 20)
     **{(algorithm, parameter): _BY_TRANSACTIONS for algorithm, parameters in {
-        "FGPFPMiner": ("maxPer",), "cuFGPFPMiner": ("maxPer",), "FPFPMiner": ("period",),
-        "cuFPFPMiner": ("maxPer",), "GPFPMiner": ("maxPer",), "STEclat": ("maxIAT",),
+        "FGPFPMiner": ("maxPer",), "cuFGPFPMiner": ("maxPer",), "FPFPMiner": ("maxPer",),
+        "cuFPFPMiner": ("maxPer",), "GPFPMiner": ("maxPer",), "STEclat": ("maxPer",),
         "LPPGrowth": ("maxPer", "maxSoPer", "minDur"), "LPPMBreadth": ("maxPer", "maxSoPer", "minDur"),
         "LPPMDepth": ("maxPer", "maxSoPer", "minDur"), "GPFgrowth": ("maxPer",), "GPPF_DFS": ("maxPer",),
-        "PPF_DFS": ("maxPer",), "cuGPPMiner": ("maxPer",), "PPGrowth": ("period",), "EPCPGrowth": ("maxPer",),
-        "RPGrowth": ("maxPer",), "SPPEclat": ("maxPer", "maxLA"), "SPPGrowth": ("maxPer", "maxLa"),
-        "TSPIN": ("maxPer", "maxLa"), "WFRIMiner": ("regularity",)}.items() for parameter in parameters},
+        "PPF_DFS": ("maxPer",), "cuGPPMiner": ("maxPer",), "PPGrowth": ("maxPer",), "EPCPGrowth": ("maxPer",),
+        "RPGrowth": ("maxPer",), "SPPEclat": ("maxPer", "maxLa"), "SPPGrowth": ("maxPer", "maxLa"),
+        "TSPIN": ("maxPer", "maxLa"), "WFRIMiner": ("maxPer",)}.items() for parameter in parameters},
     # an absolute duration: a float is a number of time units, not a proportion
-    ("FPPFPMiner", "maxIAT"): Rule("positive", unit="a duration in the unit of the timestamps; a float is not a "
+    ("FPPFPMiner", "maxPer"): Rule("positive", unit="a duration in the unit of the timestamps; a float is not a "
                                                     "proportion"),
-    ("FPPFPTwoPhase", "maxIAT"): Rule("positive", unit="a duration in the unit of the timestamps; a float is not a "
+    ("FPPFPTwoPhase", "maxPer"): Rule("positive", unit="a duration in the unit of the timestamps; a float is not a "
                                                        "proportion"),
-    # the number of fuzzy regions kept per item, not the number of patterns to find
-    **{(algorithm, "k"): _FUZZY_REGIONS for algorithm in
-       ("FFIMiner", "FCPGrowth", "FPFPMiner", "F3PMiner", "FFSPMiner", "FGPFPMiner")},
-    ("cuFGPFPMiner", "k"): Rule("optionalNonNegativeInt", unit="fuzzy regions kept per item; None or 0, the "
-                                                               "default, keeps every region"),
-    ("GTCP", "minsup"): Rule("countOrFraction", unit="graphs"),
+    ("cuFGPFPMiner", "numRegions"): Rule("optionalNonNegativeInt", unit="fuzzy regions kept per item; None or 0, the "
+                                                                        "default, keeps every region"),
+    ("GTCP", "minSup"): Rule("countOrFraction", unit="graphs"),
+    # PositionMining counts start positions and has its own default length
+    ("PositionMining", "minSup"): Rule("positiveInt", unit="start positions; no proportion is accepted"),
+    ("PositionMining", "maxLength"): Rule("positiveInt", unit="items"),
+    # the minimum weighted support of WFRIMiner is a count or a proportion, that of SWFPGrowth a positive number
+    ("WFRIMiner", "minWS"): _SUPPORT,
     ("FuzzyCMine", "minRF"): Rule("proportion", low=0, high=1, lowOpen=True,
                                   note="the sum of the memberships of an item is compared with minRF times the "
                                        "transactions"),
     ("FuzzyCMine", "minCS"): _PROPORTION,
     ("FuzzyCMine", "maxOR"): _PROPORTION,
     # the graph miners open the file by its name, whereas PositionMining reads a table from a file or a URL
-    ("Muse", "file_path"): Rule("localFile"), ("GSpan", "iFile"): Rule("localFile"),
-    ("TKG", "iFile"): Rule("localFile"), ("PositionMining", "datapath"): Rule("fileOrUrl"),
+    ("Muse", "iFile"): Rule("localFile"), ("GSpan", "iFile"): Rule("localFile"),
+    ("TKG", "iFile"): Rule("localFile"), ("PositionMining", "iFile"): Rule("fileOrUrl"),
 }
 
 #: The rules of the arguments of ``mine()``, by class name, for the algorithms whose ``mine()`` takes arguments other
@@ -329,7 +331,7 @@ OVERRIDES = {
 #: itself enforces.
 MINE_ARGUMENTS = {
     "Muse": {
-        "minsup": Rule("range", low=0, high=1, unit="the minimum expected support, a proportion of the graphs"),
+        "minSup": Rule("range", low=0, high=1, unit="the minimum expected support, a proportion of the graphs"),
         "epsilon": Rule("range", low=0, high=1, unit="the relative error tolerance"),
         "delta": Rule("range", low=0, high=1, unit="the probability that a Monte-Carlo interval misses the occurrence probability"),
         "mode": Rule("choice", choices=("auto", "exact", "approximate")),
@@ -385,17 +387,26 @@ def _parameterDescription(source, name, parameter):
     return ""
 
 
+_ALIASES = {}        # class name -> {method: {deprecated name: canonical name}}, filled by _algorithm
+
+
 def _algorithm(algorithm):
-    """(name, family, database kind, [parameter names], module source) of an algorithm given by class, name or id."""
+    """(name, family, database kind, [parameter names], module source) of an algorithm given by class, name or id.
+
+    The deprecated parameter names of the algorithm are recorded in ``_ALIASES`` under its name, for
+    :func:`_canonical`."""
     import inspect
 
     from PAMI._families import FAMILIES
 
     if inspect.isclass(algorithm):
+        from PAMI._parameterNames import classAliases
+
         parts = algorithm.__module__.split(".")
         family = parts[1] if len(parts) > 1 else ""
         names = [p for p in inspect.signature(algorithm.__init__).parameters if p != "self"]
         source = inspect.getsource(inspect.getmodule(algorithm))
+        _ALIASES[algorithm.__name__] = classAliases(algorithm)
         return algorithm.__name__, family, FAMILIES.get(family, ("", ""))[1], names, source
     from PAMI.agent._registry import registry
 
@@ -422,7 +433,22 @@ def _algorithm(algorithm):
     path = os.path.join(os.path.dirname(os.path.dirname(PAMI.__file__)), *entry["id"].split(".")[:-1]) + ".py"
     with open(path, encoding="utf-8", errors="replace") as file:
         source = file.read()
+    _ALIASES[entry["name"]] = entry.get("aliases", {})
     return entry["name"], entry["family"], entry["database"], [p["name"] for p in entry["parameters"]], source
+
+
+def _canonical(name, parameter, method="__init__", stacklevel=3):
+    """The canonical name of ``parameter`` of the constructor (or of ``method``) of the algorithm of class name
+    ``name``, resolved by :func:`_algorithm` before; a deprecated name gives a DeprecationWarning that names both."""
+    new = _ALIASES.get(name, {}).get(method, {}).get(parameter)
+    if new is None:
+        return parameter
+    import warnings
+
+    where = "" if method == "__init__" else f" of {method}()"
+    warnings.warn(f"{name}: the parameter {parameter!r}{where} is deprecated; the constraints of its new name "
+                  f"{new!r} are used.", DeprecationWarning, stacklevel=stacklevel)
+    return new
 
 
 def _rule(name, parameter):
@@ -457,14 +483,24 @@ def rule(algorithm, parameter):
     >>> from PAMI.partialPeriodicFrequentPattern.basic.GPFgrowth import GPFgrowth
     >>> constraints.rule(GPFgrowth, "maxPer").base, constraints.rule("PFPGrowth", "maxPer").base
     ('transactions', 'timestamp')
+
+    A deprecated name that the algorithm still accepts gives the rule of its canonical name, with a
+    DeprecationWarning:
+
+    >>> import warnings
+    >>> with warnings.catch_warnings():
+    ...     warnings.simplefilter("ignore")
+    ...     constraints.rule("PPPGrowth", "period") == constraints.rule("PPPGrowth", "maxPer")
+    True
     """
-    return _rule(_algorithm(algorithm)[0], parameter)
+    name = _algorithm(algorithm)[0]
+    return _rule(name, _canonical(name, parameter))
 
 
 def durationBase(algorithm, name):
     r"""The quantity of which an algorithm reads a float value of a duration parameter as a proportion.
 
-    A duration (``maxPer``, ``period``, ``maxIAT``, ...) given as an int is used in the unit of the timestamps,
+    A duration (``maxPer``, ``maxSoPer``, ``maxLa``, ...) given as an int is used in the unit of the timestamps,
     whereas a float :math:`f \in (0, 1]` is multiplied by a size of the database, which is not the same for every
     algorithm: PFPGrowth, for example, multiplies it by the largest timestamp :math:`ts_{max}`, whereas GPFgrowth
     multiplies it by the number of transactions :math:`|TDB|`. The two differ whenever the timestamps are not the
@@ -498,6 +534,7 @@ def durationBase(algorithm, name):
     None None
     """
     algorithm, _, _, parameters, _ = _algorithm(algorithm)
+    name = _canonical(algorithm, name)
     if name not in parameters:
         return None
     current = _rule(algorithm, name)
@@ -517,7 +554,7 @@ def constraints(algorithm):
     for parameter in parameters:
         current = _rule(name, parameter)
         text = current.text()
-        if parameter in ("iFile", "inputFile", "iFile1", "datapath", "file_path", "filePath"):
+        if parameter == "iFile":
             text += "".join(f"; {invariant}" for invariant in
                             _inputInvariants(_parameterDescription(source, name, parameter)))
             if name in _TIMESTAMPS_OPTIONAL:
@@ -568,9 +605,9 @@ def mineArguments(algorithm):
     --------
     >>> from PAMI import constraints
     >>> [item["parameter"] for item in constraints.mineArguments("Muse")]
-    ['minsup', 'epsilon', 'delta', 'mode', 'seed']
+    ['minSup', 'epsilon', 'delta', 'mode', 'seed']
     >>> [(item["parameter"], item["default"]) for item in constraints.mineArguments("Muse")][:3]
-    [('minsup', None), ('epsilon', '0.1'), ('delta', '0.1')]
+    [('minSup', None), ('epsilon', '0.1'), ('delta', '0.1')]
     >>> constraints.mineArguments("FPGrowth")
     []
     """
@@ -606,16 +643,18 @@ def check(algorithm, *, mine=None, **arguments):
     mine : dict or None, default=None
         The arguments of ``mine()``, by name, for an algorithm whose thresholds are arguments of ``mine()`` rather
         than of the constructor, such as Muse; they are checked against :data:`MINE_ARGUMENTS`, and a required
-        argument of ``mine()`` that the dict lacks, such as ``minsup`` of Muse, is reported. With None, the
+        argument of ``mine()`` that the dict lacks, such as ``minSup`` of Muse, is reported. With None, the
         default, the arguments of ``mine()`` are not checked at all, so that ``check("Muse")`` checks only the
         constructor arguments, as it did before ``mine=`` was introduced.
     **arguments
-        The arguments, by the names of the constructor's parameters.
+        The arguments, by the names of the constructor's parameters. A deprecated name that the algorithm still
+        accepts, such as ``period`` of PPPGrowth (see ``PAMI._parameterNames``), is checked under its canonical
+        name (``maxPer``), with a DeprecationWarning; so is a deprecated argument of ``mine()`` in ``mine``.
 
     Returns
     -------
     dict
-        The constructor arguments, unchanged.
+        The constructor arguments, unchanged apart from a deprecated name, which is replaced by its canonical name.
 
     Raises
     ------
@@ -626,22 +665,43 @@ def check(algorithm, *, mine=None, **arguments):
     Examples
     --------
     >>> from PAMI import constraints
-    >>> constraints.check("Muse", mine={"minsup": 0.5, "mode": "exact"})
+    >>> constraints.check("Muse", mine={"minSup": 0.5, "mode": "exact"})
     {}
     >>> try:
-    ...     constraints.check("Muse", minsup=0.5)
+    ...     constraints.check("Muse", minSup=0.5)
     ... except constraints.InvalidParameterError as error:
     ...     print(error.problems[0])
-    it has no parameter 'minsup' (its parameters are file_path, timeout, memoryLimitMB, keepCandidates); minsup is an argument of mine(): pass it as mine={'minsup': ...}
+    it has no parameter 'minSup' (its parameters are iFile, timeout, memoryLimitMB, keepCandidates); minSup is an argument of mine(): pass it as mine={'minSup': ...}
     >>> try:
     ...     constraints.check("Muse", mine={"mode": "exact"})
     ... except constraints.InvalidParameterError as error:
     ...     print(error.problems[0])
-    the required argument 'minsup' of mine() is missing: pass it as mine={'minsup': ...}
+    the required argument 'minSup' of mine() is missing: pass it as mine={'minSup': ...}
+
+    A deprecated name is checked, and returned, under its canonical name:
+
+    >>> import warnings
+    >>> with warnings.catch_warnings():
+    ...     warnings.simplefilter("ignore")
+    ...     constraints.check("PPPGrowth", minPS=2, period=3)
+    {'minPS': 2, 'maxPer': 3}
     """
     name, _, _, parameters, source = _algorithm(algorithm)
     ofMine = MINE_ARGUMENTS.get(name, {})
     problems = []
+    renamed = {}
+    for parameter, value in arguments.items():
+        new = _canonical(name, parameter)
+        if new != parameter and new in arguments:
+            problems.append(f"{parameter!r} is the deprecated name of {new!r}; give only {new!r}")
+            continue
+        renamed[new] = value
+    arguments = renamed
+    if mine is not None:
+        canonical = {}
+        for parameter, value in mine.items():
+            canonical[_canonical(name, parameter, "mine")] = value
+        mine = canonical
     if mine is not None:
         # the required arguments of mine(), those without a default, are checked when mine= is given
         defaults = _mineDefaults(source, name)
@@ -683,11 +743,19 @@ def describe(algorithm, parameters=None, mine=True):
     Examples
     --------
     >>> from PAMI import constraints
-    >>> print(constraints.describe("Muse", parameters=["minsup", "epsilon"]))
-    - ``minsup`` (argument of mine(), required): a number in [0, 1] (the minimum expected support, a proportion of the graphs).
+    >>> print(constraints.describe("Muse", parameters=["minSup", "epsilon"]))
+    - ``minSup`` (argument of mine(), required): a number in [0, 1] (the minimum expected support, a proportion of the graphs).
     - ``epsilon`` (argument of mine(), default 0.1): a number in [0, 1] (the relative error tolerance).
+
+    A deprecated name in ``parameters`` selects its canonical name, with a DeprecationWarning.
     """
     lines, unchecked = [], []
+    if parameters is not None:
+        name = _algorithm(algorithm)[0]
+        canonical = []
+        for parameter in parameters:
+            canonical.append(_canonical(name, _canonical(name, parameter), "mine"))
+        parameters = canonical
     for item in constraints(algorithm):
         if parameters is not None and item["parameter"] not in parameters:
             continue
@@ -702,6 +770,39 @@ def describe(algorithm, parameters=None, mine=True):
         lines += [_mineArgumentText(item) for item in mineArguments(algorithm)
                   if parameters is None or item["parameter"] in parameters]
     return "\n".join(lines)
+
+
+def deprecatedNames(algorithm):
+    """The sentence that lists the deprecated parameter names that an algorithm still accepts, or "" if none.
+
+    Parameters
+    ----------
+    algorithm : type or str
+        The algorithm's class, its name or its full class path, resolved as in :func:`check`.
+
+    Returns
+    -------
+    str
+        For example, for PPPGrowth, the sentence "Deprecated parameter names: ``period`` (use ``maxPer``). ...".
+
+    Examples
+    --------
+    >>> from PAMI import constraints
+    >>> print(constraints.deprecatedNames("PPPGrowth"))
+    Deprecated parameter names: ``period`` (use ``maxPer``). They are still accepted, with a DeprecationWarning, and will be removed in a future version.
+    >>> constraints.deprecatedNames("FPGrowth")
+    ''
+    """
+    name = _algorithm(algorithm)[0]
+    names = []
+    for method, aliases in _ALIASES.get(name, {}).items():
+        where = "" if method == "__init__" else f" of {method}()"
+        names += [f"``{old}``{where} (use ``{new}``)" for old, new in aliases.items()]
+    if not names:
+        return ""
+    listed = ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else names[0]
+    return (f"Deprecated parameter names: {listed}. They are still accepted, with a DeprecationWarning, and will be "
+            "removed in a future version.")
 
 
 def _shortest(algorithm, name):
@@ -729,8 +830,8 @@ def docstringSection(algorithm):
         f"Check these constraints before calling ``mine()``, with ``PAMI.constraints.check(\"{name}\", ...)``, "
         "which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter "
         "named ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1 "
-        "(:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or "
-        "``periodicSupport``, and any other value outside these constraints can make the result empty or wrong "
+        "(:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any "
+        "other value outside these constraints can make the result empty or wrong "
         f"without an error{_RUNS_UNTIL_TIMEOUT.get(name.rsplit('.', 1)[-1], '')}. PAMI.agent and PAMI.assistant "
         "check them before every run.", width=108, break_long_words=False, break_on_hyphens=False)
     section = ("Validity constraints\n"
@@ -738,6 +839,10 @@ def docstringSection(algorithm):
                ".. important::\n\n"
                + "\n".join("   " + line for line in intro.splitlines()) + "\n\n"
                + "\n".join("   " + line for line in describe(algorithm, mine=False).splitlines()) + "\n")
+    deprecated = deprecatedNames(algorithm)
+    if deprecated:
+        section += ("\n" + "\n".join("   " + line for line in textwrap.wrap(
+            deprecated, width=108, break_long_words=False, break_on_hyphens=False)) + "\n")
     ofMine = mineArguments(algorithm)
     if ofMine:
         names = [f"``{item['parameter']}``" for item in ofMine]

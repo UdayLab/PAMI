@@ -149,11 +149,11 @@ iFile = 'sampleUtilitySpatial.txt'  #specify the input utility database
 nFile = 'sampleNeighbourFile.txt'      #specify the neighbour file of database 
 minUtil = 20                        #specify the minUtil value 
 separator = ' ' #specify the separator. Default separator is tab space. 
-oFile = 'utilityPatterns.txt'   #specify the output file name
+outFile = 'utilityPatterns.txt'   #specify the output file name
 
 obj = alg.HDSHUIM(iFile, nFile, minUtil, separator) #initialize the algorithm
 obj.mine()                       #start the mining process
-obj.save(oFile)               #store the patterns in file
+obj.save(outFile)               #store the patterns in file
 df = obj.getPatternsAsDataFrame()     #Get the patterns discovered into a dataframe
 obj.printResults()                      #Print the stats of mining process
 ```

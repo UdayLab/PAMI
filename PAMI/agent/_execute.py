@@ -17,6 +17,7 @@ import time
 from pathlib import Path
 
 from PAMI import constraints
+from PAMI._parameterNames import ALIASES, DATABASE_PARAMETERS
 from PAMI._thresholds import _plain
 from PAMI.agent._registry import registry
 from PAMI.assistant._environment import samePAMI
@@ -26,8 +27,8 @@ class ExecutionError(ValueError):
     """The run cannot start: the algorithm is unknown or unavailable, or its parameters do not match."""
 
 
-# names of the constructor parameters that take the input database, in PAMI's algorithms
-DATABASE_PARAMETERS = ("iFile", "inputFile", "iFile1", "datapath", "file_path", "filePath")
+# DATABASE_PARAMETERS: the names of the constructor parameter that takes the input database, the canonical iFile and
+# its deprecated aliases (inputFile, iFile1, datapath, file_path, filePath), which a specification may not set either
 
 
 _CHILD = r"""
@@ -92,9 +93,27 @@ print("@@" + json.dumps(summary, default=str))
 """
 
 
+def canonicalParameters(entry, parameters):
+    """``parameters`` with every deprecated name that the algorithm accepts replaced by its canonical name.
+
+    The names come from the registry's ``aliases`` of the constructor and of ``mine()``, so that, for example,
+    ``period`` becomes ``maxPer`` for PPPGrowth and ``minsup`` becomes ``minSup`` for Muse, whereas ``k`` stays
+    ``k`` for a top-k miner and becomes ``numRegions`` only for a fuzzy miner. A name of
+    :data:`PAMI._parameterNames.ALIASES` whose canonical name is a parameter of the algorithm is replaced as well,
+    so that ``period`` also becomes ``maxPer`` for PFPGrowth, which never had a parameter of that name. A name that
+    is not an alias, and a deprecated name of the input database, which :func:`arguments` rejects, are kept.
+    """
+    aliases = dict(entry.get("aliases", {}).get("mine", {}))
+    aliases.update(entry.get("aliases", {}).get("__init__", {}))
+    known = {p["name"] for p in entry["parameters"] + entry.get("mineParameters", [])}
+    aliases.update({old: new for old, new in ALIASES.items() if new in known and old not in known})
+    return {(name if name in DATABASE_PARAMETERS or name in known else aliases.get(name, name)): value
+            for name, value in parameters.items()}
+
+
 def mineArguments(entry, parameters):
     """The arguments of ``mine()`` among ``parameters``: those named by the registry's ``mineParameters`` of the
-    algorithm and not by its constructor, such as ``minsup`` of Muse. :func:`arguments` checks them together with the
+    algorithm and not by its constructor, such as ``minSup`` of Muse. :func:`arguments` checks them together with the
     arguments of the constructor, and :func:`run` passes them to ``mine()``.
     """
     names = {p["name"] for p in entry["parameters"]}
@@ -105,11 +124,13 @@ def mineArguments(entry, parameters):
 def arguments(entry, database, parameters, sep="\t", timeout=None, memoryLimitMB=None):
     """The keyword arguments of the algorithm's constructor.
 
-    The database is given to the first constructor parameter whose name is one of :data:`DATABASE_PARAMETERS`
-    (``iFile``, ``inputFile``, ``iFile1``, ...), and the separator to ``sep``; neither may be set by ``parameters``,
-    so that a specification cannot make the algorithm read another file than the profiled and validated database.
-    The parameters that are arguments of ``mine()`` (:func:`mineArguments`), such as the thresholds of Muse, are
-    checked here as well but are not returned.
+    The database is given to the constructor parameter ``iFile``, which every algorithm that reads a database has,
+    and the separator to ``sep``; neither may be set by ``parameters``, also not by a deprecated name of ``iFile``
+    (:data:`DATABASE_PARAMETERS`), so that a specification cannot make the algorithm read another file than the
+    profiled and validated database. A parameter given by a deprecated name that the algorithm still accepts (the
+    registry's ``aliases``, such as ``period`` of PPPGrowth) is passed by its canonical name (``maxPer``). The
+    parameters that are arguments of ``mine()`` (:func:`mineArguments`), such as the thresholds of Muse, are checked
+    here as well but are not returned.
 
     Raises
     ------
@@ -119,6 +140,7 @@ def arguments(entry, database, parameters, sep="\t", timeout=None, memoryLimitMB
         validity constraints (:func:`PAMI.constraints.check`).
     """
     names = {p["name"]: p for p in entry["parameters"]}
+    parameters = canonicalParameters(entry, parameters)
     ofMine = mineArguments(entry, parameters)
     mineNames = {p["name"]: p for p in entry.get("mineParameters", []) if p["name"] not in names}
     # NumPy numbers as Python numbers, as the algorithms read them, so that the run can pass them as JSON
@@ -279,4 +301,5 @@ def patternCount(path):
         return sum(1 for _ in file)
 
 
-__all__ = ["DATABASE_PARAMETERS", "ExecutionError", "arguments", "patternCount", "readPatterns", "run"]
+__all__ = ["DATABASE_PARAMETERS", "ExecutionError", "arguments", "canonicalParameters", "patternCount", "readPatterns",
+           "run"]

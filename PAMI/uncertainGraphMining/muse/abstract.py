@@ -9,12 +9,14 @@ import random
 from copy import deepcopy
 
 import itertools
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 class _MUSE(ABC):
 
+        @_renamedParameters('minsup')
         @abstractmethod
-        def mine(self, minsup, epsilon, delta):
+        def mine(self, minSup, epsilon, delta):
             """
             Run the muse algorithm.
             """
@@ -28,11 +30,12 @@ class _MUSE(ABC):
             """
             pass
 
+        @_renamedParameters('oFile')
         @abstractmethod
-        def save(self, oFile, fileFormat="csv"):
+        def save(self, outFile, fileFormat="csv"):
             """
             Write the result of the muse algorithm to a file.
-            :param oFile: Path to the output file.
+            :param outFile: Path to the output file.
             """
             pass
 

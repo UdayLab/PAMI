@@ -77,7 +77,7 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
                    Controls the maximum number of transactions in which any two items within a pattern can reappear.
 
     :param  sep: str :
-                   This variable is used to distinguish items from one another in a transaction. The default seperator is tab space. However, the users can override their default separator.
+                   This variable is used to distinguish items from one another in a transaction. The default separator is tab space. However, the users can override their default separator.
 
     :Attributes:
 

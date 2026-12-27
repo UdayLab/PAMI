@@ -31,6 +31,7 @@ _ab._sys.setrecursionlimit(10000)
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 
 class SPAM(CandidatePatternsMixin, _ab._sequentialPatterns):
@@ -88,9 +89,9 @@ class SPAM(CandidatePatternsMixin, _ab._sequentialPatterns):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("SPAM", ...)``, which
        raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters.
@@ -302,7 +303,7 @@ class SPAM(CandidatePatternsMixin, _ab._sequentialPatterns):
                 self._finalPatterns[str(key)+self._sep+"-2"]=sup
                 self._idDatabase[str(key)]=val
 
-    def DfsPruning(self,items,sStep,iStep):
+    def _dfsPruning(self,items,sStep,iStep):
         """
         the main algorithm of spam. This can search sstep and istep items and find next patterns, its sstep, and its istep. And call this function again by using them. Recursion until there are no more items available for exploration.
 
@@ -318,7 +319,7 @@ class SPAM(CandidatePatternsMixin, _ab._sequentialPatterns):
         """
         Snext=[]
         Inext=[]
-        ns = self.Sstep(self._idDatabase[items])
+        ns = self._sStep(self._idDatabase[items])
         for i in sStep:
             self._recordCandidate(items + self._sep + self._sepSeq + self._sep + str(i))
             nnext=[]
@@ -336,7 +337,7 @@ class SPAM(CandidatePatternsMixin, _ab._sequentialPatterns):
 
         for i in Snext:
             key = items+self._sep+self._sepSeq+self._sep+i
-            self.DfsPruning(key,Snext,[k for k in Snext if self._Database.index(i)<self._Database.index(k)])
+            self._dfsPruning(key,Snext,[k for k in Snext if self._Database.index(i)<self._Database.index(k)])
         for i in iStep:
             self._recordCandidate(items + self._sep + str(i))
             nnext = []
@@ -352,9 +353,11 @@ class SPAM(CandidatePatternsMixin, _ab._sequentialPatterns):
                 Inext.append(i)
         for i in Inext:
             key = items +self._sep +str(i)
-            self.DfsPruning(key,Snext,[k for k in Inext if self._Database.index(i)<self._Database.index(k)])
+            self._dfsPruning(key,Snext,[k for k in Inext if self._Database.index(i)<self._Database.index(k)])
 
-    def Sstep(self,s):
+    DfsPruning = _deprecatedMethod('_dfsPruning', 'DfsPruning')
+
+    def _sStep(self,s):
         """To convert bit to Sstep bit.The first time you get 1, you set it to 0 and subsequent ones to 1.(like 010101=>001111, 00001001=>00000111)
 
         Parameters
@@ -386,6 +389,8 @@ class SPAM(CandidatePatternsMixin, _ab._sequentialPatterns):
 
 
         return nextS
+
+    Sstep = _deprecatedMethod('_sStep', 'Sstep')
 
     def countSup(self,n):
         """Count support.
@@ -444,7 +449,7 @@ class SPAM(CandidatePatternsMixin, _ab._sequentialPatterns):
                 if self._Database.index(i)<self._Database.index(j):
                     x.append(j)
 
-            self.DfsPruning(i,self._Database,x)
+            self._dfsPruning(i,self._Database,x)
         self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())
         self._memoryUSS = float()

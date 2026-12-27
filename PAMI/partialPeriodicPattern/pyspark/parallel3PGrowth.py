@@ -31,6 +31,8 @@ import pandas as pd
 from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 from PAMI import _sparkStorage as _storage
+from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI._parameterNames import deprecatedMethod as _deprecatedMethod
 
 _periodicSupport = float()
 _period = float()
@@ -103,7 +105,7 @@ class Tree(object):
         self.minPS = None
 
 
-    def add_transaction(self,transaction,tid):
+    def addTransaction(self,transaction,tid):
         """
         adds the transaction to the tree
 
@@ -129,8 +131,10 @@ class Tree(object):
                 curr_node=curr_node.children[transaction[i]]            
         curr_node.tids.append(tid)
         return self
+
+    add_transaction = _deprecatedMethod('addTransaction', 'add_transaction')
     
-    def add_transaction_summ(self,transaction,tid_summ):
+    def addTransactionSumm(self,transaction,tid_summ):
         """
         adds the transaction to the tree
 
@@ -155,8 +159,10 @@ class Tree(object):
                 curr_node=curr_node.children[transaction[i]]
         curr_node.tids+=tid_summ
         return self
+
+    add_transaction_summ = _deprecatedMethod('addTransactionSumm', 'add_transaction_summ')
         
-    def get_condition_pattern(self,alpha,tested=None):
+    def getConditionPattern(self,alpha,tested=None):
         """
         returns the condition pattern
 
@@ -184,8 +190,10 @@ class Tree(object):
         # print(final_patterns,final_sets)
         x,y,z=cond_trans(final_patterns,final_sets,self.period,self.minPS,tested)
         return x,y,z
+
+    get_condition_pattern = _deprecatedMethod('getConditionPattern', 'get_condition_pattern')
     
-    def remove_node(self,node_val):
+    def removeNode(self,node_val):
         """
         removes the node from the tree
 
@@ -196,9 +204,11 @@ class Tree(object):
         for i in self.summaries[node_val]:
             i.parent.tids +=i.tids
             del i.parent.children[node_val]
+
+    remove_node = _deprecatedMethod('removeNode', 'remove_node')
             #i=None
 
-    def get_ts(self,j):
+    def getTs(self,j):
         """
         returns the ts
         :param j : int
@@ -211,6 +221,8 @@ class Tree(object):
         for i in self.summaries[j]:
             summari+=i.tids
         return summari
+
+    get_ts = _deprecatedMethod('getTs', 'get_ts')
     
     def getTransactions(self):
         """
@@ -232,10 +244,10 @@ class Tree(object):
         """
         for t in tree.getTransactions():
             t[0].reverse()
-            self.add_transaction_summ(t[0], t[1])
+            self.addTransactionSumm(t[0], t[1])
         return self
   
-    def generate_patterns(self,prefix,glist,isResponsible = lambda x:True,tally=None):
+    def generatePatterns(self,prefix,glist,isResponsible = lambda x:True,tally=None):
         """
         generates the patterns
 
@@ -260,7 +272,7 @@ class Tree(object):
                 rec_pattern.append(glist[j])
                 yield rec_pattern,self.info[j]
                 tested = None if tally is None else []
-                patterns,tids,info=self.get_condition_pattern(j,tested)
+                patterns,tids,info=self.getConditionPattern(j,tested)
                 if tested:
                     tally[0] += len(tested)
                     if tally[1] is not None:
@@ -270,11 +282,13 @@ class Tree(object):
                 conditional_tree.period=self.period
                 conditional_tree.minPS=self.minPS
                 for pat in range(len(patterns)):
-                    conditional_tree.add_transaction_summ(patterns[pat],tids[pat])
+                    conditional_tree.addTransactionSumm(patterns[pat],tids[pat])
                 if len(patterns)>=1:
-                    for li_m in conditional_tree.generate_patterns(rec_pattern,glist,tally=tally):
+                    for li_m in conditional_tree.generatePatterns(rec_pattern,glist,tally=tally):
                         yield li_m
-            self.remove_node(j)
+            self.removeNode(j)
+
+    generate_patterns = _deprecatedMethod('generatePatterns', 'generate_patterns')
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
 
@@ -297,7 +311,7 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     minPS : int, float or str
         Minimum periodic support (minPS). An int is a count; a float, or a str with a decimal point, is multiplied
         by the number of transactions, and a str without a decimal point is read as an int.
-    period : int, float or str
+    maxPer : int, float or str
         Maximum inter-arrival time (period) of a periodic occurrence, in the unit of the timestamps. An int is used
         as it is; a float, or a str with a decimal point, is multiplied by the largest timestamp (the time span of
         the database).
@@ -339,21 +353,24 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("parallel3PGrowth", ...)``,
        which raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
          the next.
        - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-       - ``period``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
+       - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
          largest timestamp); a str is read as a number.
        - ``numWorkers``: an int of at least 1 (workers).
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``period`` (use ``maxPer``). They are still accepted, with a DeprecationWarning,
+       and will be removed in a future version.
 
     See Also
     --------
@@ -366,7 +383,7 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     :math:`(ts, Y)` with a timestamp :math:`ts` and :math:`Y \subseteq I`. Let :math:`TS^X = (ts_1, \ldots, ts_m)` be the
     ordered timestamps of the transactions that contain a pattern :math:`X`. The inter-arrival times of :math:`X` are
     :math:`iat_k = ts_{k+1} - ts_k` for :math:`1 \leq k < m`, and the periodic support of :math:`X` is
-    :math:`PS(X) = |\{k : iat_k \leq period\}|`, the number of periodic occurrences. :math:`X` is a partial periodic
+    :math:`PS(X) = |\{k : iat_k \leq maxPer\}|`, the number of periodic occurrences. :math:`X` is a partial periodic
     pattern if :math:`PS(X) \geq minPS`. Unlike the periodicity of a periodic-frequent pattern, a long gap only costs one
     periodic occurrence instead of disqualifying the pattern, and the gaps before the first and after the last
     occurrence are not counted. The periodic support is anti-monotone, so that a pattern whose periodic support is below
@@ -414,7 +431,7 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     therefore holds the complete conditional database of every item for which it is responsible, and every pattern
     is produced by exactly one partition. Pruning by minPS is safe, since the periodic support is anti-monotone.
 
-    *Running example* (the database of the Examples, minPS = 2, period = 2, one partition). The first pass gives
+    *Running example* (the database of the Examples, minPS = 2, maxPer = 2, one partition). The first pass gives
     bread :math:`PS = 4` and milk :math:`PS = 3`, of ranks 0 and 1, whereas butter (:math:`PS = 1`) and jam
     (:math:`PS = 0`) are removed. The single partition receives every reduced transaction, and its tree is the path
     bread, milk, whose node of milk stores 1, 2, 4 and 6 and whose node of bread stores 3. Milk yields {milk} (3),
@@ -445,7 +462,7 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     ...     _ = f.write("1\tbread\tmilk\n2\tbread\tbutter\tmilk\n3\tbread\tbutter\n"
     ...                 "4\tbread\tmilk\tjam\n6\tbread\tbutter\tmilk\n")
     >>> from PAMI.partialPeriodicPattern.pyspark.parallel3PGrowth import parallel3PGrowth
-    >>> miner = parallel3PGrowth("temporalDatabase.txt", minPS=2, period=2)
+    >>> miner = parallel3PGrowth("temporalDatabase.txt", minPS=2, maxPer=2)
     >>> miner.mine()  # doctest: +SKIP
     Partial Periodic Patterns were generated successfully using parallel3PGrowth algorithm
     >>> for pattern, value in sorted(miner.getPatterns().items()):  # doctest: +SKIP
@@ -460,7 +477,7 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
 
     .. code-block:: console
 
-       $ python -m PAMI.partialPeriodicPattern.pyspark.parallel3PGrowth inputFile outputFile minPS period [numWorkers [sep]]
+       $ python -m PAMI.partialPeriodicPattern.pyspark.parallel3PGrowth inputFile outputFile minPS maxPer [numWorkers [sep]]
     """
 
     _periodicSupport = float()
@@ -478,17 +495,18 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
 
     numPartitions = 5
 
-    def __init__(self, iFile, minPS, period, numWorkers=1, sep='\t'):
+    @_renamedParameters('period')
+    def __init__(self, iFile, minPS, maxPer, numWorkers=1, sep='\t'):
         self._finalPatterns = {}
         self._Database = []
         self._rank = {}
         self._rankdup = {}
-        super().__init__(iFile, minPS, period, numWorkers, sep)
+        super().__init__(iFile, minPS, maxPer, numWorkers, sep)
         # the input is read into numWorkers partitions (setPartitions changes it)
         self.numPartitions = int(numWorkers)
         # the thresholds as the user gave them: mine() converts them anew in every run
         self._minPSInput = minPS
-        self._periodInput = period
+        self._periodInput = maxPer
 
     @deprecated("It is recommended to use mine() instead of startMine() for mining process")
     def startMine(self):
@@ -608,7 +626,7 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
                 value = int(value)
         return value
 
-    def cond_trans(self,cond_pat,cond_tids):
+    def _condTrans(self,cond_pat,cond_tids):
         """
         returns the condition pattern
 
@@ -644,6 +662,8 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
                 tids.append(cond_tids[count])
             count+=1
         return pat,tids,up_dict
+
+    cond_trans = _deprecatedMethod('_condTrans', 'cond_trans')
 
     def getps(self,tid_list):
         """Return the periodic support of a pattern from the timestamps of its occurrences.
@@ -760,7 +780,7 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         emptyTree.info=inf    
         emptyTree.period=per
         emptyTree.minPS=minPS
-        forest = workByPartition.aggregateByKey(emptyTree,lambda tree,transaction: tree.add_transaction(transaction[1:], transaction[0]),lambda tree1,tree2: tree1.merge(tree2))
+        forest = workByPartition.aggregateByKey(emptyTree,lambda tree,transaction: tree.addTransaction(transaction[1:], transaction[0]),lambda tree1,tree2: tree1.merge(tree2))
         keep=self.keepCandidates
         mined = forest.flatMap(lambda partId_bonsai: _minePartition(partId_bonsai,perFreqItems,numPartitions,keep))
         # the patterns and, in the records ('N', count, candidates), the candidates of the partitions
@@ -959,7 +979,7 @@ def _minePartition(partId_bonsai,perFreqItems,numPartitions,keep):
     """
     partId,tree=partId_bonsai
     tally=[0,[] if keep else None]
-    for pattern,value in tree.generate_patterns([],perFreqItems,lambda x: x % numPartitions == partId,tally=tally):
+    for pattern,value in tree.generatePatterns([],perFreqItems,lambda x: x % numPartitions == partId,tally=tally):
         yield 'P',pattern,value
     yield 'N',tally[0],tally[1] or ()
 
@@ -1008,6 +1028,6 @@ if __name__ == "__main__":
         print("Total ExecutionTime in seconds:",  _ap.getRuntime())
     else:
         print("Error! The number of input parameters do not match the total number of parameters provided")
-        print("Usage: python -m PAMI.partialPeriodicPattern.pyspark.parallel3PGrowth inputFile outputFile minPS period"
+        print("Usage: python -m PAMI.partialPeriodicPattern.pyspark.parallel3PGrowth inputFile outputFile minPS maxPer"
               " [numWorkers [sep]]")
         _sys.exit(1)

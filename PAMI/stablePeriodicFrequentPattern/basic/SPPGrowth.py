@@ -26,6 +26,7 @@ __copyright__ = """
 from PAMI.stablePeriodicFrequentPattern.basic import abstract as _ab
 from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 def _countCandidates(tree, pattern, items):
@@ -267,7 +268,7 @@ class SPPGrowth(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
 
     Parameters
     ----------
-    inputFile : str or pandas.DataFrame
+    iFile : str or pandas.DataFrame
         Input temporal database: the name or URL of a file, or a data frame with the columns ``TS`` (int timestamps)
         and ``Transactions`` (lists of items). In a text file every line is one transaction,
         ``timestamp<sep>item<sep>item...``, with an integer timestamp; several lines may share a timestamp. Lines
@@ -316,11 +317,11 @@ class SPPGrowth(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("SPPGrowth", ...)``, which
        raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
-       - ``inputFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
+       - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to
          the next.
        - ``minSup``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
@@ -332,6 +333,9 @@ class SPPGrowth(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
+
+       Deprecated parameter names: ``inputFile`` (use ``iFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -442,7 +446,7 @@ class SPPGrowth(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
     >>> miner.getPatternsAsDataFrame().shape
     (5, 3)
 
-    From a terminal, the program reads ``inputFile``, mines it with ``minSup``, ``maxPer`` and ``maxLa`` and writes
+    From a terminal, the program reads ``iFile``, mines it with ``minSup``, ``maxPer`` and ``maxLa`` and writes
     the patterns to ``outputFile``; the optional ``sep`` is the separator of a line:
 
     .. code-block:: console
@@ -461,14 +465,15 @@ class SPPGrowth(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
     _memoryRSS = float()
     _lno = 0
 
-    def __init__(self, inputFile, minSup, maxPer, maxLa, sep='\t'):
+    @_renamedParameters('inputFile')
+    def __init__(self, iFile, minSup, maxPer, maxLa, sep='\t'):
         self._finalPatterns = {}
         self._Database = []
         self._rank = {}
         self._rankedUp = {}
         self.SPPList = {}
-        super().__init__(inputFile, minSup, maxPer, maxLa, sep)
-        self._iFile = inputFile
+        super().__init__(iFile, minSup, maxPer, maxLa, sep)
+        self._iFile = iFile
         self._minSup = minSup
         self._maxPer = maxPer
         self._maxLa = maxLa

@@ -120,13 +120,13 @@ def contains(sequence, pattern, gap=INF):
     return True
 
 
-def bruteSequences(db, nb, minSup, maxlen=INF, gap=INF):
+def bruteSequences(db, nb, minSup, maxLength=INF, gap=INF):
     items, out = sorted({i for s in db for t in s for i in t}), {}
 
     def grow(pattern):
         extensions = []
         for i in items:
-            if len(pattern) < maxlen:
+            if len(pattern) < maxLength:
                 extensions.append(pattern + (frozenset([i]),))
             if pattern and i > max(pattern[-1]):
                 extensions.append(pattern[:-1] + (pattern[-1] | {i},))
@@ -592,7 +592,7 @@ def test_spatial_prefixspan_equals_brute_force_with_constraints(tmp_path):
         maxlen, gap = rng.choice([INF, INF, 2, 3]), rng.choice([INF, INF, 1, 2, 3])
         expected = bruteSequences(db, nb, count, maxlen, gap)
         miner = spatialPrefixSpan(write(tmp_path / 'seq.txt', sequenceLines(db)),
-                                  write(tmp_path / 'nb.txt', neighbourLines(nb)), minSup, maxlen=maxlen, maxGap=gap)
+                                  write(tmp_path / 'nb.txt', neighbourLines(nb)), minSup, maxLength=maxlen, maxGap=gap)
         for _ in range(2):
             quiet(miner.mine)
             assert {sequenceKey(k): v for k, v in miner.getPatterns().items()} == expected, trial

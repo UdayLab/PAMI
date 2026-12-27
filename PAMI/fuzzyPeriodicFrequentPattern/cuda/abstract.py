@@ -28,6 +28,7 @@ import validators as _validators
 import cupy as _cp
 import numpy as _np
 from urllib.request import urlopen as _urlopen
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 class _fuzzyPeriodicFrequentPatterns(_ABC):
@@ -49,7 +50,7 @@ class _fuzzyPeriodicFrequentPatterns(_ABC):
             If the program detects the data type of maxPer is integer, then it treats maxPer is expressed in count.
             Otherwise, it will be treated as float.
         sep : str
-            This variable is used to distinguish items from one another in a transaction. The default seperator is tab space or \t.
+            This variable is used to distinguish items from one another in a transaction. The default separator is tab space or \t.
             However, the users can override their default separator.
         startTime:float
             To record the start time of the algorithm
@@ -57,7 +58,7 @@ class _fuzzyPeriodicFrequentPatterns(_ABC):
             To record the completion time of the algorithm
         finalPatterns: dict
             Storing the complete set of patterns in a dictionary variable
-        oFile : str
+        outFile : str
             Name of the output file to store complete set of fuzzy periodic frequent patterns
         memoryUSS : float
             To store the total amount of USS memory consumed by the program
@@ -124,12 +125,13 @@ class _fuzzyPeriodicFrequentPatterns(_ABC):
 
         pass
 
+    @_renamedParameters('oFile')
     @_abstractmethod
-    def save(self, oFile, fileFormat="csv"):
+    def save(self, outFile, fileFormat="csv"):
         """
         Complete set of fuzzy periodic frequent patterns will be saved in to an output file from this function
-        :param oFile: Name of the output file
-        :type oFile: csvfile
+        :param outFile: Name of the output file
+        :type outFile: csvfile
         """
 
         pass

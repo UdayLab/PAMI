@@ -44,6 +44,7 @@ import threading as _threading
 from bisect import bisect_left as _bisect_left
 from pyspark import SparkContext, SparkConf, StorageLevel as _StorageLevel
 from pyspark.accumulators import AccumulatorParam as _AccumulatorParam
+from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
 _DEFAULT_TIMEOUT = 45 * 60.0                             # seconds
@@ -2770,9 +2771,9 @@ class ADFPGrowth(_frequentPatterns):
        Check these constraints before calling ``mine()``, with ``PAMI.constraints.check("ADFPGrowth", ...)``, which
        raises :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named
        ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1
-       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or
-       ``periodicSupport``, and any other value outside these constraints can make the result empty or wrong
-       without an error. PAMI.agent and PAMI.assistant check them before every run.
+       (:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``k`` or ``numRegions``, and any other
+       value outside these constraints can make the result empty or wrong without an error. PAMI.agent and
+       PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under
          Parameters.
@@ -2792,6 +2793,9 @@ class ADFPGrowth(_frequentPatterns):
          ``arrowBatchSize``, ``arrowBatchCells``, ``dynamicAllocation``, ``retryResources``, ``escalation``,
          ``recordPath``, ``bytesPerItem``, ``arrowVolumeFactor``, ``splitIdle``, ``splitPatience``,
          ``splitMinSeconds``, ``splitInterval``: see Parameters; these values are not checked.
+
+       Deprecated parameter names: ``oFile`` of save() (use ``outFile``). They are still accepted, with a
+       DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -4334,7 +4338,8 @@ class ADFPGrowth(_frequentPatterns):
         data = [[k.replace('\t', ' '), v] for k, v in self.getPatterns().items()]
         return _pd.DataFrame(data, columns=['Patterns', 'Support'])
 
-    def save(self, oFile, fileFormat='csv'):
+    @_renamedParameters('oFile')
+    def save(self, outFile, fileFormat='csv'):
         """Write the frequent patterns to a file.
 
         Every format holds the columns ``Patterns`` and ``Support``: ``'csv'`` (comma-separated with a header, the items
@@ -4346,7 +4351,7 @@ class ADFPGrowth(_frequentPatterns):
 
         Parameters
         ----------
-        oFile : str or os.PathLike
+        outFile : str or os.PathLike
             Name of the output file (or directory).
         fileFormat : str, default='csv'
             One of the formats above; the aliases jsonl, ndjson, text, ipc, pkl, xls, excel and parq are accepted.
@@ -4361,20 +4366,20 @@ class ADFPGrowth(_frequentPatterns):
                'xls': 'xlsx', 'excel': 'xlsx', 'parq': 'parquet'}.get(fmt, fmt)
         if fmt not in _OUTPUT_FORMATS:
             raise ValueError("Unsupported output format '%s'. Supported: %s" % (fileFormat, ', '.join(_OUTPUT_FORMATS)))
-        self._oFile = oFile
+        self._oFile = outFile
         if self._outputDir and not self._patternsLoaded and fmt in ('csv', 'tsv', 'txt', 'json', 'parquet', 'orc',
                                                                      'rdd'):
-            self._saveDistributed(oFile, fmt)
+            self._saveDistributed(outFile, fmt)
             return
         patterns = self.getPatterns()
         if fmt == 'txt':
-            with open(oFile, 'w') as writer:
+            with open(outFile, 'w') as writer:
                 for pattern, sup in patterns.items():
                     writer.write("%s:%s\n" % (pattern, sup))
             return
         if fmt in ('csv', 'tsv'):
             import csv as _csvmod
-            with open(oFile, 'w', newline='') as fh:
+            with open(outFile, 'w', newline='') as fh:
                 w = _csvmod.writer(fh, delimiter=',' if fmt == 'csv' else '\t')
                 w.writerow(['Patterns', 'Support'])
                 for pattern, sup in patterns.items():
@@ -4382,25 +4387,25 @@ class ADFPGrowth(_frequentPatterns):
             return
         if fmt == 'json':
             import json as _json
-            with open(oFile, 'w') as fh:
+            with open(outFile, 'w') as fh:
                 for items, sup in _patternRows(patterns):
                     fh.write(_json.dumps({'Patterns': items, 'Support': sup}) + '\n')
             return
         if fmt == 'pickle':
             import pickle as _pickle
-            with open(oFile, 'wb') as fh:
+            with open(outFile, 'wb') as fh:
                 _pickle.dump(dict(patterns), fh)
             return
         if fmt == 'xlsx':
             if len(patterns) > 1048575:
                 raise ValueError("%d patterns exceed the row limit of an Excel worksheet; use another format"
                                  % len(patterns))
-            self.getPatternsAsDataFrame().to_excel(oFile, index=False)
+            self.getPatternsAsDataFrame().to_excel(outFile, index=False)
             return
         if fmt == 'rdd':
             sc = self._getSparkContext()
-            _deletePath(sc, oFile)
-            sc.parallelize(_patternRows(patterns), max(1, int(self._numWorkers))).saveAsPickleFile(oFile)
+            _deletePath(sc, outFile)
+            sc.parallelize(_patternRows(patterns), max(1, int(self._numWorkers))).saveAsPickleFile(outFile)
             return
         rows = _patternRows(patterns)
         if fmt == 'avro':
@@ -4408,7 +4413,7 @@ class ADFPGrowth(_frequentPatterns):
             schema = {'type': 'record', 'name': 'FrequentPattern',
                       'fields': [{'name': 'Patterns', 'type': {'type': 'array', 'items': 'string'}},
                                  {'name': 'Support', 'type': 'long'}]}
-            with open(oFile, 'wb') as fh:
+            with open(outFile, 'wb') as fh:
                 _fastavro.writer(fh, _fastavro.parse_schema(schema),
                                  ({'Patterns': i, 'Support': int(s)} for i, s in rows))
             return
@@ -4417,16 +4422,16 @@ class ADFPGrowth(_frequentPatterns):
                            'Support': _pa.array([int(r[1]) for r in rows], _pa.int64())})
         if fmt == 'parquet':
             import pyarrow.parquet as _pq
-            _pq.write_table(table, oFile)
+            _pq.write_table(table, outFile)
         elif fmt == 'orc':
             import pyarrow.orc as _orc
-            _orc.write_table(table, oFile)
+            _orc.write_table(table, outFile)
         elif fmt == 'feather':
             import pyarrow.feather as _feather
-            _feather.write_feather(table, oFile)
+            _feather.write_feather(table, outFile)
         else:                                                         # arrow: IPC file format
             import pyarrow.ipc as _ipc
-            with _pa.OSFile(oFile, 'wb') as sink:
+            with _pa.OSFile(outFile, 'wb') as sink:
                 with _ipc.new_file(sink, table.schema) as writer:
                     writer.write_table(table)
 
