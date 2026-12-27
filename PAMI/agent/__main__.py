@@ -10,9 +10,12 @@ Examples::
 
 Thresholds are given as ``--name value`` after the options (``--minSup 0.3 --maxPer 100``), with the parameter names
 of PAMI (``--minSup``, ``--maxPer``, ``--minPS``, ...); a deprecated name, such as ``--minsup`` or ``--period``, is
-still accepted with a note and replaced by its canonical name. An int is a count and a float a proportion; with a request in natural language they replace the thresholds that the model reads from it. In
-the default semi-autonomous mode the plan is shown and must be approved before the full run; ``--yes`` approves every
-gated step, ``--autonomy full`` starts runs within the limits without asking.
+still accepted with a note and replaced by its canonical name. An int is a count and a float a proportion; with a
+request in natural language they replace the thresholds that the model reads from it. In the default semi-autonomous
+mode the plan is shown and must be approved before the full run; ``--yes`` approves every gated step, ``--autonomy
+full`` starts runs within the limits without asking. The agent asks once whether the user accepts the
+terms of use, and before the first request to a remote model whether the data may be sent to it; ``--accept-terms`` and
+``--allow-remote`` answer these questions in advance, whereas ``--yes`` does not.
 """
 
 import argparse
@@ -58,6 +61,11 @@ def main(argv=None):
                              "ignored with --local")
     parser.add_argument("--anthropic", action="store_true", help="use Claude through the anthropic package")
     parser.add_argument("--constraints", metavar="ALGORITHM", help="print the validity constraints and exit")
+    parser.add_argument("--accept-terms", action="store_true",
+                        help="accept the terms of use without the question that the agent asks once")
+    parser.add_argument("--allow-remote", action="store_true",
+                        help="allow sending the request and summary counts of the database to the remote model "
+                             "(--anthropic, or --url of another machine) without the question")
     # thresholds (--name value pairs whose name is not an option) are taken out before parsing
     argv = list(sys.argv[1:] if argv is None else argv)
     known = {option for action in parser._actions for option in action.option_strings}
@@ -86,6 +94,11 @@ def main(argv=None):
         print(f"note: --{name} is deprecated; use --{new}", file=sys.stderr)
         parameters[new] = parameters.pop(name)
 
+    if args.accept_terms:
+        from PAMI.agent import _terms
+        print(f"{_terms.TERMS_SUMMARY}\n\nAccepted; recorded in {_terms.acceptTerms()}.")
+        if not args.database and not args.constraints:
+            return 0
     if args.constraints:
         from PAMI import constraints
         try:
@@ -115,6 +128,9 @@ def main(argv=None):
         if args.output != "all" or args.memory:
             parser.error("--output and --memory apply only with --family; with a request in natural language, state "
                          "the output (closed, maximal, ...) and the preference for memory in the request")
+    if args.allow_remote and provider is not None and provider.remote:
+        from PAMI.agent import allowRemote
+        allowRemote(provider)
     backends = ("cpu",) + (("cuda",) if args.gpu else ()) + (("spark",) if args.spark else ())
     try:
         policy = Policy(autonomy=args.autonomy, maxSeconds=args.max_seconds, maxMemoryMB=args.max_memory,

@@ -29,7 +29,7 @@ PAMI.agent
 
 .. automodule:: PAMI.agent
    :members:
-   :exclude-members: PAMIAgent, Policy, Result, profile, registry, compatible, terminalApproval, ModelProvider,
+   :exclude-members: PAMIAgent, Policy, Result, profile, registry, compatible, terminalApproval, acceptTerms, allowRemote, termsAccepted, ModelProvider,
                      LocalProvider, OpenAICompatibleProvider, AnthropicProvider, ProviderError, ProfileError
 
 .. autoclass:: PAMI.agent.PAMIAgent
@@ -48,6 +48,12 @@ PAMI.agent
 .. autofunction:: PAMI.agent.compatible
 
 .. autofunction:: PAMI.agent.terminalApproval
+
+.. autofunction:: PAMI.agent.acceptTerms
+
+.. autofunction:: PAMI.agent.allowRemote
+
+.. autofunction:: PAMI.agent.termsAccepted
 
 Language-model providers
 ~~~~~~~~~~~~~~~~~~~~~~~~

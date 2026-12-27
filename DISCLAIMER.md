@@ -4,7 +4,7 @@
 
 PAMI (PAttern MIning) is a library of algorithms that discover patterns in databases, together with two components,
 PAMI.agent and PAMI.assistant, that use language models to plan experiments and to explain pattern mining. In this
-document, "we" means the authors and contributors of PAMI, and "you" means any person or organisation that uses PAMI
+document, "we" means the University of Aizu together with the authors and maintainers of PAMI, and "you" means any person or organisation that uses PAMI
 or its results.
 
 ## 1. Patterns are statistical observations, not knowledge
@@ -30,9 +30,10 @@ because of:
    misses every other kind;
 5. the behaviour of a language model used by PAMI.agent or PAMI.assistant, as described in Section 3.
 
-Consequently, knowledge discovered with PAMI, knowledge missed by PAMI, and every consequence of acting or not acting
-upon either are your responsibility and not ours. The validity constraints, error messages and validation checks of
-PAMI reduce the risk of a misleading result, but they cannot eliminate it.
+You decide how to use the patterns that PAMI reports, and you should check them, and allow for those that it missed,
+before you act on them. The validity constraints, error messages and validation checks of PAMI reduce the risk of a
+misleading result, but they cannot eliminate it. Our liability is governed only by Section 7 of the
+[Consumer Terms](CONSUMER_TERMS.md) and by Sections 15 to 17 of the GPL-3.0.
 
 ## 3. Language models
 
@@ -50,13 +51,8 @@ Nothing that PAMI, PAMI.agent or PAMI.assistant produces is medical, legal, fina
 professional advice. Do not base a decision that affects the health, safety, rights, finances or legal position of a
 person on a result of PAMI without independent verification by a qualified person.
 
-## 5. No warranty and limitation of liability
+## 5. Warranty and liability
 
-PAMI is free software distributed under the [GNU General Public License, version 3](LICENSE). As Sections 15 and 16
-of that licence state, the program is provided "as is", without warranty of any kind, and, unless required by
-applicable law or agreed to in writing, no copyright holder or other party who modifies or conveys the program is
-liable to you for damages, including any general, special, incidental or consequential damages arising out of the use
-or inability to use the program, which includes the loss of data, data being rendered inaccurate, and losses that you
-or third parties sustain. These terms apply equally to the patterns, reports, explanations and other results that
-PAMI produces. Where applicable law does not permit the exclusion or limitation of a liability, that liability is
-limited to the extent that the law permits.
+PAMI is free software distributed under the [GNU General Public License, version 3](LICENSE), whose Sections 15 to 17
+state that the program comes without warranty and limit the liability for it. For the online services of the project,
+Sections 6 and 7 of the [Consumer Terms](CONSUMER_TERMS.md) apply.

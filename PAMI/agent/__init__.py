@@ -16,7 +16,9 @@ A request, in natural language or as a typed specification, becomes a validated 
 
 The Orchestrator (:class:`PAMIAgent`) asks for approval before the full run in the default semi-autonomous mode.
 Language models (:class:`LocalProvider`, :class:`OpenAICompatibleProvider`, :class:`AnthropicProvider`) only read
-requests and never see the rows of a database.
+requests and never see the rows of a database. Before its first run, the agent asks once
+whether the user accepts the terms of use (:func:`acceptTerms`), and nothing is sent to a remote model before the user
+allows it (:func:`allowRemote`).
 
 Examples
 --------
@@ -31,6 +33,8 @@ from PAMI.agent._profile import ProfileError, profile
 from PAMI.agent._providers import (AnthropicProvider, LocalProvider, ModelProvider, OpenAICompatibleProvider,
                                    ProviderError)
 from PAMI.agent._registry import compatible, registry
+from PAMI.agent._terms import acceptTerms, allowRemote, termsAccepted
 
 __all__ = ["AnthropicProvider", "LocalProvider", "ModelProvider", "OpenAICompatibleProvider", "PAMIAgent", "Policy",
-           "ProfileError", "ProviderError", "Result", "compatible", "profile", "registry", "terminalApproval"]
+           "ProfileError", "ProviderError", "Result", "acceptTerms", "allowRemote", "compatible", "profile", "registry",
+           "termsAccepted", "terminalApproval"]

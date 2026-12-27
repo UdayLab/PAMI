@@ -25,8 +25,22 @@ The workflow of PAMI.agent
 orchestrator, the class :class:`~PAMI.agent.PAMIAgent`, coordinates. An experiment is a folder whose state moves
 through the states ``CREATED``, ``PROFILED``, ``PLANNED``, ``AWAITING_APPROVAL``, ``EXECUTING``, ``EVALUATING`` and
 ``VALIDATING`` and ends in one of the final states ``COMPLETED``, ``VALIDATION_FAILED``, ``FAILED`` or ``CANCELLED``;
-an experiment that lacks information stops in ``REQUIRES_USER_INPUT`` with the reason. A run consists of the
-following steps.
+an experiment that lacks information stops in ``REQUIRES_USER_INPUT`` with the reason.
+
+Before its first run in a terminal, the agent shows a summary of the terms of use of PAMI and asks once whether the
+user accepts them. Since the code is licensed under the GPL-3.0, which allows anyone to run it without accepting
+further terms, the agent runs whatever the answer; the answer is recorded on the user's machine, in ``terms.json`` in
+the cache folder (``~/.cache/pami``, or ``$PAMI_CACHE``), and is asked for again only when the terms change. The
+function :func:`~PAMI.agent.acceptTerms` and the option ``--accept-terms`` accept them without the question.
+
+A second question protects the user's data. Before the first request to each remote language model, the agent states
+what it will send, namely the request as the user wrote it, the names and descriptions of the pattern families and
+summary counts of the database, and asks whether it may send them. Without a yes nothing is sent, and the experiment
+stops in ``REQUIRES_USER_INPUT``. Where no question can be answered, as in a notebook or a scheduled job, the user
+allows a provider with :func:`~PAMI.agent.allowRemote` or ``--allow-remote``. The option ``--yes``, which approves the
+steps of a run, answers neither question, and a language model that calls the agent must leave both to the user.
+
+A run consists of the following steps.
 
 #. **Profiling.** The Data Profiling agent (:func:`~PAMI.agent.profile`) describes the database in one pass: its kind
    (transactional, temporal, utility, fuzzy, uncertain or graph), the numbers of transactions and of distinct items,
@@ -51,7 +65,7 @@ following steps.
    from the code, by importing every algorithm module in a separate process, and it records for each of the 159
    algorithm classes its family, kind of database, variant, output, backend, constructor parameters, arguments of
    ``mine()`` and thresholds. The thresholds are the required parameters of the constructor and of ``mine()``.
-   Hence ``minsup`` of Muse, which ``mine()`` takes, is a threshold that the specification must give, whereas the
+   Hence ``minSup`` of Muse, which ``mine()`` takes, is a threshold that the specification must give, whereas the
    other arguments of its ``mine()``, such as ``epsilon`` and ``seed``, may be given among the parameters as well,
    and the Execution agent passes them to ``mine()`` rather than to the constructor.
 #. **Thresholds and constraints.** When ``minSup`` is missing, the Parameter Advisor finds one by bisection on a

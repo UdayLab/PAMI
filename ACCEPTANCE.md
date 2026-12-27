@@ -1,28 +1,26 @@
-# What You Accept and What You Must Do
+# What You Should Know Before Using PAMI
 
-*Effective 27 December 2026. This checklist summarises the [Consumer Terms of Use](CONSUMER_TERMS.md); where the two
-differ, the terms prevail.*
+*Effective 27 December 2026. This page summarises the licence and the [Consumer Terms of Use](CONSUMER_TERMS.md); where
+it differs from them, they prevail.*
 
-By installing or using PAMI, you accept the following points. Read the linked documents before your first use, and
-again when you upgrade to a version in which they have changed.
+You may run PAMI under the GPL-3.0 without accepting anything else. The terms of use concern the online services of the
+project; PAMI.agent asks once whether you accept them, and it runs whatever you answer.
 
-## What you accept
+## What applies
 
-- [ ] **The licence.** The code is free software under the [GPL-3.0](LICENSE); if you distribute PAMI or a modified
-  version, you must do so under that licence, with its source code.
-- [ ] **No warranty and no liability.** PAMI and its results are provided "as is", and its authors and contributors
-  are not liable for damages arising from them, to the extent permitted by law ([Consumer Terms](CONSUMER_TERMS.md),
-  Sections 6 and 7).
-- [ ] **Results are your responsibility.** Patterns found or missed, whether because of bugs, data, parameters, the
-  limits of the model, or the errors and bias of a language model, and every decision based on them, are your
-  responsibility ([Disclaimer of Results](DISCLAIMER.md)).
-- [ ] **The Usage Policy.** You will not use PAMI for the prohibited purposes, such as unlawful surveillance,
-  re-identification or discrimination, or for significant decisions about people without human review
+- **The licence.** The code is free software under the [GPL-3.0](LICENSE); if you distribute PAMI or a modified version,
+  you must do so under that licence, with its source code.
+- **No warranty and limited liability.** The software comes without warranty (GPL-3.0, Sections 15 to 17), and our
+  liability for the services is limited ([Consumer Terms](CONSUMER_TERMS.md), Section 7).
+- **Results need checking.** Patterns can be found or missed because of bugs, data, parameters, the limits of the model,
+  or the errors and bias of a language model; you decide whether to act on them
+  ([Disclaimer of Results](DISCLAIMER.md)).
+- **The Usage Policy.** It is a condition of the services, and we ask you to follow it when you use the software
   ([Usage Policy](USAGE_POLICY.md)).
-- [ ] **Third-party terms.** Each language-model provider, model licence and online service that you use through PAMI
-  is governed by its own terms, which you accept with that provider ([Consumer Terms](CONSUMER_TERMS.md), Section 4).
+- **Third-party terms.** Each language-model provider, model licence and online service that you use through PAMI is
+  governed by its own terms ([Consumer Terms](CONSUMER_TERMS.md), Section 4).
 
-## What you must do yourself
+## What you should do yourself
 
 1. **Check your right to use the data.** Confirm that you may process each database, and comply with the
    data-protection law that applies, pseudonymising personal data where possible ([Privacy](PRIVACY.md), Section 4).
@@ -43,4 +41,4 @@ again when you upgrade to a version in which they have changed.
 8. **Keep PAMI up to date and report problems.** Install fixed versions, report bugs in the
    [issue tracker](https://github.com/UdayLab/PAMI/issues), and report vulnerabilities as described in
    [SECURITY.md](SECURITY.md).
-9. **Cite PAMI** in publications, as described in [CITATION.cff](CITATION.cff).
+9. **Please cite PAMI** in publications, as described in [CITATION.cff](CITATION.cff).

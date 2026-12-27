@@ -2,32 +2,37 @@
 
 *Effective 27 December 2026.*
 
-These terms govern your use of PAMI (PAttern MIning), including the Python package `pami`, PAMI.agent, PAMI.assistant,
-its documentation, and the services that the project provides, namely the hosted datasets, the documentation site,
-the issue tracker and the discussion channels (together, "PAMI"). "We" means the authors and contributors of PAMI, and
-"you" means the person or organisation that uses PAMI. If you use PAMI on behalf of an organisation, you confirm that
-you are authorised to accept these terms for it.
+These terms govern your use of the online services of the PAMI (PAttern MIning) project, namely the hosted datasets,
+the documentation site, the issue tracker and the discussion channels (the "Services"). They are not a licence of the
+software. The software PAMI, including the Python package `pami`, PAMI.agent and PAMI.assistant (the "Software"), is
+licensed to you under the [GNU General Public License, version 3](LICENSE) (GPL-3.0) only, and you may run it without
+accepting these terms.
 
-## 1. Acceptance
+"We" and "us" mean the Public University Corporation, the University of Aizu (公立大学法人会津大学), Aizuwakamatsu,
+Fukushima, Japan, together with the authors and maintainers of PAMI. "You" means the person or organisation that uses
+the Services. A "consumer" is an individual who does not act as, or for the purposes of, a business. If you use the
+Services on behalf of an organisation, you confirm that you are authorised to accept these terms for it. The platforms
+on which the Services run, such as GitHub, PyPI and Read the Docs, have their own terms.
 
-By installing, running, or otherwise using PAMI or its results, you accept these terms and the documents that form
-part of them:
+## 1. Agreement
 
-- the [Usage Policy](USAGE_POLICY.md), which states how PAMI may and may not be used;
-- the [Disclaimer of Results](DISCLAIMER.md), which states that the patterns found or missed, and the output of
-  language models, are your responsibility;
+You agree to these terms when you confirm them, for example in PAMI.agent, or when you use a Service after we have
+shown you, at the point of use, that these terms form part of the contract for that Service. Installing or running the
+Software does not mean that you accept these terms. The following documents form part of them:
+
+- the [Usage Policy](USAGE_POLICY.md), which is a condition of the Services and, for the Software, a statement of the
+  conduct that we ask for;
+- the [Disclaimer of Results](DISCLAIMER.md), which explains why the patterns found or missed, and the output of
+  language models, must be checked before they are used;
 - the [Privacy and Data Handling](PRIVACY.md) statement, which states what data leaves your machine and when;
 - the [Code of Conduct](CODE_OF_CONDUCT.md), for participation in the project's channels.
 
-If you do not accept them, do not use PAMI. The checklist in [ACCEPTANCE.md](ACCEPTANCE.md) summarises what you
-accept and what you must do yourself.
+The summary in [ACCEPTANCE.md](ACCEPTANCE.md) lists what you should know and do.
 
-## 2. Licence
+## 2. Licence of the Software
 
-The source code of PAMI is licensed under the [GNU General Public License, version 3](LICENSE) (GPL-3.0). Nothing in
-these terms restricts the rights that the GPL-3.0 grants you, and where these terms and the GPL-3.0 conflict about the
-code, the GPL-3.0 prevails. These terms add the conditions under which we provide the services listed above, and they
-state the allocation of responsibility for the results of PAMI.
+Nothing in these terms restricts the rights that the GPL-3.0 grants you to run, study, modify and distribute the
+Software, and where these terms and the GPL-3.0 conflict about the Software, the GPL-3.0 prevails.
 
 ## 3. Your responsibilities
 
@@ -53,31 +58,47 @@ cost, output or data handling of any third-party service. Any fees charged by a 
 
 The patterns that PAMI reports are statistical observations of the database that you supplied, under the parameters
 that you chose. They may be incomplete or wrong because of defects in the software, problems in the data, the limits
-of the mining model, or the errors and bias of a language model. As the [Disclaimer of Results](DISCLAIMER.md) states
-in full, knowledge discovered with PAMI, knowledge missed by PAMI, and the consequences of either are not our
-responsibility.
+of the mining model, or the errors and bias of a language model. As the [Disclaimer of Results](DISCLAIMER.md)
+explains, it is for you to check the knowledge discovered with PAMI, and to allow for the knowledge that it missed,
+before you act; our liability is governed by Section 7.
 
-## 6. No warranty
+## 6. No promise of quality
 
-PAMI is provided "as is" and "as available", without warranty of any kind, express or implied, including the implied
-warranties of merchantability, fitness for a particular purpose, accuracy and non-infringement, to the extent
-permitted by applicable law. We do not warrant that PAMI will be free of defects, that it will run on your hardware,
-or that the hosted datasets and other services will remain available.
+We provide the Services free of charge and in the state in which they are at the time of use. We do not promise that
+they are free of defects, complete, accurate, suitable for a particular purpose or continuously available, and we may
+change or end them. The Software is provided without warranty, as stated in Section 15 of the GPL-3.0. This section
+describes what we promise; it does not limit liability for damage, which Section 7 governs.
 
 ## 7. Limitation of liability
 
-To the extent permitted by applicable law, we shall not be liable for any direct, indirect, incidental, special,
-consequential or exemplary damages, or for any loss of profits, revenue, data, goodwill or opportunity, arising out of
-or in connection with PAMI, its results, or the output of a language model, even if we have been advised of the
-possibility of such damages. Where applicable law, including law that protects consumers, does not permit the
-exclusion or limitation of a liability, for example for damage caused intentionally or by gross negligence, that
-liability is limited only to the extent that the law permits.
+1. **Intent and gross negligence.** Nothing in these terms excludes or limits our liability for damage caused by our
+   intent or gross negligence, or by that of our representatives or of persons whom we employ or use.
+2. **Consumers.** If you are a consumer and we cause you damage by negligence that is not gross negligence (slight
+   negligence), we compensate the damage that ordinarily arises from our breach or unlawful act, but not lost profits
+   or damage that arose from special circumstances. This limitation applies only to slight negligence, and it does not
+   apply to injury to life or body.
+3. **Organisations and persons acting for a business.** If you are not a consumer, we are not liable for damage caused
+   by slight negligence. This exclusion does not apply to intent or gross negligence, or to injury to life or body.
+4. **No fault.** We are not liable for damage that we did not cause by intent or negligence, for example damage caused
+   by your choice of data, parameters or thresholds, by your reliance on a pattern without checking it, or by a
+   third-party service.
+5. **The Software.** Sections 15 to 17 of the GPL-3.0 apply to the Software.
+6. Mandatory rights that you have under the law of the country where you live remain unaffected.
 
-## 8. Indemnity
+## 8. Governing law and court
 
-To the extent permitted by applicable law, you agree to indemnify the authors and contributors of PAMI against claims
-by third parties that arise from your use of PAMI in violation of these terms, of the Usage Policy, or of applicable
-law.
+1. These terms are governed by the law of Japan, excluding the United Nations Convention on Contracts for the
+   International Sale of Goods. If you are a consumer, you also keep the protection of the mandatory rules of the
+   country where you habitually live.
+2. If you are not a consumer, the Fukushima District Court, at its Aizuwakamatsu Branch where the allocation of cases
+   of the court allows (福島地方裁判所会津若松支部), has exclusive jurisdiction in the first instance over disputes
+   arising from these terms.
+3. If you are a consumer, paragraph 2 does not apply. You may bring a claim before that court or before any other court
+   that has jurisdiction by law, including one in the country where you live. We bring claims against you only before a
+   court that has jurisdiction by law.
+4. This section does not apply to disputes for which the law prescribes another exclusive jurisdiction, such as actions
+   concerning the author's rights in a computer program under Article 6 of the Code of Civil Procedure of Japan, and it
+   does not add any condition to the GPL-3.0.
 
 ## 9. Contributions
 
@@ -86,9 +107,16 @@ contributing, you confirm that you have the right to submit the contribution und
 
 ## 10. Changes to these terms
 
-We may change these terms, and we will record every change in the history of the repository with a new effective
-date. A change applies to your use of a version of PAMI released after the change. The terms that accompany a version
-of PAMI continue to apply to that version.
+1. We may change these terms under Article 548-4 of the Civil Code of Japan, without your individual consent, if the
+   change suits the general interest of the users, or if it does not conflict with the purpose of the contract and is
+   reasonable in view of the need for it, the appropriateness of the new content and the other circumstances, for
+   example because the law, a Service or a security requirement has changed.
+2. Before a change takes effect, we publish in the repository of the project that the terms will change, the new text
+   and the effective date. Changes that are not to your advantage are published at least 30 days before that date,
+   unless the law or an urgent security need requires a shorter period.
+3. If you do not agree, you can stop using the Services at any time and without charge.
+4. A change of these terms never changes the licence of the Software, and the licence that accompanies a release
+   continues to apply to that release.
 
 ## 11. Severability and contact
 

@@ -29,7 +29,7 @@ from pathlib import Path
 from PAMI import constraints
 from PAMI._families import FAMILIES
 from PAMI._thresholds import _plain
-from PAMI.agent import _execute, _profile, _report, _select, _validate
+from PAMI.agent import _execute, _profile, _report, _select, _terms, _validate
 from PAMI.agent._registry import compatible, registry
 from PAMI.agent._state import FINAL, TRANSITIONS, Experiment, Message, now
 from PAMI.assistant._download import cacheFolder
@@ -383,6 +383,8 @@ class PAMIAgent:
             return spec
         if self.provider is None:
             raise ValueError("a request in natural language needs a provider; or give spec={...}")
+        if not _terms.mayUse(self.provider):
+            raise ValueError(_terms.notAllowed(self.provider))
         families = {name: FAMILIES[name][2][:200] for name in sorted({e["family"] for e in registry().values()})}
         context = {"request": objective, "families": families,
                    "database": {key: profileOf.get(key) for key in ("kind", "transactions", "items", "averageLength",
@@ -462,6 +464,8 @@ class PAMIAgent:
         experiment.ledger.record("user", "request", {"objective": objective, "database": _profile.describeDataFrame(
                                  database) if frame else str(database), "spec": spec, "parameters": overrides,
                                  "policy": self.policy.__dict__}, None)
+        # the terms of use are asked for once per version, and the answer does not decide whether the agent runs
+        experiment.ledger.record("user", "terms", {"version": _terms.TERMS_VERSION}, {"accepted": _terms.askOnce()})
         # profile
         if database is None:
             return self._stop(experiment, "FAILED", "no database was given")

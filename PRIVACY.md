@@ -2,7 +2,7 @@
 
 *Effective 27 December 2026. This document is part of the [Consumer Terms of Use](CONSUMER_TERMS.md).*
 
-This document states what PAMI does with the data that you give it. "We" means the authors and contributors of PAMI.
+This document states what PAMI does with the data that you give it. "We" means the University of Aizu together with the authors and maintainers of PAMI.
 
 ## 1. PAMI runs on your machine
 
@@ -25,7 +25,11 @@ Data leaves your machine only in the following cases, each of which you start yo
 
 The rows of a database are never sent to a language model by PAMI.agent. Note, however, that your request in natural
 language is sent as you wrote it, so that anything confidential that you write in it reaches the provider. With the
-`LocalProvider` of PAMI.agent, or the default local model of PAMI.assistant, no text leaves your machine.
+`LocalProvider` of PAMI.agent, or the default local model of PAMI.assistant, no text leaves your machine. PAMI.agent states what it will send and asks
+for your permission before its first request to each remote provider.
+
+The servers that host the datasets, the documentation, the repository and the packages (the University of Aizu, Read
+the Docs, GitHub and PyPI) receive your IP address when you use them and may log it under their operators' policies.
 
 ## 3. What PAMI stores on your machine
 
@@ -33,6 +37,8 @@ language is sent as you wrote it, so that anything confidential that you write i
   ledger of every decision and measurement, the patterns found, and, when the database was given as a pandas
   DataFrame, a copy of that DataFrame as a file. You can choose another folder with `--folder` and delete these
   folders at any time.
+- PAMI.agent records your answers about the terms of use and about each remote provider in `terms.json` in its cache
+  folder; they are sent to no one.
 - PAMI.assistant stores downloaded models and its registry of algorithms in its cache folder.
 - The `save()` methods of the miners write only the files that you name.
 
@@ -42,7 +48,9 @@ You are responsible for the data that you mine. If a database contains personal 
 process it, you must comply with the data-protection law that applies to you (such as Japan's Act on the Protection of
 Personal Information or the EU General Data Protection Regulation), and you should remove or pseudonymise identifiers
 that the analysis does not need. Before you use a remote language-model provider, read its terms and privacy policy
-and decide whether your request and the summary statistics of your database may be sent to it.
+and decide whether your request and the summary statistics of your database may be sent to it. Under Japan's Act on the Protection of Personal Information (Article 28), giving personal data to a
+provider abroad requires, in principle, the prior consent of the persons concerned, with exceptions such as recipients
+in the EU and the United Kingdom.
 
 ## 5. Changes and contact
 
