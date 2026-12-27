@@ -401,21 +401,21 @@ class WFIM(CandidatePatternsMixin, _fp._weightedFrequentPatterns):
     __startTime = float()
     __endTime = float()
     _minSup = str()
-    __finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     __memoryUSS = float()
     __memoryRSS = float()
-    __Database = []
-    __mapSupport = {}
     __lno = 0
-    __tree = _Tree()
-    __rank = {}
-    __rankDup = {}
 
     def __init__(self, iFile: Union[str, pd.DataFrame], wFile: Union[str, pd.DataFrame], minSup: Union[int, float, str],
                  minWeight: Union[int, float, str], sep: str='\t') -> None:
+        self.__finalPatterns = {}
+        self.__Database = []
+        self.__mapSupport = {}
+        self.__tree = _Tree()
+        self.__rank = {}
+        self.__rankDup = {}
         super().__init__(iFile, wFile, minSup, minWeight, sep)
         self._minSupInput, self._minWeightInput = minSup, minWeight
 

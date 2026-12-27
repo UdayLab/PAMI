@@ -70,66 +70,12 @@ class partialPeriodicPatterns(ABC):
         self._partialPeriodicPatterns__maxPer = maxPer
         self._partialPeriodicPatterns__minPR = minPR
         self._partialPeriodicPatterns__sep = sep
-
-    @abstractmethod
-    def __iFile(self):
-        """Variable to store the input file path/file name"""
-
-        pass
-
-    @abstractmethod
-    def __minSup(self):
-        """Variable to store the user-specified minimum support value"""
-
-        pass
-
-    @abstractmethod
-    def __maxPer(self):
-        """Variable to store the user specified maximum periodicity value"""
-
-        pass
-
-    @abstractmethod
-    def __sep(self):
-        """Variable to store the user specified maximum periodicity value"""
-
-        pass
-
-    @abstractmethod
-    def __startTime(self):
-        """Variable to store the start time of the mining process"""
-
-        pass
-
-    @abstractmethod
-    def __endTime(self):
-        """Variable to store the end time of the complete program"""
-
-        pass
-
-    @abstractmethod
-    def __memoryUSS(self):
-        """Variable to store the end time of the complete program"""
-
-        pass
-
-    @abstractmethod
-    def __memoryRSS(self):
-        """Variable to store the end time of the complete program"""
-
-        pass
-
-    @abstractmethod
-    def __finalPatterns(self):
-        """Variable to store the complete set of patterns in a dictionary"""
-
-        pass
-
-    @abstractmethod
-    def __oFile(self):
-        """Variable to store the name of the output file to store the complete set of frequent patterns"""
-
-        pass
+        self._partialPeriodicPatterns__startTime = float()
+        self._partialPeriodicPatterns__endTime = float()
+        self._partialPeriodicPatterns__memoryUSS = float()
+        self._partialPeriodicPatterns__memoryRSS = float()
+        self._partialPeriodicPatterns__finalPatterns = {}
+        self._partialPeriodicPatterns__oFile = ' '
 
     @abstractmethod
     def startMine(self):

@@ -467,15 +467,11 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     _period = float()
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _rank = {}
-    _rankdup = {}
     _lno = 0
     _maxTS = 0
     _dbSize = 0
@@ -483,6 +479,10 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     numPartitions = 5
 
     def __init__(self, iFile, minPS, period, numWorkers=1, sep='\t'):
+        self._finalPatterns = {}
+        self._Database = []
+        self._rank = {}
+        self._rankdup = {}
         super().__init__(iFile, minPS, period, numWorkers, sep)
         # the input is read into numWorkers partitions (setPartitions changes it)
         self.numPartitions = int(numWorkers)

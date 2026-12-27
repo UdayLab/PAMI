@@ -872,6 +872,18 @@ class GSpan(CandidatePatternsMixin, _ab._gSpan):
             blocks.append('\n'.join([f"t # {i} * {subgraph.support}"] + self._subgraphLines(subgraph)))
         return '\n'.join(blocks)
 
+    def getPatterns(self):
+        """Return the frequent subgraphs found by the last call of :meth:`mine`, as the other miners of PAMI do.
+
+        Returns
+        -------
+        dict
+            One entry per subgraph, in the order of :meth:`getFrequentSubgraphs`: the key is the tuple of its
+            ``v <vertex> <label>`` and ``e <vertex> <vertex> <label>`` lines, with the labels of the input file, and
+            the value its support (int).
+        """
+        return {tuple(self._subgraphLines(subgraph)): subgraph.support for subgraph in self.frequentSubgraphs}
+
     def getSubgraphGraphMapping(self):
         """
         Return a list of mappings from subgraphs to the graph IDs they belong to in the format <FID, Clabel, GIDs[]>.

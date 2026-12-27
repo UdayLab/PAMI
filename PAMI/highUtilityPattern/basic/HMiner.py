@@ -319,11 +319,6 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
     _endTime = float()
     _minSup = str()
     _maxPer = float()
-    _finalPatterns = {}
-    _Database = {}
-    _transactions = []
-    _utilities = []
-    _utilitySum = []
     _iFile = " "
     _oFile = " "
     _minUtil = 0
@@ -332,6 +327,10 @@ class HMiner(CandidatePatternsMixin, _ab._utilityPatterns):
     _memoryRSS = float()
 
     def __init__(self, iFile1, minUtil, sep="\t"):
+        self._Database = {}
+        self._transactions = []
+        self._utilities = []
+        self._utilitySum = []
         super().__init__(iFile1, minUtil, sep)
         self.oFile = None
         self._huiCount = 0

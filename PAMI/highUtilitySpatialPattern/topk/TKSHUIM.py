@@ -171,7 +171,6 @@ class Dataset:
             return transactions in database
 
     """
-    transactions = []
     maxItem = 0
 
     
@@ -453,31 +452,21 @@ class TKSHUIM(CandidatePatternsMixin, utilityPatterns):
 
        $ python -m PAMI.highUtilitySpatialPattern.topk.TKSHUIM inputFile outputFile neighbourFile k [sep]
     """
-    candidateCount = 0
-    utilityBinArrayLU = {}
-    utilityBinArraySU = {}
-    oldNamesToNewNames = {}
-    newNamesToOldNames = {}
-    strToint = {}
-    intTostr = {}
-    Neighbours = {}
-    temp = [0] * 5000
-    maxMemory = 0
-    startTime = float()
-    endTime = float()
-    finalPatterns = {}
-    iFile = " "
-    oFile = " "
-    nFile = " "
-    sep = "\t"
-    minUtil = 0
-    memoryUSS = float()
-    memoryRSS = float()
-    heapList = []
-    #dataset = None
 
     def __init__(self, iFile, nFile, k, sep="\t"):
         super().__init__(iFile, nFile, k, sep)
+        self.candidateCount = 0
+        self.temp = [0] * 5000
+        self.maxMemory = 0
+        self.minUtil = 0
+        self.utilityBinArrayLU = {}
+        self.utilityBinArraySU = {}
+        self.oldNamesToNewNames = {}
+        self.newNamesToOldNames = {}
+        self.strToint = {}
+        self.intTostr = {}
+        self.Neighbours = {}
+        self.heapList = []
 
     @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
     def startMine(self):

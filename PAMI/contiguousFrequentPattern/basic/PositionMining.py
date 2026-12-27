@@ -204,7 +204,7 @@ class PositionMining(CandidatePatternsMixin):
         self._memoryRSS = float()
         self.table = None
         self.current_candidate = None
-        self.frequentPatterns = None
+        self.frequentPatterns = {}
     
 
     def readData(self):

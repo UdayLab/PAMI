@@ -33,8 +33,8 @@ class MMSBprefixSpan(CandidatePatternsMixin, _ab._sequentialPatterns):
     MMSBprefixSpan discovers sequential patterns under multiple minimum supports: every item receives its own
     minimum item support (MIS), derived from its support, and a pattern is reported if its support reaches
     the smallest MIS of its items. Rare items can thus form patterns with a lower threshold than frequent
-    items. The search is the pattern growth of PrefixSpan [1]_ over projected databases, bounded below by the
-    global minSup.
+    items. The search is the pattern growth of PrefixSpan [1]_ over projected databases, bounded below by
+    the global minSup.
 
     Parameters
     ----------

@@ -208,17 +208,17 @@ class CorrelatedECLAT(CandidatePatternsMixin, _ab._correlatedPatterns):
     _startTime = float()
     _endTime = float()
     _minSup = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _memoryUSS = float()
     _memoryRSS = float()
     _minAllConf = 0.0
-    _Database = []
-    _mapSupport = {}
     _sep = "\t"
 
     def __init__(self, iFile: Union[str, _pd.DataFrame], minSup: Union[int, float, str], minAllConf: float, sep: str = "\t") -> None:
+        self._finalPatterns = {}
+        self._Database = []
+        self._mapSupport = {}
         super().__init__(iFile, minSup, minAllConf, sep)
 
     def _creatingItemSets(self) -> None:

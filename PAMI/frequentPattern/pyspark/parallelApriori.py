@@ -202,7 +202,6 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
     _minSup = float()
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
@@ -212,6 +211,7 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
     _lno = int()
 
     def __init__(self, iFile, minSup, numWorkers, sep='\t'):
+        self._finalPatterns = {}
         super().__init__(iFile, minSup, int(numWorkers), sep)
         self._minSupInput = minSup
 

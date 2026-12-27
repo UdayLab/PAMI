@@ -475,17 +475,17 @@ class PUFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
     _startTime = float()
     _endTime = float()
     _minSup = str()
-    _finalPatterns = {}
     _iFile = " "
     oFile = " "
     _sep = " "
     _memoryUSS = float()
     memoryRSS = float()
-    _Database = []
-    _rank = {}
     Database1 = None
 
     def __init__(self, iFile, minSup, sep='\t') -> None:
+        self._finalPatterns = {}
+        self._Database = []
+        self._rank = {}
         super().__init__(iFile, minSup, sep)
 
     def _creatingItemSets(self) -> None:

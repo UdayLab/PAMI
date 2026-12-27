@@ -253,7 +253,6 @@ class leverage(CandidatePatternsMixin):
     _Sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _associationRules = {}
 
     def __init__(self,
              iFile,  # frequent patterns  (DataFrame | path | URL)
@@ -456,6 +455,19 @@ class leverage(CandidatePatternsMixin):
             leverage of the rule.
         """
         return self._associationRules
+
+    def getPatterns(self):
+        """Return the association rules found by :meth:`mine` as a dictionary, as the other miners of PAMI do.
+
+        Returns
+        -------
+        dict
+            One entry per rule of :meth:`getAssociationRules`: the key is the pair ``(antecedent, consequent)`` of
+            sorted tuples of str and the value the pair ``(support, leverage)``, the support of their union and the
+            leverage (float) of the rule.
+        """
+        return {(antecedent, consequent): (support, value)
+                for antecedent, consequent, support, value in self._associationRules}
 
     def printResults(self):
         """Print the number of association rules, the memory (USS and RSS) and the runtime of the last mining run."""

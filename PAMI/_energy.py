@@ -36,7 +36,21 @@ __all__ = ['setPowerPerCore', 'getPowerPerCore']
 
 DEFAULT_WATTS_PER_CORE = 10.0
 _POWERCAP = '/sys/class/powercap'
-_wattsPerCore = None
+
+
+class _Settings:
+    """The process-wide settings of the energy measurement, kept in one object instead of module globals.
+
+    ``wattsPerCore`` is the power per core set with :func:`setPowerPerCore` (None: the environment variable or the
+    default) and ``domains`` the readable RAPL domains, found once per process (None: not yet looked up).
+    """
+
+    def __init__(self):
+        self.wattsPerCore = None
+        self.domains = None
+
+
+_settings = _Settings()
 
 
 def setPowerPerCore(watts):
@@ -45,18 +59,17 @@ def setPowerPerCore(watts):
     :param watts: power of one core under load, a positive number; None restores the default
     :type watts: float or None
     """
-    global _wattsPerCore
     if watts is not None:
         watts = float(watts)
         if not watts > 0:
             raise ValueError('The power per core must be a positive number of watts, for example 10.')
-    _wattsPerCore = watts
+    _settings.wattsPerCore = watts
 
 
 def getPowerPerCore():
     """Return the power of one processor core, in watts, used for estimates."""
-    if _wattsPerCore is not None:
-        return _wattsPerCore
+    if _settings.wattsPerCore is not None:
+        return _settings.wattsPerCore
     value = _os.environ.get('PAMI_WATTS_PER_CORE')
     if value:
         try:
@@ -92,15 +105,11 @@ def _raplDomains():
     return domains
 
 
-_domains = None
-
-
 def _readRapl():
-    global _domains
-    if _domains is None:
-        _domains = _raplDomains()          # found once per process
+    if _settings.domains is None:
+        _settings.domains = _raplDomains()          # found once per process
     values = []
-    for counter, _ in _domains:
+    for counter, _ in _settings.domains:
         try:
             with open(counter) as f:
                 values.append(int(f.read()))
@@ -146,7 +155,7 @@ class EnergyMeter:
             after = _readRapl()
             if after is not None and len(after) == len(self._rapl):
                 microjoules = 0
-                for (_, wrap), a, b in zip(_domains, self._rapl, after):
+                for (_, wrap), a, b in zip(_settings.domains, self._rapl, after):
                     microjoules += b - a if b >= a else b + wrap - a     # a counter wraps around at its range
                 return microjoules / 1e6, 'measured'
         return cpu * getPowerPerCore(), 'estimated'

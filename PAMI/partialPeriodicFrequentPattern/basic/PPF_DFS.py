@@ -217,27 +217,19 @@ class PPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
     """
 
     __path = ' '
-    _partialPeriodicPatterns__iFile = ' '
-    _partialPeriodicPatterns__oFile = ' '
-    _partialPeriodicPatterns__sep = str()
-    _partialPeriodicPatterns__minSup = str()
-    _partialPeriodicPatterns__maxPer = str()
-    _partialPeriodicPatterns__minPR = str()
-    __tidlist = {}
     __last = 0
     __lno = 0
-    __mapSupport = {}
-    _partialPeriodicPatterns__finalPatterns = {}
     __runTime = float()
-    _partialPeriodicPatterns__memoryUSS = float()
-    _partialPeriodicPatterns__memoryRSS = float()
-    _partialPeriodicPatterns__startTime = float()
-    _partialPeriodicPatterns__endTime = float()
-    __Database = []
     _maxTS = None
     _dbSize = None
     oFile = None
 
+
+    def __init__(self, iFile, minSup, maxPer, minPR, sep='\t'):
+        self.__tidlist = {}
+        self.__mapSupport = {}
+        self.__Database = []
+        super().__init__(iFile, minSup, maxPer, minPR, sep)
 
     def _creatingItemSets(self) -> None:
         """

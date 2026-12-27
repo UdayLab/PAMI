@@ -202,8 +202,6 @@ class PFPMC(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     _Database = None
     _minSup = str()
     _maxPer = str()
-    _tidSet = set()
-    _finalPatterns = {}
     _startTime = None
     _endTime = None
     _lastTid = int()
@@ -250,6 +248,11 @@ class PFPMC(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     #     if len(diffs) < 1:
     #         return temp
     #     return max(diffs) + 1
+
+    def __init__(self, iFile, minSup, maxPer, sep='\t'):
+        self._tidSet = set()
+        self._finalPatterns = {}
+        super().__init__(iFile, minSup, maxPer, sep)
 
     def _getPeriodic(self, tids: set):
         """

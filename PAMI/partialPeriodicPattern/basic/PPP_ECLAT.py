@@ -199,22 +199,25 @@ class PPP_ECLAT(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
 
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _mapSupport = {}
     _itemsetCount = 0
     _writer = None
     _minPS = str()
     _period = str()
-    _tidList = {}
     _lno = 0
-    _Database = []
     _dbSize = None
 
+
+    def __init__(self, iFile, minPS, period, sep='\t'):
+        self._finalPatterns = {}
+        self._mapSupport = {}
+        self._tidList = {}
+        self._Database = []
+        super().__init__(iFile, minPS, period, sep)
 
     def _convert(self, value, size=None) -> Union[int, float]:
         """

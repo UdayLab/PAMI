@@ -205,8 +205,6 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     _Database = None
     _minSup = str()
     _maxPer = str()
-    _tidSet = set()
-    _finalPatterns = {}
     _startTime = None
     _endTime = None
     _memoryUSS = float()
@@ -270,6 +268,8 @@ class cuGPFMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     ''', 'supportAndPeriod')
 
     def __init__(self, iFile, minSup, maxPer, sep='\t'):
+        self._tidSet = set()
+        self._finalPatterns = {}
         super().__init__(iFile, minSup, maxPer, sep)
         # the thresholds as the user gave them; mine() converts them anew on every call
         self._minSupInput = minSup

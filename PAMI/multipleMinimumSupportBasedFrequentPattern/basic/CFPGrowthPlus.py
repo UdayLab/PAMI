@@ -434,20 +434,20 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
     __startTime = float()
     __endTime = float()
     _MIS = str
-    __finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     __memoryUSS = float()
     __memoryRSS = float()
-    __Database = []
-    __mapSupport = {}
     __lno = 0
-    __tree = _Tree()
-    __rank = {}
-    __rankDup = {}
 
     def __init__(self, iFile, MIS, sep='\t') -> None:
+        self.__finalPatterns = {}
+        self.__Database = []
+        self.__mapSupport = {}
+        self.__tree = _Tree()
+        self.__rank = {}
+        self.__rankDup = {}
         super().__init__(iFile, MIS, sep)
 
     def __creatingItemSets(self) -> None:

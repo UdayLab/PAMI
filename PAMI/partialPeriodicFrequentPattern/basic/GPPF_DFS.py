@@ -219,17 +219,6 @@ class GPPF_DFS(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
        $ python -m PAMI.partialPeriodicFrequentPattern.basic.GPPF_DFS inputFile outputFile minSup maxPer minPR [sep]
     """
 
-    _partialPeriodicPatterns__iFile = ' '
-    _partialPeriodicPatterns__oFile = ' '
-    _partialPeriodicPatterns__sep = str()
-    _partialPeriodicPatterns__minSup = str()
-    _partialPeriodicPatterns__maxPer = str()
-    _partialPeriodicPatterns__minPR = str()
-    _partialPeriodicPatterns__finalPatterns = {}
-    _partialPeriodicPatterns__memoryUSS = float()
-    _partialPeriodicPatterns__memoryRSS = float()
-    _partialPeriodicPatterns__startTime = float()
-    _partialPeriodicPatterns__endTime = float()
     __runTime = float()
     oFile = None
 

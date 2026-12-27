@@ -206,15 +206,15 @@ class MSECLAT(CandidatePatternsMixin, _fp._frequentPatterns):
     _startTime = float()
     _endTime = float()
     _MIS = str
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
 
     def __init__(self, iFile, MIS, sep='\t') -> None:
+        self._finalPatterns = {}
+        self._Database = []
         super().__init__(iFile, MIS, sep)
         self._MISValues = {}
 

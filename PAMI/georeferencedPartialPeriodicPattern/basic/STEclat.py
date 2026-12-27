@@ -229,17 +229,17 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
     _minPS = " "
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _nFile = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
     _sep = "\t"
     _lno = 0
 
     def __init__(self, iFile, nFile, minPS, maxIAT, sep="\t"):
+        self._finalPatterns = {}
+        self._Database = []
         super().__init__(iFile, nFile, minPS, maxIAT,  sep)
         self._NeighboursMap = {}
         # the user's thresholds, converted again at every call of mine()

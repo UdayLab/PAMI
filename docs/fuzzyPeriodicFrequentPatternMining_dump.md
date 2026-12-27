@@ -115,7 +115,7 @@ __Example:__ python3 `FPFPMiner.py` `inputFile.txt` `outputFile.txt` `3` `4` `' 
 * Run the below sample code by making necessary changes
 
 ```python
-import PAMI.fuzzyPeriodicFrequentPattern.basic.FPFPMiner_old as alg
+import PAMI.fuzzyPeriodicFrequentPattern.basic.FPFPMiner as alg
 
 iFile = 'fuzzyTemporalDatabase.txt'  # specify the input temporal database 
 minSup = 4  # specify the minSup value

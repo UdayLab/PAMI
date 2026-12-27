@@ -204,12 +204,15 @@ class PFECLAT(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     _Database = None
     _minSup = str()
     _maxPer = str()
-    _tidSet = set()
-    _finalPatterns = {}
     _startTime = None
     _endTime = None
     _memoryUSS = float()
     _memoryRSS = float()
+
+    def __init__(self, iFile, minSup, maxPer, sep='\t'):
+        self._tidSet = set()
+        self._finalPatterns = {}
+        super().__init__(iFile, minSup, maxPer, sep)
 
     def _convert(self, value, size=None) -> float:
         """

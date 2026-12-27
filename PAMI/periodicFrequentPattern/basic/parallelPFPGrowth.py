@@ -468,17 +468,17 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     _sep = " "
     __memoryUSS = float()
     __memoryRSS = float()
-    __Database = []
-    __mapSupport = {}
     __lno = 0
     # __tree = _Tree()
-    __rank = {}
-    __rankDup = {}
     _numTrans = str()
     _maxTS = None
     _perFreqItems = None
 
     def __init__(self, iFile, minSup, maxPer, numWorkers=1, sep='\t'):
+        self.__Database = []
+        self.__mapSupport = {}
+        self.__rank = {}
+        self.__rankDup = {}
         super().__init__(iFile, minSup, maxPer, int(numWorkers), sep)
         self._minSupInput = minSup
         self._maxPerInput = maxPer

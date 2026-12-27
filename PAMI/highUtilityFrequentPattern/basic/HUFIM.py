@@ -191,10 +191,10 @@ class _Dataset:
             return transactions in database
 
     """
-    transactions = []
     maxItem = 0
     
     def __init__(self, datasetPath: Union[str, _ab._pd.DataFrame], sep: str) -> None:
+        self.transactions = []
         self.strToInt = {}
         self.intToStr = {}
         self.cnt = 1
@@ -510,22 +510,11 @@ class HUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
        $ python -m PAMI.highUtilityFrequentPattern.basic.HUFIM inputFile outputFile minUtil minSup [sep]
     """
 
-    _highUtilityFrequentItemSets = []
     _candidateCount = 0
-    _utilityBinArrayLU = {}
-    _utilityBinArraySU = {}
-    _oldNamesToNewNames = {}
-    _newNamesToOldNames = {}
-    _singleItemSetsSupport = {}
-    _singleItemSetsUtility = {}
-    _strToInt = {}
-    _intToStr = {}
-    _temp = [0]*5000
     _patternCount = int()
     _maxMemory = 0
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _nFile = " "
@@ -537,6 +526,17 @@ class HUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
     _memoryRSS = float()
 
     def __init__(self, iFile: str, minUtil: Union[int, float], minSup: Union[int, float], sep: str="\t") -> None:
+        self._temp = [0]*5000
+        self._highUtilityFrequentItemSets = []
+        self._utilityBinArrayLU = {}
+        self._utilityBinArraySU = {}
+        self._oldNamesToNewNames = {}
+        self._newNamesToOldNames = {}
+        self._singleItemSetsSupport = {}
+        self._singleItemSetsUtility = {}
+        self._strToInt = {}
+        self._intToStr = {}
+        self._finalPatterns = {}
         super().__init__(iFile, minUtil, minSup, sep)
         self._userMinSup = minSup
 

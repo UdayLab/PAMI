@@ -206,7 +206,6 @@ class CMine(CandidatePatternsMixin, _ab._coveragePatterns):
 
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
@@ -215,10 +214,14 @@ class CMine(CandidatePatternsMixin, _ab._coveragePatterns):
     _maxOR = str()
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _mapSupport = {}
     _lno = 0
 
+
+    def __init__(self, iFile, minRF, minCS, maxOR, sep='\t'):
+        self._finalPatterns = {}
+        self._Database = []
+        self._mapSupport = {}
+        super().__init__(iFile, minRF, minCS, maxOR, sep)
 
     @staticmethod
     def _convert(value) -> Union[int, float]:

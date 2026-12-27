@@ -253,9 +253,9 @@ class cudaAprioriTID(CandidatePatternsMixin):
     _iFile = " "
     _sep = ""
     _minSup = 0
-    Patterns = {}
 
     def __init__(self, iFile, minSup, sep='\t'):
+        self.Patterns = {}
         self._iFile = iFile
         self._sep = sep
         self._minSup = minSup

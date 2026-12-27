@@ -18,7 +18,6 @@ from PAMI.multipleMinimumSupportBasedFrequentPattern.basic import abstract as _f
 from deprecated import deprecated
 
 _fp._sys.setrecursionlimit(20000)
-MIS = {}
 
 class _Node:
     """
@@ -85,10 +84,12 @@ class _Tree:
             generating the patterns from fp-tree
     """
 
-    def __init__(self):
+    def __init__(self, minMIS=0):
         self.root = _Node(None, {})
         self.summaries = {}
         self.info = {}
+        # the smallest minimum item support, which a pattern must reach to be reported
+        self._minMIS = minMIS
 
     def addTransaction(self, transaction, count):
         """
@@ -150,7 +151,6 @@ class _Tree:
         :param support: support value
         :return: conditional patterns and frequency of each item in transactions
         """
-        #global _minSup
         pat = []
         freq = []
         data1 = {}
@@ -180,14 +180,13 @@ class _Tree:
         :return: Frequent patterns that are extracted from fp-tree
 
         """
-        global minMIS
         for i in sorted(self.summaries, key=lambda x: (self.info.get(x), -x)):
             pattern = prefix[:]
             pattern.append(i)
-            if self.info[i] >= minMIS:
+            if self.info[i] >= self._minMIS:
               yield pattern, self.info[i]
             patterns, freq, info = self.getFinalConditionalPatterns(i, self.info[i])
-            conditionalTree = _Tree()
+            conditionalTree = _Tree(self._minMIS)
             conditionalTree.info = info.copy()
             for pat in range(len(patterns)):
                 conditionalTree.addTransaction(patterns[pat], freq[pat])
@@ -195,7 +194,6 @@ class _Tree:
                 for q in conditionalTree.generatePatterns(pattern):
                     yield q
 
-minMIS = 0
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
 
@@ -327,20 +325,20 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
     __startTime = float()
     __endTime = float()
     _MIS = str
-    __finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     __memoryUSS = float()
     __memoryRSS = float()
-    __Database = []
-    __mapSupport = {}
     __lno = 0
-    __tree = _Tree()
-    __rank = {}
-    __rankDup = {}
 
     def __init__(self, iFile, MIS, sep='\t'):
+        self.__finalPatterns = {}
+        self.__Database = []
+        self.__mapSupport = {}
+        self.__tree = _Tree()
+        self.__rank = {}
+        self.__rankDup = {}
         super().__init__(iFile, MIS, sep)
 
     def __creatingItemSets(self):
@@ -438,7 +436,6 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
         """
         Generating One frequent items sets
         """
-        global minMIS
         self.__mapSupport = {}
         for tr in self.__Database:
             for i in range(1, len(tr)):
@@ -447,7 +444,7 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
                 else:
                     self.__mapSupport[tr[i]] += 1
         self.__mapSupport = {k: v for k, v in self.__mapSupport.items() if v >= min(self._MISValues.values())}
-        minMIS = min(self._MISValues.values())
+        self.__minMIS = min(self._MISValues.values())
         genList = [k for k, v in sorted(self.__mapSupport.items(), key=lambda x: x[1], reverse=True)]
         self.__rank = dict([(index, item) for (item, index) in enumerate(genList)])
         return genList
@@ -473,8 +470,7 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
                 list1.append(list2)
         return list1
 
-    @staticmethod
-    def __buildTree(transactions, info):
+    def __buildTree(self, transactions, info):
         """
         Builds the tree with updated transactions
 
@@ -482,7 +478,7 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
         :param info: support details of each item in transactions.
         :return: transactions compressed in fp-tree
         """
-        rootNode = _Tree()
+        rootNode = _Tree(self.__minMIS)
         rootNode.info = info.copy()
         for i in range(len(transactions)):
             rootNode.addTransaction(transactions[i], 1)
@@ -516,7 +512,6 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
 
         """
         self._resetCandidatePatterns()
-        global MIS
         self.__startTime = _fp._time.time()
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
@@ -525,7 +520,6 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
         itemSet = self.__frequentOneItem()
         updatedTransactions = self.__updateTransactions(itemSet)
         for x, y in self.__rank.items():
-            MIS[y] = self._MISValues[x]
             self.__rankDup[y] = x
         info = {self.__rank[k]: v for k, v in self.__mapSupport.items()}
         __Tree = self.__buildTree(updatedTransactions, info)

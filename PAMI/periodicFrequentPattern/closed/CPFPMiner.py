@@ -202,22 +202,21 @@ class CPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     _maxPer = float()
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _transaction = []
-    _hashing = {}
-    _mapSupport = {}
     _itemSetCount = 0
     _maxItemId = 0
     _tableSize = 10000
-    _tidList = {}
     _lno = 0
 
     def __init__(self, iFile, minSup, maxPer, sep='\t'):
+        self._transaction = []
+        self._hashing = {}
+        self._mapSupport = {}
+        self._tidList = {}
         super().__init__(iFile, minSup, maxPer, sep)
         self._finalPatterns = {}
         self._minSupInput, self._maxPerInput = minSup, maxPer

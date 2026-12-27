@@ -452,19 +452,22 @@ class GThreePGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
     """
     _minPS = float()
     _period = float()
-    _relativePS = {}
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _rank = {}
-    _rankdup = {}
     _lno = 0
+
+    def __init__(self, iFile, minPS, period, relativePS, sep='\t'):
+        self._relativePS = {}
+        self._finalPatterns = {}
+        self._Database = []
+        self._rank = {}
+        self._rankdup = {}
+        super().__init__(iFile, minPS, period, relativePS, sep)
 
     def _creatingItemSets(self) -> None:
         """

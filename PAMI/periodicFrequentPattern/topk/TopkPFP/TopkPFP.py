@@ -192,19 +192,19 @@ class TopkPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     _endTime = float()
     _k = int()
     _maxPer = " "
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _tidList = {}
     _lno = int()
     _minimum = int()
-    _mapSupport = {}
 
     def __init__(self, iFile, k, maxPer, sep='\t'):
+        self._finalPatterns = {}
+        self._Database = []
+        self._tidList = {}
+        self._mapSupport = {}
         super().__init__(iFile, k, maxPer, sep)
         self._kInput, self._maxPerInput = k, maxPer
 

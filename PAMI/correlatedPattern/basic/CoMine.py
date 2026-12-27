@@ -198,8 +198,8 @@ class CoMine(CandidatePatternsMixin, _ab._correlatedPatterns):
        :math:`sup(S \cup \{y\})`. The items whose local support is below minSup are removed, and the remaining paths
        form the conditional FP-tree of :math:`S`.
     4. *All-confidence test.* For every remaining item :math:`y`,
-       :math:`allConf(S \cup \{y\}) = sup(S \cup \{y\}) / \max_{i \in S \cup \{y\}} sup(\{i\})` is computed from the
-       global item supports. The extension is recorded and grown recursively (step 3) only if its all-confidence
+       :math:`allConf(S \cup \{y\}) = sup(S \cup \{y\}) / \max_{i \in S \cup \{y\}} sup(\{i\})` is computed from
+       the global item supports. The extension is recorded and grown recursively (step 3) only if its all-confidence
        reaches minAllConf. The pruning is safe since, for :math:`X \subseteq Y`, :math:`sup(Y) \leq sup(X)` and
        :math:`\max_{i \in Y} sup(\{i\}) \geq \max_{i \in X} sup(\{i\})`, which implies
        :math:`allConf(Y) \leq allConf(X)`.
@@ -264,18 +264,14 @@ class CoMine(CandidatePatternsMixin, _ab._correlatedPatterns):
     _startTime = float()
     _endTime = float()
     _minSup = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _memoryUSS = float()
     _memoryRSS = float()
     _minAllConf = 0.0
-    _Database = []
-    _mapSupport = {}
     _lno = 0
     _tree = str()
     _itemSetBuffer = None
-    _fpNodeTempBuffer = []
     _itemSetCount = 0
     _maxPatternLength = 1000
     _sep = "\t"
@@ -290,6 +286,10 @@ class CoMine(CandidatePatternsMixin, _ab._correlatedPatterns):
         param sep: Delimiter of input file
         type sep: str
         """
+        self._finalPatterns = {}
+        self._Database = []
+        self._mapSupport = {}
+        self._fpNodeTempBuffer = []
 
         super().__init__(iFile, minSup, minAllConf, sep)
 

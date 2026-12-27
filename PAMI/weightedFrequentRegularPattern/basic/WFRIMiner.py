@@ -498,22 +498,22 @@ class WFRIMiner(CandidatePatternsMixin, _fp._weightedFrequentRegularPatterns):
     _endTime = float()
     _WS = str()
     _regularity = str()
-    _weight = {}
-    _finalPatterns = {}
     _wFile = " "
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _mapSupport = {}
     _lno = 0
-    _tree = _Tree()
-    _rank = {}
-    _rankDup = {}
 
     def __init__(self, iFile, _wFile, WS, regularity, sep='\t') -> None:
+        self._weight = {}
+        self._finalPatterns = {}
+        self._Database = []
+        self._mapSupport = {}
+        self._tree = _Tree()
+        self._rank = {}
+        self._rankDup = {}
         super().__init__(iFile, _wFile, WS, regularity, sep)
         self._WSInput, self._regularityInput = WS, regularity
 

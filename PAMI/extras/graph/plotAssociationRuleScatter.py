@@ -85,7 +85,7 @@ class plotAssociationRuleScatter:
        $ python -m PAMI.extras.graph.plotAssociationRuleScatter
     """
 
-    _MEASURES = ['Confidence', 'Lift', 'Leverage']
+    _MEASURES = ('Confidence', 'Lift', 'Leverage')
 
     def __init__(self, dataFrame: pd.DataFrame, xColumn: str = 'Support',
                  yColumn: Optional[str] = None, colorColumn: Optional[str] = None) -> None:
@@ -142,7 +142,7 @@ class plotAssociationRuleScatter:
                           f"(available: {list(df.columns)})")
             return False
         if self.yColumn is None:
-            warnings.warn(f"No measure column found (expected one of: {self._MEASURES})")
+            warnings.warn(f"No measure column found (expected one of: {list(self._MEASURES)})")
             return False
         if self.yColumn not in df.columns:
             warnings.warn(f"y-axis column '{self.yColumn}' not found in DataFrame "
@@ -207,7 +207,7 @@ class plotAssociationRuleScatter:
             return
         print("Statistics:")
         print(f"  Number of rules: {len(df)}")
-        for col in [self.xColumn] + self._MEASURES:
+        for col in [self.xColumn, *self._MEASURES]:
             if col in df.columns:
                 print(f"  {col}: min={df[col].min():.4f}  max={df[col].max():.4f}")
 

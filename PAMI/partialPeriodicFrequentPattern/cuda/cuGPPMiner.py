@@ -233,17 +233,13 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
   _partialPeriodicPatterns__minSup = str()
   _partialPeriodicPatterns__maxPer = str()
   _partialPeriodicPatterns__minPR = str()
-  __tidlist = {}
   __last = 0
   __lno = 0
-  __mapSupport = {}
-  _partialPeriodicPatterns__finalPatterns = {}
   __runTime = float()
   _partialPeriodicPatterns__memoryUSS = float()
   _partialPeriodicPatterns__memoryRSS = float()
   _partialPeriodicPatterns__startTime = float()
   _partialPeriodicPatterns__endTime = float()
-  __Database = []
   _memoryRSS = float()
   _memoryUSS = float()
 
@@ -297,6 +293,12 @@ class cuGPPMiner(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
     }
 
     ''', 'supportAndPeriod')
+
+  def __init__(self, iFile, minSup, maxPer, minPR, sep='\t'):
+      self.__tidlist = {}
+      self.__mapSupport = {}
+      self.__Database = []
+      super().__init__(iFile, minSup, maxPer, minPR, sep)
 
   def __convert(self, value):
         """

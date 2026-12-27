@@ -30,10 +30,6 @@ from PAMI.periodicFrequentPattern.basic import abstract as _ab
 from typing import List, Dict, Tuple, Set, Union, Any, Generator
 from PAMI import _databaseIO as _dbIO
 
-_maxPer = float()
-_minSup = float()
-_lno = int()
-
 
 def _countCandidates(tree, pattern, items):
     """Count the items of a conditional database whose measures were computed and compared with the thresholds.
@@ -118,6 +114,10 @@ class _Tree(object):
         # the candidate store of the miner and the item name of each rank; the miner sets them
         self._store = None
         self._names = None
+        # the thresholds of the miner and the last timestamp of the database; the miner sets them
+        self._minSup = None
+        self._maxPer = None
+        self._lno = None
 
     def addTransaction(self, transaction, tid) -> None:
         """
@@ -193,26 +193,24 @@ class _Tree(object):
             temporary += i.timeStamps
         return temporary
 
-    @staticmethod
-    def getSupportAndPeriod(timeStamps):
+    def getSupportAndPeriod(self, timeStamps):
         """
         calculates the support and periodicity with list of timestamps
 
         :param timeStamps : timestamps of a pattern.
         :type timeStamps : list
         """
-        global _maxPer, _lno
         timeStamps.sort()
         cur = 0
         per = 0
         sup = 0
         for j in range(len(timeStamps)):
             per = max(per, timeStamps[j] - cur)
-            if per > _maxPer:
+            if per > self._maxPer:
                 return [0, 0]
             cur = timeStamps[j]
             sup += 1
-        per = max(per, _lno - cur)
+        per = max(per, self._lno - cur)
         return [sup, per]
 
     def conditionalTransactions(self, conditionalPatterns, conditionalTimeStamps, pattern=()):
@@ -224,7 +222,6 @@ class _Tree(object):
         :param conditionalTimeStamps : represents the timestamps of conditional patterns of a node
         :type conditionalTimeStamps : list
         """
-        global _maxPer, _minSup
         pat = []
         timeStamps = []
         data1 = {}
@@ -238,7 +235,7 @@ class _Tree(object):
         for m in data1:
             updatedDictionary[m] = self.getSupportAndPeriod(data1[m])
         _countCandidates(self, pattern, data1)
-        updatedDictionary = {k: v for k, v in updatedDictionary.items() if v[0] >= _minSup and v[1] <= _maxPer}
+        updatedDictionary = {k: v for k, v in updatedDictionary.items() if v[0] >= self._minSup and v[1] <= self._maxPer}
         count = 0
         for p in conditionalPatterns:
             p1 = [v for v in p if v in updatedDictionary]
@@ -263,6 +260,7 @@ class _Tree(object):
             patterns, timeStamps, info = self.getConditionalPatterns(i, pattern=pattern)
             conditionalTree = _Tree()
             conditionalTree._store, conditionalTree._names = self._store, self._names
+            conditionalTree._minSup, conditionalTree._maxPer, conditionalTree._lno = self._minSup, self._maxPer, self._lno
             conditionalTree.info = info.copy()
             for pat in range(len(patterns)):
                 conditionalTree.addTransaction(patterns[pat], timeStamps[pat])
@@ -449,16 +447,19 @@ class PFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     _maxPer = str()
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _rank = {}
-    _rankedUp = {}
     _lno = 0
+
+    def __init__(self, iFile, minSup, maxPer, sep='\t'):
+        self._finalPatterns = {}
+        self._Database = []
+        self._rank = {}
+        self._rankedUp = {}
+        super().__init__(iFile, minSup, maxPer, sep)
 
     def _creatingItemSets(self) -> None:
         """
@@ -615,7 +616,6 @@ class PFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
-        global _minSup, _maxPer, _lno
         self._startTime = _ab._time.time()
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
@@ -624,7 +624,6 @@ class PFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._creatingItemSets()
         self._minSup = self._convert(self._minSupInput)
         self._maxPer = self._convert(self._maxPerInput, self._lno)
-        _minSup, _maxPer, _lno = self._minSup, self._maxPer, self._lno
         generatedItems, pfList = self._periodicFrequentOneItem()
         updatedTransactions = self._updateTransactions(generatedItems)
         self._rankedUp = {}
@@ -633,6 +632,7 @@ class PFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         info = {self._rank[k]: v for k, v in generatedItems.items()}
         Tree = self._buildTree(updatedTransactions, info)
         Tree._store, Tree._names = self._candidateStore(), self._rankedUp
+        Tree._minSup, Tree._maxPer, Tree._lno = self._minSup, self._maxPer, self._lno
         patterns = Tree.generatePatterns([])
         self._finalPatterns = {}
         for i in patterns:
@@ -654,34 +654,6 @@ class PFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         """
         self._resetCandidatePatterns()
         self.mine()
-        # global _minSup, _maxPer, _lno
-        # self._startTime = _ab._time.time()
-        # if self._iFile is None:
-        #     raise Exception("Please enter the file path or file name:")
-        # if self._minSup is None:
-        #     raise Exception("Please enter the Minimum Support")
-        # self._creatingItemSets()
-        # self._minSup = self._convert(self._minSup)
-        # self._maxPer = self._convert(self._maxPer)
-        # _minSup, _maxPer, _lno = self._minSup, self._maxPer, len(self._Database)
-        # generatedItems, pfList = self._periodicFrequentOneItem()
-        # updatedTransactions = self._updateTransactions(generatedItems)
-        # for x, y in self._rank.items():
-        #     self._rankedUp[y] = x
-        # info = {self._rank[k]: v for k, v in generatedItems.items()}
-        # Tree = self._buildTree(updatedTransactions, info)
-        # patterns = Tree.generatePatterns([])
-        # self._finalPatterns = {}
-        # for i in patterns:
-        #     x = self._savePeriodic(i[0])
-        #     self._finalPatterns[x] = i[1]
-        # self._endTime = _ab._time.time()
-        # process = _ab._psutil.Process(_ab._os.getpid())
-        # self._memoryRSS = float()
-        # self._memoryUSS = float()
-        # self._memoryUSS = process.memory_full_info().uss
-        # self._memoryRSS = process.memory_info().rss
-        # print("periodic-frequent patterns were generated successfully using PFPGrowth++ algorithm ")
 
     def getMemoryUSS(self) -> float:
         """Return the unique set size (USS) memory of the process after the last mining run.

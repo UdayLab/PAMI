@@ -536,16 +536,16 @@ class TubeS(CandidatePatternsMixin, _fp._frequentPatterns):
     _startTime = float()
     _endTime = float()
     _minSup = float()
-    _finalPatterns = {}
     _iFile = " "
     oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _rank = {}
     _lno = 0
     def __init__(self, iFile, minSup, sep='\t'):
+        self._finalPatterns = {}
+        self._Database = []
+        self._rank = {}
         super().__init__(iFile, minSup, sep)
     def _creatingItemSets(self):
         """

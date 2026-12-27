@@ -106,60 +106,12 @@ class utilityPatterns(ABC):
         self.sep = sep
         self.nFile = nFile
         self.minUtil = minUtil
-
-    @abstractmethod
-    def iFile(self):
-        """Variable to store the input file path/file name"""
-
-        pass
-
-    @abstractmethod
-    def nFile(self):
-        """Variable to store the neighbourhood file path/file name"""
-
-        pass
-
-    @abstractmethod
-    def minUtil(self):
-        """Variable to store the user-specified minimum support value"""
-
-        pass
-
-    @abstractmethod
-    def startTime(self):
-        """Variable to store the start time of the mining process"""
-
-        pass
-
-    @abstractmethod
-    def endTime(self):
-        """Variable to store the end time of the complete program"""
-
-        pass
-
-    @abstractmethod
-    def memoryUSS(self):
-        """Variable to store USS memory consumed by the program"""
-
-        pass
-
-    @abstractmethod
-    def memoryRSS(self):
-        """Variable to store RSS memory consumed by the program"""
-
-        pass
-
-    @abstractmethod
-    def finalPatterns(self):
-        """Variable to store the complete set of patterns in a dictionary"""
-
-        pass
-
-    @abstractmethod
-    def oFile(self):
-        """Variable to store the name of the output file to store the complete set of frequent patterns"""
-
-        pass
+        self.oFile = " "
+        self.finalPatterns = {}
+        self.startTime = float()
+        self.endTime = float()
+        self.memoryUSS = float()
+        self.memoryRSS = float()
 
     @abstractmethod
     def startMine(self):

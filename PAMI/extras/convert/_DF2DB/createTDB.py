@@ -71,10 +71,10 @@ class createTDB:
     __endTime = float()
     __memoryUSS = float()
     __memoryRSS = float()
-    __Database = []
-    __finalPatterns = {}
 
     def __init__(self, df, threshold):
+        self.__Database = []
+        self.__finalPatterns = {}
         self._df = df
         self._threshold = int(threshold)
         self._items = []

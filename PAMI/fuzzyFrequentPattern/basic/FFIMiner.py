@@ -228,7 +228,6 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
     _startTime = float()
     _endTime = float()
     _minSup = str()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _fuzFile = " "

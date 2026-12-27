@@ -221,9 +221,9 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
     __memUSS = 0
     __GPU_MEM = 0
     _minSup = 0
-    _finalPatterns = {}
 
     def __init__(self, filePath, minSup, iFile=None, sep='\t'):
+        self._finalPatterns = {}
         super().__init__(filePath, minSup, sep)
         self._iFile = filePath
         self._sep = sep

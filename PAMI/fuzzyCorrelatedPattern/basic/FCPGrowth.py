@@ -325,16 +325,15 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
     _startTime = float()
     _endTime = float()
     _minSup = str()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _minAllConf = 0.0
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
 
     def __init__(self, iFile: str, minSup: int, minAllConf: float, sep: str="\t", k: int = 1) -> None:
+        self._Database = []
         super().__init__(iFile, minSup, minAllConf, sep)
         self._k = k
         self._temp = {}

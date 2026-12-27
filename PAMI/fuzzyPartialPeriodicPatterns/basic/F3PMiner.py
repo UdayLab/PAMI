@@ -276,7 +276,6 @@ class F3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
     _startTime = float()
     _endTime = float()
     _minSup = str()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _memoryUSS = float()

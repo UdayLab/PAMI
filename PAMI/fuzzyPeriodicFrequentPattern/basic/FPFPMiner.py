@@ -342,18 +342,17 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
     _endTime = float()
     _minSup = float()
     _maxPer = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _memoryUSS = float()
     _memoryRSS = float()
     _sep = " "
-    _Database = []
-    _transactions = []
-    _fuzzyValues = []
-    _ts = []
 
     def __init__(self, iFile: Union[str, _ab._pd.DataFrame], minSup: Union[int, float], period: Union[int, float], sep: str = "\t", k: int = 1) -> None:
+        self._Database = []
+        self._transactions = []
+        self._fuzzyValues = []
+        self._ts = []
         super().__init__(iFile, minSup, period, sep)
         self._oFile = ""
         self._BufferSize = 200

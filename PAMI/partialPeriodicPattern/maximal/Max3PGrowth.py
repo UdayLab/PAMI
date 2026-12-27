@@ -543,19 +543,22 @@ class Max3PGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
     _endTime = float()
     _periodicSupport = str()
     _period = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _rank = {}
-    _rankDup = {}
     _lno = 0
-    _patterns = {}
-    _pfList = {}
     _maximalTree = str()
+
+    def __init__(self, iFile, periodicSupport, period, sep='\t'):
+        self._finalPatterns = {}
+        self._Database = []
+        self._rank = {}
+        self._rankDup = {}
+        self._patterns = {}
+        self._pfList = {}
+        super().__init__(iFile, periodicSupport, period, sep)
 
     def _creatingitemSets(self):
         """

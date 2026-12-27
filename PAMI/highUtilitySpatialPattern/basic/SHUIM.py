@@ -183,7 +183,6 @@ class _Dataset:
             return transactions in database
 
     """
-    transactions = []
     maxItem = 0
     
     def __init__(self, datasetpath: str, sep: str) -> None:
@@ -468,22 +467,12 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
 
        $ python -m PAMI.highUtilitySpatialPattern.basic.SHUIM inputFile outputFile neighbourFile minUtil [sep]
     """
-    _highUtilityItemSets = []
     _candidateCount = 0
-    _utilityBinArrayLU = {}
-    _utilityBinArraySU = {}
-    _oldNamesToNewNames = {}
-    _newNamesToOldNames = {}
-    _strToInt = {}
-    _intToStr = {}
-    _Neighbours = {}
-    _temp = [0] * 5000
     _maxMemory = 0
     _startTime = float()
     _endTime = float()
     _minSup = str()
     _maxPer = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _nFile = " "
@@ -495,6 +484,16 @@ class SHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
     #_patternCount = None
     
     def __init__(self, iFile: str, nFile: str, minUtil: int, sep: str="\t") -> None:
+        self._temp = [0] * 5000
+        self._highUtilityItemSets = []
+        self._utilityBinArrayLU = {}
+        self._utilityBinArraySU = {}
+        self._oldNamesToNewNames = {}
+        self._newNamesToOldNames = {}
+        self._strToInt = {}
+        self._intToStr = {}
+        self._Neighbours = {}
+        self._finalPatterns = {}
         super().__init__(iFile, nFile, minUtil, sep)
 
     @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")

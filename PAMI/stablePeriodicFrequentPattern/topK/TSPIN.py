@@ -27,13 +27,6 @@ from typing import List, Dict, Tuple, Set, Union, Any, Generator
 from PAMI import _databaseIO as _dbIO
 
 
-_maxPer = float()
-_maxLa = float()
-_k = float()
-_lno = int()
-_last = int()
-
-
 def _countCandidates(tree, pattern, items):
     """Count the items of a conditional database whose measures were computed and compared with the thresholds.
 
@@ -133,6 +126,12 @@ class _Tree(object):
         # the candidate store of the miner and the item name of each rank; the miner sets them
         self._store = None
         self._names = None
+        # the thresholds of the miner and the last timestamp of the database; the miner sets them and every
+        # conditional tree takes them from its parent
+        self._maxPer = None
+        self._maxLa = None
+        self._k = None
+        self._last = None
 
     def addTransaction(self, transaction, tid) -> None:
         """
@@ -218,8 +217,7 @@ class _Tree(object):
             temporary += i.timeStamps
         return temporary
 
-    @staticmethod
-    def getSupportAndPeriod(timeStamps) -> tuple:
+    def getSupportAndPeriod(self, timeStamps) -> tuple:
         """
         To calculate the periodicity and support
 
@@ -227,16 +225,15 @@ class _Tree(object):
         :return: support, periodicity
         """
 
-        global _maxPer, _last
         previous = 0
         la = 0
         maxLa = 0
         tsList = sorted(timeStamps)
         for ts in tsList:
-            la = max(0, la + ts - previous - _maxPer)
+            la = max(0, la + ts - previous - self._maxPer)
             maxLa = max(maxLa, la)
             previous = ts
-        la = max(0, la + _last - previous - _maxPer)
+        la = max(0, la + self._last - previous - self._maxPer)
         maxLa = max(maxLa, la)
         return len(timeStamps), maxLa
 
@@ -254,7 +251,6 @@ class _Tree(object):
         :returns: Returns conditional transactions by removing non-periodic and non-frequent items
         """
 
-        global _maxPer #_minSup
         pat = []
         timeStamps = []
         data1 = {}
@@ -268,7 +264,7 @@ class _Tree(object):
         for m in data1:
             updatedDictionary[m] = self.getSupportAndPeriod(data1[m])
         _countCandidates(self, pattern, data1)
-        updatedDictionary = {k: v for k, v in updatedDictionary.items() if v[0] >= minSup and v[1] <= _maxLa}
+        updatedDictionary = {k: v for k, v in updatedDictionary.items() if v[0] >= minSup and v[1] <= self._maxLa}
         count = 0
         for p in conditionalPatterns:
             p1 = [v for v in p if v in updatedDictionary]
@@ -291,23 +287,24 @@ class _Tree(object):
         :returns: yields patterns with their support and periodicity
         """
 
-        global _k
         for i in sorted(self.summaries, key=lambda x_: (self.info.get(x_)[0], -x_)):
             pattern = prefix[:]
             pattern.append(i)
-            if len(Qk) >= _k:
+            if len(Qk) >= self._k:
                 minSup = max(minSup, min(v[0] for v in Qk.values()))
             # a pattern (and, by the anti-monotonicity of support, every superset of it) whose support does not
             # exceed the k-th highest support found so far cannot enter the top-k patterns
-            if len(Qk) < _k or self.info[i][0] > minSup:
+            if len(Qk) < self._k or self.info[i][0] > minSup:
                 Qk[tuple(pattern)] = self.info[i]
-                if len(Qk) > _k:
+                if len(Qk) > self._k:
                     del Qk[min(Qk, key=lambda key: Qk[key][0])]
-                if len(Qk) >= _k:
+                if len(Qk) >= self._k:
                     minSup = max(minSup, min(v[0] for v in Qk.values()))
                 patterns, timeStamps, info = self.getConditionalPatterns(i, minSup, pattern=pattern)
                 conditionalTree = _Tree()
                 conditionalTree._store, conditionalTree._names = self._store, self._names
+                conditionalTree._maxPer, conditionalTree._maxLa = self._maxPer, self._maxLa
+                conditionalTree._k, conditionalTree._last = self._k, self._last
                 conditionalTree.info = info.copy()
                 for pat in range(len(patterns)):
                     conditionalTree.addTransaction(patterns[pat], timeStamps[pat])
@@ -508,17 +505,20 @@ class TSPIN(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
     _maxLa = str()
     _maxPer = float()
     _k = float()
-    _SPPList = {}
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _rank = {}
-    _rankedUp = {}
     _lno = 0
+
+    def __init__(self, iFile, maxPer, maxLa, k, sep='\t'):
+        self._SPPList = {}
+        self._finalPatterns = {}
+        self._Database = []
+        self._rank = {}
+        self._rankedUp = {}
+        super().__init__(iFile, maxPer, maxLa, k, sep)
 
     def _creatingItemSets(self) -> None:
         """
@@ -558,11 +558,10 @@ class TSPIN(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
 
         :returns: return the one-length periodic frequent patterns
         """
-        global _last
         self._SPPList = {}
         tidLast = {}
         la = {}
-        _last = int(self._Database[-1][0]) if self._Database else 0
+        self._last = int(self._Database[-1][0]) if self._Database else 0
         for transaction in self._Database:
             ts = int(transaction[0])
             for item in transaction[1:]:
@@ -575,7 +574,7 @@ class TSPIN(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
                     self._SPPList[item] = [s, max(la[item], self._SPPList[item][1])]
                 tidLast[item] = ts
         for item in self._SPPList:
-            la[item] = max(0, la[item] + _last - tidLast[item] - self._maxPer)
+            la[item] = max(0, la[item] + self._last - tidLast[item] - self._maxPer)
             self._SPPList[item][1] = max(la[item], self._SPPList[item][1])
         self._recordCandidates((item,) for item in self._SPPList)
         self._SPPList = {k: v for k, v in self._SPPList.items() if v[1] <= self._maxLa}
@@ -681,7 +680,6 @@ class TSPIN(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
         """
 
         self._resetCandidatePatterns()
-        global _maxLa, _maxPer, _k, _lno
         self._startTime = _ab._time.time()
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
@@ -694,12 +692,11 @@ class TSPIN(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
         self._maxPer = self._convert(self._inputs[1])
         # k is a number of patterns: a float (a proportion of the database size) is rounded down to an int
         self._k = int(self._convert(self._inputs[2]))
-        _maxLa, _maxPer, _k, _lno = self._maxLa, self._maxPer, self._k, len(self._Database)
         generatedItems, pfList = self._periodicFrequentOneItem()
         # every stable item is a pattern, so the k-th highest support of the items is a lower bound of the support
         # of the k-th pattern: the items (and so the patterns) of lower support are removed at once
         supports = sorted((v[0] for v in generatedItems.values()), reverse=True)
-        bound = supports[_k - 1] if 0 < _k <= len(supports) else 0
+        bound = supports[self._k - 1] if 0 < self._k <= len(supports) else 0
         generatedItems = {item: v for item, v in generatedItems.items() if v[0] >= bound}
         pfList = [item for item in pfList if item in generatedItems]
         self._rank = dict([(index, item) for (item, index) in enumerate(pfList)])
@@ -710,6 +707,7 @@ class TSPIN(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
         info = {self._rank[k]: v for k, v in generatedItems.items()}
         Tree = self._buildTree(updatedDatabases, info)
         Tree._store, Tree._names = self._candidateStore(), self._rankedUp
+        Tree._maxPer, Tree._maxLa, Tree._k, Tree._last = self._maxPer, self._maxLa, self._k, self._last
         patterns = {}
         Tree.generatePatterns(max(1, bound), [], patterns)
         self._finalPatterns = {}

@@ -166,7 +166,6 @@ class _Dataset:
             return transactions in database
 
     """
-    transactions = []
     maxItem = 0
     
     def __init__(self,datasetPath: Union[str, _ab._pd.DataFrame], sep: str) -> None:
@@ -492,21 +491,11 @@ class EFIM(CandidatePatternsMixin, _ab._utilityPatterns):
        $ python -m PAMI.highUtilityPattern.basic.EFIM inputFile outputFile minUtil [sep]
     """
 
-    _highUtilityitemSets = []
     _candidateCount = 0
-    _utilityBinArrayLU = {}
-    _utilityBinArraySU = {}
-    _oldNamesToNewNames = {}
-    _newNamesToOldNames = {}
-    _strToInt = {}
-    _intToStr = {}
-    _Neighbours = {}
-    _temp = [0] * 5000
     _patternCount = int()
     _maxMemory = 0
     #_startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _nFile = " "
     _lno = 0

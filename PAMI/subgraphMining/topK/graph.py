@@ -12,13 +12,13 @@ class Graph:
         EMPTY_INTEGER_ARRAY (list): An empty list used as a default value for integer arrays.
 
     """
-    EMPTY_VERTEX_LIST = []
-    EMPTY_INTEGER_ARRAY = []
 
     def __init__(self, iD, vMap=None, dfsCode=None):
         """
         Initializes the Graph object with optional parameters.
         """
+        self.EMPTY_VERTEX_LIST = []
+        self.EMPTY_INTEGER_ARRAY = []
         self.vMap = {}
         self.id = iD
         if vMap is not None:

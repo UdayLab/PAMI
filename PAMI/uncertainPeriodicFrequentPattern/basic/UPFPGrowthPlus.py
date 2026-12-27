@@ -547,16 +547,19 @@ class UPFPGrowthPlus(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     _endTime = float()
     _minSup = float()
     _maxPer = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _rank = {}
     _lno = 0
-    _periodic = {}
+
+    def __init__(self, iFile, minSup, maxPer, sep='\t'):
+        self._finalPatterns = {}
+        self._Database = []
+        self._rank = {}
+        self._periodic = {}
+        super().__init__(iFile, minSup, maxPer, sep)
 
     def _creatingItemSets(self):
         """

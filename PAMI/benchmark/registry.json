@@ -258,9 +258,7 @@
       "requiredValues": 1,
       "aliases": {},
       "exclude": {},
-      "knownFailures": {
-        "SpatialECLAT_old": "Legacy copy kept for reference; superseded by SpatialECLAT, which passes. It returns wrong supports on all cases."
-      },
+      "knownFailures": {},
       "provenance": "brute-force reference miner (benchmark/reference.py), independent of PAMI",
       "cases": [
         {
@@ -648,9 +646,7 @@
         "period": "maxPer"
       },
       "exclude": {},
-      "knownFailures": {
-        "FPFPMiner_old": "Legacy copy kept for reference; superseded by FPFPMiner, which passes. It fails with IndexError on the GEOPAM cases."
-      },
+      "knownFailures": {},
       "provenance": "brute-force reference miner (benchmark/reference.py), independent of PAMI",
       "cases": [
         {
@@ -776,9 +772,7 @@
       "requiredValues": 1,
       "aliases": {},
       "exclude": {},
-      "knownFailures": {
-        "FFSPMiner_old": "Legacy copy kept for reference; superseded by FFSPMiner, which passes. It fails with IndexError on the GEOPAM cases."
-      },
+      "knownFailures": {},
       "provenance": "brute-force reference miner (benchmark/reference.py), independent of PAMI",
       "cases": [
         {
@@ -907,9 +901,7 @@
         "period": "maxPer"
       },
       "exclude": {},
-      "knownFailures": {
-        "FGPFPMiner_old": "Legacy copy kept for reference; superseded by FGPFPMiner, which passes. Its constructor needs a separate membership-function file (FuzFile), an older input format."
-      },
+      "knownFailures": {},
       "provenance": "brute-force reference miner (benchmark/reference.py), independent of PAMI",
       "cases": [
         {

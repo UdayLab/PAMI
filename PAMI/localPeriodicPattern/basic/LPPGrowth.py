@@ -371,20 +371,7 @@ class LPPGrowth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
 
        $ python -m PAMI.localPeriodicPattern.basic.LPPGrowth inputFile outputFile maxPer maxSoPer minDur [sep]
     """
-    _localPeriodicPatterns__iFile = ' '
-    _localPeriodicPatterns__oFile = ' '
-    _localPeriodicPatterns__maxPer = str()
-    _localPeriodicPatterns__maxSoPer = str()
-    _localPeriodicPatterns__minDur = str()
     __tsMax = 0
-    _localPeriodicPatterns__startTime = float()
-    _localPeriodicPatterns__endTime = float()
-    _localPeriodicPatterns__memoryUSS = float()
-    _localPeriodicPatterns__memoryRSS = float()
-    _localPeriodicPatterns__finalPatterns = {}
-    __times = []
-    _localPeriodicPatterns__sep = ' '
-    __Database = []
 
     def __creatingItemSets(self) -> None:
         """
@@ -413,6 +400,8 @@ class LPPGrowth(CandidatePatternsMixin, _ab._localPeriodicPatterns):
 
     def __init__(self, iFile: Any, maxPer: Union[int, float, str], maxSoPer: Union[int, float, str],
                  minDur: Union[int, float, str], sep: str = '\t') -> None:
+        self.__times = []
+        self.__Database = []
         super().__init__(iFile, maxPer, maxSoPer, minDur, sep)
         # the user inputs are kept so that every run converts them afresh
         self._maxPerInput = maxPer

@@ -211,16 +211,15 @@ class SpatialECLAT(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
     _minSup = float()
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _nFile = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
     _sep = "\t"
 
     def __init__(self, iFile, nFile, minSup, sep="\t"):
+        self._Database = []
         super().__init__(iFile, nFile, minSup, sep)
         self._NeighboursMap = {}
         self._finalPatterns = {}

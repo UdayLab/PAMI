@@ -164,10 +164,10 @@ class _Dataset:
             return transactions in database
 
     """
-    transactions = []
     maxItem = 0
 
     def __init__(self, datasetPath: str, sep: str) -> None:
+        self.transactions = []
         self.strToInt = {}
         self.intToStr = {}
         self.cnt = 1
@@ -477,21 +477,11 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
        $ python -m PAMI.relativeHighUtilityPattern.basic.RHUIM inputFile outputFile minUtil minUR [sep]
     """
 
-    _relativeHighUtilityItemSets = []
     _candidateCount = 0
-    _utilityBinArrayLU = {}
-    _utilityBinArraySU = {}
-    _oldNamesToNewNames = {}
-    _newNamesToOldNames = {}
-    _singleItemSetsUtilities = {}
-    _strToInt = {}
-    _intToStr = {}
-    _temp = [0] * 5000
     _patternCount = int()
     _maxMemory = 0
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     oFile = " "
     _nFile = " "
@@ -504,6 +494,16 @@ class RHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
     _dataset = None
 
     def __init__(self, iFile: str, minUtil: int, minUR: float, sep: str = "\t") -> None:
+        self._temp = [0] * 5000
+        self._relativeHighUtilityItemSets = []
+        self._utilityBinArrayLU = {}
+        self._utilityBinArraySU = {}
+        self._oldNamesToNewNames = {}
+        self._newNamesToOldNames = {}
+        self._singleItemSetsUtilities = {}
+        self._strToInt = {}
+        self._intToStr = {}
+        self._finalPatterns = {}
         super().__init__(iFile, minUtil, minUR, sep)
 
     def startMine(self) -> None:

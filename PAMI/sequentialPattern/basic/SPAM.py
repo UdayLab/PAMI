@@ -224,16 +224,20 @@ class SPAM(CandidatePatternsMixin, _ab._sequentialPatterns):
     _minSup = float()
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _idDatabase={}
     _maxSeqLen=0
     _sepSeq=""
+
+    def __init__(self, iFile, minSup, sep='\t', sepSeq='-1'):
+        self._finalPatterns = {}
+        self._Database = []
+        self._idDatabase = {}
+        super().__init__(iFile, minSup, sep, sepSeq)
+
     def _creatingItemSets(self):
         """
         Storing the complete sequences of the database/input file in a database variable

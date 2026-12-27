@@ -22,14 +22,14 @@ from .vertex import Vertex
 
 class Graph:
     """Labelled undirected graph: its id, its vertices and their edges, with an adjacency lookup."""
-    emptyVertexList = []
-    emptyIntegerArray = []
 
     def __init__(self, iD, vMap=None, dfsCode=None):
         """
         The `__init__` function initializes a graph object with optional parameters for vertex mapping and
         DFS code.
         """
+        self.emptyVertexList = []
+        self.emptyIntegerArray = []
         self.vMap = {}
         self.id = iD
         if vMap is not None:

@@ -219,13 +219,11 @@ class cuCMine(CandidatePatternsMixin, _ab._coveragePatterns):
     _minCS = str()
     _maxOR = str()
     _minRF = str()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
     _lno = 0
     _threadsPerBlock = 256
     _chunk = 1 << 20
@@ -282,6 +280,11 @@ extern "C" __global__ void unionBits(
 
     _overlapCounts = _kernels.get_function("overlapCounts")
     _unionBits = _kernels.get_function("unionBits")
+
+    def __init__(self, iFile, minRF, minCS, maxOR, sep='\t'):
+        self._finalPatterns = {}
+        self._Database = []
+        super().__init__(iFile, minRF, minCS, maxOR, sep)
 
     def _proportion(self, value) -> float:
         """

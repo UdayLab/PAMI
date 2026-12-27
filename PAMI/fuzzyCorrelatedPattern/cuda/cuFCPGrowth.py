@@ -278,18 +278,21 @@ class cuFCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
     _minAllConf = float()
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = "\t"
     _memoryUSS = float()
     _memoryRSS = float()
-    _transactions = []
-    _fuzzyValues = []
     _dbLen = 0
 
     # double-precision fuzzy supports; see PAMI._fuzzySupport
     _supportKernel = _ab._cp.RawKernel(_fs.SUPPORT_KERNEL, 'supportKernel')
+
+    def __init__(self, iFile, minSup, minAllConf, sep='\t'):
+        self._finalPatterns = {}
+        self._transactions = []
+        self._fuzzyValues = []
+        super().__init__(iFile, minSup, minAllConf, sep)
 
     def _creatingItemSets(self):
         """

@@ -179,7 +179,6 @@ class _Dataset:
             return transactions in database
 
     """
-    transactions = []
     maxItem = 0
     
     def __init__(self, datasetPath, sep):
@@ -509,22 +508,11 @@ class SHUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
        $ python -m PAMI.highUtilityGeoreferencedFrequentPattern.basic.SHUFIM inputFile outputFile neighbourFile minUtil minSup [sep]
     """
     _candidateCount = 0
-    _utilityBinArrayLU = {}
-    _utilityBinArraySU = {}
-    _oldNamesToNewNames = {}
-    _newNamesToOldNames = {}
-    _singleItemSetsSupport = {}
-    _singleItemSetsUtility = {}
-    _strToint = {}
-    _intTostr = {}
-    _Neighbours = {}
-    _temp = [0] * 5000
     _maxMemory = 0
     _startTime = float()
     _endTime = float()
     _minSup = str()
     _maxPer = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _nFile = " "
@@ -534,6 +522,17 @@ class SHUFIM(CandidatePatternsMixin, _ab._utilityPatterns):
     _memoryRSS = float()
     
     def __init__(self, iFile, nFile, minUtil, minSup, sep="\t"):
+        self._temp = [0] * 5000
+        self._utilityBinArrayLU = {}
+        self._utilityBinArraySU = {}
+        self._oldNamesToNewNames = {}
+        self._newNamesToOldNames = {}
+        self._singleItemSetsSupport = {}
+        self._singleItemSetsUtility = {}
+        self._strToint = {}
+        self._intTostr = {}
+        self._Neighbours = {}
+        self._finalPatterns = {}
         super().__init__(iFile, nFile, minUtil, minSup, sep)
         self._userMinSup = minSup
 

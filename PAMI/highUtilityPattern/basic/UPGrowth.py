@@ -105,7 +105,6 @@ class _UPNode:
     itemId = -1
     count = 1
     nodeUtility = 0
-    childs = []
     nodeLink = -1
     parent = -1
 
@@ -159,11 +158,7 @@ class _UPTree:
         createHeaderList(mapItemToTwu)
             Method for creating the list of items in the header table, in descending order of TWU or path utility.
     """
-    headerList = []
     hasMoreThanOnePath = False
-    mapItemNodes = {}
-    root = _UPNode()
-    mapItemToLastNode = {}
 
     def __init__(self) -> None:
         self.headerList = []
@@ -517,19 +512,19 @@ class UPGrowth(CandidatePatternsMixin, _ab._utilityPatterns):
     _minUtil = 0
     _memoryUSS = float()
     _memoryRSS = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _NumberOfNodes = 0
     _ParentNumberOfNodes = 0
-    _MapItemToMinimumUtility = {}
-    _MapItemsetsToUtilities = _ab._defaultdict(int)
-    _phuis = []
-    _Database = []
-    _MapItemToTwu = {}
     _sep = " "
 
     def __init__(self, iFile: str, minUtil: int, sep: str='\t') -> None:
+        self._finalPatterns = {}
+        self._MapItemToMinimumUtility = {}
+        self._MapItemsetsToUtilities = _ab._defaultdict(int)
+        self._phuis = []
+        self._Database = []
+        self._MapItemToTwu = {}
         super().__init__(iFile, minUtil, sep)
         self.oFile = None
 

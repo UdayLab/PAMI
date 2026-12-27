@@ -517,20 +517,23 @@ class UPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
 
        $ python -m PAMI.uncertainPeriodicFrequentPattern.basic.UPFPGrowth inputFile outputFile minSup maxPer [sep]
     """
-    _rank = {}
     _startTime = float()
     _endTime = float()
     _minSup = float()
     _maxPer = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
     _lno = 0
-    _periodic = {}
+
+    def __init__(self, iFile, minSup, maxPer, sep='\t'):
+        self._rank = {}
+        self._finalPatterns = {}
+        self._Database = []
+        self._periodic = {}
+        super().__init__(iFile, minSup, maxPer, sep)
 
     def _creatingItemSets(self) -> None:
         """

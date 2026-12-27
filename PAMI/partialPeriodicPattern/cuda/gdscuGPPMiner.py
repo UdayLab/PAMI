@@ -215,13 +215,11 @@ class gdscuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
 
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _mapSupport = {}
     _itemsetCount = 0
     _writer = None
     _periodicSupport = str()
@@ -275,6 +273,8 @@ class gdscuGPPMiner(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     ''', 'supportAndPeriod')
 
     def __init__(self, iFile, periodicSupport, period, sep='\t'):
+        self._finalPatterns = {}
+        self._mapSupport = {}
         super().__init__(iFile, periodicSupport, period, sep)
         # the thresholds as the user gave them; mine() converts them anew on every call
         self._periodicSupportInput = periodicSupport

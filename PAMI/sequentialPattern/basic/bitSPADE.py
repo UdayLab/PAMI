@@ -221,16 +221,20 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
     _minSup = float()
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _sepSeq = "-1"
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _xLenDatabase={}
-    _xLenDatabaseSame = {}
+
+    def __init__(self, iFile, minSup, sep='\t', sepSeq='-1'):
+        self._finalPatterns = {}
+        self._Database = []
+        self._xLenDatabase = {}
+        self._xLenDatabaseSame = {}
+        super().__init__(iFile, minSup, sep, sepSeq)
+
     def _creatingItemSets(self):
         """
         Storing the complete transactions of the database/input file in a database variable

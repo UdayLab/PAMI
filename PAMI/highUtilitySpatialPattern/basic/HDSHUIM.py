@@ -330,7 +330,6 @@ class HDSHUIM(CandidatePatternsMixin, _ab._utilityPatterns):
     _endTime = float()
     _minSup = str()
     _maxPer = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _nFile = " "

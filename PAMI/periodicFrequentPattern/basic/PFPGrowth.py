@@ -29,10 +29,6 @@ from deprecated import deprecated
 import numpy as np
 from PAMI import _databaseIO as _dbIO
 
-_maxPer = float()
-_minSup = float()
-_lno = int()
-
 
 class _Node(object):
     """
@@ -267,16 +263,19 @@ class PFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     _endTime = float()
     _minSup = str()
     _maxPer = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _rank = {}
-    _rankedUp = {}
     _lno = 0
+
+    def __init__(self, iFile, minSup, maxPer, sep='\t'):
+        self._finalPatterns = {}
+        self._Database = []
+        self._rank = {}
+        self._rankedUp = {}
+        super().__init__(iFile, minSup, maxPer, sep)
 
     def _creatingItemSets(self) -> None:
         """
@@ -509,7 +508,6 @@ class PFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         """
 
         self._resetCandidatePatterns()
-        global _minSup, _maxPer, _lno
         self._startTime = _ab._time.time()
         # Mining uses tuple keys; discard the previous run's serialized keys.
         self._finalPatterns = {}
@@ -524,10 +522,9 @@ class PFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
 
         self._creatingItemSets()
         # the periodicity of a pattern ends at the last timestamp of the database, not at the number of rows
-        _lno = max((int(line[0]) for line in self._Database if line), default=0)
+        self._lno = max((int(line[0]) for line in self._Database if line), default=0)
         self._minSup = self._convert(self._minSupInput)
-        self._maxPer = self._convert(self._maxPerInput, _lno)
-        _minSup, _maxPer = self._minSup, self._maxPer
+        self._maxPer = self._convert(self._maxPerInput, self._lno)
 
         items = {}
 
@@ -539,9 +536,9 @@ class PFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                     items[item] = []
                 items[item].append(index)
 
-        root, itemNodes = self._construct(items, self._Database, _minSup, _maxPer, _lno, self._finalPatterns)
+        root, itemNodes = self._construct(items, self._Database, self._minSup, self._maxPer, self._lno, self._finalPatterns)
 
-        self._recursive(root, itemNodes, _minSup, _maxPer, self._finalPatterns, _lno)
+        self._recursive(root, itemNodes, self._minSup, self._maxPer, self._finalPatterns, self._lno)
 
         newPattern = {}
         for k, v in self._finalPatterns.items():

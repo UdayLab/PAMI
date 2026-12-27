@@ -410,23 +410,22 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
     __endTime = float()
     _minSup = str()
     _minRS = float()
-    __finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     __memoryUSS = float()
     __memoryRSS = float()
-    __Database = []
-    __mapSupport = {}
     __lno = 0
-    __tree = _Tree()
     __itemSetBuffer = None
-    __fpNodeTempBuffer = []
     __itemSetCount = 0
     __maxPatternLength = 1000
     __oFile = None
 
     def __init__(self, iFile: Union[str, pd.DataFrame], minSup: Union[int, float, str], minRS: float, sep: str='\t') -> None:
+        self.__Database = []
+        self.__mapSupport = {}
+        self.__tree = _Tree()
+        self.__fpNodeTempBuffer = []
         super().__init__(iFile, minSup, minRS, sep)
         # the abstract class keeps the threshold as _minRatio, while this class reads _minRS
         self._minRS = minRS

@@ -80,10 +80,7 @@ class spatioTemporalDatabaseGenerator:
 
     """
 
-    coinFlip = [True, False]
-    timestamp = list()
-    items = list()
-    alreadyAdded = set()
+    coinFlip = (True, False)
     outFileName=""
 
     def createPoint(self, xmin: int, xmax: int, ymin: int, ymax: int) -> Tuple[int, int]:
@@ -94,6 +91,9 @@ class spatioTemporalDatabaseGenerator:
 
     def __init__(self,xmin: int,xmax: int,ymin: int,ymax: int,maxTimeStamp: int,numberOfItems: int, itemChanceLow: float,
                  itemChanceHigh: float, timeStampChanceLow: float) -> None:
+        self.timestamp = list()
+        self.items = list()
+        self.alreadyAdded = set()
         coinFlip = [True, False]
         timeStamp = 1
         self.timeStampList = list()

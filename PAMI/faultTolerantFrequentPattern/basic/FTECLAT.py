@@ -218,17 +218,17 @@ class FTECLAT(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
     _faultTolerance = int()
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _mapSupport = {}
 
     def __init__(self, iFile: Union[str, pd.DataFrame], minSup: Union[int, float, str], itemSup: Union[int, float],
                  minLength: int, faultTolerance: int, sep: str = '\t') -> None:
+        self._finalPatterns = {}
+        self._Database = []
+        self._mapSupport = {}
         super().__init__(iFile, minSup, itemSup, minLength, faultTolerance, sep)
 
     def _creatingItemSets(self) -> None:

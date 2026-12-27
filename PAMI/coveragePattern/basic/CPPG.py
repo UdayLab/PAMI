@@ -218,16 +218,19 @@ class CPPG(CandidatePatternsMixin, _ab._coveragePatterns):
     _minRF = str()
     _maxOR = str()
     _minCS = str()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _rank = {}
-    _rankedUp = {}
     _lno = 0
+
+    def __init__(self, iFile, minRF, minCS, maxOR, sep='\t'):
+        self._finalPatterns = {}
+        self._Database = []
+        self._rank = {}
+        self._rankedUp = {}
+        super().__init__(iFile, minRF, minCS, maxOR, sep)
 
     def _creatingItemSets(self) -> None:
         """

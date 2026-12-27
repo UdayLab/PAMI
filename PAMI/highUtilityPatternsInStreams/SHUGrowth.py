@@ -650,20 +650,20 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
     __startTime = float()
     __endTime = float()
     _minUtil = str()
-    __finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     __memoryUSS = float()
     __memoryRSS = float()
-    __transactions = []
-    __utilities = []
-    __utilitySum = []
     __tree = None
     __windowSize = 0
     __paneSize = 0
 
     def __init__(self, iFile, oFile, minUtil, windowSize, paneSize, sep = ","):
+        self.__finalPatterns = {}
+        self.__transactions = []
+        self.__utilities = []
+        self.__utilitySum = []
         super().__init__(iFile, minUtil, windowSize, paneSize, sep)
         self._oFile = oFile
 

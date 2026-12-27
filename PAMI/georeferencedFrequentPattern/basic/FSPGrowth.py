@@ -257,7 +257,6 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
     _minSup = float()
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _nFile = " "
     _oFile = " "
@@ -265,9 +264,6 @@ class FSPGrowth(CandidatePatternsMixin, _ab._spatialFrequentPatterns):
     _lno = 0
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _neighbourList = {}
-    _fpList = []
 
     def __init__(self, iFile, nFile, minSup, sep="\t"):
         super().__init__(iFile, nFile, minSup, sep)

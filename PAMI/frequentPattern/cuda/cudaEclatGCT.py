@@ -206,9 +206,9 @@ class cudaEclatGCT(CandidatePatternsMixin):
     __memUSS = 0
     __GPU_MEM = 0
     _minSup = 0
-    _finalPatterns = {}
 
     def __init__(self, filePath, minSup, sep='\t'):
+        self._finalPatterns = {}
         self._iFile = filePath
         self._sep = sep
         self._minSup = minSup

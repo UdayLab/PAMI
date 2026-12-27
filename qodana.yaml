@@ -67,7 +67,6 @@ exclude:
   - name: PyArgumentListInspection
     paths:
       - PAMI\extras\generateDatabase\_generateSpatioTemporalDatabase.py
-      - PAMI\fuzzyGeoreferencedPeriodicFrequentPattern\basic\FGPFPMiner_old.py
       - PAMI\periodicFrequentPattern\basic\parallelPFPGrowth.py
       - PAMI\periodicFrequentPattern\pyspark\parallelPFPGrowth_old.py
       - PAMI\periodicFrequentPattern\pyspark\parallelPFPGrowth.py

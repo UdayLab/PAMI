@@ -277,24 +277,15 @@ class GPFgrowth(CandidatePatternsMixin, partialPeriodicPatterns, ABC):
 
        $ python -m PAMI.partialPeriodicFrequentPattern.basic.GPFgrowth inputFile outputFile minSup maxPer minPR [sep]
     """
-    _partialPeriodicPatterns__iFile = ' '
-    _partialPeriodicPatterns__oFile = ' '
-    _partialPeriodicPatterns__sep = str()
-    _partialPeriodicPatterns__startTime = float()
-    _partialPeriodicPatterns__endTime = float()
-    _partialPeriodicPatterns__minSup = str()
-    _partialPeriodicPatterns__maxPer = str()
-    _partialPeriodicPatterns__minPR = str()
-    _partialPeriodicPatterns__finalPatterns = {}
     runTime = 0
-    _partialPeriodicPatterns__memoryUSS = float()
-    _partialPeriodicPatterns__memoryRSS = float()
-    __Database = []
     _maxTS = None
     __runTime = None
     oFile = None
 
 
+    def __init__(self, iFile, minSup, maxPer, minPR, sep='\t'):
+        self.__Database = []
+        super().__init__(iFile, minSup, maxPer, minPR, sep)
 
     def __convert(self, value):
         """

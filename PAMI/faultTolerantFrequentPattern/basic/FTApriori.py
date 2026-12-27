@@ -215,14 +215,17 @@ class FTApriori(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
     _faultTolerance = int()
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _mapSupport = {}
+
+    def __init__(self, iFile, minSup, itemSup, minLength, faultTolerance, sep='\t'):
+        self._finalPatterns = {}
+        self._Database = []
+        self._mapSupport = {}
+        super().__init__(iFile, minSup, itemSup, minLength, faultTolerance, sep)
 
     def _creatingItemSets(self) -> None:
         """

@@ -263,20 +263,20 @@ class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
     _maxPer = float()
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _nFile = " "
     _oFile = " "
     _sep = "\t"
     _memoryUSS = float()
     _memoryRSS = float()
-    _transactions = []
-    _fuzzyValues = []
-    _ts = []
-    _mapItemNeighbours = {}
     _dbLen = 0
 
     def __init__(self, iFile, nFile, minSup, maxPer, sep="\t", k=0):
+        self._finalPatterns = {}
+        self._transactions = []
+        self._fuzzyValues = []
+        self._ts = []
+        self._mapItemNeighbours = {}
         super().__init__(iFile, nFile, minSup, maxPer, sep)
         self._k = k
 

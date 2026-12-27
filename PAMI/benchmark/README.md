@@ -38,7 +38,7 @@ the cells between 0° and 40° E and 35° and 70° N.
 |---|---|---|
 | frequent | `frequentPattern/basic` | Apriori, Aprioribitset, ECLAT, ECLATbitset, ECLATDiffset, FPGrowth |
 | periodicFrequent | `periodicFrequentPattern/basic` | PFECLAT, PFPGrowth, PFPGrowthPlus, PFPMC, PSGrowth |
-| georeferencedFrequent | `georeferencedFrequentPattern/basic` | FSPGrowth, GeoBitGrowth, GFPBitDFS, GFPBitDFSPlus, GFPCBitDFS, GFPCBitDFSPlus, GFPGrowthLocal, GFPTidDFS, GFPTidDFSPlus, PGeoBitGrowth, SpatialECLAT, and the legacy FSPGrowth_old_v1 and FSPGrowth_old_v2 |
+| georeferencedFrequent | `georeferencedFrequentPattern/basic` | FSPGrowth, GeoBitGrowth, GFPBitDFS, GFPBitDFSPlus, GFPCBitDFS, GFPCBitDFSPlus, GFPGrowthLocal, GFPTidDFS, GFPTidDFSPlus, PGeoBitGrowth, SpatialECLAT |
 | georeferencedPeriodicFrequent | `geoReferencedPeriodicFrequentPattern/basic` | GPFPMiner |
 | fuzzyFrequent | `fuzzyFrequentPattern/basic` | FFIMiner |
 | multipleFuzzyFrequent | MFFIMiner (listed explicitly) | MFFIMiner |

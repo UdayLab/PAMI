@@ -264,18 +264,14 @@ class CoMinePlus(CandidatePatternsMixin, _ab._correlatedPatterns):
     _startTime = float()
     _endTime = float()
     _minSup = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _memoryUSS = float()
     _memoryRSS = float()
     _minAllConf = 0.0
-    _Database = []
-    _mapSupport = {}
     _lno = 0
     _tree = str()
     _itemSetBuffer = None
-    _fpNodeTempBuffer = []
     _itemSetCount = 0
     _maxPatternLength = 1000
     _sep = "\t"
@@ -290,6 +286,10 @@ class CoMinePlus(CandidatePatternsMixin, _ab._correlatedPatterns):
         param sep: Delimiter of input file
         type sep: str
         """
+        self._finalPatterns = {}
+        self._Database = []
+        self._mapSupport = {}
+        self._fpNodeTempBuffer = []
 
         super().__init__(iFile, minSup, minAllConf, sep)
 

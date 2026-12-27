@@ -197,19 +197,22 @@ class cuF3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
     _minSup = float()
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = "\t"
     _memoryUSS = float()
     _memoryRSS = float()
-    _transactions = []
-    _fuzzyValues = []
-    _ts = []
     _dbLen = 0
 
     # double-precision fuzzy supports; see PAMI._fuzzySupport
     _supportKernel = _ab._cp.RawKernel(_fs.SUPPORT_KERNEL, 'supportKernel')
+
+    def __init__(self, iFile, minSup, sep='\t'):
+        self._finalPatterns = {}
+        self._transactions = []
+        self._fuzzyValues = []
+        self._ts = []
+        super().__init__(iFile, minSup, sep)
 
     def _creatingItemSets(self):
         """

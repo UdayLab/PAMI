@@ -191,18 +191,18 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     _startTime = float()
     _endTime = float()
     _k = int()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _tidList = {}
     lno = int()
     _maximum = int()
 
     def __init__(self, iFile, k, sep='\t'):
+        self._finalPatterns = {}
+        self._Database = []
+        self._tidList = {}
         super().__init__(iFile, k, sep)
         self._kInput = k
 

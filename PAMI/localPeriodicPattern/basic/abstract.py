@@ -114,66 +114,12 @@ class _localPeriodicPatterns(_ABC):
         self._localPeriodicPatterns__maxSoPer = maxSoPer
         self._localPeriodicPatterns__minDur = minDur
         self._localPeriodicPatterns__sep = sep
-
-    @_abstractmethod
-    def __iFile(self):
-        """Variable to store the input file path/file name"""
-
-        pass
-
-    @_abstractmethod
-    def __maxPer(self):
-        """Variable to store the user-specified minimum support value"""
-
-        pass
-
-    @_abstractmethod
-    def __maxSoPer(self):
-        """Variable to store the user-specified minimum support value"""
-
-        pass
-
-    @_abstractmethod
-    def __minDur(self):
-        """Variable to store the user-specified minimum support value"""
-
-        pass
-
-    @_abstractmethod
-    def __startTime(self):
-        """Variable to store the start time of the mining process"""
-
-        pass
-
-    @_abstractmethod
-    def __endTime(self):
-        """Variable to store the end time of the complete program"""
-
-        pass
-
-    @_abstractmethod
-    def __memoryUSS(self):
-        """Variable to store USS memory consumed by the program"""
-
-        pass
-
-    @_abstractmethod
-    def __memoryRSS(self):
-        """Variable to store RSS memory consumed by the program"""
-
-        pass
-
-    @_abstractmethod
-    def __finalPatterns(self):
-        """Variable to store the complete set of patterns in a dictionary"""
-
-        pass
-
-    @_abstractmethod
-    def __oFile(self):
-        """Variable to store the name of the output file to store the complete set of local periodic patterns"""
-
-        pass
+        self._localPeriodicPatterns__startTime = float()
+        self._localPeriodicPatterns__endTime = float()
+        self._localPeriodicPatterns__memoryUSS = float()
+        self._localPeriodicPatterns__memoryRSS = float()
+        self._localPeriodicPatterns__finalPatterns = {}
+        self._localPeriodicPatterns__oFile = ' '
 
     @_abstractmethod
     def startMine(self):

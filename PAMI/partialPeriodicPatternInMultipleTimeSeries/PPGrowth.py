@@ -28,12 +28,6 @@ from PAMI.partialPeriodicPatternInMultipleTimeSeries import abstract as _ab
 from PAMI import _databaseIO as _dbIO
 
 
-
-_lno = int()
-_periodicSupport = float()
-_period = float()
-
-
 def _countCandidates(tree, pattern, items):
     """Count the items of a conditional database whose measures were computed and compared with the thresholds.
 
@@ -134,6 +128,9 @@ class _Tree(object):
         # the candidate store of the miner and the item name of each rank; the miner sets them
         self._store = None
         self._names = None
+        # the thresholds of the miner; the miner sets them and every conditional tree takes them from its parent
+        self._periodicSupport = None
+        self._period = None
 
     def addTransaction(self, transaction, tid):
         """
@@ -221,11 +218,12 @@ class _Tree(object):
         return temporary
 
     @staticmethod
-    def getSupportAndPeriod(timeStamps):
+    def getSupportAndPeriod(timeStamps, period):
         """
         To calculate the periodicity and support
 
         :param timeStamps: Timestamps of an item set
+        :param period: the period: a gap of at most period between two consecutive timestamps is periodic
         :return: support, periodicity
         """
 
@@ -235,7 +233,7 @@ class _Tree(object):
         timeStamps.sort()
         sup = 0
         for j in range(1, len(timeStamps)):
-            if timeStamps[j] - timeStamps[j - 1] <= _period:
+            if timeStamps[j] - timeStamps[j - 1] <= period:
                 sup += 1
         return [sup]
 
@@ -250,7 +248,6 @@ class _Tree(object):
         :returns: Returns conditional transactions by removing non-periodic and non-frequent items
         """
 
-        global _periodicSupport,_period
         pat = []
         timeStamps = []
         data1 = {}
@@ -262,9 +259,9 @@ class _Tree(object):
                     data1[j] = conditionalTimeStamps[i]
         updatedDictionary = {}
         for m in data1:
-            updatedDictionary[m] = self.getSupportAndPeriod(data1[m])
+            updatedDictionary[m] = self.getSupportAndPeriod(data1[m], self._period)
         _countCandidates(self, pattern, data1)
-        updatedDictionary = {k: v for k, v in updatedDictionary.items() if v[0] >= _periodicSupport}
+        updatedDictionary = {k: v for k, v in updatedDictionary.items() if v[0] >= self._periodicSupport}
         count = 0
         for p in conditionalPatterns:
             p1 = [v for v in p if v in updatedDictionary]
@@ -291,6 +288,7 @@ class _Tree(object):
             patterns, timeStamps, info = self.getConditionalPatterns(i, pattern=pattern)
             conditionalTree = _Tree()
             conditionalTree._store, conditionalTree._names = self._store, self._names
+            conditionalTree._periodicSupport, conditionalTree._period = self._periodicSupport, self._period
             conditionalTree.info = info.copy()
             for pat in range(len(patterns)):
                 conditionalTree.addTransaction(patterns[pat], timeStamps[pat])
@@ -483,16 +481,19 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
     _endTime = float()
     _periodicSupport = str()
     _period = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _rank = {}
-    _rankedUp = {}
     _lno = 0
+
+    def __init__(self, iFile, periodicSupport, period, sep='\t'):
+        self._finalPatterns = {}
+        self._Database = []
+        self._rank = {}
+        self._rankedUp = {}
+        super().__init__(iFile, periodicSupport, period, sep)
 
     def _creatingItemSets(self):
         """
@@ -527,14 +528,13 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
 
         :returns: return the one-length periodic frequent patterns
         """
-        global _periodicSupport,_period
         timeStamps = {}
         for tr in self._Database:
             for item in dict.fromkeys(tr[1:]):
                 timeStamps.setdefault(item, []).append(int(tr[0]))
         self._recordCandidates((self._changeDic[item],) for item in timeStamps)
-        data = {k: _Tree.getSupportAndPeriod(v) for k, v in timeStamps.items()}
-        data = {k: v for k, v in data.items() if v[0] >= _periodicSupport}
+        data = {k: _Tree.getSupportAndPeriod(v, self._period) for k, v in timeStamps.items()}
+        data = {k: v for k, v in data.items() if v[0] >= self._periodicSupport}
         pfList = [k for k, v in sorted(data.items(), key=lambda x: (x[1][0], x[0]), reverse=True)]
         self._rank = dict([(index, item) for (item, index) in enumerate(pfList)])
         return data, pfList
@@ -657,7 +657,6 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
 
-        #global _minSup, _maxPer, _lno,_period,_periodicSupport
         self._resetCandidatePatterns()
         self._startTime = _ab._time.time()
         if self._iFile is None:
@@ -674,8 +673,6 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
             self._periodicSupportInput, self._periodInput = self._periodicSupport, self._period
         self._periodicSupport = self._convert(self._periodicSupportInput)
         self._period = self._convert(self._periodInput)
-        global _periodicSupport, _period, _lno
-        _periodicSupport, _period, _lno = self._periodicSupport, self._period, len(self._Database)
 
         generatedItems, pfList = self._periodicFrequentOneItem()
         updatedDatabases = self._updateDatabases(generatedItems)
@@ -683,6 +680,7 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         info = {self._rank[k]: v for k, v in generatedItems.items()}
         Tree = self._buildTree(updatedDatabases, info)
         Tree._store = self._candidateStore()
+        Tree._periodicSupport, Tree._period = self._periodicSupport, self._period
         Tree._names = {rank: changeDic[item] for rank, item in self._rankedUp.items()}
         patterns = Tree.generatePatterns([])
 

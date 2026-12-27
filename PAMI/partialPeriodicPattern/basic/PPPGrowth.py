@@ -33,10 +33,6 @@ import numpy as np
 from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 
-_minPS = float()
-_period = float()
-_lno = int()
-
 class _Node(object):
     """
     A class used to represent the node of frequentPatternTree
@@ -271,17 +267,20 @@ class PPPGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
     _period = float()
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _rank = {}
-    _rankdup = {}
     _lno = 0
     #_maxTS = None
+
+    def __init__(self, iFile, minPS, period, sep='\t'):
+        self._finalPatterns = {}
+        self._Database = []
+        self._rank = {}
+        self._rankdup = {}
+        super().__init__(iFile, minPS, period, sep)
 
     def _creatingItemSets(self) -> None:
         """
@@ -507,7 +506,6 @@ class PPPGrowth(CandidatePatternsMixin, _abstract._partialPeriodicPatterns):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
-        global _minPS, _period, _lno
         self._startTime = _abstract._time.time()
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")

@@ -219,18 +219,18 @@ class SPPEclat(CandidatePatternsMixin, _ab._stablePeriodicFrequentPatterns):
     _maxPer = str()
     _maxLa = float()
     _sep = " "
-    _SPPList = {}
-    _itemList = []
     _last = int()
-    _finalPatterns = {}
-    _tsList = {}
     _startTime = float()
     _endTime = float()
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
 
     def __init__(self, iFile, minSup, maxPer,maxLA, sep='\t'):
+        self._SPPList = {}
+        self._itemList = []
+        self._finalPatterns = {}
+        self._tsList = {}
+        self._Database = []
         super().__init__(iFile, minSup, maxPer, maxLA, sep)
         self._iFile = iFile
         self._minSup = minSup

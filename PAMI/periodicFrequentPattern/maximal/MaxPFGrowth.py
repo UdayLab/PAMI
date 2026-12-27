@@ -31,12 +31,6 @@ import pandas as pd
 from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 
-#global maximalTree
-_minSup = float()
-_maxPer = float()
-_lno = int()
-
-
 def _countCandidates(tree, pattern, items):
     """Count the items of a conditional database whose measures were computed and compared with the thresholds.
 
@@ -125,7 +119,10 @@ class _Tree(object):
         # the candidate store of the miner and the item name of each rank; the miner sets them
         self._store = None
         self._names = None
-        #self.maximalTree = _MPTree()
+        # the thresholds of the miner and the last timestamp of the database; the miner sets them
+        self._minSup = None
+        self._maxPer = None
+        self._lno = None
 
     def addTransaction(self, transaction: List[Any], tid: List[int]) -> None:
         """
@@ -168,7 +165,8 @@ class _Tree(object):
                 set2.reverse()
                 finalPatterns.append(set2)
                 finalSets.append(set1)
-        finalPatterns, finalSets, info = _conditionalTransactions(finalPatterns, finalSets, self, pattern)
+        finalPatterns, finalSets, info = _conditionalTransactions(finalPatterns, finalSets, self._minSup, self._maxPer,
+                                                                  self._lno, self, pattern)
         return finalPatterns, finalSets, info
 
     def removeNode(self, nodeValue: Any) -> None:
@@ -204,7 +202,6 @@ class _Tree(object):
         :param maximalTree: maximal Tree
         :return: maximal periodic frequent patterns
         """
-        #global maximalTree
         # mine items in the reverse of their order in the tree branches (support, then item), so
         # that every node is processed after its descendants; info[x] is [support, periodicity]
         for _i__ in sorted(self.summaries, key=lambda x: (self.info.get(x)[0], -x)):
@@ -213,6 +210,7 @@ class _Tree(object):
             condPattern, timeStamps, info = self.getConditionalPatterns(_i__, pattern)
             conditionalTree = _Tree()
             conditionalTree._store, conditionalTree._names = self._store, self._names
+            conditionalTree._minSup, conditionalTree._maxPer, conditionalTree._lno = self._minSup, self._maxPer, self._lno
             conditionalTree.info = info.copy()
             head = pattern[:]
             tail = []
@@ -330,14 +328,13 @@ class _MPTree(object):
         return 1
 
 
-#maximalTree = _MPTree()
-
-
-def _getPeriodAndSupport(timeStamps: List[int]) -> List[Union[int, float]]:
+def _getPeriodAndSupport(timeStamps: List[int], maxPer: Union[int, float], lno: int) -> List[Union[int, float]]:
     """
     To calculate the periodicity and support of a pattern with their respective timeStamps
 
     :param timeStamps: timeStamps
+    :param maxPer: the maximum periodicity
+    :param lno: the last timestamp of the database
     :return: Support and periodicity
     """
     timeStamps.sort()
@@ -346,20 +343,24 @@ def _getPeriodAndSupport(timeStamps: List[int]) -> List[Union[int, float]]:
     sup = 0
     for j in range(len(timeStamps)):
         per = max(per, timeStamps[j] - cur)
-        if per > _maxPer:
+        if per > maxPer:
             return [0, 0]
         cur = timeStamps[j]
         sup += 1
-    per = max(per, abs(_lno - cur))
+    per = max(per, abs(lno - cur))
     return [sup, per]
 
 
-def _conditionalTransactions(condPatterns: List[List[int]], condTimeStamps: List[List[int]], tree=None, pattern=()) -> Tuple[List[List[int]], List[List[int]], Dict[int, Tuple[int, float]]]:
+def _conditionalTransactions(condPatterns: List[List[int]], condTimeStamps: List[List[int]], minSup: Union[int, float],
+                             maxPer: Union[int, float], lno: int, tree=None, pattern=()) -> Tuple[List[List[int]], List[List[int]], Dict[int, Tuple[int, float]]]:
     """
     To calculate the timestamps of conditional items in conditional patterns
 
     :param condPatterns: conditional patterns of node
     :param condTimeStamps: timeStamps of a conditional patterns
+    :param minSup: the minimum support
+    :param maxPer: the maximum periodicity
+    :param lno: the last timestamp of the database
     :return: removing items with low minSup or periodicity and sort the conditional transactions
     """
     pat = []
@@ -373,10 +374,10 @@ def _conditionalTransactions(condPatterns: List[List[int]], condTimeStamps: List
                 data1[j] = condTimeStamps[cond]
     updatedDict = {}
     for m in data1:
-        updatedDict[m] = _getPeriodAndSupport(data1[m])
+        updatedDict[m] = _getPeriodAndSupport(data1[m], maxPer, lno)
     if tree is not None:
         _countCandidates(tree, pattern, data1)
-    updatedDict = {k: v for k, v in updatedDict.items() if v[0] >= _minSup and v[1] <= _maxPer}
+    updatedDict = {k: v for k, v in updatedDict.items() if v[0] >= minSup and v[1] <= maxPer}
     count = 0
     for p in condPatterns:
         p1 = [v for v in p if v in updatedDict]
@@ -557,20 +558,20 @@ class MaxPFGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
     _endTime = float()
     _minSup = str()
     _maxPer = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _rank = {}
-    _rankedUp = {}
     _lno = 0
-    _patterns = {}
     _maximalTree = str()
 
     def __init__(self, iFile: Any, minSup: Union[int, float, str], maxPer: Union[int, float, str], sep: str='\t') -> None:
+        self._finalPatterns = {}
+        self._Database = []
+        self._rank = {}
+        self._rankedUp = {}
+        self._patterns = {}
         super().__init__(iFile, minSup, maxPer, sep)
 
     def _creatingItemSets(self) -> None:
@@ -712,7 +713,6 @@ class MaxPFGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         """
 
         self._resetCandidatePatterns()
-        global _minSup, _maxPer, _lno
         self._patterns = {}
         self._startTime = _ab._time.time()
         if self._iFile is None:
@@ -724,7 +724,6 @@ class MaxPFGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._minSup = self._convert(self._minSupInput)
         self._maxPer = self._convert(self._maxPerInput, self._lno)
         # the periodicity of a pattern ends at the last timestamp of the database, not at the number of rows
-        _minSup, _maxPer, _lno = self._minSup, self._maxPer, self._lno
         _generatedItems = self._periodicFrequentOneItem()
         _updatedDatabases = self._updateDatabases(_generatedItems)
         self._rankedUp = {}
@@ -733,6 +732,7 @@ class MaxPFGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         _info = {self._rank[k]: v for k, v in _generatedItems.items()}
         _Tree_ = self._buildTree(_updatedDatabases, _info)
         _Tree_._store, _Tree_._names = self._candidateStore(), self._rankedUp
+        _Tree_._minSup, _Tree_._maxPer, _Tree_._lno = self._minSup, self._maxPer, self._lno
         self._finalPatterns = {}
         self._maximalTree = _MPTree()
         _Tree_.generatePatterns([], self._patterns, self._maximalTree)
@@ -766,7 +766,6 @@ class MaxPFGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         """
 
         self._resetCandidatePatterns()
-        global _minSup, _maxPer, _lno
         self._patterns = {}
         self._startTime = _ab._time.time()
         if self._iFile is None:
@@ -778,7 +777,6 @@ class MaxPFGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._minSup = self._convert(self._minSupInput)
         self._maxPer = self._convert(self._maxPerInput, self._lno)
         # the periodicity of a pattern ends at the last timestamp of the database, not at the number of rows
-        _minSup, _maxPer, _lno = self._minSup, self._maxPer, self._lno
         _generatedItems = self._periodicFrequentOneItem()
         _updatedDatabases = self._updateDatabases(_generatedItems)
         self._rankedUp = {}
@@ -787,6 +785,7 @@ class MaxPFGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         _info = {self._rank[k]: v for k, v in _generatedItems.items()}
         __Tree = self._buildTree(_updatedDatabases, _info)
         __Tree._store, __Tree._names = self._candidateStore(), self._rankedUp
+        __Tree._minSup, __Tree._maxPer, __Tree._lno = self._minSup, self._maxPer, self._lno
         self._finalPatterns = {}
         self._maximalTree = _MPTree()
         __Tree.generatePatterns([], self._patterns, self._maximalTree)

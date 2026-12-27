@@ -221,20 +221,23 @@ class cuFFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
     _minSup = float()
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _nFile = " "
     _oFile = " "
     _sep = "\t"
     _memoryUSS = float()
     _memoryRSS = float()
-    _transactions = []
-    _fuzzyValues = []
-    _mapItemNeighbours = {}
     _dbLen = 0
 
     # double-precision fuzzy supports; see PAMI._fuzzySupport
     _supportKernel = _ab._cp.RawKernel(_fs.SUPPORT_KERNEL, 'supportKernel')
+
+    def __init__(self, iFile, nFile, minSup, sep='\t'):
+        self._finalPatterns = {}
+        self._transactions = []
+        self._fuzzyValues = []
+        self._mapItemNeighbours = {}
+        super().__init__(iFile, nFile, minSup, sep)
 
     def _creatingItemSets(self):
         """

@@ -325,29 +325,32 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
             # one blank line after every subgraph
             bw.write("".join(block + "\n\n" for block in self._subgraphBlocks()))
 
+    def _subgraphLines(self, subgraph):
+        """Lines of one subgraph: its vertices and edges with the labels of the input file, and the ids of the
+        graphs that contain it if ``outputGraphIds`` is set."""
+        lines = []
+        dfsCode = subgraph.dfsCode
+        vertexLabel = self.reverse_label_mapping
+        edgeLabel = self.reverse_edge_label_mapping
+        if len(dfsCode.eeList) == 1:
+            ee = dfsCode.eeList[0]
+            lines.append(f"v 0 {vertexLabel.get(ee.vLabel1, ee.vLabel1)}")
+            if ee.edgeLabel != -1:
+                lines.append(f"v 1 {vertexLabel.get(ee.vLabel2, ee.vLabel2)}")
+                lines.append(f"e 0 1 {edgeLabel.get(ee.edgeLabel, ee.edgeLabel)}")
+        else:
+            for j, vLabel in enumerate(dfsCode.getAllVLabels()):
+                lines.append(f"v {j} {vertexLabel.get(vLabel, vLabel)}")
+            for ee in dfsCode.eeList:
+                lines.append(f"e {ee.v1} {ee.v2} {edgeLabel.get(ee.edgeLabel, ee.edgeLabel)}")
+        if self.outputGraphIds and subgraph.setOfGraphsIds:
+            lines.append("x " + " ".join(str(iD) for iD in subgraph.setOfGraphsIds))
+        return lines
+
     def _subgraphBlocks(self):
         """Text of every top-k subgraph, in decreasing order of support, with the labels of the input file."""
-        blocks = []
-        for i, subgraph in enumerate(self.getSubgraphsList()):
-            lines = [f"t # {i} * {subgraph.support}"]
-            dfsCode = subgraph.dfsCode
-            vertexLabel = self.reverse_label_mapping
-            edgeLabel = self.reverse_edge_label_mapping
-            if len(dfsCode.eeList) == 1:
-                ee = dfsCode.eeList[0]
-                lines.append(f"v 0 {vertexLabel.get(ee.vLabel1, ee.vLabel1)}")
-                if ee.edgeLabel != -1:
-                    lines.append(f"v 1 {vertexLabel.get(ee.vLabel2, ee.vLabel2)}")
-                    lines.append(f"e 0 1 {edgeLabel.get(ee.edgeLabel, ee.edgeLabel)}")
-            else:
-                for j, vLabel in enumerate(dfsCode.getAllVLabels()):
-                    lines.append(f"v {j} {vertexLabel.get(vLabel, vLabel)}")
-                for ee in dfsCode.eeList:
-                    lines.append(f"e {ee.v1} {ee.v2} {edgeLabel.get(ee.edgeLabel, ee.edgeLabel)}")
-            if self.outputGraphIds and subgraph.setOfGraphsIds:
-                lines.append("x " + " ".join(str(iD) for iD in subgraph.setOfGraphsIds))
-            blocks.append("\n".join(lines))
-        return blocks
+        return ["\n".join([f"t # {i} * {subgraph.support}"] + self._subgraphLines(subgraph))
+                for i, subgraph in enumerate(self.getSubgraphsList())]
 
     def savePattern(self, subgraph):
         # previousMinSup = self.minSup
@@ -752,6 +755,20 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
     def getKSubgraphs(self):
         """ Return the formatted subgraphs as a single string with correct formatting and newlines. """
         return '\n\n'.join(self._subgraphBlocks())
+
+    def getPatterns(self):
+        """Return the top-k subgraphs found by the last call of :meth:`mine`, as the other miners of PAMI do.
+
+        Returns
+        -------
+        dict
+            One entry per subgraph, in decreasing order of support: the key is the tuple of its lines (the
+            ``v <vertex> <label>`` and ``e <vertex> <vertex> <label>`` lines of :meth:`getKSubgraphs`, and the
+            ``x`` line of graph ids if ``outputGraphIds`` is set) and the value its support (int).
+        """
+        if self.kSubgraphs is None:      # before mine()
+            return {}
+        return {tuple(self._subgraphLines(subgraph)): subgraph.support for subgraph in self.getSubgraphsList()}
 
     def getSubgraphsList(self):
         """Creates a copy of the queue's contents without emptying the original queue."""

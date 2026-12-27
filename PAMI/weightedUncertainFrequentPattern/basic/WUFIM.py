@@ -475,20 +475,20 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
     _startTime = float()
     _endTime = float()
     _minSup = str()
-    _finalPatterns = {}
     _iFile = " "
     _wFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _rank = {}
     _expSup = float()
     _expWSup = float()
     #Database1 = None
 
     def __init__(self, iFile, wFile, expSup, expWSup, sep='\t') -> None:
+        self._finalPatterns = {}
+        self._Database = []
+        self._rank = {}
         super().__init__(iFile, wFile, expSup, expWSup, sep)
 
     def _creatingItemSets(self) -> None:

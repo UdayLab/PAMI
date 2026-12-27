@@ -497,23 +497,20 @@ class SWFPGrowth(CandidatePatternsMixin, _fp._weightedFrequentSpatialPatterns):
 
     __startTime = float()
     __endTime = float()
-    _Weights = {}
     _minWS = str()
-    __finalPatterns = {}
-    _neighbourList = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     __memoryUSS = float()
     __memoryRSS = float()
-    __Database = []
-    __mapSupport = {}
     __lno = 0
-    __tree = _Tree()
-    __rank = {}
-    __rankDup = {}
 
     def __init__(self, iFile: Union[str, _fp._pd.DataFrame], nFile: Union[str, _fp._pd.DataFrame], minWS: Union[int, float, str], sep='\t') -> None:
+        self._Weights = {}
+        self._neighbourList = {}
+        self.__Database = []
+        self.__mapSupport = {}
+        self.__tree = _Tree()
         super().__init__(iFile, nFile, minWS, sep)
         self._minWSInput = minWS  # the user's value, converted again at every call of mine()
         self.__finalPatterns = {}

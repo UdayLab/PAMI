@@ -202,17 +202,20 @@ class k3PMiner(CandidatePatternsMixin, _abstract.partialPeriodicPatterns):
     _endTime = float()
     _k = int()
     _period = " "
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _tidList = {}
     _lno = int()
     _minimum = int()
-    _mapSupport = {}
+
+    def __init__(self, iFile, k, period, sep='\t'):
+        self._finalPatterns = {}
+        self._Database = []
+        self._tidList = {}
+        self._mapSupport = {}
+        super().__init__(iFile, k, period, sep)
 
     def _creatingItemSets(self):
         """

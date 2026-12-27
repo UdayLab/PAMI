@@ -28,12 +28,6 @@ from deprecated import deprecated
 from PAMI.recurringPattern.basic import abstract as _ab
 from PAMI import _databaseIO as _dbIO
 
-_maxPer = float()
-_minPS = float()
-_minRec = float()
-_lno = int()
-
-
 def _countCandidates(tree, pattern, items):
     """Count the items of a conditional database whose measures were computed and compared with the thresholds.
 
@@ -132,6 +126,10 @@ class _Tree(object):
         # the candidate store of the miner and the item name of each rank; the miner sets them
         self._store = None
         self._names = None
+        # the thresholds of the miner; the miner sets them and every conditional tree takes them from its parent
+        self._maxPer = None
+        self._minPS = None
+        self._minRec = None
 
     def addTransaction(self, transaction, tid):
         """
@@ -218,8 +216,7 @@ class _Tree(object):
             temporary += i.timeStamps
         return temporary
 
-    @staticmethod
-    def getSupportAndPeriod(timeStamps):
+    def getSupportAndPeriod(self, timeStamps):
         """
         To calculate the recurrence and support
 
@@ -227,7 +224,6 @@ class _Tree(object):
         :return: recurring intervals with corresponding periodic support, summation of support of periodic intervals, support
         """
 
-        global _maxPer,_minPS
         timeStamps.sort()
         cur = ' '
         st = ' '
@@ -240,17 +236,17 @@ class _Tree(object):
         lps = 1
         recli = []
         for i in range(1, len(timeStamps)):
-            if abs(timeStamps[i] - cur) <= _maxPer:
+            if abs(timeStamps[i] - cur) <= self._maxPer:
                 lps += 1
             else:
-                if lps >= _minPS:
+                if lps >= self._minPS:
                     recli.append([st, end, lps])
                     ps += lps
                 lps = 1
                 st = timeStamps[i]
             cur = timeStamps[i]
             end = cur
-        if lps >= _minPS:
+        if lps >= self._minPS:
             recli.append([st, end, lps])
             ps+=lps
         # print(recli)
@@ -267,7 +263,6 @@ class _Tree(object):
         :returns: Returns conditional transactions by removing non recurring items
         """
 
-        global _maxPer, _minPS, _minRec
         pat = []
         timeStamps = []
         data1 = {}
@@ -282,7 +277,7 @@ class _Tree(object):
             updatedDictionary[m] = self.getSupportAndPeriod(data1[m])
         _countCandidates(self, pattern, data1)
         # print(updatedDictionary)
-        updatedDictionary = {k: [v[0],v[2]] for k, v in updatedDictionary.items() if v[1] >= (_minPS*_minRec)}
+        updatedDictionary = {k: [v[0],v[2]] for k, v in updatedDictionary.items() if v[1] >= (self._minPS*self._minRec)}
         count = 0
         for p in conditionalPatterns:
             p1 = [v for v in p if v in updatedDictionary]
@@ -301,15 +296,15 @@ class _Tree(object):
         :type prefix: list
         :returns: yields patterns with their recurrence and support
         """
-        global _minRec
         for i in sorted(self.summaries, key=lambda x: (self.info.get(x)[1], -x)):
             pattern = prefix[:]
             pattern.append(i)
-            if len(self.info.get(i)[0]) >= _minRec:
+            if len(self.info.get(i)[0]) >= self._minRec:
                 yield pattern, self.info[i]
             patterns, timeStamps, info = self.getConditionalPatterns(i, pattern=pattern)
             conditionalTree = _Tree()
             conditionalTree._store, conditionalTree._names = self._store, self._names
+            conditionalTree._maxPer, conditionalTree._minPS, conditionalTree._minRec = self._maxPer, self._minPS, self._minRec
             conditionalTree.info = info.copy()
             for pat in range(len(patterns)):
                 conditionalTree.addTransaction(patterns[pat], timeStamps[pat])
@@ -512,16 +507,19 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
     _minPS = str()
     _maxPer = float()
     _minRec = str()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
-    _rank = {}
-    _rankedUp = {}
     _lno = 0
+
+    def __init__(self, iFile, maxPer, minPS, minRec, sep='\t'):
+        self._finalPatterns = {}
+        self._Database = []
+        self._rank = {}
+        self._rankedUp = {}
+        super().__init__(iFile, maxPer, minPS, minRec, sep)
 
     def _creatingItemSets(self):
         """
@@ -560,7 +558,6 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
 
         :return: return the RP-list
         """
-        #global rank
         data = {}
         for tr in self._Database:
             for i in range(1, len(tr)):
@@ -687,7 +684,6 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
             If the resident memory of the process exceeds ``memoryLimitMB`` mebibytes.
         """
         self._resetCandidatePatterns()
-        global _minPS, _minRec, _maxPer, _lno
         self._startTime = _ab._time.time()
         if self._iFile is None:
             raise Exception("Please enter the file path or file name:")
@@ -702,7 +698,6 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
             minRec = float(minRec) if '.' in minRec else int(minRec)
         self._minRec = minRec
         self._finalPatterns = {}
-        _maxPer, _minPS, _minRec, _lno = self._maxPer, self._minPS, self._minRec, len(self._Database)
         generatedItems, pfList = self._OneItems()
         updatedDatabases = self._updateDatabases(generatedItems)
         self._rankedUp = {}
@@ -711,6 +706,7 @@ class RPGrowth(CandidatePatternsMixin, _ab._recurringPatterns):
         info = {self._rank[k]: v for k, v in generatedItems.items()}
         Tree = self._buildTree(updatedDatabases, info)
         Tree._store, Tree._names = self._candidateStore(), self._rankedUp
+        Tree._maxPer, Tree._minPS, Tree._minRec = self._maxPer, self._minPS, self._minRec
         patterns = Tree.generatePatterns([])
         for i in patterns:
             sample = self._savePeriodic(i[0])

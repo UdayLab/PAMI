@@ -237,15 +237,18 @@ class cuAprioriBit(CandidatePatternsMixin, _ab._frequentPatterns):
     _minSup = float()
     _startTime = float()
     _endTime = float()
-    _finalPatterns = {}
     _iFile = " "
     _oFile = " "
     _sep = " "
     _memoryUSS = float()
     _memoryRSS = float()
-    _Database = []
 
     _batchedSupportKernel = _makeBatchedSupportKernel()
+
+    def __init__(self, iFile, minSup, sep='\t'):
+        self._finalPatterns = {}
+        self._Database = []
+        super().__init__(iFile, minSup, sep)
 
     def _creatingItemSets(self):
         """
