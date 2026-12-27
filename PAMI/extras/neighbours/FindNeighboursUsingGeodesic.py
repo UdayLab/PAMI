@@ -128,7 +128,15 @@ class FindNeighboursUsingGeodesic:
         Returns
         -------
         None
+
+        Raises
+        ------
+        ValueError
+            If :meth:`create` has not been called.
         """
+        if not self._endTime:
+            raise ValueError("Run create() before calling save().")
+
         with open(oFile, "w") as f:
             for point, neighbours in self.result.items():
                 f.write(self.seperator.join([point] + neighbours) + "\n")

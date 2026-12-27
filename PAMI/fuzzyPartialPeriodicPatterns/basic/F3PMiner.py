@@ -38,6 +38,7 @@ from PAMI.fuzzyPartialPeriodicPatterns.basic import abstract as _ab
 from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI.fuzzyFrequentPattern.basic import abstract as _fuzzy
 
 
 class _FFList:
@@ -456,29 +457,21 @@ class F3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
                 else:
                     self._mapItemSum[item] = quantities[i]
 
+        exactSums = _fuzzy._exactLabelSums(self._transactions, self._fuzzyValues)
         if self._k >= 1:
-            #default k = 1 (max cardinality)
-            labelsByBaseItem = {}
-            for label in self._mapItemSum:
-                baseItem = label.rsplit('.', 1)[0] if '.' in label else label
-                labelsByBaseItem.setdefault(baseItem, []).append(label)
-            for baseItem, labels in labelsByBaseItem.items():
-                if len(labels) <= self._k:
-                    continue
-                ranked = sorted(labels, key=lambda lbl: self._mapItemSum[lbl], reverse=True)
-                for lbl in ranked[self._k:]:
-                    del self._mapItemSum[lbl]
+            # the default, 1, keeps the region of maximum scalar cardinality
+            kept = _fuzzy._rankedRegions(self._mapItemSum, self._k, self._dbLen, exactSums).values()
+            kept = {label for labels in kept for label in labels}
+            self._mapItemSum = {label: support for label, support in self._mapItemSum.items() if label in kept}
 
         listOfffilist = []
         mapItemsToFFLIST = {}
         minSup = self._convert(self._minSup)
-        for item1 in self._mapItemSum.keys():
-            item = item1
-            # print(type(self._mapItemSum[item]))
-            if self._mapItemSum[item] >= minSup:
-                fuList = _FFList(item)
-                mapItemsToFFLIST[item] = fuList
-                listOfffilist.append(fuList)
+        minSup = _fuzzy._ExactMinSup(self._minSup, minSup, self._dbLen)
+        for item in minSup.frequentLabels(self._mapItemSum, exactSums):
+            fuList = _FFList(item)
+            mapItemsToFFLIST[item] = fuList
+            listOfffilist.append(fuList)
         listOfffilist.sort(key=_ab._functools.cmp_to_key(self._compareItems))
         tid = 0
         for line in range(len(self._transactions)):
@@ -490,7 +483,7 @@ class F3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
                 pair.item = items[i]
                 pair.quantity = quantities[i]
                 item = pair.item
-                if self._mapItemSum.get(item, 0) >= minSup:
+                if item in mapItemsToFFLIST:
                     if pair.quantity > 0:
                         revisedTransaction.append(pair)
             revisedTransaction.sort(key=_ab._functools.cmp_to_key(self._compareItems))
@@ -524,15 +517,16 @@ class F3PMiner(CandidatePatternsMixin, _ab._fuzzyPartialPeriodicPatterns):
         :type prefixLen: int
         :param FSFIM: the Fuzzy list of prefix itemSets
         :type FSFIM: list
-        :param minSup: the minimum support of
-        :type minSup:int
+        :param minSup: the comparison with the minimum support
+        :type minSup: _ExactMinSup
         """
         for i in range(0, len(FSFIM)):
             X = FSFIM[i]
             self._recordCandidate(tuple(prefix[:prefixLen]) + (X.item,))
             exULs = []
-            if X.sumIUtil >= minSup:
-                self._WriteOut(prefix, prefixLen, X.item, X.sumIUtil)
+            support, reached = minSup.reaches(X.sumIUtil, lambda: [e.iUtils for e in X.elements])
+            if reached:
+                self._WriteOut(prefix, prefixLen, X.item, support)
                 for j in range(i + 1, len(FSFIM)):
                     Y = FSFIM[j]
                     if self._baseItem(Y.item) == self._baseItem(X.item):

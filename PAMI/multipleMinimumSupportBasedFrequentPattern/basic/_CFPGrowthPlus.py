@@ -586,10 +586,10 @@ class CFPGrowthPlus(CandidatePatternsMixin, _fp._frequentPatterns):
         :type outFile: file
         """
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self.__finalPatterns.items():
-            s1 = x + ":" + str(y)
-            writer.write("%s \n" % s1)
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self.__finalPatterns.items():
+                s1 = x + ":" + str(y)
+                writer.write("%s \n" % s1)
 
     def getPatterns(self):
         """ Function to send the set of frequent patterns after completion of the mining process

@@ -8,6 +8,7 @@ from typing import List, Dict, Tuple, Set, Union, Any, Generator
 from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI.fuzzyFrequentPattern.basic import abstract as _fuzzy
 
 
 class _FFList:
@@ -86,12 +87,16 @@ class _Regions:
                 pass
             elif quantity <= 1:
                 self.low = 1
-            elif quantity < 6:
-                self.low = float(0.2 * (6 - quantity))
-                self.middle = float(0.2 * (quantity - 1))
             elif quantity <= 11:
-                self.middle = float(0.2 * (11 - quantity))
-                self.high = float(0.2 * (quantity - 6))
+                # the degrees are the doubles nearest to their exact values, as in cuFCPGrowth
+                if quantity != int(quantity):
+                    quantity = _fuzzy._fs.decimal(quantity)
+                if quantity < 6:
+                    self.low = float((6 - quantity) / 5)
+                    self.middle = float((quantity - 1) / 5)
+                else:
+                    self.middle = float((11 - quantity) / 5)
+                    self.high = float((quantity - 6) / 5)
             else:
                 self.high = 1
             # a region is counted only in the transactions in which its degree is positive
@@ -539,27 +544,27 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
                     self._mapItemsHighSum[item] = regions.high
         listOfFFIList = []
         mapItemsToFFLIST = {}
-        minSup = self._convert(self._minSup)
+        minSup = _fuzzy._ExactMinSup(self._minSup, self._convert(self._minSup), self._dbLen,
+                                     max(map(len, self._transactions), default=0))
+        # the threshold as given, for an exact comparison of the ratios that are too close to it
+        self._minAllConfInput = self._minAllConf
         self._minAllConf = float(self._minAllConf)
-        for item1 in self._mapItemsLowSum.keys():
-            item = item1
-            #rank the three fuzzy regions by their total membership value.
-            #the stable sort keeps the L > M > H order on ties, so k=1 reproduces
-            #the original "single dominant region" behaviour exactly.
-            regionSums = [('L', self._mapItemsLowSum[item]),
-                          ('M', self._mapItemsMidSum[item]),
-                          ('H', self._mapItemsHighSum[item])]
-            ranked = sorted(regionSums, key=lambda rs: rs[1], reverse=True)
-            if self._k >= 1:
-                #default k = 1 (max cardinality)
-                ranked = ranked[:self._k]
-            self._mapItemRegions[item] = []
-            for region, regionSum in ranked:
-                self._mapItemSum[(item, region)] = regionSum
-                self._mapItemRegions[item].append(region)
-                if regionSum >= minSup:
-                    fuList = _FFList(item, region)
-                    mapItemsToFFLIST[(item, region)] = fuList
+        sums = {}
+        for item in self._mapItemsLowSum:
+            sums[(item, 'L')] = self._mapItemsLowSum[item]
+            sums[(item, 'M')] = self._mapItemsMidSum[item]
+            sums[(item, 'H')] = self._mapItemsHighSum[item]
+        # the regions of every item in descending order of fuzzy support; a tie keeps the order L, M, H
+        ranked = _fuzzy._rankedRegions(sums, self._k, self._dbLen, self._exactRegionSums, lambda label: label[0])
+        sums = {label: sums[label] for labels in ranked.values() for label in labels}
+        frequent = set(minSup.frequentLabels(sums, self._exactRegionSums))
+        for item, labels in ranked.items():
+            self._mapItemRegions[item] = [region for _, region in labels]
+            for label in labels:
+                self._mapItemSum[label] = sums[label]
+                if label in frequent:
+                    fuList = _FFList(*label)
+                    mapItemsToFFLIST[label] = fuList
                     listOfFFIList.append(fuList)
         listOfFFIList.sort(key=_ab._functools.cmp_to_key(self._compareItems))
         tid = 0
@@ -572,7 +577,7 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
                 regions = _Regions(item, float(quantities[i]), 3, self._temp)
                 regionValue = {'L': regions.low, 'M': regions.middle, 'H': regions.high}
                 for region in self._mapItemRegions.get(item, []):
-                    if self._mapItemSum.get((item, region), 0) >= minSup:
+                    if (item, region) in mapItemsToFFLIST:
                         pair = _Pair()
                         pair.item = item
                         pair.region = region
@@ -602,7 +607,8 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
         self._memoryRSS = process.memory_info().rss
         print("Fuzzy Correlated Patterns Successfully generated using FCPGrowth algorithms")
 
-    def _FSFIMining(self, prefix: List[_FFList], prefixLen: int, FSFIM: List[_FFList], minSup: float) -> None:
+    def _FSFIMining(self, prefix: List[_FFList], prefixLen: int, FSFIM: List[_FFList],
+                    minSup: _fuzzy._ExactMinSup) -> None:
         """
         Generates FFSI from prefix
 
@@ -612,17 +618,18 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
         :type prefixLen: int
         :param FSFIM: the Fuzzy list of prefix itemSets
         :type FSFIM: list
-        :param minSup: the minimum support of
-        :type minSup:int
+        :param minSup: the comparison with the minimum support
+        :type minSup: _ExactMinSup
         """
         for i in range(0, len(FSFIM)):
             X = FSFIM[i]
             self._recordCandidate(tuple((item.item, item.region) for item in prefix[:prefixLen]) + ((X.item, X.region),))
-            if X.sumIUtil >= minSup:
-                ratio = self._getRatio(prefix[:prefixLen], X)
-                if ratio >= self._minAllConf:
+            X.sumIUtil, reached = minSup.reaches(X.sumIUtil, lambda: [e.IUtils for e in X.elements])
+            if reached:
+                ratio, reached = self._reachesRatio(prefix[:prefixLen], X)
+                if reached:
                     self._WriteOut(prefix, prefixLen, X, ratio)
-            if X.sumRUtil >= minSup:
+            if X.sumRUtil >= minSup.lower:
                 exULs = []
                 for j in range(i + 1, len(FSFIM)):
                     Y = FSFIM[j]
@@ -633,6 +640,39 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
                     self._joinsCnt += 1
                 self._itemSetBuffer[prefixLen:] = [X]
                 self._FSFIMining(self._itemSetBuffer, prefixLen + 1, exULs, minSup)
+
+    def _exactRegionSums(self, labels) -> Dict:
+        """
+        Compute the exact fuzzy supports of some regions in one scan of the database.
+
+        :param labels: set of pairs (item, region)
+        :return: dict that maps every pair to its fuzzy support (a Fraction)
+        """
+        degrees = {label: [] for label in labels}
+        items = {item for item, _ in labels}
+        for transaction, quantities in zip(self._transactions, self._fuzzyValues):
+            for item, quantity in zip(transaction, quantities):
+                if item in items:
+                    regions = _Regions(item, float(quantity), 3, {})
+                    for region, degree in (('L', regions.low), ('M', regions.middle), ('H', regions.high)):
+                        if (item, region) in degrees:
+                            degrees[(item, region)].append(degree)
+        return {label: _fuzzy._fs.exactSupport(values) for label, values in degrees.items()}
+
+    def _reachesRatio(self, prefix: List[_FFList], X: _FFList) -> Tuple:
+        """
+        Compare the ratio of a pattern with minAllConf, exactly when it is within its rounding error.
+
+        :param prefix: the fuzzy items of the pattern before its last one
+        :param X: the fuzzy list of the pattern
+        :return: the ratio and whether it reaches minAllConf
+        """
+        ratio = self._getRatio(prefix, X)
+        # an upper bound of the bound of _fuzzySupport.reachesRatio, which avoids most of its calls
+        if abs(ratio - self._minAllConf) > (self._dbLen + 8) * 2.0 ** -51 * (ratio + self._minAllConf):
+            return ratio, ratio >= self._minAllConf
+        return _fuzzy._fs.reachesRatio(X.sumIUtil, self._denominator(prefix, X), self._minAllConfInput, self._dbLen,
+                                       lambda: [e.IUtils for e in X.elements])
 
     def _construct(self, px: _FFList, py: _FFList) -> _FFList:
         """
@@ -695,15 +735,25 @@ class FCPGrowth(CandidatePatternsMixin, _ab._corelatedFuzzyFrequentPatterns):
         :return : correlated ratio
         :rtype: float
         """
-        res = 1.0
-        #n = prefixLen
+        return item.sumIUtil / self._denominator(prefix, item)
+
+    def _denominator(self, prefix: List[_FFList], item: _FFList) -> int:
+        """
+        Return the denominator of the ratio: the largest number of transactions of a fuzzy item of the pattern.
+
+        :param prefix: prefix of itemSet
+        :type prefix: list
+        :param item: the last item
+        :type item: FFList
+        """
+        res = 1   # an int, so that a Fraction divided by it stays exact
         for i in prefix:
             if self._mapItemRegionSum.get((i.item, i.region)) is not None and res < self._mapItemRegionSum[(i.item, i.region)]:
                 res = self._mapItemRegionSum[(i.item, i.region)]
         if self._mapItemRegionSum.get((item.item, item.region)) is not None and res < self._mapItemRegionSum[
             (item.item, item.region)]:
             res = self._mapItemRegionSum[(item.item, item.region)]
-        return item.sumIUtil / res
+        return res
 
     def _WriteOut(self, prefix: List[_FFList], prefixLen: int, item: _FFList, ratio: float) -> None:
         """

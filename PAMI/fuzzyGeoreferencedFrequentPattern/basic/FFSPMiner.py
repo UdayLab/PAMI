@@ -27,6 +27,7 @@ from typing import List, Dict, Tuple, Set, Union, Any, Generator
 from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI.fuzzyFrequentPattern.basic import abstract as _fuzzy
 
 
 def _baseItem(label: str) -> str:
@@ -505,28 +506,22 @@ class FFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                 else:
                     self._mapItemSum[item] = quantities[i]
 
+        exactSums = _fuzzy._exactLabelSums(self._transactions, self._fuzzyValues)
         if self._k >= 1:
-            #default k = 1 (max cardinality)
-            labelsByBaseItem = {}
-            for label in self._mapItemSum:
-                baseItem = label.rsplit('.', 1)[0] if '.' in label else label
-                labelsByBaseItem.setdefault(baseItem, []).append(label)
-            for baseItem, labels in labelsByBaseItem.items():
-                if len(labels) <= self._k:
-                    continue
-                ranked = sorted(labels, key=lambda lbl: self._mapItemSum[lbl], reverse=True)
-                for lbl in ranked[self._k:]:
-                    del self._mapItemSum[lbl]
+            # the default, 1, keeps the region of maximum scalar cardinality
+            kept = _fuzzy._rankedRegions(self._mapItemSum, self._k, self._dbLen, exactSums).values()
+            kept = {label for labels in kept for label in labels}
+            self._mapItemSum = {label: support for label, support in self._mapItemSum.items() if label in kept}
 
         listOfFFList = []
         mapItemsToFFLIST = {}
-        minSup = self._convert(self._minSup)
-        for item1 in self._mapItemSum.keys():
-            item = item1
-            if self._mapItemSum[item] >= minSup:
-                fuList = _FFList(item)
-                mapItemsToFFLIST[item] = fuList
-                listOfFFList.append(fuList)
+        # the resting values are sums of the degrees of a transaction
+        width = max(map(len, self._transactions), default=0)
+        minSup = _fuzzy._ExactMinSup(self._minSup, self._convert(self._minSup), self._dbLen, width)
+        for item in minSup.frequentLabels(self._mapItemSum, exactSums):
+            fuList = _FFList(item)
+            mapItemsToFFLIST[item] = fuList
+            listOfFFList.append(fuList)
         listOfFFList.sort(key=_ab._functools.cmp_to_key(self._compareItems))
         tid = 0
         for line in range(len(self._transactions)):
@@ -538,7 +533,7 @@ class FFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                 pair.item = items[i]
                 pair.quantity = quantities[i]
                 item = pair.item
-                if self._mapItemSum.get(item, 0) >= minSup:
+                if item in mapItemsToFFLIST:
                     if pair.quantity > 0:
                         revisedTransaction.append(pair)
             revisedTransaction.sort(key=_ab._functools.cmp_to_key(self._compareItems))
@@ -562,7 +557,8 @@ class FFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         self._memoryUSS = process.memory_full_info().uss
         self._memoryRSS = process.memory_info().rss
 
-    def _FSFIMining(self, prefix: List, prefixLen: int, FSFIM: List, minSup: float, itemNeighbours: List):
+    def _FSFIMining(self, prefix: List, prefixLen: int, FSFIM: List, minSup: _fuzzy._ExactMinSup,
+                    itemNeighbours: List):
         """
         Generates FFSPMiner from prefix
 
@@ -572,18 +568,19 @@ class FFSPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
         :type prefixLen: int
         :param FSFIM: the Fuzzy list of prefix itemSets
         :type FSFIM: list
-        :param minSup: the minimum support of
-        :type minSup: int
+        :param minSup: the comparison with the minimum support
+        :type minSup: _ExactMinSup
         :param itemNeighbours: the set of common neighbours of prefix
         :type itemNeighbours: list or set
         """
         for i in range(0, len(FSFIM)):
             X = FSFIM[i]
             self._recordCandidate(tuple(prefix[:prefixLen]) + (X.item,))
-            if X.sumIUtil < minSup:
+            support, reached = minSup.reaches(X.sumIUtil, lambda: [e.iUtils for e in X.elements])
+            if not reached:
                 continue   # no superset can be frequent
-            self._WriteOut(prefix, prefixLen, X.item, X.sumIUtil)
-            if X.sumRUtil >= minSup:
+            self._WriteOut(prefix, prefixLen, X.item, support)
+            if X.sumRUtil >= minSup.lower:
                 newNeighbours = self._Intersection(self._mapItemNeighbours.get(_baseItem(X.item)), itemNeighbours)
                 exULs = []
                 for j in range(i + 1, len(FSFIM)):

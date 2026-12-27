@@ -198,7 +198,7 @@ class generateSpatioTransactionalDatabase:
         return boundedLengths(nums, nums * avg, 1, maxItems)
 
     def create(self) -> None:
-        """Generate the transactions of points and append them to :attr:`db`.
+        """Generate the transactions of points and store them in :attr:`db`, replacing those of an earlier call.
 
         Returns
         -------

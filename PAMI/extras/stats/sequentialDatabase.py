@@ -118,27 +118,33 @@ class sequentialDatabase:
         Returns
         -------
         None
+
+        Raises
+        ------
+        ValueError
+            If ``inputFile`` is not a str, e.g. a data frame.
         """
-        if isinstance(self.inputFile, str):
-            if validators.url(self.inputFile):
-                lines = [line.decode('utf-8') for line in urlopen(self.inputFile)]
-            else:
-                with open(self.inputFile, 'r') as f:
-                    lines = f.readlines()
-            rowNum = 0
-            for line in lines:
-                rowNum += 1
-                seq = []
-                for part in line.split('-1'):
-                    tokens = part.strip(self.sep).split()
-                    if '-2' in tokens:
-                        tokens = tokens[:tokens.index('-2')]
-                    if tokens:
-                        seq.append(list(sorted(set(tokens))))
-                if seq:
-                    self.seqLengthList.append(len(seq))
-                    self.subSeqLengthList.append([len(itemset) for itemset in seq])
-                    self.database[rowNum] = seq
+        if not isinstance(self.inputFile, str):
+            raise ValueError("inputFile must be the name or URL of a text file; found " + type(self.inputFile).__name__)
+        if validators.url(self.inputFile):
+            lines = [line.decode('utf-8') for line in urlopen(self.inputFile)]
+        else:
+            with open(self.inputFile, 'r') as f:
+                lines = f.readlines()
+        rowNum = 0
+        for line in lines:
+            rowNum += 1
+            seq = []
+            for part in line.split('-1'):
+                tokens = part.strip(self.sep).split()
+                if '-2' in tokens:
+                    tokens = tokens[:tokens.index('-2')]
+                if tokens:
+                    seq.append(list(sorted(set(tokens))))
+            if seq:
+                self.seqLengthList.append(len(seq))
+                self.subSeqLengthList.append([len(itemset) for itemset in seq])
+                self.database[rowNum] = seq
 
     def getDatabaseSize(self) -> int:
         """Return the number of sequences.
@@ -400,9 +406,9 @@ class sequentialDatabase:
         # print(custom_counter)
 
         # print(itemFrequencies)
-        plt.plotLineGraphFromDictionary(custom_counter, 100, 0, 'No of items', 'frequency')
-        plt.plotLineGraphFromDictionary(seqLen, 100, 0, 'sequence length', 'frequency')
-        plt.plotLineGraphFromDictionary(subLen, 100, 0, 'subsequence length', 'frequency')
+        plt.plotLineGraphFromDictionary(custom_counter, 100, 0, 'Frequency', 'No of items', 'frequency')
+        plt.plotLineGraphFromDictionary(seqLen, 100, 0, 'sequence length', 'sequence length', 'frequency')
+        plt.plotLineGraphFromDictionary(subLen, 100, 0, 'subsequence length', 'subsequence length', 'frequency')
 
 if __name__ == '__main__':
     _ap=str()

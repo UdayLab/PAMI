@@ -111,14 +111,16 @@ class usingBeta:
 
     def _creatingItemSets(self) -> None:
         """
-        Storing the complete transactions of the database/input file in a database variable
+        Storing the complete transactions of the database/input file in a database variable; a data frame without the
+        column ``Transactions`` raises ``ValueError``
         """
         self._Database = []
         self._mapSupport = {}
         if isinstance(self._iFile, _pd.DataFrame):
             i = self._iFile.columns.tolist()
-            if 'Transactions' in i:
-                self._Database = self._iFile['Transactions'].tolist()
+            if 'Transactions' not in i:
+                raise ValueError("the data frame needs the column 'Transactions'; found " + str(i))
+            self._Database = self._iFile['Transactions'].tolist()
 
         if isinstance(self._iFile, str):
             if _validators.url(self._iFile):

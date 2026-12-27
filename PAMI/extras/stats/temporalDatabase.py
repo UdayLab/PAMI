@@ -28,6 +28,7 @@ import pandas as pd
 import validators
 import numpy as np
 from urllib.request import urlopen
+from PAMI.extras.dbStats._density import matrixCells as _matrixCells
 from PAMI.extras.dbStats._frequencyRanges import frequencyRanges as _frequencyRanges
 from PAMI.extras.dbStats._temporalStats import readTemporalDatabase as _readTemporalDatabase, \
     interArrivalPeriods as _interArrivalPeriods, itemPeriodicities as _itemPeriodicities, \
@@ -258,9 +259,8 @@ class temporalDatabase:
         float
             Proportion of empty cells of the transaction-by-item matrix, in [0, 1].
         """
-        big_array = self.convertDataIntoMatrix()
-        n_zeros = np.count_nonzero(big_array == 0)
-        return n_zeros / big_array.size
+        filledCells, totalCells = _matrixCells(self.database)
+        return (totalCells - filledCells) / totalCells
 
     def getDensity(self) -> float:
         """Return the density of the database.
@@ -270,9 +270,8 @@ class temporalDatabase:
         float
             Proportion of non-empty cells of the transaction-by-item matrix, in [0, 1]; equal to ``1 - getSparsity()``.
         """
-        big_array = self.convertDataIntoMatrix()
-        n_ones = np.count_nonzero(big_array == 1)
-        return n_ones / big_array.size
+        filledCells, totalCells = _matrixCells(self.database)
+        return filledCells / totalCells
 
     def getTotalNumberOfItems(self) -> int:
         """Return the number of distinct items.

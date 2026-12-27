@@ -511,7 +511,7 @@ class PUFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
                     mapSupport[j.item] = j.probability
                 else:
                     mapSupport[j.item] += j.probability
-        mapSupport = {k: v for k, v in mapSupport.items() if v >= self._minSup}
+        mapSupport = {k: v for k, v in mapSupport.items() if v >= self._threshold.lower}
         plist = [k for k, v in sorted(mapSupport.items(), key=lambda x: x[1], reverse=True)]
         self.rank = dict([(index, item) for (item, index) in enumerate(plist)])
         return mapSupport, plist
@@ -526,7 +526,7 @@ class PUFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         :type info : dictionary
         """
 
-        rootNode = _Tree(self._minSup, self._candidates)
+        rootNode = _Tree(self._threshold.lower, self._candidates)
         rootNode.info = info.copy()
         for i in range(len(data)):
             rootNode.addTransaction(data[i])
@@ -600,7 +600,8 @@ class PUFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
                         else:
                             periods[x] = s
         for x, y in periods.items():
-            if y >= self._minSup:
+            y, reached = self._threshold.reaches(y, x)
+            if reached:
                 sample = "\t".join(x)
                 self._finalPatterns[sample] = y
 
@@ -632,6 +633,7 @@ class PUFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         self._startTime = _ab._time.time()
         self._creatingItemSets()
         self._minSup = self._convert(self._userMinSup)
+        self._threshold = _ab._ExactMinSup(self._userMinSup, self._minSup, self._Database)
         self._finalPatterns = {}
         mapSupport, plist = self._frequentOneItem()
         # the frequent items are patterns even if no transaction holds two of them, so that the tree omits them

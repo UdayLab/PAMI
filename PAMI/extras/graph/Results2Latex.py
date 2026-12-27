@@ -179,29 +179,3 @@ class Results2Latex:
         with open(oFile, "w") as latexWriter:
             latexWriter.write(self.latexCode)
         print(f"LaTeX file saved as {oFile}")
-
-
-
-"""data = {
-    'algorithm': ['Alg1', 'Alg2', 'Alg3', 'Alg4'],
-    'minSup': [200, 400, 600, 800],
-    'patterns': [800, 600, 400, 200],
-    'runtime': [107.7, 98.6, 86.8, 12.5],
-    'memoryRSS': [16, 15, 14, 13],
-    'memoryUSS': [26, 25, 24, 23]
-}
-resultsDF = pd.DataFrame(data)
-obj = results2Latex()
-
-obj.print(resultsDF, xaxis='minSup', yaxis='patterns', label='algorithm')
-obj.print(resultsDF, xaxis='minSup', yaxis='runtime', label='algorithm')
-obj.print(resultsDF, xaxis='minSup', yaxis='memoryRSS', label='algorithm')
-obj.print(resultsDF, xaxis='minSup', yaxis='memoryUSS', label='algorithm')
-
-obj.save(resultsDF, xaxis='minSup', yaxis='patterns', label='algorithm', oFile='patterns.tex')
-obj.save(resultsDF, xaxis='minSup', yaxis='runtime', label='algorithm', oFile='runtime.tex')
-obj.save(resultsDF, xaxis='minSup', yaxis='memoryRSS', label='algorithm', oFile='memoryRSS.tex')
-obj.save(resultsDF, xaxis='minSup', yaxis='memoryUSS', label='algorithm', oFile='memoryUSS.tex')"""
-
-
-

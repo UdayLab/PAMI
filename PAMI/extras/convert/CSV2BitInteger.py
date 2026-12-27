@@ -56,9 +56,8 @@ class csvToBitInteger:
     >>> _ = open("temporal.txt", "w").write("1\ta\tb\n2\tb\n4\ta\tc\n")
     >>> csvToBitInteger("temporal.txt").csvToBitInteger("temporal.txt", "bits.parquet", "\t")
     {'a': 0, 'b': 1, 'c': 2}
-    >>> pd.read_parquet("bits.parquet")
+    >>> pd.read_parquet("bits.parquet").rename_axis(None)
            0  1  2  3  4
-    index
     2      0  0  0  0  1
     0      0  1  0  0  1
     1      0  1  1  0  0

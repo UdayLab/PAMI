@@ -53,8 +53,8 @@ class transactionalToFuzzy(_ab._convert):
     Let the fuzzy file define the regions :math:`[l_1, u_1], \ldots, [l_m, u_m]` with the labels
     :math:`(a_j, b_j)`. The membership of a quantity :math:`q` is computed as follows:
 
-    * if :math:`l_1 < q \leq u_1`, the first label has membership 1;
-    * otherwise, if :math:`q \geq l_m`, the last label has membership 1;
+    * if :math:`l_1 < q \leq u_1`, the lower label of the first region has membership 1;
+    * otherwise, if :math:`q \geq l_m`, the upper label of the last region has membership 1;
     * otherwise, for every middle region :math:`j` (:math:`1 < j < m`) with :math:`l_j \leq q \leq u_j`,
 
       .. math:: \mu_{a_j}(q) = \frac{u_j - q}{u_j - l_j}, \qquad \mu_{b_j}(q) = \frac{q - l_j}{u_j - l_j},
@@ -179,7 +179,7 @@ class transactionalToFuzzy(_ab._convert):
             self._list[0] = 1
             return
         elif quantity >= self._RegionsCal[-1][0]:
-            self._list[-1] = 1
+            self._list[self._LabelKey[self._RegionsLabel[-1][1]]] = 1
             return
         else:
             for i in range(1, len(self._RegionsCal) - 1):

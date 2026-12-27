@@ -347,7 +347,7 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
             # is at most the largest degree of the fuzzy items that follow its last fuzzy item, so that the pattern
             # has no fuzzy frequent extension if these resting values sum to less than minSup
             resting = self._resting[cands[i][-1]]
-            if sum(resting.get(t, 0) for t in cand_i_db) < self._minSup:
+            if sum(resting.get(t, 0) for t in cand_i_db) < self._threshold.lower:
                 continue
             cand_i_keys = cand_i_db.keys()
             baseItems = {self._baseItem(label) for label in cands[i]}
@@ -362,8 +362,9 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
                     continue
                 newCand = cands[i] + (cands[j][-1],)
                 newCandItems = {k: cand_i_db[k] if cand_i_db[k] < cand_j_db[k] else cand_j_db[k] for k in keys}
-                count = sum(newCandItems.values())
-                if count >= self._minSup:
+                count, reached = self._threshold.reaches(sum(newCandItems.values()),
+                                                         lambda: list(newCandItems.values()))
+                if reached:
                     newCands.append(newCand)
                     self._finalPatterns[newCand] = count
                     self._Database[newCand] = newCandItems
@@ -400,25 +401,24 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
                 items[item][lineNo] = fuzzyValue
 
         self._recordCandidates(items)
+        def exactSums(labels):
+            return {label: _ab._fs.exactSupport(list(items[label].values())) for label in labels}
+
+        sums = {label: sum(degrees.values()) for label, degrees in items.items()}
         if self._k >= 1:
-            #default k = 1 (max cardinality)
-            labelsByBaseItem = {}
-            for label in items:
-                token = label[0]
-                baseItem = token.rsplit('.', 1)[0] if '.' in token else token
-                labelsByBaseItem.setdefault(baseItem,[]).append(label)
-            for baseItem,labels in labelsByBaseItem.items():
-                if len(labels) <= self._k:
-                    continue
-                ranked = sorted(labels, key=lambda lbl: sum(items[lbl].values()), reverse=True)
-                for lbl in ranked[self._k:]:
-                    del items[lbl]
+            # the default, 1, keeps the region of maximum scalar cardinality
+            regions = _ab._rankedRegions(sums, self._k, self._dbLen, exactSums, lambda label: self._baseItem(label[0]))
+            kept = {label for labels in regions.values() for label in labels}
+            items = {label: degrees for label, degrees in items.items() if label in kept}
 
         self._minSup = self._convert(self._minSupInput)
-        self._Database = items.copy()
+        self._threshold = _ab._ExactMinSup(self._minSupInput, self._minSup, self._dbLen)
 
-        supports = {k:sum(v.values()) for k,v in items.items()}
-        supports = {k:v for k,v in supports.items() if v >= self._minSup}
+        supports = {}
+        for label, degrees in items.items():
+            support, reached = self._threshold.reaches(sums[label], lambda: list(degrees.values()))
+            if reached:
+                supports[label] = support
         self._Database = {k:v for k,v in items.items() if k in supports}
         self._Database = {k:v for k,v in sorted(self._Database.items(), key=lambda x: sum(x[1].values()), reverse=True)}
 

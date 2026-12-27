@@ -315,10 +315,10 @@ class parallelApriori(CandidatePatternsMixin, _ab._frequentPatterns):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            s1 = str(x) + " : " + str(y)
-            writer.write("%s \n" % s1)
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self._finalPatterns.items():
+                s1 = str(x) + " : " + str(y)
+                writer.write("%s \n" % s1)
 
     def getPatterns(self):
         """Return the frequent patterns found by the last call of :meth:`mine`.

@@ -104,7 +104,7 @@ class CoMinePlus(CandidatePatternsMixin, _ab._correlatedPatterns):
         Minimum support (minSup). An int is a number of transactions, and a float in (0, 1] is a proportion of the
         number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
     minAllConf : float
-        Minimum all-confidence (minAllConf), a proportion in [0, 1]. A pattern is reported only if its all-
+        Minimum all-confidence (minAllConf), a proportion in (0, 1]. A pattern is reported only if its all-
         confidence is at least minAllConf.
     sep : str, default='\t'
         Separator of the items in a line of a text file, and of the items of a pattern in the output.

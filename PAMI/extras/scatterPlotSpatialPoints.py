@@ -47,7 +47,7 @@ class scatterPlotSpatialPoints:
     Notes
     -----
     Every point is plotted, also points with the same x, and the coordinates are read as numbers (float). A file that
-    cannot be opened prints ``File Not Found`` and ends the program.
+    does not exist raises ``FileNotFoundError``.
 
     Examples
     --------

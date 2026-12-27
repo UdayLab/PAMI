@@ -26,6 +26,7 @@ from deprecated import deprecated
 from PAMI.uncertainPeriodicFrequentPattern.basic import abstract as _ab
 from typing import List, Dict, Tuple, Union
 from PAMI import _databaseIO as _dbIO
+from PAMI.uncertainFrequentPattern.basic import abstract as _uncertain
 
 
 class _Item:
@@ -566,7 +567,8 @@ class UPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                     mapSupport[j.item][2] = n
         for key in mapSupport:
             mapSupport[key][1] = max(mapSupport[key][1], self._lno - mapSupport[key][2])
-        mapSupport = {k: [v[0], v[1]] for k, v in mapSupport.items() if v[1] <= self._maxPer and v[0] >= self._minSup}
+        mapSupport = {k: [v[0], v[1]] for k, v in mapSupport.items()
+                      if v[1] <= self._maxPer and v[0] >= self._threshold.lower}
         plist = [k for k, v in sorted(mapSupport.items(), key=lambda x: (x[1][0], x[0]), reverse=True)]
         self._rank = dict([(index, item) for (item, index) in enumerate(plist)])
         return mapSupport, plist
@@ -606,7 +608,7 @@ class UPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
 
     def _buildTree(self, data: List[List], info: Dict) -> '_Tree':
         """It takes the transactions and support of each item and construct the main tree with setting root node as null."""
-        rootNode = _Tree(self._minSup, self._maxPer, self._lno)
+        rootNode = _Tree(self._threshold.lower, self._maxPer, self._lno)
         rootNode.info = info.copy()
         rootNode.rank = self._rank
         for i in range(len(data)):
@@ -681,7 +683,8 @@ class UPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                         else:
                             periods[x] = [s, y[1]]
         for x, y in periods.items():
-            if y[0] >= self._minSup:
+            y[0], reached = self._threshold.reaches(y[0], x)
+            if reached:
                 sample = "\t".join(x)
                 self._finalPatterns[sample] = y
 
@@ -715,6 +718,8 @@ class UPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         self._creatingItemSets()
         self._finalPatterns = {}
         self._minSup = _ab._convert(self._userMinSup, len(self._Database))
+        self._threshold = _uncertain._ExactMinSup(self._userMinSup, self._minSup,
+                                                  [transaction[1:] for transaction in self._Database])
         self._maxPer = _ab._convert(self._userMaxPer, self._lno)
         mapSupport, plist = self._periodicFrequentOneItem()
         updatedTrans = self._updateTransactions(mapSupport)

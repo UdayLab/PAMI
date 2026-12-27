@@ -25,8 +25,7 @@ import time
 
 import numpy as np
 
-from PAMI.fuzzyPartialPeriodicFrequentPattern.basic.abstract import (
-    EPSILON, _fuzzyPartialPeriodicFrequentPatterns)
+from PAMI.fuzzyPartialPeriodicFrequentPattern.basic.abstract import _fuzzyPartialPeriodicFrequentPatterns
 
 
 class FPPFPTwoPhase(_fuzzyPartialPeriodicFrequentPatterns):
@@ -130,8 +129,8 @@ class FPPFPTwoPhase(_fuzzyPartialPeriodicFrequentPatterns):
 
     Every item is represented by one fuzzy term, its representative term: the term with the largest fuzzy support, ties
     being broken by the larger periodic-support and then by the higher linguistic term (``termOrder``); only patterns of
-    representative terms are mined. Both measures are anti-monotone, and fuzzy supports are compared with minSup with a
-    tolerance of :math:`10^{-9}`.
+    representative terms are mined. Both measures are anti-monotone, and a fuzzy support that equals minSup by its
+    decimal values reaches it, whatever the rounding of the computed sum.
 
     The processing order is the ascending order of fuzzy support of the retained terms (ties by periodic-support,
     then by name). The fuzzy list :math:`FL(P)` of a pattern :math:`P` holds one entry :math:`(ts, ifv, rfv)` per
@@ -167,7 +166,7 @@ class FPPFPTwoPhase(_fuzzyPartialPeriodicFrequentPatterns):
     6. *Phase 2: periodic-support.* The periodic-support of every recorded pattern is computed from the differences
        of its consecutive timestamps, and the patterns with :math:`PS \geq minPS` are kept;
        :meth:`getNumberOfFuzzyFrequentPatterns` returns the number of patterns recorded in phase 1. Fuzzy supports
-       are compared with minSup with a tolerance of :math:`10^{-9}`.
+       within the rounding error of minSup are compared with it exactly.
 
     Since every FPPFP is a fuzzy frequent pattern, the two phases find the same patterns as :class:`FPPFPMiner`;
     they test more candidates, however, because a frequent pattern whose periodic-support is below minPS is still
@@ -260,17 +259,17 @@ class FPPFPTwoPhase(_fuzzyPartialPeriodicFrequentPatterns):
         :param tail: list of (x, FL({x})) for the retained terms x that follow the last term of P
         :param out: list to which (pattern, fuzzy support, timestamps) is appended for every fuzzy frequent pattern
         """
-        minSup = self._minSup - EPSILON
+        threshold = self._threshold
         for k, (term, termList) in enumerate(tail):
             pattern = prefix + (term,)
             if prefixList is not None:          # a single term was counted already by the first scan (_prepare)
                 self._recordCandidate(pattern)
             fl = termList if prefixList is None else prefixList.join(termList)
-            support = fl.support()
-            if support < minSup:
+            support, reached = threshold.reaches(fl.support(), lambda: fl.ifv)
+            if not reached:
                 continue
             out.append((pattern, support, fl.ts))
-            if k + 1 < len(tail) and fl.restingSum() >= minSup:
+            if k + 1 < len(tail) and fl.restingSum() >= threshold.lower:
                 self._frequent(pattern, fl, tail[k + 1:], out)
 
     def getNumberOfFuzzyFrequentPatterns(self):

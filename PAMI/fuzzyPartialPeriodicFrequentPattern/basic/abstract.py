@@ -66,10 +66,7 @@ import validators
 from PAMI import _databaseIO as _dbIO
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI._parameterNames import renamedParameters as _renamedParameters
-
-#: Tolerance of the comparisons with minSup. Fuzzy supports are sums of floating-point degrees, so a support that
-#: equals minSup mathematically can differ from it in the last bits; such a support is accepted.
-EPSILON = 1e-9
+from PAMI.fuzzyFrequentPattern.basic import abstract as _fuzzy
 
 
 class _FuzzyList:
@@ -303,18 +300,21 @@ class _fuzzyPartialPeriodicFrequentPatterns(CandidatePatternsMixin, ABC):
                 last[term] = ts
 
         # step 3: representative term of every item
-        best = {}
-        for term in sup:
-            item, label = self._split(term)
-            key = (sup[term], ps[term], self._termRank(label))
-            if item not in best or key > best[item][0]:
-                best[item] = (key, term)
-        self.representativeTerms = {item: term for item, (key, term) in best.items()}
+        # (the terms are ranked by the larger periodic-support and the higher term first, which breaks the ties of
+        # the supports, and supports within their rounding errors are compared exactly)
+        exactSums = _fuzzy._exactLabelSums([row[1] for row in rows], [row[2] for row in rows])
+        order = sorted(sup, key=lambda term: (ps[term], self._termRank(self._split(term)[1])), reverse=True)
+        best = _fuzzy._rankedRegions({term: sup[term] for term in order}, 1, n, exactSums,
+                                     lambda term: self._split(term)[0])
+        items = dict.fromkeys(self._split(term)[0] for term in sup)
+        self.representativeTerms = {item: best[item][0] for item in items}
 
         # step 4: retained terms
-        minSup, minPS = self._minSup, self._minPS
-        retained = [term for term in self.representativeTerms.values()
-                    if sup[term] >= minSup - EPSILON and (not retainPS or ps[term] >= minPS)]
+        minPS = self._minPS
+        self._threshold = _fuzzy._ExactMinSup(self._minSupInput, self._minSup, n)
+        frequent = self._threshold.frequentLabels({term: sup[term] for term in self.representativeTerms.values()},
+                                                  exactSums)
+        retained = [term for term in frequent if not retainPS or ps[term] >= minPS]
         self._recordCandidates([(term,) for term in sup])
 
         # step 5: support-ascending order and fuzzy lists of the retained terms

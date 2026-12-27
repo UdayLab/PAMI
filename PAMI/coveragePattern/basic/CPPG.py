@@ -55,13 +55,13 @@ class CPPG(CandidatePatternsMixin, _ab._coveragePatterns):
         text.
     minRF : int, float or str
         Minimum relative frequency (minRF) of an item: an item is a coverage item if it occurs in at least minRF of
-        the transactions. An int is a number of transactions, and a float in [0, 1] is a proportion of the number of
+        the transactions. An int is a number of transactions, and a float in (0, 1] is a proportion of the number of
         transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
     minCS : int, float or str
         Minimum coverage support (minCS): a pattern is reported if at least minCS of the transactions contain at
         least one of its items. It is converted like minRF.
     maxOR : int, float or str
-        Maximum overlap ratio (maxOR), a proportion in [0, 1]: a pattern is extended with an item only if at most
+        Maximum overlap ratio (maxOR), a proportion in (0, 1]: a pattern is extended with an item only if at most
         maxOR of the transactions of the item are already covered by the pattern.
     sep : str, default='\t'
         Separator of the items in a line of a text file, and of the items of a pattern in the output.

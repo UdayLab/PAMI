@@ -39,7 +39,127 @@ import sys as _sys
 import validators as _validators
 from urllib.request import urlopen as _urlopen
 import functools as _functools
+from PAMI import _fuzzySupport as _fs
 from PAMI._parameterNames import renamedParameters as _renamedParameters
+
+
+class _ExactMinSup:
+    """
+    The comparison of fuzzy supports with minSup, exact at the boundary, for the CPU miners of fuzzy patterns.
+
+    A fuzzy support is a sum of doubles and minSup may be a rounded product, so that a support that equals minSup by
+    definition can be computed on either side of it. A support outside the interval [lower, upper] around minSup
+    is farther from it than the bound of all rounding errors and is compared as it is; a support inside is recomputed
+    from the decimal values of the degrees with exact arithmetic (see PAMI._fuzzySupport).
+
+    :Attributes:
+
+        lower : float
+            an upper-bound measure (such as the sum of the resting values) below this value is certainly below minSup;
+            pruning compares with it, so that rounding never prunes an extension that qualifies
+        upper : float
+            a support above this value certainly reaches minSup
+        exact : fractions.Fraction
+            the exact minSup
+    """
+
+    __slots__ = ('lower', 'upper', 'exact')
+
+    def __init__(self, userValue, minSup, numberOfTransactions, width=0):
+        """
+        :param userValue: minSup as the user gave it
+        :param minSup: minSup as the miner converted it
+        :param numberOfTransactions: number of transactions of the database
+        :param width: largest number of fuzzy items of a transaction, if the resting values are sums of degrees
+        """
+        # the bound increases with the support, and a support above 2 minSup is farther from minSup than its own bound
+        margin = float(_fs.errorBound(2.0 * minSup, numberOfTransactions + width, minSup))
+        self.lower = minSup - margin
+        self.upper = minSup + margin
+        if not isinstance(userValue, str) and userValue == minSup:
+            self.exact = _fs.decimal(userValue)
+        else:
+            self.exact = _fs.exactThreshold(userValue, minSup, numberOfTransactions)
+
+    def reaches(self, support, degrees):
+        """
+        Compare the support of a pattern with minSup.
+
+        :param support: the fuzzy support in double precision
+        :param degrees: function without arguments that returns the degrees of the pattern (a sequence of floats)
+        :return: ``(support, reached)``; a support that was recomputed is the double nearest to its exact value
+        """
+        if support < self.lower:
+            return support, False
+        if support > self.upper:
+            return support, True
+        exact = _fs.exactSupport(degrees())
+        return float(exact), exact >= self.exact
+
+    def frequentLabels(self, sums, exactSums):
+        """
+        The fuzzy items whose support reaches minSup, in the order of sums.
+
+        :param sums: dict that maps a fuzzy item to its support in double precision
+        :param exactSums: function that maps a set of fuzzy items to the dict of their exact supports
+        :rtype: list
+        """
+        near = {label for label, support in sums.items() if self.lower <= support <= self.upper}
+        exact = exactSums(near) if near else {}
+        return [label for label, support in sums.items()
+                if (exact[label] >= self.exact if label in near else support > self.upper)]
+
+
+def _exactLabelSums(transactions, fuzzyValues):
+    """Return the function that maps a set of labels to their exact supports, computed in one scan of the database."""
+    def exactSums(labels):
+        degrees = {label: [] for label in labels}
+        for items, values in zip(transactions, fuzzyValues):
+            for label, value in zip(items, values):
+                if label in degrees:
+                    degrees[label].append(value)
+        return {label: _fs.exactSupport(values) for label, values in degrees.items()}
+    return exactSums
+
+
+def _labelItem(label):
+    """Return the item of a fuzzy item label, the part before its last ``.``."""
+    return label.rsplit('.', 1)[0] if '.' in label else label
+
+
+def _rankedRegions(sums, numRegions, numberOfTransactions, exactSums, itemOf=_labelItem):
+    """
+    Select the regions of every item with the largest fuzzy supports; equal supports keep the order of sums.
+
+    Supports that are closer to each other than their rounding errors are compared exactly.
+
+    :param sums: dict that maps a fuzzy item to its support in double precision
+    :param numRegions: number of regions kept per item; a number smaller than 1 keeps every region
+    :param numberOfTransactions: number of transactions of the database
+    :param exactSums: function that maps a set of fuzzy items to the dict of their exact supports
+    :param itemOf: function that maps a fuzzy item to its item
+    :return: dict that maps every item to the list of its kept fuzzy items, in descending order of support
+    """
+    labelsOfItem = {}
+    for label in sums:
+        labelsOfItem.setdefault(itemOf(label), []).append(label)
+    relativeError = (numberOfTransactions + 8) * 2.0 ** -51
+    close = {}
+    for item, labels in labelsOfItem.items():
+        if len(labels) < 2:
+            continue
+        ranked = sorted(labels, key=sums.__getitem__, reverse=True)
+        kept = numRegions if numRegions >= 1 else len(ranked)
+        if any(0 < sums[a] and sums[a] - sums[b] <= relativeError * sums[a]
+               for a, b in zip(ranked[:kept], ranked[1:kept + 1])):
+            close[item] = labels
+        labelsOfItem[item] = ranked[:kept]
+    if close:
+        exact = exactSums({label for labels in close.values() for label in labels})
+        for item, labels in close.items():
+            ranked = sorted(labels, key=exact.__getitem__, reverse=True)
+            labelsOfItem[item] = ranked[:numRegions] if numRegions >= 1 else ranked
+    return labelsOfItem
 
 
 class _fuzzyFrequentPatterns(_ABC):

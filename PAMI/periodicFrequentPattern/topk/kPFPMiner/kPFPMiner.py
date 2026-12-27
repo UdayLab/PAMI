@@ -51,7 +51,7 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         xlsx) is detected from its extension; any other extension is read as text.
     k : int, float or str
         Number of patterns to find. A float, or a str with a decimal point, is multiplied by the number of
-        transactions.
+        transactions and rounded down.
     sep : str, default='\t'
         Separator of the timestamp and the items in a line of a text file, and of the items of a string in the
         ``Transactions`` column of a data frame. It does not change the output: the keys of :meth:`getPatterns` are
@@ -418,7 +418,8 @@ class kPFPMiner(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         if self._kInput is None:
             raise Exception("Please enter the Minimum Support")
         self._creatingItemSets()
-        self._k = self._convert(self._kInput)
+        # a proportional k gives a whole number of patterns, rounded down
+        self._k = int(self._convert(self._kInput))
         plist = self._frequentOneItem()
         for i in range(len(plist)):
             itemI = plist[i]

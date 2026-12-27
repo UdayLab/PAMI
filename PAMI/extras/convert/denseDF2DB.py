@@ -243,7 +243,9 @@ class denseDF2DB:
     def convert2UtilityDatabase(self, outputFile: str) -> None:
         """Write a utility database.
 
-        Every row becomes one line ``items:transaction utility:utilities``; the items are the columns with a non-missing value (zeros included), and the transaction utility is the row sum.
+        Every row becomes one line ``items:transaction utility:utilities``; the items are the columns with a
+        non-missing value (zeros included), and the transaction utility is the row sum. A row without values is
+        skipped.
 
         Parameters
         ----------
@@ -259,6 +261,8 @@ class denseDF2DB:
         with open(self.outputFile, 'w') as f:
             for tid in self.tids:
                 df = self.inputDF.loc[tid].dropna()
+                if df.empty:
+                    continue
                 f.write(f'{df.index[0]}')
                 for item in df.index[1:]:
                     f.write(f'\t{item}')

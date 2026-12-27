@@ -905,7 +905,7 @@ def test_a_dataframe_is_written_to_the_experiment_folder(tmp_path, database, tem
     entries = result.experiment.ledger.entries
     assert entries[0]["arguments"]["database"] == {"type": "pandas.DataFrame", "rows": 400,
                                                    "columns": ["Transactions"]}
-    assert entries[1]["action"] == "dataFrame"
+    assert [entry["action"] for entry in entries[1:3]] == ["terms", "dataFrame"]
     rows = [line.split("\t") for line in open(temporal).read().splitlines()]
     frame = pandas.DataFrame({"TS": [int(row[0]) for row in rows], "Transactions": [row[1:] for row in rows]})
     result = agent.run(database=frame, spec={"family": "periodicFrequentPattern",

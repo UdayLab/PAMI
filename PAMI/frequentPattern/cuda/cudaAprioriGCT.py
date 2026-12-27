@@ -416,16 +416,16 @@ class cudaAprioriGCT(CandidatePatternsMixin, _ab._frequentPatterns):
             _dbIO.saveDataFrame(self.getPatternsAsDataFrame(), outFile, fileFormat)
             return
         self._oFile = outFile
-        writer = open(self._oFile, 'w+')
-        for x, y in self._finalPatterns.items():
-            if type(x) == tuple:
-                pattern = ""
-                for item in x:
-                    pattern = pattern + str(item) + " "
-                s1 = pattern + ":" + str(y)
-            else:
-                s1 = str(x) + ":" + str(y)
-            writer.write("%s \n" % s1)
+        with open(self._oFile, 'w+') as writer:
+            for x, y in self._finalPatterns.items():
+                if type(x) == tuple:
+                    pattern = ""
+                    for item in x:
+                        pattern = pattern + str(item) + " "
+                    s1 = pattern + ":" + str(y)
+                else:
+                    s1 = str(x) + ":" + str(y)
+                writer.write("%s \n" % s1)
 
     @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
     def startMine(self):

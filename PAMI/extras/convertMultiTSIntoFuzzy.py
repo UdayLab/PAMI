@@ -51,10 +51,11 @@ class convertMultipleTSIntoFuzzy:
     Notes
     -----
     For the regions :math:`[l_1, u_1], \ldots, [l_m, u_m]` of the fuzzy file, a value :math:`q` with
-    :math:`l_1 < q \leq u_1` belongs to the first label and a value :math:`q \geq l_m` to the last label with
-    membership 1. For a middle region with :math:`l_j < q \leq u_j`, the lower-case label has membership
-    :math:`(u_j - q)/(u_j - l_j)` and the other label :math:`(q - l_j)/(u_j - l_j)`. Every output line is
-    ``t<TAB>...:item.Label<TAB>...:membership<TAB>...``, with one time point and one rounded membership per fuzzy item.
+    :math:`l_1 < q \leq u_1` belongs to the lower label of the first region and a value :math:`q \geq l_m` to the
+    upper label of the last region, with membership 1. For a middle region with :math:`l_j < q \leq u_j`, the
+    lower-case label has membership :math:`(u_j - q)/(u_j - l_j)` and the other label
+    :math:`(q - l_j)/(u_j - l_j)`. Every output line is ``t<TAB>...:item.Label<TAB>...:membership<TAB>...``, with one
+    time point and one rounded membership per fuzzy item.
 
     Examples
     --------
@@ -142,7 +143,7 @@ class convertMultipleTSIntoFuzzy:
             self.list[0] = 1
             return
         elif quantity >= self._RegionsCal[-1][0]:
-            self.list[-1] = 1
+            self.list[self._LabelKey[self._RegionsLabel[-1][1].capitalize()]] = 1
             return
         else:
             for i in range(1, len(self._RegionsCal) - 1):

@@ -419,13 +419,13 @@ class STEclat(CandidatePatternsMixin, _ab._partialPeriodicSpatialPatterns):
         """
         A function to get Neighbours of an item
 
-        :param keySet: itemSet
-        :type keySet: str or tuple
+        :param keySet: an item (a str, or a value of another type such as an int in a data frame) or an itemset
+        :type keySet: object or tuple
         :return: set of common neighbours
         :rtype: set
         """
         itemNeighbours = self._NeighboursMap.keys()
-        if isinstance(keySet, str):
+        if not isinstance(keySet, tuple):
             if self._NeighboursMap.get(keySet) is None:
                 return []
             itemNeighbours = list(set(itemNeighbours).intersection(set(self._NeighboursMap.get(keySet))))

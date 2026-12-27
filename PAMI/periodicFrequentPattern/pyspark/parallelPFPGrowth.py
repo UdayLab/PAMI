@@ -695,8 +695,10 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         # stopped) must not be part of it. The patterns were a class attribute shared by all objects and runs.
         self._numTrans, self._maxTS, self._perFreqItems, self.__tarunpat = None, None, None, {}
         sep = self._sep
+        # a pattern is a set of items, so an item repeated within a transaction counts once
         data = sc.textFile(self._iFile, minPartitions=self._numWorkers).map(
-            lambda x: [int(y) for y in x.strip().split(sep) if y.strip()]).filter(lambda x: len(x) > 0)
+            lambda x: [int(y) for y in x.strip().split(sep) if y.strip()]).filter(lambda x: len(x) > 0) \
+            .map(lambda x: [x[0], *dict.fromkeys(x[1:])])
         data.cache()
         self._numTrans = sc.broadcast(data.count())
         # the periodicity of a pattern ends at the last timestamp of the database, not at the number of transactions

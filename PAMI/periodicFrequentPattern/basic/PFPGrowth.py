@@ -306,6 +306,8 @@ class PFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
                                 self._Database.append(temp)
                 except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
+        # a pattern is a set of items, so an item repeated within a transaction counts once
+        self._Database = [[tr[0], *dict.fromkeys(tr[1:])] for tr in self._Database]
 
     def _convert(self, value, size=None) -> int:
         """

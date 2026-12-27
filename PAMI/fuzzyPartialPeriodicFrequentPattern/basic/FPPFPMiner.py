@@ -23,8 +23,7 @@ __copyright__ = """
 import sys
 import time
 
-from PAMI.fuzzyPartialPeriodicFrequentPattern.basic.abstract import (
-    EPSILON, _fuzzyPartialPeriodicFrequentPatterns)
+from PAMI.fuzzyPartialPeriodicFrequentPattern.basic.abstract import _fuzzyPartialPeriodicFrequentPatterns
 
 
 class FPPFPMiner(_fuzzyPartialPeriodicFrequentPatterns):
@@ -130,8 +129,8 @@ class FPPFPMiner(_fuzzyPartialPeriodicFrequentPatterns):
 
     Every item is represented by one fuzzy term, its representative term: the term with the largest fuzzy support, ties
     being broken by the larger periodic-support and then by the higher linguistic term (``termOrder``); only patterns of
-    representative terms are mined. Both measures are anti-monotone, and fuzzy supports are compared with minSup with a
-    tolerance of :math:`10^{-9}`.
+    representative terms are mined. Both measures are anti-monotone, and a fuzzy support that equals minSup by its
+    decimal values reaches it, whatever the rounding of the computed sum.
 
     The processing order is the ascending order of fuzzy support of the retained terms (ties by periodic-support,
     then by name). The fuzzy list :math:`FL(P)` of a pattern :math:`P` holds one entry :math:`(ts, ifv, rfv)` per
@@ -174,8 +173,8 @@ class FPPFPMiner(_fuzzyPartialPeriodicFrequentPatterns):
        the degree of an extension at :math:`ts` is at most the degree of its last term, which is at most the resting
        fuzzy value of :math:`Q` at :math:`ts`.
     6. *Termination.* The search ends when no prefix can be extended, and :meth:`getPatterns` maps every FPPFP to its
-       fuzzy support and periodic-support. Fuzzy supports are compared with minSup with a tolerance of
-       :math:`10^{-9}`.
+       fuzzy support and periodic-support. Fuzzy supports within the rounding error of minSup are
+       compared with it exactly.
 
     *Invariant.* Every pattern of the search is a sequence of retained terms in the processing order, and its fuzzy
     list holds exactly the timestamps at which it occurs, so every pattern is generated at most once.
@@ -261,7 +260,7 @@ class FPPFPMiner(_fuzzyPartialPeriodicFrequentPatterns):
         :param prefixList: FL(P), or None if P is empty
         :param tail: list of (x, FL({x})) for the retained terms x that follow the last term of P
         """
-        minSup = self._minSup - EPSILON
+        threshold = self._threshold
         minPS, maxIAT = self._minPS, self._maxIAT
         final = self._finalPatterns
         for k, (term, termList) in enumerate(tail):
@@ -269,14 +268,14 @@ class FPPFPMiner(_fuzzyPartialPeriodicFrequentPatterns):
             if prefixList is not None:          # a single term was counted already by the first scan (_prepare)
                 self._recordCandidate(pattern)
             fl = termList if prefixList is None else prefixList.join(termList)     # FL(Q) by Construct
-            support = fl.support()
-            if support < minSup:                                                 # Strategy 3 (support)
+            support, reached = threshold.reaches(fl.support(), lambda: fl.ifv)
+            if not reached:                                                      # Strategy 3 (support)
                 continue
             periodicSupport = fl.periodicSupport(maxIAT)
             if periodicSupport < minPS:                                          # Strategy 3 (periodic-support)
                 continue
             final['\t'.join(pattern)] = [support, periodicSupport]               # Strategy 1
-            if k + 1 < len(tail) and fl.restingSum() >= minSup:                  # Strategy 2
+            if k + 1 < len(tail) and fl.restingSum() >= threshold.lower:         # Strategy 2
                 self._search(pattern, fl, tail[k + 1:])
 
 

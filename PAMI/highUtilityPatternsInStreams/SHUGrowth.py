@@ -683,7 +683,8 @@ class SHUGrowth(CandidatePatternsMixin, _hus._highUtilityPatternStreamMining):
                 print("its empty..")
             i = self._iFile.columns.values.tolist()
             if 'Transactions' in i:
-                self._transactions = self._iFile['Transactions'].tolist()
+                # a copy of every transaction, since the tree sorts the lists of items in place
+                self._transactions = [list(x) for x in self._iFile['Transactions'].tolist()]
             if 'Utilities' in i:
                 self._utilities = self._iFile['Utilities'].tolist()
             if 'UtilitySum' in i:

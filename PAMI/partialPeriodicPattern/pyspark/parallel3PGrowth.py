@@ -550,8 +550,9 @@ class parallel3PGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         self._startTime = _ab._time.time()
 
         sep = self._sep
+        # a pattern is a set of items, so an item repeated within a transaction counts once
         data = sc.textFile(self._iFile, self.numPartitions).map(lambda x: [y for y in x.strip().split(sep) if y]) \
-            .filter(lambda x: len(x) > 0)
+            .filter(lambda x: len(x) > 0).map(lambda x: [x[0], *dict.fromkeys(x[1:])])
         # a proportion (0.01 or "0.01") of minPS is a proportion of the number of transactions, and one of period a
         # proportion of the largest timestamp (the time span of the database), as in PPPGrowth
         if self._isProportion(self._periodInput):

@@ -30,6 +30,7 @@ from PAMI._aprioriJoin import aprioriJoin as _aprioriJoin
 from PAMI import _databaseIO as _dbIO
 from PAMI import _fuzzySupport as _fs
 from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI.fuzzyFrequentPattern.basic import abstract as _fuzzy
 
 
 class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
@@ -455,15 +456,12 @@ class cuFGPFPMiner(CandidatePatternsMixin, _ab._fuzzySpatialFrequentPatterns):
                 labelSupport[item] += fuzzyValue
 
         if self._k is not None and self._k >= 1:
-            # keep the k regions of every item with the largest fuzzy support (scalar cardinality),
-            # ties in the order of first occurrence, as FGPFPMiner does
-            labelsByBaseItem = {}
-            for label in labelSupport:
-                labelsByBaseItem.setdefault(self._baseItem(label), []).append(label)
-            for labels in labelsByBaseItem.values():
-                ranked = sorted(labels, key=lambda lbl: labelSupport[lbl], reverse=True)
-                for lbl in ranked[self._k:]:
-                    del ArraysAndItems[(lbl,)]
+            # keep the k regions of every item with the largest fuzzy support (scalar cardinality), compared exactly
+            # when they are within their rounding errors, ties in the order of first occurrence, as FGPFPMiner does
+            regions = _fuzzy._rankedRegions(labelSupport, self._k, self._dbLen, lambda labels: {
+                label: _fs.exactSupport(ArraysAndItems[(label,)]) for label in labels})
+            kept = {label for labels in regions.values() for label in labels}
+            ArraysAndItems = {k: v for k, v in ArraysAndItems.items() if k[0] in kept}
 
         lastTs = max(self._ts, default=0)
         # the degree vectors on the CPU, for the exact supports of candidates close to minSup

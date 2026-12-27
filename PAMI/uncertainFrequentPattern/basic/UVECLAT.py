@@ -263,7 +263,7 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
                 else:
                     mapSupport[str(j.item)] += j.probability
                     self._tidList[str(j.item)].update({k: j.probability})
-        mapSupport = {k: v for k, v in mapSupport.items() if v >= self._minSup}
+        mapSupport = {k: v for k, v in mapSupport.items() if v >= self._threshold.lower}
         plist = dict(sorted(mapSupport.items(), key=_operator.itemgetter(1), reverse=True))
         self._recordCandidates((item,) for item in self._tidList)
         return list(plist.keys())
@@ -314,7 +314,8 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
                         else:
                             periods[x] = s
         for x, y in periods.items():
-            if y >= self._minSup:
+            y, reached = self._threshold.reaches(y, x)
+            if reached:
                 sample = "\t".join(x)
                 self._finalPatterns[sample] = y
 
@@ -389,7 +390,7 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
                 # tidSetJ already holds the probability of the prefix, so that tidSetI is joined with the
                 # probabilities of the single item itemJ to give the probabilities of prefix + itemI + itemJ
                 y = self._Intersection(tidSetI, self._tidList[itemJ])
-                if self._calculateExpSup(y) >= self._minSup:
+                if self._calculateExpSup(y) >= self._threshold.lower:
                     classItemSets.append(itemJ)
                     classTidSets.append(y)
             newPrefix = list(set(itemSetX)) + prefix
@@ -423,6 +424,7 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
         self._startTime = _ab._time.time()
         self._creatingItemSets()
         self._minSup = self._convert(self._userMinSup)
+        self._threshold = _ab._ExactMinSup(self._userMinSup, self._minSup, self._Database)
         self._finalPatterns = {}
         self._tidList = {}
         self._candidates = {}
@@ -438,7 +440,7 @@ class UVEclat(CandidatePatternsMixin, _ab._frequentPatterns):
                 tidSetJ = self._tidList[itemJ]
                 self._recordCandidate((itemI, itemJ))
                 y1 = self._Intersection(tidSetI, tidSetJ)
-                if self._calculateExpSup(y1) >= self._minSup:
+                if self._calculateExpSup(y1) >= self._threshold.lower:
                     itemSets.append(itemJ)
                     tidSets.append(y1)
             self._Generation(itemSetX, itemSets, tidSets)

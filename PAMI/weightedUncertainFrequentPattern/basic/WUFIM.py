@@ -236,7 +236,7 @@ class _Tree(object):
         :type support : int
         :return: tuple
         """
-        _expSup = self.miner._expSup
+        _expSup = self.miner._supThreshold.lower
         pat = []
         sup = []
         count = {}
@@ -272,7 +272,8 @@ class _Tree(object):
             pattern.append(i)
             # the weighted expected support is not anti-monotone, since the average weight can grow with the
             # pattern; it is bounded by the largest weight times the expected support, which is anti-monotone
-            if self.info.get(i) >= miner._expSup and self.info.get(i) * miner._maxWeight >= miner._expWSup:
+            if self.info.get(i) >= miner._supThreshold.lower and \
+                    self.info.get(i) * miner._maxWeight >= miner._weightedThreshold.lower:
                 miner._candidates[tuple(pattern)] = self.info.get(i)
                 patterns, support, info = self.conditionalPatterns(i)
                 conditionalTree = _Tree(miner)
@@ -558,10 +559,10 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
                     mapSupport[j.item] += j.probability
                 else:
                     mapSupport[j.item] = j.probability
-        mapSupport = {k: v for k, v in mapSupport.items() if v >= self._expSup}
+        mapSupport = {k: v for k, v in mapSupport.items() if v >= self._supThreshold.lower}
         # an item whose expected support times the largest weight fails expWSup belongs to no pattern
         self._maxWeight = max((self._weights[k] for k in mapSupport), default=0)
-        mapSupport = {k: v for k, v in mapSupport.items() if v * self._maxWeight >= self._expWSup}
+        mapSupport = {k: v for k, v in mapSupport.items() if v * self._maxWeight >= self._weightedThreshold.lower}
         plist = [k for k, v in sorted(mapSupport.items(), key=lambda x: x[1], reverse=True)]
         self.rank = dict([(index, item) for (item, index) in enumerate(plist)])
         return mapSupport, plist
@@ -655,7 +656,12 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
             for i in x:
                 weight += self._weights[i]
             weight = weight / len(x)
-            if y >= self._expSup and weight * y >= self._expWSup:
+            y, reached = self._supThreshold.reaches(y, x)
+            if not reached:
+                continue
+            exactWeight = sum(_uncertain._fs.decimal(self._weights[i]) for i in x) / len(x)
+            _, reached = self._weightedThreshold.reaches(weight * y, x, exactWeight)
+            if reached:
                 sample = "\t".join(x)
                 self._finalPatterns[sample] = y
 
@@ -694,6 +700,8 @@ class WUFIM(CandidatePatternsMixin, _ab._weightedFrequentPatterns):
         self._Database = [[j for j in transaction if j.item in self._weights] for transaction in self._Database]
         self._expSup = self._convert(self._userExpSup)
         self._expWSup = self._convert(self._userExpWSup)
+        self._supThreshold = _uncertain._ExactMinSup(self._userExpSup, self._expSup, self._Database)
+        self._weightedThreshold = _uncertain._ExactMinSup(self._userExpWSup, self._expWSup, self._Database)
         self._finalPatterns = {}
         self._candidates = {}
         mapSupport, plist = self._frequentOneItem()

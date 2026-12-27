@@ -284,6 +284,8 @@ class GTCP(CandidatePatternsMixin):
         """
         Csets=list(map(lambda x:self.Df[x] ,pattern))
         newset=bitarray(len(self.Sf))
+        # bitarray(n) leaves the bits uninitialised in the versions before 3.0
+        newset.setall(0)
         for coverage in Csets:
             newset=newset | coverage
         return newset
@@ -406,8 +408,12 @@ class GTCP(CandidatePatternsMixin):
                 writer.write("%s:%s\n" % ("\t".join(str(graph) for graph in pattern), coverage))
 
     def writePatterns(self):
-        """Write the patterns to ``<input file name>_results.txt``, one ``[graph ids], Coverage : value`` line per pattern."""
-        outf=self.iFile.split(".")[0]+"_results.txt"
+        """Write the patterns to ``<input file name>_results.txt``, one ``[graph ids], Coverage : value`` line each.
+
+        The file is written next to the input file, whose name is used without its extension. :meth:`mine` never calls
+        this method; :meth:`save` writes to a file of any name.
+        """
+        outf=_ab._ospath.splitext(_ab._os.fspath(self.iFile))[0]+"_results.txt"
         f=open(outf,"w+")
         for i in self.L:
             f.write(str(i[0])+", Coverage : "+str(i[1]))

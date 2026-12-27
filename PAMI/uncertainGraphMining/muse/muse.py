@@ -8,6 +8,7 @@ import time as _time
 import warnings as _warnings
 
 import numpy as _np
+import psutil as _psutil
 
 from PAMI.uncertainGraphMining.muse import abstract as _ab
 from PAMI._candidatePatterns import CandidatePatternsMixin
@@ -422,6 +423,8 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
         self.F = set()
         self._patterns = {}
         self._runtime = 0.0
+        self._memoryUSS = 0.0
+        self._memoryRSS = 0.0
         self.minsup = self.epsilon = self.delta = None
         self.mode = 'auto'
         self.seed = None
@@ -641,6 +644,7 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
         self._patterns = {}
         if self.graphCount == 0:
             self._runtime = _time.time() - start
+            self._recordMemory()
             return self.F
         rng = _np.random.default_rng(seed)
         graphs = self._skeletons()
@@ -690,6 +694,7 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
             for newC, child in children:
                 stack.append((newC, child, isoms))
         self._runtime = _time.time() - start
+        self._recordMemory()
         return self.F
 
     def getPatterns(self):
@@ -750,6 +755,32 @@ class Muse(CandidatePatternsMixin, _ab._MUSE):
     def getRuntime(self):
         """Return the wall-clock time of the last call of :meth:`mine`, in seconds."""
         return self._runtime
+
+    def _recordMemory(self):
+        """Store the memory of the process, for :meth:`getMemoryUSS` and :meth:`getMemoryRSS`."""
+        process = _psutil.Process()
+        self._memoryUSS = process.memory_full_info().uss
+        self._memoryRSS = process.memory_info().rss
+
+    def getMemoryUSS(self):
+        """Return the unique set size (USS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Memory in bytes that is private to the process.
+        """
+        return self._memoryUSS
+
+    def getMemoryRSS(self):
+        """Return the resident set size (RSS) memory of the process after the last mining run.
+
+        Returns
+        -------
+        float
+            Resident memory in bytes, including shared libraries.
+        """
+        return self._memoryRSS
 
     @_renamedParameters('oFile')
     def save(self, outFile):

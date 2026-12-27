@@ -39,6 +39,7 @@ from typing import List, Dict, Tuple, Set, Union, Any, Generator
 from deprecated import deprecated
 from PAMI import _databaseIO as _dbIO
 from PAMI._parameterNames import renamedParameters as _renamedParameters
+from PAMI.fuzzyFrequentPattern.basic import abstract as _fuzzy
 
 
 class _FFList:
@@ -532,30 +533,22 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
                 else:
                     self._mapItemSum[item] = quantities[i]
 
+        exactSums = _fuzzy._exactLabelSums(self._transactions, self._fuzzyValues)
         if self._k >= 1:
-            #default k = 1 (max cardinality)
-            labelsByBaseItem = {}
-            for label in self._mapItemSum:
-                baseItem = label.rsplit('.', 1)[0] if '.' in label else label
-                labelsByBaseItem.setdefault(baseItem, []).append(label)
-            for baseItem, labels in labelsByBaseItem.items():
-                if len(labels) <= self._k:
-                    continue
-                ranked = sorted(labels, key=lambda lbl: self._mapItemSum[lbl], reverse=True)
-                for lbl in ranked[self._k:]:
-                    del self._mapItemSum[lbl]
+            # the default, 1, keeps the region of maximum scalar cardinality
+            kept = _fuzzy._rankedRegions(self._mapItemSum, self._k, self._dbLen, exactSums).values()
+            kept = {label for labels in kept for label in labels}
+            self._mapItemSum = {label: support for label, support in self._mapItemSum.items() if label in kept}
 
         listOfFFIList = []
         mapItemsToFFLIST = {}
         self._minSup = self._convert(self._minSupInput)
         self._maxPer = self._convert(self._maxPerInput)
-        for item1 in self._mapItemSum.keys():
-            item = item1
-            if self._mapItemSum[item] >= self._minSup:
-                fUList = _FFList(item)
-                k = tuple([item])
-                mapItemsToFFLIST[k] = fUList
-                listOfFFIList.append(fUList)
+        self._threshold = _fuzzy._ExactMinSup(self._minSupInput, self._minSup, self._dbLen)
+        for item in self._threshold.frequentLabels(self._mapItemSum, exactSums):
+            fUList = _FFList(item)
+            mapItemsToFFLIST[(item,)] = fUList
+            listOfFFIList.append(fUList)
         listOfFFIList.sort(key=_ab._functools.cmp_to_key(self._compareItems))
         # the transactions are numbered in the order of their timestamps (stably, so that the transactions that share a
         # timestamp keep the input order); the elements are keyed by this number, which identifies a transaction even
@@ -571,7 +564,7 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
                 pair.item = items[i]
                 item = pair.item
                 pair.quantity = quantities[i]
-                if self._mapItemSum.get(item, 0) >= self._minSup:
+                if (item,) in mapItemsToFFLIST:
                     if pair.quantity > 0:
                         revisedTransaction.append(pair)
             revisedTransaction.sort(key=_ab._functools.cmp_to_key(self._compareItems))
@@ -623,10 +616,13 @@ class FPFPMiner(CandidatePatternsMixin, _ab._fuzzyPeriodicFrequentPatterns):
         for i in range(0, len(fsFim)):
             X = fsFim[i]
             self._recordCandidate(tuple(prefix[:prefixLen]) + (X.item,))
-            if X.sumLUtil < self._minSup or X.maxPeriod > self._maxPer:
-                continue   # no superset can be frequent and periodic
-            self._WriteOut(prefix, prefixLen, X.item, X.sumLUtil, X.maxPeriod)
-            if X.sumRUtil >= self._minSup:
+            if X.maxPeriod > self._maxPer:
+                continue   # no superset can be periodic
+            support, reached = self._threshold.reaches(X.sumLUtil, lambda: [e.lUtils for e in X.elements])
+            if not reached:
+                continue   # no superset can be frequent
+            self._WriteOut(prefix, prefixLen, X.item, support, X.maxPeriod)
+            if X.sumRUtil >= self._threshold.lower:
                 exULs = []
                 for j in range(i + 1, len(fsFim)):
                     Y = fsFim[j]

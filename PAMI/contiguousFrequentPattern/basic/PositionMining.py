@@ -373,7 +373,7 @@ class PositionMining(CandidatePatternsMixin):
     
     def printResults(self):
         """Print the number of contiguous frequent patterns, the memory (USS and RSS) and the runtime of the last mining run."""
-        print("Total number of High Utility Frequent Patterns:", len(self.getPatterns()))
+        print("Total number of Contiguous Frequent Patterns:", len(self.getPatterns()))
         print("Total Memory in USS:", self.getMemoryUSS())
         print("Total Memory in RSS", self.getMemoryRSS())
         print("Total ExecutionTime in seconds:", self.getRuntime())

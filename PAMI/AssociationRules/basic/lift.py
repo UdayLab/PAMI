@@ -97,7 +97,7 @@ class lift(CandidatePatternsMixin):
         name contains ``support``, as returned by ``getPatternsAsDataFrame``. Every subset of a pattern must be in
         the input, which holds when the input is the complete set of frequent patterns.
     minLift : float
-        Minimum lift (minLift), a non-negative number; 1 means independence.
+        Minimum lift (minLift), a number greater than 0, without an upper bound; 1 means independence.
     sep : str, default='\t'
         Separator of the items of a pattern in the input, and of the items of a rule in the output.
     dbLen : int or None, default=None

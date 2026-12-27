@@ -246,7 +246,7 @@ class RSFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         Minimum support (minSup). An int is a number of transactions, and a float in (0, 1] is a proportion of the
         number of transactions. A str is read as a float if it contains a decimal point and as an int otherwise.
     minRS : float or str
-        Minimum relative support (minRS), a proportion in [0, 1]; it is converted with ``float``.
+        Minimum relative support (minRS), a proportion in (0, 1]; it is converted with ``float``.
     sep : str, default='\t'
         Separator of the items in a line of a text file, and of the items of a pattern in the output.
     timeout : float or None, default=2700

@@ -46,6 +46,8 @@ class _Regions:
         self.low = 0.0
         self.middle = 0.0
         self.high = 0.0
+        if 1 < quantity <= 11 and quantity != int(quantity):
+            quantity = _fs.decimal(quantity)
         if 0 < quantity <= 1:
             self.low = 1.0
         elif 1 <= quantity < 6:

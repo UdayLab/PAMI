@@ -44,7 +44,7 @@ class generateTransactional:
 
     See Also
     --------
-    PAMI.extras.syntheticDataGenerator.TransactionalDatabase.TransactionalDatabase : A working generator of the same kind.
+    PAMI.extras.syntheticDataGenerator.TransactionalDatabase.TransactionalDatabase : Weighted lengths.
     PAMI.extras.syntheticDataGenerator.generateTemporal.generateTemporal : Temporal databases.
 
     Notes

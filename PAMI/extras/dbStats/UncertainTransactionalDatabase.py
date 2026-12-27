@@ -26,6 +26,7 @@ import validators
 import numpy as np
 from urllib.request import urlopen
 from typing import List, Dict, Tuple, Set, Union, Any, Generator
+from PAMI.extras.dbStats._density import matrixCells as _matrixCells
 from PAMI.extras.dbStats._frequencyRanges import frequencyRanges as _frequencyRanges
 import PAMI.extras.graph.plotLineGraphFromDictionary as plt
 
@@ -129,10 +130,8 @@ class UncertainTransactionalDatabase:
             if 'tid' not in i or ('Transactions' not in i and 'Patterns' not in i):
                 raise ValueError("the data frame needs the columns 'tid' and 'Transactions' (or 'Patterns'); "
                                  "found " + str(i))
-            if 'tid' in i and 'Transactions' in i:
-                self.database = self.inputFile.set_index('tid').T.to_dict(orient='records')[0]
-            if 'tid' in i and 'Patterns' in i:
-                self.database = self.inputFile.set_index('tid').T.to_dict(orient='records')[0]
+            column = 'Transactions' if 'Transactions' in i else 'Patterns'
+            self.database = dict(zip(self.inputFile['tid'], self.inputFile[column]))
         if isinstance(self.inputFile, str):
             if validators.url(self.inputFile):
                 data = urlopen(self.inputFile)
@@ -276,14 +275,8 @@ class UncertainTransactionalDatabase:
         float
             Proportion of empty cells of the transaction-by-item matrix, in [0, 1].
         """
-        # big_array = self.convertDataIntoMatrix()
-        # n_zeros = np.count_nonzero(big_array == 0)
-        # return n_zeros / big_array.size
-
-        totalCells = self.getDatabaseSize() * self.getTotalNumberOfItems()
-        totalNonZeroCells = sum(self.lengthList)
-
-        return (totalCells - totalNonZeroCells) / totalCells
+        filledCells, totalCells = _matrixCells(self.database)
+        return (totalCells - filledCells) / totalCells
 
     def getDensity(self) -> float:
         """Return the density of the database.
@@ -293,9 +286,8 @@ class UncertainTransactionalDatabase:
         float
             Proportion of non-empty cells of the transaction-by-item matrix, in [0, 1]; equal to ``1 - getSparsity()``.
         """
-        big_array = self.convertDataIntoMatrix()
-        n_zeros = np.count_nonzero(big_array != 0)
-        return n_zeros / big_array.size
+        filledCells, totalCells = _matrixCells(self.database)
+        return filledCells / totalCells
 
     def getSortedListOfItemFrequencies(self) -> dict:
         """Return the frequency of every item, most frequent first.

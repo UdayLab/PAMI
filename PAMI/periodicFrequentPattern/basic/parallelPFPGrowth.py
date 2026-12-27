@@ -706,8 +706,10 @@ class parallelPFPGrowth(CandidatePatternsMixin, _ab._periodicFrequentPatterns):
         # have been stopped) must not be part of it.
         self._numTrans, self._maxTS, self._perFreqItems, self._finalPatterns = None, None, None, {}
         sep = self._sep
+        # a pattern is a set of items, so an item repeated within a transaction counts once
         data = sc.textFile(self._iFile, minPartitions=self._numWorkers).map(
-            lambda x: [int(y) for y in x.strip().split(sep) if y.strip()]).filter(lambda x: len(x) > 0)
+            lambda x: [int(y) for y in x.strip().split(sep) if y.strip()]).filter(lambda x: len(x) > 0) \
+            .map(lambda x: [x[0], *dict.fromkeys(x[1:])])
         # data = sc.textFile(finput).map(lambda x: [int(y) for y in x.strip().split(' ')])
         data.cache()
         self._numTrans = sc.broadcast(data.count())

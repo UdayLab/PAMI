@@ -21,6 +21,7 @@ Copyright (C)  2021 Rage Uday Kiran
 """
 
 from typing import Tuple, List, Union
+import numbers
 import pandas as pd
 import numpy as np
 import random
@@ -58,7 +59,7 @@ class generateTemporalDatabase:
 
     See Also
     --------
-    PAMI.extras.syntheticDataGenerator.TemporalDatabase.TemporalDatabase : Working temporal generator.
+    PAMI.extras.syntheticDataGenerator.TemporalDatabase.TemporalDatabase : Consecutive or repeated timestamps.
     PAMI.extras.generateDatabase.generateSpatioTemporalDatabase.generateTemporalDatabase : Items are spatial points.
 
     Notes
@@ -105,8 +106,8 @@ class generateTemporalDatabase:
         self.numItems = numItems
         self.outputFile = outputFile
         self.df = None
-        # an int is a percentage, a float a proportion unless it exceeds 1
-        if isinstance(percentage, int) or percentage > 1:
+        # an integer (also a NumPy one) is a percentage, a float a proportion unless it exceeds 1
+        if isinstance(percentage, numbers.Integral) or percentage > 1:
             self.percentage = percentage / 100
         else:
             self.percentage = percentage

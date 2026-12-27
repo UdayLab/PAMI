@@ -552,7 +552,7 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
                     mapSupport[j.item] = j.probability
                 else:
                     mapSupport[j.item] += j.probability
-        mapSupport = {k: v for k, v in mapSupport.items() if v >= self._minSup}
+        mapSupport = {k: v for k, v in mapSupport.items() if v >= self._threshold.lower}
         plist = [k for k, v in sorted(mapSupport.items(), key=lambda x: x[1], reverse=True)]
         self.rank = dict([(index, item) for (item, index) in enumerate(plist)])
         return mapSupport, plist
@@ -567,7 +567,7 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         :type info : dictionary
         """
 
-        rootNode = _Tree(self._minSup, self._candidates, self._neighbourList)
+        rootNode = _Tree(self._threshold.lower, self._candidates, self._neighbourList)
         rootNode.info = info.copy()
         for i in range(len(data)):
             rootNode.addTransaction(data[i])
@@ -644,7 +644,8 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             # the items of a pattern must be pairwise neighbours
             if len(x) > 1 and any(b not in self._neighbourList.get(a, ()) for a, b in _ab._c(x, 2)):
                 continue
-            if y >= self._minSup:
+            y, reached = self._threshold.reaches(y, x)
+            if reached:
                 sample = "\t".join(x)
                 self._finalPatterns[sample] = y
 
@@ -678,6 +679,7 @@ class GFPGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         self._creatingItemSets()
         self._creatingNeighbours()
         self._minSup = self._convert(self._userMinSup)
+        self._threshold = _uncertain._ExactMinSup(self._userMinSup, self._minSup, self._Database)
         self._finalPatterns = {}
         mapSupport, plist = self._frequentOneItem()
         # the frequent items are patterns even if no transaction holds two of them, so that the tree omits them

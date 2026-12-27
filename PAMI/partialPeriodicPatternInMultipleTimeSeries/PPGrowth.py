@@ -668,7 +668,8 @@ class PPGrowth(CandidatePatternsMixin, _ab._partialPeriodicPatterns):
         if self._periodicSupport is None:
             raise Exception("Please enter the Periodic Support")
         self._creatingItemSets()
-        self._Database = [line for line in self._Database if line]
+        # a pattern is a set of items, so an item repeated within a transaction counts once
+        self._Database = [[line[0], *dict.fromkeys(line[1:])] for line in self._Database if line]
         changeDic = self._convertNumber()
         self._changeDic = changeDic
         # convert from the user's inputs, so that a second mine() gives the same result; a threshold that no

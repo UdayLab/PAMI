@@ -280,7 +280,7 @@ class FFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
 
       (.venv) $ python3  FFIMinerMiner.py sampleTDB.txt output.txt 0.3
 
-    .. note:: minSup will be considered in percentage of database transactions
+    .. note:: an int minSup is a fuzzy support, and a float is multiplied by the number of transactions
 
 
     **Sample run of importing the code:**

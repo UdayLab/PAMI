@@ -24,9 +24,9 @@ class TemporalDatabase:
     ----------
     databaseSize : int
         Number of transactions.
-    avgItemsPerTransaction : int
+    avgItemsPerTransaction : int or float
         Average number of items per transaction; the sum of the transaction lengths is exactly
-        ``databaseSize * avgItemsPerTransaction``.
+        ``databaseSize * avgItemsPerTransaction``, rounded to an integer.
     numItems : int
         Number of items; the items are the integers 1, ..., ``numItems``.
     sep : str, default='\t'
@@ -83,7 +83,7 @@ class TemporalDatabase:
        $ python -m PAMI.extras.syntheticDataGenerator.TemporalDatabase databaseSize avgItemsPerTransaction numItems outputFile occurrenceProbabilityOfSameTimestamp occurrenceProbabilityToSkipSubsequentTimestamp sep
     """
     def __init__(self, databaseSize: int,
-                 avgItemsPerTransaction: int,
+                 avgItemsPerTransaction: float,
                  numItems: int,
                  sep: str = '\t',
                  occurrenceProbabilityOfSameTimestamp: float = 0.1,
@@ -127,8 +127,8 @@ class TemporalDatabase:
         ----------
         array : list of list
             One ``[transactionIndex, length]`` pair per transaction; the lengths are overwritten.
-        sumRes : int
-            Required sum of the lengths.
+        sumRes : int or float
+            Required sum of the lengths; a float is rounded to the nearest integer.
 
         Returns
         -------
@@ -141,6 +141,8 @@ class TemporalDatabase:
             If no length can be decreased (all are 1) or increased (all are ``numItems``) to reach ``sumRes``.
         """
         num_transactions = len(array)
+        # integer lengths cannot reach a fractional sum
+        sumRes = int(round(sumRes))
         # Initialize values randomly between 1 and numItems
         values = np.random.randint(1, self.numItems + 1, num_transactions)
 

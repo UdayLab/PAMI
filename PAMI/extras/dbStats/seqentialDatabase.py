@@ -11,6 +11,7 @@ import pandas as pd
 import validators
 import numpy as np
 from urllib.request import urlopen
+from PAMI.extras.dbStats._density import matrixCells as _matrixCells
 from PAMI.extras.dbStats._frequencyRanges import frequencyRanges as _frequencyRanges
 import PAMI.extras.graph.plotLineGraphFromDictionary as plt
 
@@ -85,8 +86,9 @@ class sequentialDatabase:
 
     :meth:`getTotalNumberOfISeq` is the sum of :math:`m` over all sequences and :meth:`getAverageItemsInSequenceLength`
     is the number of item occurrences divided by it, i.e. the average size of an itemset. The standard deviations are
-    population values (divisor :math:`n`), and so are the variances. The sparsity is :math:`1 - \sum_s |s| / (n
-    \cdot |I|)` for :math:`n` sequences over the items :math:`I`, an item counted once per occurrence.
+    population values (divisor :math:`n`), and so are the variances. The sparsity is :math:`1 - \sum_s d(s) / (n
+    \cdot |I|)` for :math:`n` sequences over the items :math:`I`, where :math:`d(s)` is the number of distinct items of
+    :math:`s`.
 
     Examples
     --------
@@ -364,14 +366,8 @@ class sequentialDatabase:
         float
             Proportion of empty cells of the sequence-by-item matrix, in [0, 1].
         """
-        # big_array = self.convertDataIntoMatrix()
-        # n_zeros = np.count_nonzero(big_array == 0)
-        # return n_zeros / big_array.size
-
-        totalCells = self.getDatabaseSize() * self.getTotalNumberOfItems()
-        totalNonZeroCells = sum(self.lengthList)
-
-        return (totalCells - totalNonZeroCells) / totalCells
+        filledCells, totalCells = _matrixCells(self.database)
+        return (totalCells - filledCells) / totalCells
 
     def getDensity(self):
         """Return the density of the database.
@@ -381,9 +377,8 @@ class sequentialDatabase:
         float
             Proportion of non-empty cells of the sequence-by-item matrix, in [0, 1]; equal to ``1 - getSparsity()``.
         """
-        big_array = self.convertDataIntoMatrix()
-        n_zeros = np.count_nonzero(big_array != 0)
-        return n_zeros / big_array.size
+        filledCells, totalCells = _matrixCells(self.database)
+        return filledCells / totalCells
 
     def getSortedListOfItemFrequencies(self):
         """Return the frequency of every item, most frequent first.
@@ -480,8 +475,9 @@ class sequentialDatabase:
         """
         itemFrequencies = self.getFrequenciesInRange()
         transactionLength = self.getSequentialLengthDistribution()
-        plt.plotLineGraphFromDictionary(itemFrequencies, 100, 'Frequency', 'No of items', 'frequency')
-        plt.plotLineGraphFromDictionary(transactionLength, 100, 'transaction length', 'transaction length', 'frequency')
+        plt.plotLineGraphFromDictionary(itemFrequencies, 100, 0, 'Frequency', 'No of items', 'frequency')
+        plt.plotLineGraphFromDictionary(transactionLength, 100, 0, 'transaction length', 'transaction length',
+                                        'frequency')
 
 
 if __name__ == '__main__':

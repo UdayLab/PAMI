@@ -20,6 +20,8 @@ __copyright__ = """
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
+import math as _math
+
 import pandas as pd
 from deprecated import deprecated
 
@@ -27,6 +29,7 @@ from PAMI.faultTolerantFrequentPattern.basic import abstract as _ab
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
 from PAMI import _databaseIO as _dbIO
+from PAMI import _fuzzySupport as _fs
 
 
 class VBFTMine(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
@@ -320,9 +323,9 @@ class VBFTMine(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
             self._recordCandidate(tuple(pattern))
             support = self._Count(contained)
             # both conditions are anti-monotone, so that a pattern that fails one of them is not extended
-            if support < self._minSup:
+            if support < self._leastSup:
                 continue
-            if any(self._Count(self._vector[i] & contained) < self._itemSup for i in pattern):
+            if any(self._Count(self._vector[i] & contained) < self._leastItemSup for i in pattern):
                 continue
             self._save(pattern, support)
             self._extend(pattern, new, items[index + 1:])
@@ -359,6 +362,11 @@ class VBFTMine(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
         self._creatingItemSets()
         self._minSup = self._convert(self._minSupInput)
         self._itemSup = self._convert(self._itemSupInput)
+        # the least numbers of transactions that reach the thresholds; 0.07 of 100 transactions is 7 transactions,
+        # although 0.07 * 100 is 7.000000000000001 in double precision
+        self._leastSup, self._leastItemSup = (
+            _math.ceil(_fs.exactThreshold(given, converted, len(self._Database)))
+            for given, converted in ((self._minSupInput, self._minSup), (self._itemSupInput, self._itemSup)))
         self._minLength = int(self._minLength)
         self._faultTolerance = int(self._faultTolerance)
         self._vector = {}
@@ -367,7 +375,7 @@ class VBFTMine(CandidatePatternsMixin, _ab._faultTolerantFrequentPatterns):
                 self._vector[item] = self._vector.get(item, 0) | (1 << tid)
         self._all = (1 << len(self._Database)) - 1
         # an item that occurs in fewer than itemSup transactions belongs to no pattern
-        plist = sorted(item for item, bits in self._vector.items() if self._Count(bits) >= self._itemSup)
+        plist = sorted(item for item, bits in self._vector.items() if self._Count(bits) >= self._leastItemSup)
         self._extend([], [self._all] + [0] * self._faultTolerance, plist)
         self._endTime = _ab._time.time()
         process = _ab._psutil.Process(_ab._os.getpid())

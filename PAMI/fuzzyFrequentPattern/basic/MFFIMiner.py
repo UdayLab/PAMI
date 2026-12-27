@@ -33,6 +33,10 @@ class _FuzzyList:
         self.support = math.fsum(element[1] for element in elements)
         self.resting = math.fsum(element[2] for element in elements)
 
+    def degrees(self):
+        """Return the degrees of the pattern."""
+        return [element[1] for element in self.elements]
+
 
 from PAMI._candidatePatterns import CandidatePatternsMixin
 
@@ -303,7 +307,9 @@ class MFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
                 values.setdefault(item, []).append(value)
         self._recordCandidates((item,) for item in values)
         supports = {item: math.fsum(memberships) for item, memberships in values.items()}
-        labels = sorted((item for item in supports if supports[item] >= minSup),
+        frequent = minSup.frequentLabels(supports, lambda labels: {item: _ab._fs.exactSupport(values[item])
+                                                                   for item in labels})
+        labels = sorted(frequent,
                         key=lambda item: (supports[item], item))
         rank = {item: index for index, item in enumerate(labels)}
         elements = {item: [] for item in labels}
@@ -314,7 +320,10 @@ class MFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
             for item, value in reversed(entries):
                 elements[item].append((tid, value, resting))
                 resting = max(resting, value)
-        return [_FuzzyList((item,), elements[item]) for item in labels]
+        fuzzyLists = [_FuzzyList((item,), elements[item]) for item in labels]
+        for fuzzyList in fuzzyLists:
+            fuzzyList.support, _ = minSup.reaches(fuzzyList.support, fuzzyList.degrees)
+        return fuzzyLists
 
     def _construct(self, left, right):
         if self._baseItem(left.pattern[-1]) == self._baseItem(right.pattern[-1]):
@@ -337,15 +346,17 @@ class MFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
 
     def _mineFuzzyLists(self, fuzzyLists, minSup):
         for index, current in enumerate(fuzzyLists):
-            if current.support < minSup:
-                continue
+            # every list of a level reaches minSup; the support is recomputed only next to minSup
             self._finalPatterns[tuple(sorted(current.pattern))] = current.support
-            if current.resting < minSup:
+            if current.resting < minSup.lower:
                 continue
             extensions = []
             for nextIndex in range(index + 1, len(fuzzyLists)):
                 joined = self._construct(current, fuzzyLists[nextIndex])
-                if joined is not None and joined.support >= minSup:
+                if joined is None:
+                    continue
+                joined.support, reached = minSup.reaches(joined.support, joined.degrees)
+                if reached:
                     extensions.append(joined)
             if extensions:
                 self._mineFuzzyLists(extensions, minSup)
@@ -379,7 +390,7 @@ class MFFIMiner(CandidatePatternsMixin, _ab._fuzzyFrequentPatterns):
         self._finalPatterns = {}
         self._creatingItemSets()
         self._dbLen = len(self._transactions)
-        minSup = self._convert(self._minSup)
+        minSup = _ab._ExactMinSup(self._minSup, self._convert(self._minSup), self._dbLen)
         fuzzyLists = self._buildFuzzyLists(minSup)
         self._mineFuzzyLists(fuzzyLists, minSup)
         self._endTime = _ab._time.time()

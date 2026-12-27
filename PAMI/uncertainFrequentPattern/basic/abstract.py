@@ -11,6 +11,7 @@ import sys as _sys
 import validators as _validators
 from urllib.request import urlopen as _urlopen
 from PAMI import _databaseIO as _dbIO
+from PAMI import _fuzzySupport as _fs
 from PAMI._parameterNames import renamedParameters as _renamedParameters
 
 
@@ -33,6 +34,75 @@ def _convertMinSup(value, size):
     if isinstance(value, float):
         return size * value
     return value
+
+
+class _ExactMinSup:
+    """
+    The comparison of expected supports with a threshold, exact at the boundary, for the miners of uncertain data.
+
+    An expected support is a sum of products of doubles and the threshold may be a rounded product, so that an expected
+    support that equals the threshold by definition can be computed on either side of it. A support outside the
+    interval [lower, upper] around the threshold is farther from it than the bound of all rounding errors and is
+    compared as it is; a support inside is recomputed from the decimal values of the probabilities with exact
+    arithmetic.
+
+    :Attributes:
+
+        lower : float
+            an expected support, or an upper bound of one, below this value is certainly below the threshold; pruning
+            compares with it, so that rounding never prunes a pattern that qualifies
+        upper : float
+            an expected support above this value certainly reaches the threshold
+        exact : fractions.Fraction
+            the exact threshold
+    """
+
+    def __init__(self, userValue, minSup, database):
+        """
+        :param userValue: the threshold as the user gave it
+        :param minSup: the threshold as the miner converted it
+        :param database: the transactions, each a sequence of objects with the attributes item and probability
+        """
+        self._database = database
+        self._rows = None
+        size, width = len(database), max(map(len, database), default=0)
+        # a term of a support passes through at most size additions and a few products on each level of the search
+        margin = float(_fs.errorBound(2.0 * minSup, (size + 4) * (width + 1), minSup))
+        self.lower = minSup - margin
+        self.upper = minSup + margin
+        if not isinstance(userValue, str) and userValue == minSup:
+            self.exact = _fs.decimal(userValue)
+        else:
+            self.exact = _fs.exactThreshold(userValue, minSup, size)
+
+    def expectedSupport(self, items):
+        """Return the exact expected support of a pattern (a Fraction), computed in one scan of the database."""
+        if self._rows is None:
+            self._rows = [{pair.item: pair.probability for pair in transaction} for transaction in self._database]
+        total = 0
+        for row in self._rows:
+            if all(item in row for item in items):
+                product = 1
+                for item in items:
+                    product *= _fs.decimal(row[item])
+                total += product
+        return total
+
+    def reaches(self, support, items, weight=1):
+        """
+        Compare the expected support of a pattern with the threshold.
+
+        :param support: the expected support times weight, in double precision
+        :param items: the items of the pattern
+        :param weight: exact factor of the expected support
+        :return: ``(support, reached)``; a support that was recomputed is the double nearest to its exact value
+        """
+        if support < self.lower:
+            return support, False
+        if support > self.upper:
+            return support, True
+        exact = weight * self.expectedSupport(items)
+        return float(exact), exact >= self.exact
 
 
 def _splitValues(values, sep):

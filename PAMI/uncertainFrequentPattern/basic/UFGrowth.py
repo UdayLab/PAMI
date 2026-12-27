@@ -389,7 +389,7 @@ class UFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
                     mapSupport[j.item] += j.probability
         # the first scan computes the expected support of every distinct item: each is a candidate
         self._recordCandidates((item,) for item in mapSupport)
-        mapSupport = {k: v for k, v in mapSupport.items() if v >= self._minSup}
+        mapSupport = {k: v for k, v in mapSupport.items() if v >= self._threshold.lower}
         plist = [k for k, v in sorted(mapSupport.items(), key=lambda x: x[1], reverse=True)]
         self.rank = dict([(index, item) for (item, index) in enumerate(plist)])
         return mapSupport, plist
@@ -407,7 +407,10 @@ class UFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         """
         for item in reversed(tree.headerList):
             pattern = prefix + [item]
-            self._saveItemset(pattern, mapSupport[item])
+            support, reached = self._threshold.reaches(mapSupport[item], pattern)
+            if not reached:
+                continue   # no superset can be frequent
+            self._saveItemset(pattern, support)
             if len(pattern) >= self._maxPatternLength:
                 continue
             # the conditional pattern base: every path above a node of the item, weighted by the probability of
@@ -435,11 +438,11 @@ class UFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
                     store.patterns.setdefault(tuple(pattern) + (other,), None)
             treeBeta = _Tree()
             for path, weight in prefixPaths:
-                path = [pair for pair in path if mapSupportBeta[pair[0]] >= self._minSup]
+                path = [pair for pair in path if mapSupportBeta[pair[0]] >= self._threshold.lower]
                 if path:
                     treeBeta.addTransaction(path, weight)
             if len(treeBeta.root.child) > 0:
-                treeBeta.createHeaderList(mapSupportBeta, self._minSup)
+                treeBeta.createHeaderList(mapSupportBeta, self._threshold.lower)
                 self._ufgrowth(treeBeta, pattern, mapSupportBeta)
 
     def _saveItemset(self, pattern, support):
@@ -492,6 +495,7 @@ class UFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
         self._startTime = _ab._time.time()
         self._creatingItemSets()
         self._minSup = self._convert(self._userMinSup)
+        self._threshold = _ab._ExactMinSup(self._userMinSup, self._minSup, self._Database)
         self._finalPatterns = {}
         _mapSupport, plist = self._frequentOneItem()
         tree = _Tree()
@@ -499,7 +503,7 @@ class UFGrowth(CandidatePatternsMixin, _ab._frequentPatterns):
             transaction = [j for j in i if j.item in _mapSupport]
             transaction.sort(key=lambda val: (-_mapSupport[val.item], val.item))
             tree.addTransaction([(j.item, j.probability) for j in transaction])
-        tree.createHeaderList(_mapSupport, self._minSup)
+        tree.createHeaderList(_mapSupport, self._threshold.lower)
         self._ufgrowth(tree, [], _mapSupport)
         print("Frequent patterns were generated from uncertain databases successfully using UFGrowth algorithm")
         self._endTime = _ab._time.time()
