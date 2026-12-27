@@ -150,7 +150,7 @@ def commands():
     for path in sorted(TUTORIAL.glob("*.md")):
         for block in re.findall(r"```bash\n(.*?)```", path.read_text(encoding="utf-8"), re.S):
             for line in block.splitlines():
-                if line.startswith("python ") and "PAMI.gui" not in line and " pip " not in line:
+                if line.startswith("python ") and not re.search(r"PAMI\.gui|PAMI\.assistant\.setup| pip ", line):
                     found.append((path.name, line))
     return found
 

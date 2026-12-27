@@ -16,6 +16,12 @@ PAMI.assistant
 
 .. autofunction:: PAMI.assistant.detect
 
+.. autofunction:: PAMI.assistant.findModels
+
+.. autoclass:: PAMI.assistant.Discovery
+
+.. autoclass:: PAMI.assistant.FoundModel
+
 .. py:data:: PAMI.assistant.DEFAULT_MODEL
    :type: str
 
