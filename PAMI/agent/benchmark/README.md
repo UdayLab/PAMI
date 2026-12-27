@@ -31,3 +31,4 @@ therefore shows progress and protects against regressions; it does not predict t
 | Goals | 21 of 42 (50%) | |
 | Validation of every family | 31 of 42 (74%) | |
 | Significance tests | 33 of 42 (79%) | |
+| Checked explanations | 37 of 42 (88%) | |

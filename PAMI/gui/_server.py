@@ -200,7 +200,7 @@ class _Handler(BaseHTTPRequestHandler):
                 if message["role"] == "tool":
                     item.update(name=message["name"], error=message["error"])
                 else:
-                    item["text"] = message.get("shown", message["content"])
+                    item.update(text=message.get("shown", message["content"]), check=message.get("check"))
                 messages.append(item)
             view = {key: data[key] for key in ("id", "title", "created", "updated", "model", "datasets", "runs")}
             return json.loads(json.dumps(dict(view, messages=messages, answering=chat.answering.locked())))

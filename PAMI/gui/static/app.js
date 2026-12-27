@@ -164,7 +164,10 @@ function render() {
     if (message.role === "user") nodes.push(el("div", {className: "user", textContent: message.text}));
     else if (message.role === "tool" && (message.error || message.name !== "propose_run"))
       nodes.push(toolLine(message.name, message.error));
-    else if (message.role === "assistant" && message.text) nodes.push(el("div", {className: "assistant"}, ...markdown(message.text)));
+    else if (message.role === "assistant" && message.text) nodes.push(el("div",
+      {className: "assistant"}, ...markdown(message.text), message.check ? el("p", {
+        className: message.check.status === "supported" ? "note good" : "note error",
+        textContent: message.check.text}) : null));
   });
   nodes.push(...chat.runs.filter(run => run.position >= chat.messages.length).map(card));
   if (!nodes.length) nodes.push(welcome());

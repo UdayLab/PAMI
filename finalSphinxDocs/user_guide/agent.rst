@@ -206,6 +206,34 @@ out; and a pattern of more than 16 items is not tested and is counted as such. A
 patterns. ``significant.jsonl`` holds the significant patterns with their corrected p-values ``p``, and
 ``patterns.jsonl`` all patterns of the run, which are the ones that the validation checks.
 
+.. _agent-explanation:
+
+Checking an explanation
+-----------------------
+
+A language model that explains patterns can state a number that no run has produced. ``checkExplanation`` compares every
+number of a text with the result, without a language model.
+
+.. code-block:: python
+
+   from PAMI.agent import checkExplanation
+
+   outcome = checkExplanation("Bread and butter are bought together 14 times.", result)
+   outcome["status"]                       # 'supported', 'unsupported' or 'noNumbers'
+   outcome["numbers"]                      # every number with its sentence and its source or the reason
+
+A number is compared with the values that its sentence is about. A sentence that names items is about the patterns of
+these items: their measures, their share of the transactions, and the confidence, the lift and the differences that
+follow from their supports. Thus, a wrong support is found even if it is the right support of another pattern. A
+number of patterns is compared with the counts of patterns, and any other number with the statistics of the run and of
+the database. The comparison respects the precision at which a number is written, so that 28% stands for 27.5% to
+28.5%, and words such as *about* or *more than* widen it. The numbers of lists and runs, dates, and values proposed for
+a parameter are not claims and are not checked.
+
+The check finds invented and mistyped numbers, but it does not judge the words: a right number with a wrong
+interpretation passes, and a right number in an unusual wording may be reported. In :doc:`chat`, every answer about a
+run is checked in this way.
+
 .. _agent-example:
 
 A run on the running example

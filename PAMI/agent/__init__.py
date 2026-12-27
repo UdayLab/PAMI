@@ -29,6 +29,7 @@ From a terminal::
 """
 
 from PAMI.agent._agent import PAMIAgent, Policy, Result, terminalApproval
+from PAMI.agent._explain import checkExplanation
 from PAMI.agent._profile import ProfileError, profile
 from PAMI.agent._providers import (AnthropicProvider, LocalProvider, ModelProvider, OpenAICompatibleProvider,
                                    ProviderError)
@@ -36,5 +37,5 @@ from PAMI.agent._registry import compatible, registry
 from PAMI.agent._terms import acceptTerms, allowRemote, termsAccepted
 
 __all__ = ["AnthropicProvider", "LocalProvider", "ModelProvider", "OpenAICompatibleProvider", "PAMIAgent", "Policy",
-           "ProfileError", "ProviderError", "Result", "acceptTerms", "allowRemote", "compatible", "profile", "registry",
-           "termsAccepted", "terminalApproval"]
+           "ProfileError", "ProviderError", "Result", "acceptTerms", "allowRemote", "checkExplanation", "compatible",
+           "profile", "registry", "termsAccepted", "terminalApproval"]

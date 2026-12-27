@@ -227,6 +227,26 @@ def test_conversation_proposes_but_never_starts(chat, models, service):
     assert chat.data["title"] == "Find frequent patterns"
 
 
+def test_numbers_of_an_answer_are_checked(chat, models, service):
+    add(chat)
+    finished(chat)                                                     # a: 4, b: 3 or 4, ...
+    support = {frozenset(row[1]): row[2][0] for row in _mining.patterns(chat, chat.data["runs"][0])[1]}
+    pair = support[frozenset("ab")]
+    service.replies += [[("get_patterns", {"run": "R1"})], f"The items `a` and `b` occur together {pair} times.",
+                        f"The items `a` and `b` occur together {pair + 7} times.", "I was wrong.", "It is 99."]
+    events = list(_conversation.answer(chat, models, "Explain"))
+    assert events[-2]["status"] == "supported" and events[-1] == {"type": "end"}
+    events = list(_conversation.answer(chat, models, "Again"))
+    assert events[-2]["status"] == "unsupported" and str(pair + 7) in events[-2]["text"]
+    assert chat.data["messages"][-1]["check"]["status"] == "unsupported"
+    events = list(_conversation.answer(chat, models, "Sure?"))          # the model is told, and says no number
+    assert "A check of your last answer" in service.requests[-1][0]["messages"][-1]["content"]
+    assert "check" not in [event["type"] for event in events]
+    assert all("check" not in message for request in service.requests for message in request[0]["messages"])
+    events = list(_conversation.answer(chat, models, "Is it 99?"))      # the number of the user is not PAMI's error
+    assert events[-2]["status"] == "supported"
+
+
 def test_tool_errors_go_back_to_the_model(chat, models, service):
     service.replies += [[("propose_run", {"dataset": "D9"}), ("nothing", {}), ("get_patterns", {"run": "R7"})],
                         "Sorry."]

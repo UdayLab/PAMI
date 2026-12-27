@@ -16,7 +16,7 @@ from collections import OrderedDict
 
 from PAMI import _databaseIO, constraints
 from PAMI._families import DATABASES, FAMILIES
-from PAMI.agent import _definitions, _execute, _significance, _validate
+from PAMI.agent import _definitions, _execute, _explain, _significance, _validate
 from PAMI.agent._profile import ProfileError, profile
 from PAMI.agent._registry import registry
 from PAMI.chat._store import now
@@ -455,6 +455,57 @@ def significance(chat, run, alpha=_significance.ALPHA, seconds=60):
     with _cacheLock:                                                   # a repeated test may have tested more patterns
         _cache.clear()
     return outcome
+
+
+def checkAnswer(chat, start):
+    """Check the numbers of the last answer against the runs that it is about (:mod:`PAMI.agent._explain`).
+
+    ``start`` is the position of the first message of the turn. The answer is about the runs that it names, or whose
+    patterns the model has read in this turn, and otherwise about the last one. Returns None if there is nothing to
+    check, and otherwise the ``status`` and a ``text`` for the user.
+    """
+    messages = chat.data["messages"]
+    text, turn = messages[-1]["content"], messages[start:-1]
+    ended = {run["id"]: run for run in chat.data["runs"]
+             if run["status"] == "ok" and run["patterns"] <= _CHECKED_PATTERNS}
+    named = [name for name in ended if re.search(rf"\b{name}\b", text)]
+    read = [call["arguments"].get("run") for message in turn for call in message.get("toolCalls") or ()
+            if isinstance(call["arguments"], dict)]
+    chosen = named or [name for name in ended if name in read] or list(ended)[-1:]
+    facts = []
+    for name in chosen:
+        run, entry = ended[name], resolve(ended[name]["algorithm"])
+        try:
+            rows = _read(chat, run)
+        except MiningError:                                            # the file was removed
+            continue
+        profile = (chat.find("datasets", run["dataset"]) or {}).get("profile", {})
+        tested = run.get("significance") or {}
+        values = {"the number of distinct items": profile.get("items"), "the runtime": run.get("runtime"),
+                  "the peak memory": run.get("peakMemoryMB"), "the average length": profile.get("averageLength"),
+                  "the shortest transaction": profile.get("minLength"), "alpha": tested.get("alpha"),
+                  "the longest transaction": profile.get("maxLength"), "the density": profile.get("density")}
+        parameters = {}
+        for key, value in run["parameters"].items():
+            try:
+                parameters[key] = float(value)
+            except ValueError:                                         # a file or a word
+                parameters[key] = value
+        facts.append(_explain.Facts(
+            [(items, measures) for _, items, measures in rows], profile.get("transactions"),
+            {key: value for key, value in values.items() if isinstance(value, (int, float))},
+            {f"{key} patterns": tested[key] for key in ("tested", "significant") if key in tested}, parameters,
+            _execute.form(entry) == "sequence"))
+    if not facts:
+        return None
+    known = [number for message in messages if message["role"] == "user" for number in
+             _explain.numbersIn(message["content"])]
+    known += [number for message in turn if message["role"] == "tool" and message["name"] != "get_patterns"
+              for number in _explain.numbersIn(message["content"])]
+    outcome = _explain.check(text, facts, known)
+    if outcome["status"] == "noNumbers":
+        return None
+    return {"status": outcome["status"], "text": _explain.describe(outcome)}
 
 
 FORMATS = {"csv": "text/csv; charset=utf-8", "tsv": "text/tab-separated-values; charset=utf-8",

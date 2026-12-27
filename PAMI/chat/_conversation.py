@@ -1,7 +1,7 @@
 """One turn of a chat: the message of the user, the calls of tools by the language model, and its answer."""
 
 from PAMI.agent._terms import allowRemote, remoteAllowed, withdrawRemote
-from PAMI.chat import _tools
+from PAMI.chat import _mining, _tools
 from PAMI.chat._providers import ChatError, vendors
 from PAMI.chat._store import newId, now
 
@@ -111,8 +111,8 @@ def _fit(messages, limit):
 def answer(chat, models, text):
     """Answer a message of the user and yield the events that the interface shows.
 
-    The events are those of :meth:`ChatProvider.stream`, and ``tool`` (a tool is called), ``run`` (a run was proposed)
-    and ``error``. If the model fails, the turn is taken back, so that the user can send the message again.
+    The events are those of :meth:`ChatProvider.stream`, and ``tool`` (a tool is called), ``run`` (a run was
+    proposed), ``check`` (the numbers of the answer were compared with PAMI's output) and ``error``. If the model fails, the turn is taken back, so that the user can send the message again.
 
     Raises
     ------
@@ -167,8 +167,10 @@ def _answer(chat, provider, model, text):
                 written = []
                 if not calls:
                     chat.save()
-                    yield {"type": "end"}
-                    return
+            if not calls:
+                yield from _checked(chat, start)
+                yield {"type": "end"}
+                return
             for call in calls:
                 yield {"type": "tool", "name": call["name"]}
                 before = len(chat.data["runs"])
@@ -203,6 +205,21 @@ def _answer(chat, provider, model, text):
         _takeBack(chat, start, notes)
         message = str(error) if isinstance(error, ChatError) else f"{type(error).__name__}: {error}"
         yield {"type": "error", "text": message[:600]}
+
+
+def _checked(chat, start):
+    """Compare the numbers of the answer with the output of PAMI; the model learns of a wrong one in its next turn."""
+    try:
+        outcome = _mining.checkAnswer(chat, start)
+    except Exception as error:                                         # the answer stands, only its check failed
+        outcome = {"status": "notChecked", "text": f"The numbers were not checked: {type(error).__name__}: {error}"}
+    if outcome:
+        with chat.lock:
+            chat.data["messages"][-1]["check"] = outcome
+            if outcome["status"] == "unsupported":
+                chat.data["notes"].append("A check of your last answer found: " + outcome["text"] + ". Correct them.")
+            chat.save()
+        yield {"type": "check", **outcome}
 
 
 def _takeBack(chat, start, notes):

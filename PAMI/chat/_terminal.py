@@ -162,6 +162,9 @@ class Terminal:
                 proposed.append(event["run"])
             elif event["type"] == "restart":
                 self._write("\n(the answer starts again)")
+            elif event["type"] == "check":
+                mark = "" if event["status"] == "supported" else "! "
+                self._write(f"\n{mark}({clean(event['text'])})")
             elif event["type"] == "notice":
                 self._write(f"({event['text']})")
             elif event["type"] == "error":
