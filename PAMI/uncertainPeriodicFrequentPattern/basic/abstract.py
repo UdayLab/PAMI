@@ -79,8 +79,8 @@ def _readUncertainTemporalDatabase(iFile, sep, algorithm='PAMI'):
     database = []
     if isinstance(iFile, _pd.DataFrame):
         _dbIO.checkColumns(iFile, algorithm, 'uncertain temporal',
-                           note=", and may have a column 'TS' (or 'Timestamp', in any case; without it the "
-                                "timestamps are 1, 2, ...)")
+                           note=", and may have a column 'TS' (or 'Timestamp' or 'Timestamps', in any case; without "
+                                "it the timestamps are 1, 2, ...)")
         # the timestamp may be named as the other temporal miners read it: TS, Timestamp, ...
         column = _dbIO.findColumn(iFile, _dbIO.TIMESTAMP)
         ts = iFile[column].tolist() if column is not None else list(range(1, len(iFile) + 1))

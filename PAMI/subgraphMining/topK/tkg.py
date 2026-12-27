@@ -89,8 +89,8 @@ class TKG(CandidatePatternsMixin, _ab._TKG):
        :class:`PAMI.constraints.InvalidParameterError`. The constructor rejects only a parameter named ``min...``
        or ``max...`` that is 0, negative, not a number or a ratio above 1 (:class:`PAMI.InvalidThresholdError`);
        every other threshold, such as ``period``, ``k`` or ``periodicSupport``, and any other value outside these
-       constraints can make the result empty or wrong without an error. PAMI.agent and PAMI.assistant check them
-       before every run.
+       constraints can make the result empty or wrong without an error, or, as a negative ``k`` does, make
+       ``mine()`` run until its timeout. PAMI.agent and PAMI.assistant check them before every run.
 
        - ``iFile``: the name of an existing local file (a str or os.PathLike), in the format described under
          Parameters; a URL or a pandas DataFrame is not accepted.

@@ -145,8 +145,9 @@ representation that is uniform across the library.
 
 The miners of graphs differ further: GSpan and TKG have no ``getPatterns()`` and return their subgraphs as text
 through ``getFrequentSubgraphs()`` and ``getKSubgraphs()`` respectively, whereas GTCP returns a list of pairs of a list
-of graph identifiers and its coverage, such as ``[([0, 2], 1.0)]``, and Muse maps the tuple of the edges of the
-minimum DFS code of a subgraph, such as ``((0, 1, 1, 2, 1),)``, to its estimated expected support.
+of graph identifiers and its coverage, such as ``[([0, 2], 1.0)]``. Muse maps the tuple of the edges of the minimum
+depth-first search (DFS) code of a subgraph, which is the canonical code of the subgraph, such as
+``((0, 1, 1, 2, 1),)``, to its estimated expected support.
 
 On the running example the interface is exercised as follows.
 

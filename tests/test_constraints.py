@@ -408,3 +408,19 @@ def test_shown_dataFrame_is_pluralised():
     from PAMI import constraints
     assert constraints._shown(pd.DataFrame({"a": [1]})) == "<DataFrame of 1 row and 1 column>"
     assert constraints._shown(pd.DataFrame({"a": [1, 2], "b": [3, 4]})) == "<DataFrame of 2 rows and 2 columns>"
+
+
+def test_tkg_negative_k_runs_until_the_timeout(tmp_path):
+    """The boilerplate said that a value outside the constraints can make the result empty or wrong, whereas a
+    negative k makes TKG.mine() run until its timeout; the section of TKG now says so, and only that of TKG."""
+    from PAMI.subgraphMining.topK.tkg import TKG
+    path = tmp_path / "g.txt"
+    path.write_text("t # 0\nv 0 1\nv 1 2\ne 0 1 1\nt # 1\nv 0 1\nv 1 2\ne 0 1 1\n")
+    with pytest.raises(TimeoutError):
+        TKG(str(path), k=-1, timeout=1).mine()
+    with pytest.raises(constraints.InvalidParameterError, match="k=-1 is invalid: it must be an int of at least 1"):
+        constraints.check("TKG", k=-1)
+    section = " ".join(constraints.docstringSection("TKG").split())
+    assert "empty or wrong without an error, or, as a negative ``k`` does, make ``mine()`` run until its timeout" \
+        in section
+    assert "run until its timeout" not in constraints.docstringSection("FPGrowth")

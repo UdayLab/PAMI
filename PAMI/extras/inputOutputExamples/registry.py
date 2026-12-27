@@ -4,7 +4,7 @@ example databases of PAMI.extras.inputOutputExamples.databases.
 
 An entry is an Algorithm(name, module, className, kind, arguments, ...). In the arguments, a string that starts
 with '@' names the kind of a second input file, such as '@neighbours'; it is replaced by the name of the file of
-that kind in the same format as the database. Every algorithm is constructed as
+that kind in the same format as the database. Every algorithm is constructed as::
 
     className(<database>, *arguments, **keywords)
 

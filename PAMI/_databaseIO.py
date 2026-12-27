@@ -35,6 +35,7 @@ import importlib as _importlib
 import io as _io
 import json as _json
 import os as _os
+import re as _re
 from sys import intern as _intern
 from urllib.parse import urlparse as _urlparse
 from urllib.request import urlopen as _urlopen
@@ -185,6 +186,9 @@ def _textTransaction(line, sep):
 
 
 def _isListLike(value):
+    if isinstance(value, (str, bytes)):
+        # numpy.str_ and numpy.bytes_ subclass str and bytes, and they would otherwise pass as arrays
+        return False
     return isinstance(value, (list, tuple, set, frozenset)) or (hasattr(value, '__iter__') and hasattr(value, 'dtype'))
 
 
@@ -195,7 +199,7 @@ def _toTransactions(values, sep):
     """
     transactions = []
     for value in values:
-        if type(value) is str:
+        if isinstance(value, str):
             transactions.append(_toTransaction(value.split(sep)))
         elif _isListLike(value):
             transactions.append(_toTransaction(value))
@@ -216,11 +220,13 @@ def _transactionsEntry(record):
     raise ValueError("A JSON object must store the items under the name 'Transactions'")
 
 
-def _fromDataFrame(dataFrame, sep, algorithm=None):
+def _fromDataFrame(dataFrame, sep, algorithm=None, shown=None):
     """
     To read the transactions of a dataframe: the column Transactions (in any case), or the single column of a
     frame of one column, holds a transaction in every cell, as a list of items or a string of items joined by the
     separator; a frame of several columns without the column Transactions holds one item in every cell.
+
+    ``shown`` names the file that the frame was read from in the message of the error, such as "the file 'a.parquet'".
 
     :raises ValueError: if a frame of several columns has no column Transactions and a cell holds a list, a tuple
         or an array, which would otherwise be read as a single item
@@ -240,7 +246,8 @@ def _fromDataFrame(dataFrame, sep, algorithm=None):
     if any(_isListLike(value) for row in rows for value in row):
         raise ValueError(missingColumnsMessage(
             algorithm or 'readTransactionalDatabase', 'transactional', list(dataFrame.columns), ['Transactions'],
-            ('Transactions',), note='; a DataFrame without it must have a single column, or one item in every cell'))
+            ('Transactions',), note='; %s without it must have a single column, or one item in every cell' % (
+                'a file' if shown else 'a DataFrame'), frame=shown))
     return [_toTransaction(row) for row in rows]
 
 
@@ -251,14 +258,14 @@ def _readText(source, sep):
     return [_textTransaction(line.decode('utf-8'), sep) for line in source]
 
 
-def _readParquet(source, sep):
+def _readParquet(source, sep, algorithm=None, shown=None):
     _require('pyarrow', 'parquet')
-    return _fromDataFrame(_pd.read_parquet(source), sep)
+    return _fromDataFrame(_pd.read_parquet(source), sep, algorithm, shown)
 
 
-def _readFeather(source, sep):
+def _readFeather(source, sep, algorithm=None, shown=None):
     _require('pyarrow', 'feather')
-    return _fromDataFrame(_pd.read_feather(source), sep)
+    return _fromDataFrame(_pd.read_feather(source), sep, algorithm, shown)
 
 
 def _readJson(source, sep):
@@ -336,6 +343,8 @@ def readTransactionalDatabase(iFile, sep='\t', algorithm=None):
             raise FileNotFoundError("File Not Found: %s" % iFile)
         fileFormat = getFileFormat(iFile)
         source = iFile
+    if fileFormat in ('parquet', 'feather'):
+        return _readers[fileFormat](source, sep, algorithm, 'the file %r' % iFile)
     return _readers[fileFormat](source, sep)
 
 
@@ -707,8 +716,8 @@ def _joinValues(value, sep, dropEmpty=False):
     """
     To turn the value of a column into a section of a line
     """
-    if type(value) is str:
-        return value
+    if isinstance(value, str):
+        return str(value)
     if _isListLike(value):
         values = [item if type(item) is str else _toItem(item) for item in value]
         if dropEmpty:
@@ -950,7 +959,9 @@ def checkColumns(dataFrame, algorithm, database, columns=None, argument='iFile',
     :type cells: bool
     :param note: text appended to the message, such as another accepted layout
     :type note: str
-    :raises ValueError: if a column is missing, naming the missing columns, those found and those expected
+    :raises ValueError: if a column is missing, naming the missing columns, those found and those expected, or if a
+        frame accepted without its timestamp column has a line whose first value is a string that does not begin
+        with a digit, which the miner would read as the timestamp
     """
     if not isinstance(dataFrame, _pd.DataFrame):
         return
@@ -962,8 +973,32 @@ def checkColumns(dataFrame, algorithm, database, columns=None, argument='iFile',
         return
     if cells and (len(names) == 1 or (not _hasColumn(names, TRANSACTIONS) and not any(
             _isListLike(value) for row in dataFrame.itertuples(index=False, name=None) for value in row))):
+        if any(column is TIMESTAMP for column in missing):
+            _checkLeadingTimestamps(dataFrame, algorithm, argument, len(names) == 1)
         return
     raise ValueError(missingColumnsMessage(algorithm, database, names, missing, columns, argument, note))
+
+
+_leadingInteger = _re.compile(r'\s*[+-]?\d')
+
+
+def _checkLeadingTimestamps(dataFrame, algorithm, argument, single):
+    """
+    To check that every line of a DataFrame without a timestamp column, read as the lines of a temporal database,
+    begins with a timestamp, so that a frame of transactions without timestamps raises a clear error and not the
+    error of ``int()``. Only a first value that is a string not beginning with a digit is rejected.
+    """
+    for position, row in enumerate(dataFrame.itertuples(index=False, name=None)):
+        value = row[0]
+        if single and _isListLike(value):
+            value = next(iter(value), None)
+        if isinstance(value, str) and value.strip() and not _leadingInteger.match(value):
+            frame = 'the DataFrame' if argument == 'iFile' else 'the DataFrame %s' % argument
+            raise ValueError(
+                '%s: %s has no timestamp column, so that its lines are read as those of a temporal database, whose '
+                'first value must be an int timestamp; the line of row %d begins with %r instead. Begin each line '
+                'with its timestamp, or give the DataFrame a column %s' % (
+                    algorithm, frame, position, value.split()[0] if value.split() else value, _columnText(TIMESTAMP)))
 
 
 def sectionColumns(dataFrame, algorithm, database, columns, optional=(), argument='iFile', note=''):
@@ -1025,12 +1060,13 @@ def sectionColumns(dataFrame, algorithm, database, columns, optional=(), argumen
     raise ValueError(missingColumnsMessage(algorithm, database, names, missingColumns, columns, argument, note))
 
 
-def missingColumnsMessage(algorithm, database, names, missing, columns, argument='iFile', note=''):
+def missingColumnsMessage(algorithm, database, names, missing, columns, argument='iFile', note='', frame=None):
     """
     The message of the error raised when a DataFrame given to a miner lacks a column, as :func:`checkColumns`
-    writes it.
+    writes it. ``frame``, such as "the file 'a.parquet'", names the frame in place of the DataFrame argument.
     """
-    frame = 'the DataFrame' if argument == 'iFile' else 'the DataFrame %s' % argument
+    if frame is None:
+        frame = 'the DataFrame' if argument == 'iFile' else 'the DataFrame %s' % argument
     article = 'an' if database.startswith(('a', 'e', 'i', 'o', 'uncertain')) else 'a'
     return '%s: %s has no column%s %s; it has %r; %s %s database needs the column%s %s%s' % (
         algorithm, frame, 's' if len(missing) > 1 else '', _listText(missing), names, article, database,

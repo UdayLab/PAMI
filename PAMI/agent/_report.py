@@ -101,6 +101,13 @@ def write(experiment, profile, spec, parameters, selection, algorithm, run, eval
              f"- Kind: {profile['kind']}; {profile['transactions']} transactions, {profile['items']} distinct items",
              f"- Transaction length: minimum {profile['minLength']}, average {profile['averageLength']}, maximum "
              f"{profile['maxLength']}; density {profile['density']}"]
+    if profile.get("kind") == "graph":
+        # a transaction is a graph and an item a vertex label; the density of items has no meaning for graphs
+        graph = profile.get("graph", {})
+        lines[-2:] = [f"- Kind: graph; {profile['transactions']} graphs, {profile['items']} vertex labels, "
+                      f"{graph.get('vertices')} vertices and {graph.get('edges')} edges",
+                      f"- Edges per graph: minimum {profile['minLength']}, average {profile['averageLength']}, "
+                      f"maximum {profile['maxLength']}"]
     if profile.get("problems"):
         lines.append("- Problems found: " + ", ".join(f"{k} ({v})" for k, v in profile["problems"].items()))
     if profile.get("blankLinesNote"):

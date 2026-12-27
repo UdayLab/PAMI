@@ -29,18 +29,22 @@ an experiment that lacks information stops in ``REQUIRES_USER_INPUT`` with the r
 following steps.
 
 #. **Profiling.** The Data Profiling agent (:func:`~PAMI.agent.profile`) describes the database in one pass: its kind
-   (transactional, temporal, utility, fuzzy or uncertain), the numbers of transactions and of distinct items, the
-   minimum, average and maximum transaction length, the density, that is, the average transaction length divided by
-   the number of distinct items, the temporal features and the data-quality problems, such as empty transactions or
-   timestamps out of order. The transactions are counted as PAMI's miners count them: a blank line is an empty
-   transaction of a transactional database, since the transactional miners count it, except for the binary miners of
-   ``frequentPattern.binary``, which skip it as the miners of every other kind of database do; the profile reports
-   the number of blank lines, and the plan and the report state how they were counted.
+   (transactional, temporal, utility, fuzzy, uncertain or graph), the numbers of transactions and of distinct items,
+   the minimum, average and maximum transaction length, the density, that is, the average transaction length divided
+   by the number of distinct items, the temporal features and the data-quality problems, such as empty transactions or
+   timestamps out of order. A graph database is a file in gSpan's format, for which a transaction is a graph, an item
+   a vertex label and the length of a transaction its number of edges, so that the plan counts graphs and the report
+   counts graphs, vertex labels, vertices and edges, without a density. The transactions are counted as PAMI's miners
+   count them: a blank line is an empty transaction of a transactional database, since the transactional miners count
+   it, except for the binary miners of ``frequentPattern.binary``, which skip it as the miners of every other kind of
+   database do; the profile reports the number of blank lines, and the plan and the report state how they were
+   counted.
 #. **Specification.** The request becomes a mining specification with the keys ``family``, ``output`` (``all``,
    ``closed``, ``maximal`` or ``topk``), ``parameters`` and ``primary`` (``runtime`` or ``memory``). It is given by
    the user (``spec=`` or ``--family``) or derived by a language model, whose answer must satisfy a JSON schema built
    from the registry and which is instructed never to invent a threshold but to list a missing one. A database whose
-   kind the family cannot read stops the experiment.
+   kind the family cannot read, such as a transactional database given to the family ``subgraphMining`` or a graph
+   database given to the family ``frequentPattern``, stops the experiment in ``REQUIRES_USER_INPUT`` with the reason.
 #. **Discovery.** The Algorithm Discovery agent finds in the registry (:func:`~PAMI.agent.registry`,
    :func:`~PAMI.agent.compatible`) the available algorithms that return exactly the requested patterns on the
    allowed backends, excluding those that the correctness benchmark lists as known failures. The registry is built
@@ -86,7 +90,9 @@ following steps.
    ``Policy.maxMemoryMB`` (default 4096) or ``Policy.maxSeconds`` (default 300). Each limit must be greater than
    0, or None for no limit, and ``Policy`` raises ``ValueError`` for another value, as it does for an unknown
    ``autonomy`` or backend and for a ``targetPatterns`` that is not a pair ``(low, high)`` with ``1 <= low <= high``.
-   The patterns are written in a normalised form, one JSON object per line.
+   The patterns are written in a normalised form, one JSON object per line; since GSpan and TKG return their
+   subgraphs as text, a subgraph of these miners is written as the sorted list of its ``v`` and ``e`` lines with its
+   support, such as ``{"items": ["e 0 1 0", "v 0 1", "v 1 2"], "values": [25]}``.
 #. **Validation.** The Validation agent checks the result independently of the algorithm and of the language model,
    by (i) the schema of the patterns; (ii) the measures, recomputed from the database with tid-sets, where the
    tid-set of an item is the set of the indices of the transactions (lines) that contain it, so that the support of
@@ -217,7 +223,7 @@ yield an empty or a wrong result. The following procedure avoids these failures,
       ``PAMI.constraints.check("Muse", mine={"minsup": 0.25})`` and passed to ``mine()``, as in
       ``miner.mine(minsup=0.25)``. Given ``mine=``, the check also reports a required argument of ``mine()`` that
       the dict lacks, such as ``minsup`` in ``mine={}``, whereas ``check("Muse")`` without ``mine=`` checks only the
-      constructor arguments, as it did before ``mine=`` was introduced. The tool ``run_algorithm`` of
+      constructor arguments, so that existing calls are unaffected. The tool ``run_algorithm`` of
       ``PAMI.assistant`` and ``PAMI.agent`` take these arguments among the parameters and pass them to ``mine()``
       themselves, and since the assistant always passes ``mine=``, a run of Muse without ``minsup`` returns an
       :class:`~PAMI.constraints.InvalidParameterError` that names it rather than a :class:`TypeError`. The code

@@ -69,7 +69,8 @@ def profile(path, sep=None, kind=None, maxLines=None):
         The separator of the items; detected from the first lines when not given.
     kind : str, optional
         The kind of database, when the user knows it (transactional, temporal, utility, fuzzy, uncertain,
-        temporalUtility, temporalFuzzy, temporalUncertain); otherwise it is inferred.
+        temporalUtility, temporalFuzzy, temporalUncertain, or graph for a file in the format of gSpan); otherwise
+        it is inferred.
     maxLines : int, optional
         Read only the first ``maxLines`` lines (the profile then says ``truncated``).
 
@@ -81,7 +82,7 @@ def profile(path, sep=None, kind=None, maxLines=None):
     Raises
     ------
     ProfileError
-        If the file does not exist or is empty.
+        If the file does not exist or is empty, or, for kind graph, holds no graph.
     """
     if isDataFrame(path):
         raise ProfileError("a DataFrame is profiled through PAMIAgent.run, which writes it to the experiment folder "

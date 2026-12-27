@@ -6,6 +6,7 @@ returned as the result, which is how the assistant shows the errors that PAMI ra
 """
 
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -158,7 +159,9 @@ def runAlgorithm(algorithm, database, parameters=None, timeout=RUN_TIMEOUT):
         # mine= is always given, so that a required argument of mine(), such as minsup of Muse, is reported
         constraints.check(path, mine=mineArguments, **constructorArguments)
     except constraints.InvalidParameterError as error:
-        return {"algorithm": path, "parameters": parameters, "error": f"InvalidParameterError: {error}",
+        # the caller gives the arguments of mine() among the parameters, not as mine={...}
+        message = re.sub(r"pass it as mine=\{'(\w+)': \.\.\.\}", r"give \1 among the parameters", str(error))
+        return {"algorithm": path, "parameters": parameters, "error": f"InvalidParameterError: {message}",
                 "constraints": constraints.describe(path, parameters=list(parameters))}
     with tempfile.TemporaryDirectory() as folder:
         inputFile = _databaseFile(database, folder)

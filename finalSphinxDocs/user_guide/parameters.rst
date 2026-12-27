@@ -138,7 +138,9 @@ The module defines the following names, which :doc:`../api/agent` documents toge
   so is the option ``memorySaver`` of Apriori, Aprioribitset, ECLAT and ECLATbitset. Since the constructor does not
   take them, ``check`` examines them only when they are passed as ``mine={...}``, as in
   ``check("Muse", mine={"minsup": 0.5})``, and ``mineArguments(algorithm)`` lists them in the form of
-  ``constraints(algorithm)``.
+  ``constraints(algorithm)``. Given ``mine=``, ``check`` also reports a required argument of ``mine()`` that the dict
+  lacks, so that ``check("Muse", mine={})`` raises, whereas without ``mine=`` it does not examine the arguments of
+  ``mine()`` and ``check("Muse")`` returns ``{}``.
 * ``describe(algorithm, parameters=None)`` returns the constraints as a bullet list, and
   ``docstringSection(algorithm)`` the *Validity constraints* section of a docstring.
 
@@ -383,10 +385,13 @@ prints them.
        FPG reads as the items and PFP as whole lines or lists, so that FPG finds the same patterns as from
        ``Transactions``. The second is a DataFrame of one item in every cell, which FPG and PFP accept unless a cell
        holds a list, a tuple or an array, whereas PFP also rejects a DataFrame of several columns that has
-       ``Transactions`` but no timestamp column. In the third, efimParallel, GPUEFIM, cuREFIM, HDSHUIM, SHUIM,
-       TKSHUIM, FPPFPMiner and FPPFPTwoPhase read a column that they do not find by name by its position, provided
-       that the DataFrame has as many columns as the miner reads (three, four for SHUIM, and three or four for HDSHUIM
-       and TKSHUIM) and that the column at that position matches none of the names (:ref:`databases-columns`)
+       ``Transactions`` but no timestamp column. Since PFP reads the first value of every line of these two layouts
+       as its timestamp, a single column ``Transactions`` of lines without timestamps makes it raise a ``ValueError``
+       that asks for a timestamp at the start of every line or for a column ``TS``. In the third, efimParallel,
+       GPUEFIM, cuREFIM, HDSHUIM, SHUIM, TKSHUIM, FPPFPMiner and FPPFPTwoPhase read a column that they do not find
+       by name by its position, provided that the DataFrame has as many columns as the miner reads (three, four for
+       SHUIM, and three or four for HDSHUIM and TKSHUIM) and that the column at that position matches none of the
+       names (:ref:`databases-columns`)
      - accepted
    * - a wrong number of constructor arguments
      - Python raises :class:`TypeError`, for example ``FrequentPatternMiner.__init__() missing 1 required positional

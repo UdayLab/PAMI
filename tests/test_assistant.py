@@ -328,3 +328,11 @@ def test_benchmark_ranks_and_records_the_best_model(tmp_path, monkeypatch):
     assert bestModel() == "good"
     with pytest.raises(ValueError, match="Unknown tasks"):
         evaluate({"good": Assistant(server=GoldServer(GOLD))}, tasks=["Q99"], progress=None)
+
+
+def test_tools_hint_for_a_missing_argument_of_mine():
+    """The hint "pass it as mine={'minsup': ...}" is that of PAMI.constraints.check; run_algorithm takes the
+    arguments of mine() among the parameters, so its message now says so."""
+    result = _tools.call("run_algorithm", {"algorithm": "Muse", "database": _GRAPHS, "parameters": {}})
+    assert "the required argument 'minsup' of mine() is missing: give minsup among the parameters" in result["error"]
+    assert "mine={" not in result["error"]

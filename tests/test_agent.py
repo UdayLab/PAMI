@@ -1043,3 +1043,25 @@ def test_graph_miners_end_to_end(tmp_path, family, parameters, probabilities, gr
               if json.loads(line).get("action") == "trial"]
     assert all(trial["result"]["status"] == "ok" for trial in trials)
     assert (graphs > 500) == any(trial["arguments"]["fraction"] < 1 for trial in trials)
+
+
+def test_graph_plan_and_report_count_graphs(tmp_path):
+    """The plan and the report of a graph database spoke of transactions, distinct items and a density; they now
+    count graphs, vertex labels, vertices and edges, without a density."""
+    path = _graphFile(tmp_path / "g.txt", 80)
+    agent, asked = _agent(tmp_path / "exp")
+    result = agent.run(spec={"family": "subgraphMining", "parameters": {"minSupport": 40}}, database=path)
+    assert result.state == "COMPLETED", result.reason
+    assert "(80 graphs)" in asked[0]["summary"] and "transactions" not in asked[0]["summary"]
+    report = (result.folder / "report.md").read_text()
+    assert "- Kind: graph; 80 graphs, 3 vertex labels, " in report and "density" not in report
+    assert "distinct items" not in report and "- Edges per graph: minimum " in report
+
+
+def test_graph_family_on_a_transactional_database_requires_user_input(tmp_path, database):
+    """A graph family on a database without graphs ended FAILED, whereas a transactional family on a graph database
+    ends REQUIRES_USER_INPUT; both mismatches now end REQUIRES_USER_INPUT."""
+    agent, _ = _agent(tmp_path, autonomy="full")
+    result = agent.run(database=database, spec={"family": "subgraphMining", "parameters": {"minSupport": 2}})
+    assert result.state == "REQUIRES_USER_INPUT", result.reason
+    assert "subgraphMining reads graph databases" in result.reason and "has no graphs" in result.reason

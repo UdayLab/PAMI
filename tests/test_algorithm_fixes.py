@@ -2978,3 +2978,108 @@ def test_fix_openDatabase_fileWithListCellsWithoutTransactions(tmp_path):
     pd.DataFrame({"i1": ["a"], "i2": ["b"]}).to_parquet(tmp_path / "c.parquet")
     assert [_databaseIO.openDatabase(str(tmp_path / name)).read() for name in ("t.parquet", "s.parquet", "c.parquet")] \
         == ["a\tb:5:2\t3\n", "a\tb\n", "a\tb\n"]
+
+
+def test_fix_numpyStringCells_readAsStrings():
+    # cells of numpy.str_, which pandas < 3 keeps from a numpy array of strings, were taken for arrays: a frame of
+    # one item per cell raised ValueError, a whole line was split into characters, and a Transactions string was
+    # read as one item; they are now read as the str cells are read
+    import contextlib
+    import io
+    import numpy as np
+    import pandas as pd
+    from PAMI import _databaseIO
+    from PAMI.frequentPattern.basic.ECLAT import ECLAT
+    from PAMI.frequentPattern.basic.FPGrowth import FPGrowth
+    from PAMI.periodicFrequentPattern.basic.PFPGrowth import PFPGrowth
+    rows = [["bread", "milk"], ["bread", "egg"], ["bread", "milk"]]
+    cells = pd.DataFrame([[np.str_(item) for item in row] for row in rows], dtype=object)
+    lines = pd.DataFrame({"Transactions": [np.str_("\t".join(row)) for row in rows]}, dtype=object)
+    expected = {("bread",): 3, ("milk",): 2, ("bread", "milk"): 2}
+    for frame in (cells, lines):
+        assert type(frame.iat[0, 0]) is np.str_
+        for Miner in (FPGrowth, ECLAT):
+            with contextlib.redirect_stdout(io.StringIO()):
+                miner = Miner(frame, 2)
+                miner.mine()
+            assert miner.getPatterns() == expected, (Miner.__name__, frame.columns)
+    whole = pd.DataFrame({"x": [np.str_("%d\t%s" % (i + 1, "\t".join(row))) for i, row in enumerate(rows)]},
+                         dtype=object)
+    stamped = pd.DataFrame([[i + 1] + [np.str_(item) for item in row] for i, row in enumerate(rows)], dtype=object)
+    for frame in (whole, stamped):
+        with contextlib.redirect_stdout(io.StringIO()):
+            miner = PFPGrowth(frame, 2, 3)
+            miner.mine()
+        assert miner.getPatterns() == {"bread": [3, 1], "milk": [2, 2], "milk\tbread": [2, 2]}
+    assert not _databaseIO._isListLike(np.str_("ab")) and not _databaseIO._isListLike(np.bytes_(b"ab"))
+
+
+def test_fix_readTransactionalDatabase_fileNamedInMessage(tmp_path):
+    # a parquet or feather file without the column Transactions gave "readTransactionalDatabase: the DataFrame has
+    # no column ..."; the message now names the miner and the file
+    import pandas as pd
+    from PAMI.frequentPattern.basic.FPGrowth import FPGrowth
+    pytest.importorskip("pyarrow")
+    frame = pd.DataFrame({"tid": [1, 2], "items": [["a", "b"], ["a"]]})
+    for name in ("ti.parquet", "ti.feather"):
+        path = str(tmp_path / name)
+        (frame.to_parquet if name.endswith("parquet") else frame.to_feather)(path)
+        with pytest.raises(ValueError) as error:
+            FPGrowth(path, 1).mine()
+        assert str(error.value).startswith("FPGrowth: the file %r has no column 'Transactions'; it has "
+                                           "['tid', 'items']" % path), str(error.value)
+        assert "a file without it must have a single column" in str(error.value)
+
+
+def test_fix_temporalMiners_frameWithoutTimestamps():
+    # a single column Transactions of lines without timestamps gave "invalid literal for int() with base 10:
+    # 'bread'"; the message now says that each line must begin with an int timestamp, or that a TS column is needed
+    import contextlib
+    import io
+    import pandas as pd
+    from PAMI.partialPeriodicPattern.basic.PPPGrowth import PPPGrowth
+    from PAMI.periodicFrequentPattern.basic.PFECLAT import PFECLAT
+    from PAMI.periodicFrequentPattern.basic.PFPGrowth import PFPGrowth
+    from PAMI.periodicFrequentPattern.basic.PSGrowth import PSGrowth
+    noStamps = pd.DataFrame({"Transactions": ["bread\tmilk", "bread\tegg", "bread\tmilk"]})
+    stamped = pd.DataFrame({"Transactions": ["1\tbread\tmilk", "2\tbread\tegg", "3\tbread\tmilk"]})
+    for Miner in (PFPGrowth, PSGrowth, PPPGrowth, PFECLAT):
+        with pytest.raises(ValueError, match=r"^%s: the DataFrame has no timestamp column, .* first value must be an "
+                                             r"int timestamp; the line of row 0 begins with 'bread' instead\. .* "
+                                             r"column 'TS'" % Miner.__name__):
+            with contextlib.redirect_stdout(io.StringIO()):
+                Miner(noStamps, 2, 3).mine()
+        with contextlib.redirect_stdout(io.StringIO()):
+            miner = Miner(stamped, 2, 3)
+            miner.mine()
+        assert any("bread" in str(pattern) for pattern in miner.getPatterns()), Miner.__name__
+
+
+def test_fix_uncertainTemporal_messageNamesTimestamps():
+    # the note named 'TS' (or 'Timestamp') only, whereas 'Timestamps' is read as well
+    import pandas as pd
+    from PAMI.uncertainPeriodicFrequentPattern.basic import abstract
+    with pytest.raises(ValueError, match=r"may have a column 'TS' \(or 'Timestamp' or 'Timestamps', in any case; "
+                                         r"without it the timestamps are 1, 2, \.\.\.\)"):
+        abstract._readUncertainTemporalDatabase(pd.DataFrame({"Transactions": [["a"]]}), "\t", "UPFPGrowth")
+
+
+def test_fix_bitSPADE_deprecationOnStartMine(tmp_path):
+    # the deprecation decorator of startMine sat on _recordJoin, so that mine() warned once per joined candidate
+    # and startMine() did not warn
+    import contextlib
+    import io
+    import warnings
+    from PAMI.sequentialPattern.basic.bitSPADE import bitSPADE
+    path = tmp_path / "s.txt"
+    path.write_text("a -1 b -1 c -2\na -1 b -1 -2\na -1 c -1 b -2\nb -1 c -2\n")
+    for method, expected in (("mine", 0), ("startMine", 1)):
+        with warnings.catch_warnings(record=True) as caught, contextlib.redirect_stdout(io.StringIO()):
+            warnings.simplefilter("always")
+            miner = bitSPADE(str(path), 2)
+            getattr(miner, method)()
+        deprecations = [w for w in caught if issubclass(w.category, DeprecationWarning)]
+        assert len(deprecations) == expected, (method, [str(w.message) for w in deprecations])
+        assert len(miner.getPatterns()) > 3
+    assert "'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead." in \
+        str(deprecations[0].message)

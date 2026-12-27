@@ -512,7 +512,8 @@ class PAMIAgent:
             try:
                 profileOf = _profile.profile(database, kind="graph")
             except _profile.ProfileError as error:
-                return self._stop(experiment, "FAILED", f"{family} reads graph databases: {error}", spec=spec)
+                return self._stop(experiment, "REQUIRES_USER_INPUT", f"{family} reads graph databases: {error}",
+                                  spec=spec)
             profileEntry = experiment.ledger.record(
                 "profiler", "profile", {"database": str(database), "kind": "graph",
                                         "reason": f"{family} reads graph databases"}, profileOf)
@@ -615,7 +616,8 @@ class PAMIAgent:
             experiment.move("AWAITING_APPROVAL")
             seconds = "no time limit" if self.policy.maxSeconds is None else f"at most {self.policy.maxSeconds} s"
             memory = "no memory limit" if self.policy.maxMemoryMB is None else f"at most {self.policy.maxMemoryMB} MB"
-            summary = (f"Plan: run {chosen} on {database} ({profileOf['transactions']} transactions) with "
+            unit = "graphs" if profileOf["kind"] == "graph" else "transactions"
+            summary = (f"Plan: run {chosen} on {database} ({profileOf['transactions']} {unit}) with "
                        f"{parameters}, {seconds} and {memory}.")
             if profileOf.get("blankLinesNote"):
                 summary += f" Blank lines: {profileOf['blankLinesNote']}."

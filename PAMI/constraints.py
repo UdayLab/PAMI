@@ -713,6 +713,13 @@ def _shortest(algorithm, name):
         return algorithm if isinstance(algorithm, str) else f"{algorithm.__module__}.{algorithm.__name__}"
 
 
+# the algorithms for which a value outside the constraints does not end mine(), with the values that do so
+_RUNS_UNTIL_TIMEOUT = {
+    # savePattern takes subgraphs from the queue while it holds more than k, which never ends for a negative k
+    "TKG": ", or, as a negative ``k`` does, make ``mine()`` run until its timeout",
+}
+
+
 def docstringSection(algorithm):
     """The *Validity constraints* section of an algorithm's docstring, without indentation."""
     name = _shortest(algorithm, _algorithm(algorithm)[0])
@@ -724,7 +731,8 @@ def docstringSection(algorithm):
         "named ``min...`` or ``max...`` that is 0, negative, not a number or a ratio above 1 "
         "(:class:`PAMI.InvalidThresholdError`); every other threshold, such as ``period``, ``k`` or "
         "``periodicSupport``, and any other value outside these constraints can make the result empty or wrong "
-        "without an error. PAMI.agent and PAMI.assistant check them before every run.", width=108, break_long_words=False, break_on_hyphens=False)
+        f"without an error{_RUNS_UNTIL_TIMEOUT.get(name.rsplit('.', 1)[-1], '')}. PAMI.agent and PAMI.assistant "
+        "check them before every run.", width=108, break_long_words=False, break_on_hyphens=False)
     section = ("Validity constraints\n"
                "--------------------\n"
                ".. important::\n\n"

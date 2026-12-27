@@ -658,7 +658,6 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
         bs2 = bs + (x2,)
         return  bs2,bs,x2
 
-    @deprecated("It is recommended to use mine() instead of startMine() for mining process")
     def _recordJoin(self, pattern):
         """Record a joined candidate the first time its support is computed.
 
@@ -671,6 +670,7 @@ class bitSPADE(CandidatePatternsMixin, _ab._sequentialPatterns):
             self._joinedCandidates.add(pattern)
             self._recordCandidate(pattern)
 
+    @deprecated("'startMine()' is deprecated and will be removed in a future version; use 'mine()' instead.")
     def startMine(self):
         """Mine the complete set of sequential patterns.
 
