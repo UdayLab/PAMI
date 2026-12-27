@@ -1,4 +1,4 @@
-[__<--__ Return to home page](index.html)
+[Return to the coder's manual](index.md)
 
 ## Documentation techniques
 
@@ -20,4 +20,5 @@
 
 The code document in PAMI is done using reStructuredText markup language. The documentation is generated using Sphinx.
 
-[Click here to check the reStructuredText markup language.](https://www.sphinx-doc.org/ja/master/usage/restructuredtext/basics.html)
+[Click here to check the reStructuredText markup language.](https://www.sphinx-doc.org/en/master/usage/restructuredtext/basics.html)
+The docstrings follow the [template of PAMI](https://pami-1.readthedocs.io/en/latest/contributing/docstrings.html).

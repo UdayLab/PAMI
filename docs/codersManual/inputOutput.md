@@ -1,4 +1,4 @@
-[__<--__ Return to home page](index.html)
+[Return to the coder's manual](index.md)
 
 ## Inputs and ouputs of an algorithm in PAMI
 
@@ -26,7 +26,7 @@ The algorithm developers were requested to ensure the following output methods e
 8. __getCandidatePatterns():__ returns the distinct candidates of the latest run, including rejected ones, in the order they were first tested. They are kept only when the algorithm is constructed with `keepCandidates=True`, since keeping them costs memory; otherwise the list is empty and a warning says so. Candidates use immutable representations; their format depends on the algorithm.
 9. __getEnergyConsumed():__ returns the energy of the latest mining run in joules, and __getEnergyMethod():__ says how it was obtained. It is `'measured'` when the RAPL counters of an Intel or AMD processor can be read (physical Linux machines; since Linux 5.10 root-only unless made readable), and covers the processor packages and DRAM of the whole machine. Otherwise it is `'estimated'` as the processor time of the run, including worker processes, times the power of one core (`PAMI._energy.setPowerPerCore(watts)` or the environment variable `PAMI_WATTS_PER_CORE`; 10 W by default).
 
-Both are provided by the shared mixins, so every algorithm has them without writing code; only the counting calls belong in the algorithm.
+The candidates and the energy are provided by the shared mixins, so every algorithm has them without writing code; only the counting calls belong in the algorithm.
 
 ```python
 obj = alg.FPGrowth(iFile, minSup, keepCandidates=True)
@@ -42,5 +42,5 @@ def printResults(self):
     print("Total number of Frequent Patterns:", len(self.getPatterns()))
     print("Total Memory in USS:", self.getMemoryUSS())
     print("Total Memory in RSS", self.getMemoryRSS())
-    print("Total ExecutionTime in ms:", self.getRuntime())
+    print("Total ExecutionTime in seconds:", self.getRuntime())
 ```

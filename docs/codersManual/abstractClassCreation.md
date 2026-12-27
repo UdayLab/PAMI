@@ -1,4 +1,4 @@
-[__<--__ Return to home page](index.html)
+[Return to the coder's manual](index.md)
 
 ## Creation of abstract.py file
 

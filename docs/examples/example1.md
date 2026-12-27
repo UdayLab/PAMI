@@ -1,4 +1,4 @@
-# **[Home](../index.html) | [Exercises](../exercises.html) | [Real-world Examples](../examples.html)**
+# This page has moved
 
-# Real-world examples
- 
+The old manual was replaced by the new documentation. Continue with
+[Tutorials](../tutorials.md), or go to the [home page](../index.md).

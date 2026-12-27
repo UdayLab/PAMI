@@ -1,4 +1,4 @@
-[__<--__ Return to home page](index.html)
+[Return to the coder's manual](index.md)
 
 ## Methods to execute an algorithm in PAMI
 
@@ -6,7 +6,7 @@ The users can execute the algorithms in PAMI in the following two ways:
 1. Direct execution of an algorithm from a terminal
 
 ```terminal
-Python algorithmName <inputParameters>
+python -m PAMI.model.patternType.algorithmName <inputParameters>
 ```
   Every algorithm must include __main__ function. In other words, every algorithm must have the following statement.
 ```Python

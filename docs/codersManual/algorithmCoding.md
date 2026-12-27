@@ -1,4 +1,4 @@
-[__<--__ Return to home page](index.html)
+[Return to the coder's manual](index.md)
 
 ## Steps to write an algorithm in PAMI
 
@@ -71,12 +71,12 @@ class AlgorithmX(_ab._patternModel):
         ----------------------------------------
 
             Format:
-                      >>> python3 AlgorithmX.py <inputFile> <outputFile> <thresholdValues>
+                      $ python -m PAMI.model.patternType.AlgorithmX <inputFile> <outputFile> <thresholdValues>
 
             Example:
-                      >>>  python3 Apriori.py sampleDB.txt patterns.txt 10.0
+                      $ python -m PAMI.frequentPattern.basic.Apriori sampleDB.txt patterns.txt 10
 
-            .. note:: minSup will be considered in percentage of database transactions
+            .. note:: an int minSup is a number of transactions, and a float in (0, 1] a proportion of them
 
                             
         **Importing this algorithm into a python program**

@@ -1,3 +1,4 @@
-[Previous](utilityDatabaseStats.html)|[🏠 Home](index.html)|[Next](geoReferencedDatabase.html)
+# This page has moved
 
-to be written
+The old manual was replaced by the new documentation. Continue with
+[Preparing data and comparing algorithms](https://pami-1.readthedocs.io/en/latest/user_guide/experiments.html), or go to the [home page](../index.md).

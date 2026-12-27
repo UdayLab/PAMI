@@ -1,4 +1,4 @@
-[__<--__ Return to home page](index.html)
+[Return to the coder's manual](index.md)
 
 ## Structural Organization  of Algorithms in PAMI
 
@@ -7,7 +7,7 @@ The second hierarchical level is the name of the theoretical model of an interes
 The last hierarchical level contains the mining algorithms. The organizational structure of algorithms in PAMI is shown below:
 
       PAMI
-        |-theoriticalModel (e.g., frequent/periodicFrequent/highUtility patterns)
+        |-theoreticalModel (e.g., frequent/periodicFrequent/highUtility patterns)
                  |-patternType (e.g., basic/maximal/closed/topk)
                           |-algorithmName
                           
@@ -16,7 +16,7 @@ The last hierarchical level contains the mining algorithms. The organizational s
 
 The user can import a pattern mining algorithm using the following syntax:
 
-    PAMI.theoriticalModel.patternType import Algorithm as algo
+    from PAMI.theoreticalModel.patternType import Algorithm as algo
 
 
 ## Pseudo-structural Organization of Algorithms in PAMI
