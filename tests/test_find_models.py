@@ -274,7 +274,7 @@ def test_command_prints_the_result(tmp_path, capsys):
     assert find.main([]) == 0
     text = capsys.readouterr().out
     assert "Test OS 1.0" in text and "none found" in text and "cannot be downloaded" in text and "plugin" in text
-    assert "Qwen3.5-9B" in text and "GiB to download" in text and "ollama.com" in text
+    assert "Qwen3.5-9B" in text and "GiB to download" in text and _install.OTHER_PROGRAMS in text
     gguf(tmp_path / "models" / "tiny\x1b[2J.gguf")
     assert find.main(["--folder", str(tmp_path / "models")]) == 0
     text = capsys.readouterr().out
@@ -429,7 +429,7 @@ def test_setup_with_too_little_memory_or_disk(downloads, monkeypatch):
     status, text = run(["--model", "Tiny-1B", "--yes"])
     assert status == 1 and "of free memory" in text
     status, text = run(typed=["1"])
-    assert status == 1 and "Not possible: Tiny-1B" in text and "ollama.com" in text
+    assert status == 1 and "Not possible: Tiny-1B" in text and _install.OTHER_PROGRAMS in text
     monkeypatch.setattr(_install, "detect", machine)
     monkeypatch.setattr(_install, "_freeSpace", lambda folder: GiB)
     status, text = run(["--model", "Tiny-1B", "--yes"])
