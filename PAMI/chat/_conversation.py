@@ -1,6 +1,8 @@
 """One turn of a chat: the message of the user, the calls of tools by the language model, and its answer."""
 
 import json
+import queue
+import threading
 
 from PAMI.agent._terms import allowRemote, remoteAllowed, withdrawRemote
 from PAMI.chat import _mining, _tools
@@ -33,6 +35,9 @@ class Models:
             raise ChatError(f"There is no vendor {vendor!r}.")
         provider = found[vendor][0]
         known = {setting.name: setting for setting in provider.settings}
+        if not isinstance(values, dict) or not all(isinstance(value, (str, bool, type(None)))
+                                                   for value in values.values()):
+            raise ChatError("The settings of a connection must be texts.")
         values = {name: value for name, value in values.items() if name in known and value not in (None, "")}
         for setting in provider.settings:
             if setting.required and not values.get(setting.name):
@@ -67,6 +72,17 @@ class Models:
             self._open[name] = found[connection["vendor"]][0]({**connection["values"], **self._store.secrets(name)})
         return self._open[name]
 
+    def models(self, name):
+        """The models of a connection. Without the permission of the user, a remote service is asked only once, when
+        the connection is new; later the list that it gave then is shown."""
+        connection = self._store.connections().get(name) or {}
+        if "models" in connection and not self.allowed(name):
+            return connection["models"]
+        found = self.provider(name).models()
+        if connection and connection.get("models") != found:
+            self._store.updateConnection(name, models=found)
+        return found
+
     def permission(self, name):
         """The name under which the permission is recorded: a change of the address needs a new one. It differs from
         the permission of PAMI.agent, which sends less."""
@@ -83,7 +99,7 @@ class Models:
         """The connections for the interface, without any secret."""
         result = []
         for connection in self._store.connections().values():
-            item = dict(connection)
+            item = {key: value for key, value in connection.items() if key != "models"}
             try:
                 provider = self.provider(connection["id"])
                 item.update(remote=provider.remote, address=provider.address, allowed=self.allowed(connection["id"]))
@@ -129,10 +145,50 @@ def answer(chat, models, text):
     provider = models.provider(choice.get("connection"))
     if not models.allowed(choice["connection"]):
         raise PermissionNeeded(provider.address)
-    return _answer(chat, provider, choice["model"], text)
+    chat.requireFree()
+    return _answer(chat, provider, choice["model"], text, lambda: models.allowed(choice["connection"]))
 
 
-def _answer(chat, provider, model, text):
+def _streamed(chat, stream):
+    """The events of ``stream(cancelled)``, read in a thread, so that Stop works while the service is silent. A thread
+    that is left behind ends with the next event or when the connection times out."""
+    events, left = queue.Queue(), threading.Event()
+
+    def read():
+        try:
+            for event in stream(lambda: left.is_set() or chat.stopped()):
+                events.put((event, None))
+            events.put((None, None))
+        except BaseException as error:                                 # it is raised in the thread of the chat
+            events.put((None, error))
+
+    threading.Thread(target=read, daemon=True).start()
+    try:
+        while True:
+            try:
+                event, error = events.get(timeout=0.2)
+            except queue.Empty:
+                if chat.stopped():
+                    return
+                continue
+            if error is not None:
+                raise error
+            if event is None:
+                return
+            yield event
+    finally:
+        left.set()
+
+
+def _answer(chat, provider, model, text, allowed):
+    chat.beginAnswer()
+    try:
+        yield from _turn(chat, provider, model, text, allowed)
+    finally:
+        chat.endAnswer()
+
+
+def _turn(chat, provider, model, text, allowed):
     messages = chat.data["messages"]
     with chat.lock:
         start, notes = len(messages), chat.data["notes"]
@@ -146,7 +202,6 @@ def _answer(chat, provider, model, text):
             line = " ".join(text.split())
             chat.data["title"] = line[:_TITLE] + ("..." if len(line) > _TITLE else "")
         chat.save()
-    chat.stop.clear()
     written = []
     try:
         for round_ in range(_ROUNDS + 1):
@@ -155,14 +210,17 @@ def _answer(chat, provider, model, text):
             if shortened and round_ == 0:
                 yield {"type": "notice", "text": "The chat is long: its oldest messages are not sent to the model."}
             # the tools are always listed, since a conversation with calls of tools is invalid without them
-            for event in provider.stream(model, chat.data["system"], sent, chat.data["tools"], chat.stop.is_set):
+            if not allowed():
+                raise ChatError("The permission to send this chat to the model was withdrawn.")
+            for event in _streamed(chat, lambda cancelled, sent=sent: provider.stream(
+                    model, chat.data["system"], sent, chat.data["tools"], cancelled)):
                 if event["type"] == "done":
                     reply = event["message"]
                 else:
                     written = [] if event["type"] == "restart" else written + [event.get("text", "")] \
                         if event["type"] == "text" else written
                     yield event
-            if chat.stop.is_set():
+            if chat.stopped():
                 break
             if reply is None:
                 raise ChatError("The model gave no answer.")
@@ -181,7 +239,7 @@ def _answer(chat, provider, model, text):
             for call in calls:
                 yield {"type": "tool", "name": call["name"]}
                 before = len(chat.data["runs"])
-                if chat.stop.is_set():
+                if chat.stopped():
                     result, failed = '{"error": "stopped by the user"}', True
                 elif round_ == _ROUNDS:
                     result, failed = '{"error": "too many calls of tools"}', True
@@ -198,7 +256,7 @@ def _answer(chat, provider, model, text):
                     yield {"type": "run", "run": proposed[0]["id"]}
                 elif call["name"] == "propose_preparation" and not failed:
                     yield {"type": "preparation", "dataset": json.loads(result)["dataset"]}
-            if chat.stop.is_set():
+            if chat.stopped():
                 break
         else:
             raise ChatError("The model called too many tools without an answer; ask a more specific question.")

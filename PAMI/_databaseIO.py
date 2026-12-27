@@ -192,6 +192,85 @@ def _isListLike(value):
     return isinstance(value, (list, tuple, set, frozenset)) or (hasattr(value, '__iter__') and hasattr(value, 'dtype'))
 
 
+def _plainItems(cell):
+    """The items of a cell of a data frame as a list of str; a cell that holds no list, or nested lists, as it is."""
+    if not _isListLike(cell) or all(type(item) is str for item in cell) or \
+            any(isinstance(item, dict) or _isListLike(item) for item in cell):
+        return cell
+    return [item if type(item) is str else _toItem(item) for item in cell]
+
+
+def mergeRepeated(items, *values):
+    """
+    To merge the items that occur more than once in a transaction, whose values (such as utilities) are added
+
+    :return: the lists of distinct items and of their values, or the arguments themselves if no item is repeated
+    """
+    if len(set(items)) == len(items) or any(len(value) != len(items) for value in values):
+        return (items, *values)
+    place = {}
+    for item in items:
+        place.setdefault(item, len(place))
+    merged = [[0] * len(place) for _ in values]
+    for total, value in zip(merged, values):
+        for item, number in zip(items, value):
+            total[place[item]] += number
+    return (list(place), *merged)
+
+
+def utilityLines(lines, sep='\t'):
+    """
+    To read the lines ``items:transactionUtility:utilities[:bounds]`` of a utility database so that no item occurs
+    twice in a transaction. The utilities of an item that is repeated are added, as are its bounds, which remain upper
+    bounds. Every other line is passed on unchanged.
+
+    :param lines: the lines, as str or, from a URL, as bytes
+    :param sep: separator of the values in a line. The default separator is tab space.
+    """
+    for line in lines:
+        text = line.decode('utf-8') if isinstance(line, bytes) else line
+        sections = text.strip().split(':')
+        items = [item.strip() for item in sections[0].split(sep) if item.strip()]
+        if len(set(items)) < len(items) and len(sections) > 2:
+            values = [[_toNumber(value) for value in section.split(sep) if value.strip()] for section in sections[2:]]
+            items, *values = mergeRepeated(items, *values)
+            text = ':'.join([sep.join(items), sections[1], *(sep.join(map(str, value)) for value in values)]) + '\n'
+            line = text.encode('utf-8') if isinstance(line, bytes) else text
+        yield line
+
+
+def plainInput(value):
+    """
+    To give the input of a miner the form in which every algorithm reads it. A path becomes a str. In a data frame,
+    the items of ``Transactions``, and those of the frames of neighbours, weights and minimum supports, become str as
+    in a file, so that the items of two inputs match; the utilities of an item that is repeated in a transaction are
+    added. The frame of the user is never changed: a frame that needs a change is copied.
+    """
+    if isinstance(value, _os.PathLike):
+        return _os.fspath(value)
+    if not isinstance(value, _pd.DataFrame):
+        return value
+    frame = value
+    names = set(map(str, frame.columns)) if len(frame.columns) < 20 else {'Transactions'}
+    columns = [name for name in ('Transactions', 'Neighbours') if name in names and name in frame.columns]
+    if 'items' in names and names & {'Neighbours', 'MIS', 'weight', 'weights'}:
+        columns.append('items')
+    for name in columns:
+        cells = frame[name].tolist()
+        plain = [cell if type(cell) is str else _toItem(cell) for cell in cells] if name == 'items' else \
+            [_plainItems(cell) for cell in cells]
+        if any(new is not old for new, old in zip(plain, cells)):
+            frame = frame.assign(**{name: _pd.Series(plain, index=frame.index, dtype=object)})
+    if {'Transactions', 'Utilities'} <= names:
+        measures = [name for name in ('Utilities', 'PMUs', 'pmuString') if name in names]
+        rows = list(zip(*(frame[name].tolist() for name in ['Transactions', *measures])))
+        merged = [mergeRepeated(*row) if all(map(_isListLike, row)) else row for row in rows]
+        if any(new[0] is not old[0] for new, old in zip(merged, rows)):
+            for name, cells in zip(['Transactions', *measures], zip(*merged)):
+                frame = frame.assign(**{name: _pd.Series(list(cells), index=frame.index, dtype=object)})
+    return frame
+
+
 def _toTransactions(values, sep):
     """
     To convert a sequence of records into transactions. A record is either an array of items, or a
@@ -764,6 +843,9 @@ def _frameToLines(dataFrame, sep, source=None):
         return [_recordToLine(names, row, sep) for row in rows]
     if len(names) == 1:
         return [_joinValues(row[0], sep, True) for row in rows]
+    if set(names) == {'items', 'Neighbours'}:                     # a neighbourhood: every item and its neighbours
+        return [_joinValues([item, *(near if _isListLike(near) else str(near).split(sep))], sep, True)
+                for item, near in zip(dataFrame['items'].tolist(), dataFrame['Neighbours'].tolist())]
     rows = list(rows)
     if source is not None and any(_isListLike(value) for row in rows for value in row):
         raise ValueError(_listCellsMessage(source, names))

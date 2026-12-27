@@ -370,7 +370,7 @@ class HMiner(_ab._utilityPatterns):
 
         :type o1: _FFList
 
-        :return: Comparision Value
+        :return: Comparison Value
 
         :rtype: int
         """
@@ -401,7 +401,7 @@ class HMiner(_ab._utilityPatterns):
             if _ab._validators.url(self._iFile):
                 #print("hey")
                 data = _dbIO.openUrl(self._iFile, self._sep)
-                for line in data:
+                for line in _dbIO.utilityLines(data, self._sep):
                     if not line.strip():
                         continue
                     line = line.decode("utf-8")
@@ -415,7 +415,7 @@ class HMiner(_ab._utilityPatterns):
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
-                        for line in f:
+                        for line in _dbIO.utilityLines(f, self._sep):
                             if not line.strip():
                                 continue
                             line = line.split("\n")[0]
@@ -541,11 +541,11 @@ class HMiner(_ab._utilityPatterns):
     def _ExploreSearchTree(self, prefix, uList, minutil):
         """
         A method to find all high utility itemSets
-        :parm prefix:it represents all items in prefix
+        :param prefix:it represents all items in prefix
         :type prefix:list
-        :parm uList:projected Utility list
+        :param uList:projected Utility list
         :type uList: lists
-        :parm minutil:user minUtil
+        :param minutil:user minUtil
         :type minutil:int
         """
         for i in range(0, len(uList)):
@@ -564,17 +564,17 @@ class HMiner(_ab._utilityPatterns):
     def _construcCUL(self, x, culs, st, minutil, length):
         """
         A method to construct CUL's database
-        :parm x: Compact utility list
+        :param x: Compact utility list
         :type x: Node
-        :parm culs:list of Compact utility list
+        :param culs:list of Compact utility list
         :type culs:lists
-        :parm st: starting pos of culs
+        :param st: starting pos of culs
         :type st:int
-        :parm minutil: user minUtil
+        :param minutil: user minUtil
         :type minutil:int
-        :parm length: length of x
+        :param length: length of x
         :type length:int
-        :return: projectd database of list X
+        :return: projected database of list X
         :rtype: list
         """
         excul = []
@@ -657,21 +657,21 @@ class HMiner(_ab._utilityPatterns):
     def _UpdateCLosed(self, x, culs, st, excul, newT, ex, ey_tid, length):
         """
         A method to update closed values
-        :parm x: Compact utility list
+        :param x: Compact utility list
         :type x: lists
-        :parm culs:list of Compact utility list
+        :param culs:list of Compact utility list
         :type culs:lists
-        :parm st: starting pos of culs
+        :param st: starting pos of culs
         :type st:int
-        :parm excul: list of culs
+        :param excul: list of culs
         :type excul: list
-        :parm newT:transaction to be updated
+        :param newT:transaction to be updated
         :type newT:list
-        :parm ex: element ex
+        :param ex: element ex
         :type ex:element
-        :parm ey_tid:list of tss
+        :param ey_tid:list of tss
         :type ey_tid:ts
-        :parm length: length of x
+        :param length: length of x
         :type length:int
         """
         nru = 0
@@ -689,21 +689,21 @@ class HMiner(_ab._utilityPatterns):
 
         :Attributes:
 
-        :parm z: Compact utility list
+        :param z: Compact utility list
         :type z: lists
-        :parm culs:list of Compact utility list
+        :param culs:list of Compact utility list
         :type culs:lists
-        :parm st: starting pos of culs
+        :param st: starting pos of culs
         :type st:int
-        :parm excul:list of culs
+        :param excul:list of culs
         :type excul:list
-        :parm newT:transaction to be updated
+        :param newT:transaction to be updated
         :type newT:list
-        :parm ex: element ex
+        :param ex: element ex
         :type ex:element
-        :parm duppos: position of z in excul
+        :param duppos: position of z in excul
         :type duppos:int
-        :parm ey_tid:list of tss
+        :param ey_tid:list of tss
         :type ey_tid:ts
         """
         nru = 0
@@ -722,13 +722,13 @@ class HMiner(_ab._utilityPatterns):
     def _saveitemSet(self, prefix, prefixLen, item, utility):
         """
         A method to save itemSets
-        :parm prefix: it represents all items in prefix
+        :param prefix: it represents all items in prefix
         :type prefix :list
-        :parm prefixLen: length of prefix
+        :param prefixLen: length of prefix
         :type prefixLen:int
-        :parm item:item
+        :param item:item
         :type item: int
-        :parm utility:utility of itemSet
+        :param utility:utility of itemSet
         :type utility:int
         """
         self._huiCount += 1

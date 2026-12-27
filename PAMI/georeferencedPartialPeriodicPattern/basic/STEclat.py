@@ -423,8 +423,8 @@ class STEclat(_ab._partialPeriodicSpatialPatterns):
         """
         A function to get Neighbours of an item
 
-        :param keySet: an item (a str, or a value of another type such as an int in a data frame) or an itemset
-        :type keySet: object or tuple
+        :param keySet: an item (a str) or an itemset
+        :type keySet: str or tuple
         :return: set of common neighbours
         :rtype: set
         """
@@ -462,6 +462,8 @@ class STEclat(_ab._partialPeriodicSpatialPatterns):
             _dbIO.checkColumns(self._nFile, 'STEclat', 'neighbourhood', columns=('Neighbours',), argument='nFile',
                                note=', each cell a list of an item followed by its neighbours')
             data = self._nFile['Neighbours'].tolist()
+            if 'items' in self._nFile.columns:      # the layout of the other miners: an item and its neighbours
+                data = [[item, *near] for item, near in zip(self._nFile['items'].tolist(), data)]
             for i in data:
                 i = list(i)
                 if i:

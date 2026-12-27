@@ -189,7 +189,8 @@ def localIntervals(stamps, last, maxPer, maxSoPer, minDur):
     for index, after in enumerate([*stamps[1:], last]):
         before = stamps[index]
         if start is None:
-            if after - before <= maxPer:
+            # the last occurrence cannot open an interval, since no further one follows it
+            if after - before <= maxPer and index < len(stamps) - 1:
                 start, spill = before, maxSoPer
             else:
                 continue
@@ -599,9 +600,9 @@ class ItemModel(Model):
         fuzzy = {}
         for item, column in self.columns.items():
             for row, q in column.items():
-                degrees = {"L": 1 if q <= 1 else 1.2 - 0.2 * q if q < 6 else 0,
-                           "M": 0.2 * q - 0.2 if 1 < q < 6 else 2.2 - 0.2 * q if 6 <= q <= 11 else 0,
-                           "H": 0 if q < 6 else 0.2 * q - 1.2 if q <= 11 else 1}
+                degrees = {"L": 1 if q <= 1 else (6 - q) / 5 if q < 6 else 0,
+                           "M": (q - 1) / 5 if 1 < q < 6 else (11 - q) / 5 if 6 <= q <= 11 else 0,
+                           "H": 0 if q < 6 else (q - 6) / 5 if q <= 11 else 1}
                 for region, degree in degrees.items():
                     if degree > 0:
                         fuzzy.setdefault(f"{item}.{region}", {})[row] = degree
@@ -620,8 +621,10 @@ class ItemModel(Model):
             best.setdefault(base(label), []).append((total, periodic, label))
         kept = set()
         for regions in best.values():
-            # equal totals keep the order of their first occurrence, as documented; FPPFPMiner then compares the names
-            regions.sort(key=lambda region: (-round(region[0], 9), -region[1]))
+            # equal totals keep the order of their first occurrence, as documented, or the order low, middle, high if
+            # the miner computes the regions itself; FPPFPMiner then compares the names
+            ranked = "LMH" if "quantities" in self.options else ""
+            regions.sort(key=lambda region: (-round(region[0], 9), -region[1], ranked.find(region[2][-1])))
             if self.condition is _fuzzyPartial and len(regions) > 1 and \
                     round(regions[0][0] - regions[1][0], 9) == 0 and regions[0][1] == regions[1][1]:
                 raise Unsupported("two regions of an item have the same total membership")
@@ -631,6 +634,9 @@ class ItemModel(Model):
     def absolute(self, name, value):
         if self.condition is _coverage and self.entry["name"] == "FuzzyCMine" and name in ("minRF", "minCS"):
             return float(value) * self.size
+        if self.condition is _fuzzyPartial and name == "minPS" and \
+                (isinstance(value, float) or isinstance(value, str) and "." in value):
+            return float(value) * (self.size - 1)                          # a proportion of the number of periods
         return super().absolute(name, value)
 
     def support(self, item):
@@ -644,7 +650,9 @@ class ItemModel(Model):
         return [row for row in columns[0] if all(row in column for column in columns[1:])]
 
     def _near(self, item, others):
-        return self.neighbours is None or all(base(other) in self.neighbours.get(base(item), ()) for other in others)
+        # only a fuzzy item has a region; another item, such as Point(139.7 35.6), may hold a full stop
+        named = base if "region" in self.options else str
+        return self.neighbours is None or all(named(other) in self.neighbours.get(named(item), ()) for other in others)
 
     def _verdict(self, items, rows):
         verdict = Verdict()
@@ -1097,7 +1105,6 @@ class GraphModel(Model):
         found, border, tested = {}, set(), 0
 
         def keep(members):
-            nonlocal found
             kept = set()
             for number, (pattern, _) in members.items():
                 verdict = self._verdict(self._measure(pattern))
@@ -1342,8 +1349,9 @@ def read(entry, path, sep="\t"):
     """``(header, records)`` of the database of an algorithm, a blank line being a record where the algorithm counts
     it as an empty transaction."""
     kind = "binary" if entry["output"] == "binary" else _class(entry).kind
-    # the coverage miner of fuzzy databases counts every line, as the transactional miners do
-    return readRecords(path, kind, blankLinesAreTransactions(entry["database"], entry["output"]))
+    # the coverage miner of fuzzy databases counts every line, as the transactional miners do, but VBFTMine does not
+    blanks = blankLinesAreTransactions(entry["database"], entry["output"]) and entry["name"] != "VBFTMine"
+    return readRecords(path, kind, blanks)
 
 
 def model(entry, header, records, parameters, sep="\t", reported=None):

@@ -512,7 +512,7 @@ def test_D19_SequentialDatabase_itemset_sizes_vary():
     generator = SequentialDatabase(500, 20, 4, 3)
     generator.create()
     sizes = [len(itemset.split("\t")) for sequence in generator.getTransactions()["sequence"]
-             for itemset in sequence.split(":")]
+             for itemset in sequence.split("\t-1\t")]
     assert len(sizes) == 500 and len(set(sizes)) > 3 and abs(np.mean(sizes) - 4) < 0.5
 
 

@@ -2,7 +2,7 @@
 
 ## Creation of abstract.py file
 
-Abstract file is crucial to maintain consistant terms across multiple algorithms designed for a finding interesting patterns of a particular time.
+Abstract file is crucial to maintain consistent terms across multiple algorithms designed for a finding interesting patterns of a particular time.
 We now discuss the step-by-step approach to create the abstract.py file
 
 __Step 1:__ Import the base class of the miners and other necessary libraries

@@ -237,11 +237,11 @@ class efimParallel(_ab._utilityPatterns):
 
     def __init__(self, iFile, minUtil, sep="\t", threads=1):
         super().__init__(iFile, minUtil, sep)
-        # self._runtime = None
+        self._runtime = float()
         # self._oFile = None
         # self._start = None
-        # self._memoryUSS = None
-        # self._memoryRSS = None
+        self._memoryUSS = float()
+        self._memoryRSS = float()
         self._inputFile = iFile
         self._minUtil = minUtil
         self._sep = sep
@@ -268,7 +268,7 @@ class efimParallel(_ab._utilityPatterns):
         # the columns of a DataFrame are looked up by name, as EFIM looks them up
         with _dbIO.openDatabase(_dbIO.sectionColumns(self._inputFile, 'efimParallel', 'utility', _dbIO.UTILITY),
                                 self._sep) as f:
-            for line in f:
+            for line in _dbIO.utilityLines(f, self._sep):
                 if not line.strip():
                     continue
                 line = line.strip().split(":")

@@ -51,7 +51,7 @@ def periodicSupport(stamps, maxPer):
 def test_geo07_int_items_that_are_not_neighbours_form_no_pattern():
     db = pd.DataFrame({"TS": [1, 2, 3], "Transactions": [[1, 2, 3], [1, 2, 3], [1, 2, 3]]})
     nb = pd.DataFrame({"Neighbours": [[1, 2], [2, 1], [3]]})  # 3 has no neighbour
-    expected = {frozenset({1}), frozenset({2}), frozenset({3}), frozenset({1, 2})}
+    expected = {frozenset("1"), frozenset("2"), frozenset("3"), frozenset("12")}          # the items are read as str
     assert {frozenset(p) for p in mined(GPFPMiner(db, nb, 2, 2))} == expected
     assert {frozenset(p) for p in mined(STEclat(db, nb, 1, 2))} == expected
 
@@ -65,7 +65,7 @@ def test_geo07_int_items_equal_brute_force_on_random_data_frames():
         stamps = sorted(rng.sample(range(1, 30), 8))
         db = pd.DataFrame({"TS": stamps, "Transactions": database})
         nb = pd.DataFrame({"Neighbours": [[i] + sorted(near[i]) for i in items]})
-        times = {p: [stamps[n] for n in numbers] for p, numbers in occurrences(database).items()
+        times = {frozenset(map(str, p)): [stamps[n] for n in numbers] for p, numbers in occurrences(database).items()
                  if all(a in near[b] and b in near[a] for a, b in itertools.combinations(p, 2))}
         minSup, maxPer = rng.randint(1, 3), rng.randint(3, 15)
         found = {frozenset(p): tuple(v) for p, v in mined(GPFPMiner(db, nb, minSup, maxPer)).items()}

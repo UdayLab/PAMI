@@ -3,6 +3,7 @@
 The statistics are computed by the class :class:`SequentialDatabase`.
 """
 
+import os
 import statistics
 import pandas as pd
 import validators
@@ -123,7 +124,7 @@ class SequentialDatabase:
     """
 
     def __init__(self, inputFile, sep='\t',seqSep="-1"):
-        self.inputFile = inputFile
+        self.inputFile = os.fspath(inputFile) if isinstance(inputFile, os.PathLike) else inputFile
         self.lengthList = []
         self.sep = sep
         self.seqSep = seqSep
@@ -391,7 +392,7 @@ class SequentialDatabase:
         """
         itemFrequencies = {}
         for tid in self.database:
-            for item in self.database[tid]:
+            for item in dict.fromkeys(self.database[tid]):
                 itemFrequencies[item] = itemFrequencies.get(item, 0)
                 itemFrequencies[item] += 1
         return {k: v for k, v in sorted(itemFrequencies.items(), key=lambda x: x[1], reverse=True)}

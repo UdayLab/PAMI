@@ -21,6 +21,7 @@ Copyright (C)  2021 Rage Uday Kiran
 """
 
 import plotly.express as px
+from PAMI.extras.neighbours._points import parsePoint as _parsePoint
 import pandas as pd
 import sys
 
@@ -130,11 +131,12 @@ class visualizePatterns:
             print(str(start) + "\t" + line[0])
             points = line[0].split("\t")
             points = [x for x in points if x != ""]
-            points = [x.strip("Point()") for x in points]
             for i in range(len(points)):
-                temp = points[i].split()
-                long.append(float(temp[0]))
-                lat.append(float(temp[1]))
+                xy = _parsePoint(points[i])
+                if xy is None:
+                    continue
+                long.append(xy[0])
+                lat.append(xy[1])
                 name.append(freq)
                 color.append("#" + RHex + GHex + BHex)
         df = pd.DataFrame({"lon": long, "lat": lat, "freq": name, "col": color})

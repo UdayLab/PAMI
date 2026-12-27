@@ -3,7 +3,7 @@
 The PAMI docstring template
 ===========================
 
-Every public module, class and method of PAMI is documented with the same template, so that all algorithms read alike
+Every algorithm class of PAMI is documented with the same template, so that all algorithms read alike
 in ``help()``, in an IDE and on this site. The template follows the `NumPy docstring standard
 <https://numpydoc.readthedocs.io/en/latest/format.html>`_, which NumPy, SciPy, pandas and scikit-learn use; Sphinx
 renders it with ``sphinx.ext.napoleon``. Every algorithm carries an example whose printed output is part of the

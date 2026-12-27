@@ -108,8 +108,12 @@ def readTransactions(iFile, sep='\t'):
         if _peekHeader(iFile, sep):
             with _dbIO.openDatabase(iFile, sep) as f:
                 header = f.readline().strip()
-            names = header.split() if delimiter is None else header.split(delimiter)
             matrix = _np.loadtxt(iFile, delimiter=delimiter, skiprows=1, ndmin=2)
+            # the name of an item may hold a space if the names are separated by tabs
+            names = header.split('\t' if delimiter is None and '\t' in header else delimiter)
+            names = [name.strip() for name in names if name.strip()]
+            if matrix.size and len(names) != matrix.shape[1]:
+                raise ValueError(f"the header names {len(names)} items, but the matrix has {matrix.shape[1]} columns")
         else:
             matrix = _np.loadtxt(iFile, delimiter=delimiter, ndmin=2)
             names = ['item' + str(j + 1) for j in range(matrix.shape[1])]

@@ -95,7 +95,7 @@ class Parquet2CSV:
 
         with open(self.outputFile, "w") as f:
             for i in range(len(df)):
-                f.write(self.sep.join(cell for cell in df.iloc[i] if cell != "") + "\n")
+                f.write(self.sep.join(str(cell) for cell in df.iloc[i] if not pd.isna(cell) and cell != "") + "\n")
 
         self.end = time.time()
 

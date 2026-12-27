@@ -356,7 +356,7 @@ class GPUEFIM(_TabularPatternMiner):
         # the columns of a DataFrame are looked up by name, as EFIM looks them up
         with _dbIO.openDatabase(_dbIO.sectionColumns(self._inputFile, 'cuREFIM', 'utility', _dbIO.UTILITY),
                                 self._sep) as f_:
-            for line in f_:
+            for line in _dbIO.utilityLines(f_, self._sep):
                 if not line.strip():
                     continue
                 line = line.strip().split(":")

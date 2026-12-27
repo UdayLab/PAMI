@@ -382,16 +382,13 @@ class parallel3PGrowth(_ab._partialPeriodicPatterns):
     occurrence are not counted. The periodic support is anti-monotone, so that a pattern whose periodic support is below
     minPS is never extended.
 
-    In the running example (timestamps 1, 2, 3, 4 and 6) with period = 2, bread has the inter-arrival times 1, 1, 1 and 2
+    In the running example (timestamps 1, 2, 3, 4 and 6) with maxPer = 2, bread has the inter-arrival times 1, 1, 1 and 2
     (:math:`PS = 4`), milk has 1, 2 and 2 (:math:`PS = 3`), butter has 1 and 3 (:math:`PS = 1`), and {bread, milk} has
     :math:`PS = 3`.
 
     A 3P-tree is a prefix tree whose root is empty and whose every other node stores an item and the timestamps of
     the transactions that end at it. The algorithm needs PySpark and Java; when no SparkContext is active, one is
     started and stopped by :meth:`mine`. The Python workers must be able to import PAMI.
-
-    The old docstring credits the program as "written by me under the supervision of Professor Rage Uday Kiran"
-    without naming the author.
 
     *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern joined by a tab) to the periodic
     support of the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (str, the key of

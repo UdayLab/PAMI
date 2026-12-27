@@ -24,7 +24,8 @@ A session
 #. **Prepare a table.** A file with a header, such as ``receipt, product, price``, is a raw table and not yet a database.
    The model proposes a preparation, or you start it with *Prepare* in the window of the dataset or with
    ``/prepare D1 transactional`` in the terminal. PAMI then shows every step with its effect, and you approve or refuse
-   it (:ref:`agent-preparation`). The result is a new dataset, and your file is not changed.
+   it (:ref:`agent-preparation`). The first step asks whether the first line names the columns; until you confirm it, a
+   remote model does not see that line, which may be data. The result is a new dataset, and your file is not changed.
 #. **Say what to learn from it.** The model sees the statistics of the dataset, searches the documentation of PAMI and
    can measure thresholds on a sample.
 #. **Approve the run.** The proposal shows the algorithm, its parameters and the limits of time and memory, all of which
@@ -35,7 +36,8 @@ A session
 #. **Test their significance** with *Test significance* in the browser or ``/significant R1`` in the terminal. The test
    (:ref:`agent-significance`) adds a corrected p-value to every pattern of two or more items and tells associations
    from combinations that are due to chance.
-#. **Save them** as csv, tsv, xlsx or json. The filter of the table applies to the file.
+#. **Save them** as csv, tsv, xlsx or json. The filter of the table applies to the file. In csv and tsv files, an item
+   that a spreadsheet would run as a formula, such as ``=A1``, is preceded by an apostrophe.
 #. **Keep notes for later chats.** Ask the model to remember something, such as what your items mean, or add a note
    under *Memory* in the browser or with ``/remember`` in the terminal. The notes are given to the model at the start of
    every new chat. *Memory*, or ``/memory`` and ``/forget``, shows and deletes them.
@@ -63,8 +65,9 @@ Plugin                      An installed package that adds a vendor, as describe
 ==========================  =========================================================================================
 
 Before anything is sent to a model on another computer, the user is asked once for each service. What is then sent are
-the messages, the saved notes, the names, columns and statistics of the datasets, the outcomes of runs, and the patterns that the model asks for,
-with the names of their items; the rows of a dataset are not sent. The permission can be withdrawn in the browser under
+the messages, the saved notes, the names, columns and statistics of the datasets, the outcomes of runs, and the patterns
+that the model asks for, with the names of their items; the rows of a dataset are not sent. When you add a service, PAMI
+contacts it once for the list of its models. The permission can be withdrawn in the browser under
 *Language models*.
 
 Adding a language model with a plugin

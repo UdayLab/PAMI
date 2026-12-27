@@ -554,7 +554,7 @@ def test_imagery_main():
     result = subprocess.run([sys.executable, "-m", "PAMI.extras.imageProcessing.imagery2Databases", "d.txt", "0.5",
                              "\t", "o.txt"], capture_output=True, text=True, timeout=120)
     assert result.returncode == 0, result.stderr
-    assert _read("o.txt") == "0\tcar:1:0.9\n"
+    assert _read("o.txt") == "0\tcar:0.9\n"
 
 
 def test_gmail_connection_failure_is_reported(monkeypatch, capsys):

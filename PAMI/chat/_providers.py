@@ -214,6 +214,10 @@ class OpenAIChat(ChatProvider):
             raise ChatError("Enter the address of the server.")
         if urlsplit(url).scheme not in ("http", "https") or not urlsplit(url).hostname:
             raise ChatError("The address must begin with http:// or https://.")
+        parts = urlsplit(url)
+        if parts.username or parts.password or parts.query or parts.fragment:
+            raise ChatError("Enter the address without a user name, a password or a query, and the key in its own "
+                            "field, where it is kept secret.")
         self.url = (url + "/v1" if urlsplit(url).path in ("", "/") and not url.endswith("/v1") else url).rstrip("/")
         self.url = self.url.replace("//v1", "/v1")
         # the key of the environment is used only for the service it belongs to, never for another address
@@ -378,7 +382,7 @@ class LocalChat(ChatProvider):
     displayName = "Local model (on this computer)"
     description = "An open-weight model that runs on this computer. Nothing that you write or upload leaves it."
     settings = (
-        Setting("download", "Download the model if it is missing (10 GB or more)", "boolean", False),
+        Setting("download", "Download the model if it is missing (24 to 60 GB)", "boolean", False),
         Setting("device", "Run on", "choice", "auto", choices=(("auto", "GPU if it fits, otherwise CPU"),
                                                                 ("gpu", "GPU"), ("cpu", "CPU"))),
     )

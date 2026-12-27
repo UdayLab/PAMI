@@ -463,7 +463,7 @@ class CFPGrowth(_fp._frequentPatterns):
     def _getMISValues(self) -> None:
         """
         Storing the Minimum supports given by the user for each item in the database
-        :reurtn: None
+        :return: None
         """
         self._MISValues = {}
         if isinstance(self._MIS, _fp._pd.DataFrame):

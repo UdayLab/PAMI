@@ -46,7 +46,7 @@ OUTPUT = {"basic": "all", "cuda": "all", "pyspark": "all", "parallel": "all", "c
           "maximal": "maximal", "topk": "topk", "topK": "topk", "muse": "all"}
 # the algorithms whose output or input differs from that of their folder: TUFP returns the minSup most frequent
 # patterns, and VBFTMine reads transactions without probabilities
-_EXCEPTIONS = {"TUFP": {"output": "topk", "aliases": {"__init__": {"k": "minSup"}}},
+_EXCEPTIONS = {"TUFP": {"output": "topk"},
                "VBFTMine": {"database": "transactional"}}
 # the binary variant (frequentPattern/binary) reads 0/1 matrices; its output stays "binary" so that it is chosen only
 # when a binary database is given explicitly

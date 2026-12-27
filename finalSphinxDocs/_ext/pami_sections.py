@@ -102,6 +102,33 @@ def _context(app, pagename, templatename, context, doctree):
     context['pami_notebook'] = doctree.get('pami_notebook')
 
 
+def _algorithms(env):
+    """The class paths of the documented classes, by class name."""
+    if not hasattr(env, 'pami_algorithms'):
+        env.pami_algorithms = {}
+        for name, entry in env.get_domain('py').objects.items():
+            if entry.objtype == 'class' and name.startswith('PAMI.'):
+                env.pami_algorithms.setdefault(name.rsplit('.', 1)[1], []).append(name)
+    return env.pami_algorithms
+
+
+def _resolveAlgorithm(app, env, node, contnode):
+    """Link an algorithm named without its module, as in a See Also section, to its page.
+
+    The module of the page is that of the algorithm described, so that Sphinx does not find a class of another
+    module. A name used in several families refers to the family of the page; otherwise it stays plain text.
+    """
+    if node.get('refdomain') != 'py' or '.' in node.get('reftarget', '.'):
+        return None
+    found = _algorithms(env).get(node['reftarget'], [])
+    if len(found) > 1:
+        family = (node.get('py:module') or '').split('.')[:2]
+        found = [name for name in found if name.split('.')[:2] == family]
+    if len(found) != 1:
+        return None
+    return env.get_domain('py').resolve_xref(env, node['refdoc'], app.builder, 'class', found[0], node, contnode)
+
+
 def _defaults(app, config):
     if not config.pami_repository:                       # the documentation lives one level below the repository
         config.pami_repository = os.path.dirname(os.path.abspath(app.confdir))
@@ -111,5 +138,6 @@ def setup(app):
     app.add_config_value('pami_repository', '', 'env')
     app.connect('config-inited', _defaults)
     app.connect('doctree-resolved', _collect)
+    app.connect('missing-reference', _resolveAlgorithm)
     app.connect('html-page-context', _context)
     return {'parallel_read_safe': True, 'parallel_write_safe': True}

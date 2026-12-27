@@ -76,7 +76,7 @@ Add one or more extras in brackets, separated by commas, for example `pip instal
 | `notebook` | ipython | display helpers in `PAMI.extras.graph` |
 | `docs` | sphinx, pydata-sphinx-theme, sphinx-design, sphinx-copybutton | building the documentation |
 | `test` | pytest, pyspark, openpyxl, bitarray | running the test suite (the Spark tests also need Java) |
-| `dev` | twine, setuptools, build | building and publishing the package |
+| `dev` | twine, setuptools, build, pyyaml | building and publishing the package |
 | `agent` | anthropic | Claude as the language model of PAMI.chat, PAMI.gui, PAMI.agent and PAMI.assistant (AnthropicProvider); the local open-weight model needs no Python package |
 | `all` | every extra above except `gpu` and `rapids` | a complete installation on a machine without a GPU |
 
@@ -129,9 +129,9 @@ Both work on your own computer and share the same chats. Choose the language mod
 
 | Model | Cost | What you need |
 |---|---|---|
-| Local model | free | 10 GB or more of disk space and enough memory; without a GPU, an answer can take minutes |
+| Local model | free | 24 to 60 GB of disk space, depending on the version of the model, and enough memory; without a GPU, an answer can take minutes |
 | Ollama, LM Studio, vLLM | free | the program, running with a model that supports tool calls |
-| Claude | paid | `pip install 'pami[agent]'`, then `ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart` |
+| Claude | paid | `pip install 'pami[agent]'`, then sign in with `ant auth login` ([ant CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)) or set `ANTHROPIC_API_KEY` |
 | OpenAI, Gemini, Mistral, DeepSeek, Groq, OpenRouter | depends on the service | an API key of the service |
 | Plugin | depends on the plugin | a package that adds its own model |
 
@@ -154,7 +154,7 @@ Find your question, and start with the algorithm beside it.
 | What follows what? | sequential | `PrefixSpan` | `minSup` |
 | Which structures recur in networks or molecules? | frequent subgraph | `GSpan` | `minSup` |
 
-All 159 algorithms are listed, with notebooks, in the [tutorials](docs/tutorials.md), and by task in the [guide to choosing an algorithm](finalSphinxDocs/user_guide/choosing.rst).
+All 159 algorithms are listed in the [API reference](https://pami-1.readthedocs.io), many of them with notebooks in the [tutorials](docs/tutorials.md), and by task in the [guide to choosing an algorithm](finalSphinxDocs/user_guide/choosing.rst).
 
 > **A whole number is a count, a decimal number is a share.** `minSup=3` means three transactions, and `minSup=0.3` means 30% of them. Begin high and lower the value until the number of patterns is useful; a very low value can produce millions of patterns.
 

@@ -21,7 +21,10 @@ PAMI (A).
 | Conversion from data frames, CSV and Parquet | `PAMI.extras.convert` |
 | 112 benchmark databases by name | `PAMI.datasets` |
 | A correctness benchmark against brute force | `PAMI.benchmark`, CI workflow `correctness-benchmark.yml` |
-| A local LLM assistant grounded in the docstrings, with an LLM benchmark | `PAMI.assistant` (in progress) |
+| A local LLM assistant grounded in the docstrings, with an LLM benchmark | `PAMI.assistant` |
+| Semi-autonomous mining with validation, preparation of raw tables, significance tests and memory | `PAMI.agent` |
+| Pattern mining in a conversation, in the terminal and in the browser | `PAMI.chat`, `PAMI.gui` |
+| Validity constraints of every parameter | `PAMI.constraints` |
 
 ## 1. Platform features (P0, release 1)
 
@@ -86,7 +89,7 @@ results can be shared, reloaded and compared. Open: a public repository of share
 
 ## 7. Further suggestions
 
-These are my additions to the proposal.
+Further suggestions beyond the original proposal.
 
 - **Parameter guidance** (planned): suggest a starting minSup from the item-frequency distribution of
   `PAMI.extras.dbStats`, so that the number of patterns is moderate; verified by a trial run.

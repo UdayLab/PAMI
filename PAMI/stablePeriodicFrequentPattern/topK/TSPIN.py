@@ -339,8 +339,7 @@ class TSPIN(_ab._stablePeriodicFrequentPatterns):
         if it contains a decimal point and as an int otherwise.
     k : int or str
         Number of patterns to find (k). A str without a decimal point is read as an int. A float is multiplied by
-        the number of transactions, which yields a float that cannot be used as an index, so that a float k raises a
-        TypeError.
+        the number of transactions and rounded down, so that k should be given as an int.
     sep : str, default='\t'
         Separator of the timestamp and the items in a line of a text file.
     timeout : float or None, default=2700

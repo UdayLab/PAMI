@@ -390,7 +390,7 @@ class sequentialDatabase:
         """
         itemFrequencies = {}
         for tid in self.database:
-            for item in self.database[tid]:
+            for item in dict.fromkeys(self.database[tid]):
                 itemFrequencies[item] = itemFrequencies.get(item, 0)
                 itemFrequencies[item] += 1
         return {k: v for k, v in sorted(itemFrequencies.items(), key=lambda x: x[1], reverse=True)}

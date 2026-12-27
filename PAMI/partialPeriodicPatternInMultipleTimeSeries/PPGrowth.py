@@ -390,13 +390,13 @@ class PPGrowth(_ab._partialPeriodicPatterns):
     and compares with minPS.
 
     The running example of the temporal families is the five transactions of the frequent-pattern miners with the
-    timestamps 1, 2, 3, 5 and 6, so that timestamp 4 is empty. With per = 1, bread (timestamps 1, 2, 3, 5, 6) has
+    timestamps 1, 2, 3, 5 and 6, so that timestamp 4 is empty. With maxPer = 1, bread (timestamps 1, 2, 3, 5, 6) has
     the inter-arrival times 1, 1, 2, 1, so that :math:`ps(bread) = 3`.
 
     The complete program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 
     *Output.* :meth:`getPatterns` maps each pattern (str, the items of the pattern, each followed by a tab) to the
-    periodicsupport of the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items
+    periodic support of the pattern (int). :meth:`getPatternsAsDataFrame` returns the columns ``Patterns`` (the items
     of the pattern joined by a space) and ``periodicSupport``:
 
     * ``periodicSupport`` (int) -- periodic support of the pattern
@@ -436,7 +436,7 @@ class PPGrowth(_ab._partialPeriodicPatterns):
     *Candidates.* :meth:`getNumberOfCandidates` counts the items tested in step 1 and every extension whose
     periodic support is computed in a conditional pattern base of step 3.
 
-    *Running example* (the database of the Examples, minPS = 2, per = 1). The items are numbered bread 0, milk 1,
+    *Running example* (the database of the Examples, minPS = 2, maxPer = 1). The items are numbered bread 0, milk 1,
     butter 2 and jam 3; their periodic supports are 3, 2, 1 and 0, so butter and jam are removed. The prefix tree
     has the path bread, milk, whose last node holds the timestamps 1, 2, 5 and 6, and the node bread with the
     timestamp 3. Milk is processed first: its conditional pattern base {(bread): 1, 2, 5, 6} gives (milk, bread) the

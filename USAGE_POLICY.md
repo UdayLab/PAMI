@@ -39,8 +39,8 @@ either, to:
 6. develop or operate weapons, or plan or carry out attacks on people, systems or infrastructure;
 7. deceive others by presenting a pattern, a report or text written by a language model as verified fact, or by
    concealing that a result was produced automatically when that fact is material;
-8. circumvent the terms or the safety measures of a language-model provider that you use through PAMI.agent or
-   PAMI.assistant.
+8. circumvent the terms or the safety measures of a language-model provider that you use through PAMI.agent,
+   PAMI.chat, PAMI.gui or PAMI.assistant.
 
 ## 3. Responsible use
 
@@ -53,7 +53,7 @@ either, to:
 
 ## 4. Language models
 
-When you use PAMI.agent or PAMI.assistant with a model provided by a third party, you must also comply with that
+When you use PAMI.agent, PAMI.chat, PAMI.gui or PAMI.assistant with a model provided by a third party, you must also comply with that
 provider's usage policy and terms, which govern your use of the model. A local open-weight model is governed by the
 licence of that model, which you must read and accept before downloading it.
 

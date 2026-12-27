@@ -20,6 +20,7 @@ Copyright (C)  2021 Rage Uday Kiran
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
+import os
 import sys
 import statistics
 import pandas as pd
@@ -97,7 +98,7 @@ class GeoreferencedTransactionalDatabase:
     """
 
     def __init__(self, iFile: Union[str, pd.DataFrame], sep: str = '\t') -> None:
-        self.inputFile = iFile
+        self.inputFile = os.fspath(iFile) if isinstance(iFile, os.PathLike) else iFile
         self.lengthList = []
         self.sep = sep
         self.database = {}
@@ -295,7 +296,7 @@ class GeoreferencedTransactionalDatabase:
         """
         itemFrequencies = {}
         for tid in self.database:
-            for item in self.database[tid]:
+            for item in dict.fromkeys(self.database[tid]):
                 itemFrequencies[item] = itemFrequencies.get(item, 0)
                 itemFrequencies[item] += 1
         self.itemFrequencies = {k: v for k, v in sorted(itemFrequencies.items(), key=lambda x: x[1], reverse=True)}

@@ -26,7 +26,7 @@ Constructing a miner
 --------------------
 
 The first argument, ``iFile``, is the database: a file name, a URL, or a :class:`pandas.DataFrame` (see
-:doc:`databases`). The thresholds follow, in the order of the definition of the patterns and with the names used in
+:doc:`databases`); GSpan, TKG and Muse accept only the name of a file, and PositionMining that of a file or a URL. The thresholds follow, in the order of the definition of the patterns and with the names used in
 the literature: ``minSup`` (minimum support), ``maxPer`` (maximum periodicity), ``minUtil`` (minimum utility), and so
 on. A support-like threshold given as an ``int`` is a count, whereas one given as a ``float`` in (0, 1] is a
 proportion of the size of the database (Definition 4 of :doc:`model`). ``sep`` is the separator of the items in a
@@ -329,7 +329,7 @@ The methods ``save`` and ``getPatterns``
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Two methods have signatures that differ between families. The miners of ``frequentPattern/basic`` accept
-``save(outFile, seperator='\t', fileFormat='csv')``, whereas most other classes accept
+``save(outFile, sep='\t', fileFormat='csv')``, whereas most other classes accept
 ``save(outFile, fileFormat='csv')``; in either case the formats csv, tsv and txt write one line per pattern, the items
 followed by ``:`` and the measures, and parquet, feather, json, jsonl and xlsx write a table. The types of the keys of
 ``getPatterns()`` differ as described in the previous section.

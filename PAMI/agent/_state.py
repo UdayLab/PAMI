@@ -16,6 +16,8 @@ Messages carry references to artifacts and small summaries, never the database o
 import datetime
 import hashlib
 import json
+import os
+import time as _clock
 import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -52,6 +54,25 @@ def sha256(path, chunk=1 << 20):
         while block := file.read(chunk):
             digest.update(block)
     return digest.hexdigest()
+
+
+def thisProcess():
+    """This program, as ``[pid, time of its start]``: the system uses a pid again after a program has ended."""
+    import psutil
+
+    return [os.getpid(), psutil.Process().create_time()]
+
+
+def isAlive(process):
+    """Whether the program that :func:`thisProcess` described is still running."""
+    import psutil
+
+    if not isinstance(process, list) or len(process) != 2:             # an earlier version wrote the pid alone
+        return isinstance(process, int) and psutil.pid_exists(process)
+    try:
+        return abs(psutil.Process(process[0]).create_time() - process[1]) < 1
+    except psutil.Error:
+        return False
 
 
 @dataclass
@@ -161,13 +182,16 @@ class Experiment:
         if stateFile.exists():
             saved = json.loads(stateFile.read_text())
             self.state, self.history, self.objective = saved["state"], saved["history"], saved["objective"]
+            self.created = saved.get("created", 0)
         else:
             self.state, self.history, self.objective = "CREATED", [["CREATED", now(), ""]], objective
+            self.created = _clock.time_ns()                            # orders the experiments of the same second
             self._save()
 
     def _save(self):
         (self.folder / "state.json").write_text(json.dumps(
-            {"id": self.id, "objective": self.objective, "state": self.state, "history": self.history}, indent=1))
+            {"id": self.id, "objective": self.objective, "state": self.state, "history": self.history,
+             "created": self.created}, indent=1))
 
     def move(self, state, reason=""):
         """Move to ``state``.

@@ -88,7 +88,8 @@ TOOLS = [
            "options": {"type": "object", "description": "Only what the names of the columns do not make clear: layout "
                        "(long: one row per item; binary: one 0/1 column per item; list: a column with a list of items; "
                        "attributes: columns that describe the row), the names of the columns transaction, item, time, "
-                       "quantity and price, and bins, the number of ranges of a column of numbers."}},
+                       "quantity and price, bins, the number of ranges of a column of numbers, and header: no if the "
+                       "user says that the first line is data (the columns are then column 1, column 2, ...)."}},
           ["dataset", "target"]),
     _tool("remember", "Keep a short note for later chats, such as what the items of the user's data mean. Only on "
           "the request of the user, who can see and delete every note.", {"text": {"type": "string"}}, ["text"]),
@@ -146,7 +147,9 @@ def _adviseMinSup(chat, dataset, algorithm, parameters=None):
     with tempfile.TemporaryDirectory(dir=chat.folder) as folder:
         advice = adviseMinSup(entry["id"], chat.folder / found["file"], database, folder, target=(20, 1000),
                               timeout=8, extra=arguments)
-    kept = {key: advice.get(key) for key in ("minSup", "patterns", "sampleFraction", "probes", "error")}
+    kept = {key: advice.get(key) for key in ("minSup", "patterns", "sampleFraction", "probes")}
+    if advice.get("error"):
+        kept["error"] = "the trial runs have failed; ask the user for a value"
     return dict(kept, transactions=database["transactions"])
 
 
@@ -190,7 +193,8 @@ def _getPatterns(chat, run, sort=None, descending=True, search="", minLength=1, 
 _FUNCTIONS = {
     "list_algorithms": _listAlgorithms, "describe_algorithm": _describeAlgorithm,
     "search_documentation": lambda chat, query: documentation.searchDocumentation(query, k=4),
-    "get_dataset": lambda chat, dataset: dict(_dataset(chat, dataset)["profile"], name=_dataset(chat, dataset)["name"]),
+    "get_dataset": lambda chat, dataset: dict(_mining.publicProfile(_dataset(chat, dataset)),
+                                              name=_dataset(chat, dataset)["name"]),
     "advise_minimum_support": _adviseMinSup, "propose_run": _proposeRun,
     "propose_preparation": _proposePreparation, "get_patterns": _getPatterns,
     "test_significance": _testSignificance,
@@ -214,6 +218,9 @@ def call(chat, name, arguments, limit=20000):
         return json.dumps({"error": "invalid arguments: " + "; ".join(problems)}), True
     try:
         result = json.dumps(_FUNCTIONS[name](chat, **arguments), ensure_ascii=False, default=str)
-    except (ValueError, KeyError, OSError) as error:
-        return json.dumps({"error": str(error).replace(str(chat.folder) + "/", "")}, ensure_ascii=False), True
+    except MiningError as error:
+        # an error message may quote a cell of the data, so that only its public form is given to the model
+        return json.dumps({"error": error.public.replace(str(chat.folder) + "/", "")}, ensure_ascii=False), True
+    except Exception as error:                                         # noqa: BLE001 - the model goes on without it
+        return json.dumps({"error": f"the tool has failed ({type(error).__name__})"}), True
     return (result if len(result) <= limit else result[:limit] + " ... (cut off)"), False

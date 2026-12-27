@@ -454,7 +454,7 @@ class Max3PGrowth(_abstract._partialPeriodicPatterns):
     occurrence are not counted. The periodic support is anti-monotone, so that a pattern whose periodic support is below
     minPS is never extended.
 
-    In the running example (timestamps 1, 2, 3, 4 and 6) with period = 2, bread has the inter-arrival times 1, 1, 1 and 2
+    In the running example (timestamps 1, 2, 3, 4 and 6) with maxPer = 2, bread has the inter-arrival times 1, 1, 1 and 2
     (:math:`PS = 4`), milk has 1, 2 and 2 (:math:`PS = 3`), butter has 1 and 3 (:math:`PS = 1`), and {bread, milk} has
     :math:`PS = 3`.
 
@@ -499,7 +499,7 @@ class Max3PGrowth(_abstract._partialPeriodicPatterns):
     the items processed later in a tree never include an item whose nodes have been removed; as :math:`X` has passed
     the look-ahead, it is a subset of no earlier pattern either, which implies that it is maximal.
 
-    *Running example* (the database of the Examples, periodicSupport = 2, period = 2). The first scan gives bread
+    *Running example* (the database of the Examples, minPS = 2, maxPer = 2). The first scan gives bread
     :math:`PS = 4` and milk :math:`PS = 3`, whereas butter (:math:`PS = 1`) and jam (:math:`PS = 0`) are removed.
     The tree is the path bread, milk, whose node of milk stores the timestamps 1, 2, 4 and 6 and whose node of
     bread stores 3. Milk is processed first: its base {(bread): (1, 2, 4, 6)} gives bread a periodic support of 3,

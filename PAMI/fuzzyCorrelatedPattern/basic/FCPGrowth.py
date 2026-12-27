@@ -378,7 +378,7 @@ class FCPGrowth(_ab._corelatedFuzzyFrequentPatterns):
 
         :type o1: _FFList
 
-        :return: Comparision Value
+        :return: Comparison Value
 
         :rtype: int
         """
@@ -397,7 +397,7 @@ class FCPGrowth(_ab._corelatedFuzzyFrequentPatterns):
         :type uList: FFI-List
         :param tid: transaction id
         :type tid: int
-        :return: element eith tid as given
+        :return: element with tid as given
         :rtype: element if exists or None
         """
         List_ = uList.elements
@@ -720,7 +720,7 @@ class FCPGrowth(_ab._corelatedFuzzyFrequentPatterns):
 
     def _WriteOut(self, prefix: List[_FFList], prefixLen: int, item: _FFList, ratio: float) -> None:
         """
-        To Store the patten
+        To Store the pattern
 
         :param prefix: prefix of itemSet
         :type prefix: list

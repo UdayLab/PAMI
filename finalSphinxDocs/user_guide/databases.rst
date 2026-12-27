@@ -108,7 +108,7 @@ Uncertain database
 
 In an uncertain database each occurrence of an item has an existential probability in [0, 1], and an item of
 probability 0 does not occur, so that the miners drop it. A line lists the items and their probabilities, and an
-uncertain temporal database begins each line with a timestamp. CUFPTree and TUFP read a different line, in which every
+uncertain temporal database begins each line with a timestamp. CUFPTree and TUFP also read a line in which every
 item carries its probability in parentheses, as in ``bread(0.9)<sep>jam(0.7)``.
 
 .. code-block:: text
@@ -200,6 +200,11 @@ uncertain temporal  ``TS``, ``Transactions``, ``Probabilities``        ``TS``, `
 fuzzy               ``Transactions``, ``FuzzyValues``                  ``Transactions``, ``fuzzyValues``
 fuzzy temporal      ``TS``, ``Transactions``, ``FuzzyValues``          ``TS``, ``Transactions``, ``fuzzyValues``
 ==================  =================================================  =================================================
+
+In every DataFrame, items of another type, such as int, are read as str, as in a file, so that the items of a database
+match those of its neighbours, weights or minimum supports, and the DataFrame itself is not changed. An item that occurs
+more than once in a transaction is counted once; in a utility database, its utilities are added, and in an uncertain
+database its probabilities.
 
 The miners differ from the table in the following cases, each of which was measured with this release:
 

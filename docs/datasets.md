@@ -7,34 +7,52 @@ from PAMI import datasets
 
 transactions = datasets.load("Mushroom")
 timestamps = datasets.load("Kosarak", kind="temporal")
-fuzzy_names = datasets.available(kind="fuzzy")
+fuzzy_names = datasets.available(kind="fuzzyTransactional")
 ```
 
 ## Available datasets
 
 A check mark means the loader provides that dataset and kind. Use the exact dataset name shown below.
 
-| Dataset | transactional | temporal | utility | fuzzy | spatiotemporal | uncertain |
-| --- | --- | --- | --- | --- | --- | --- |
-| `Accidents` | ✓ | — | — | — | — | — |
-| `Air pollution Japan` | ✓ | ✓ | — | ✓ | ✓ | — |
-| `BMS-POS` | ✓ | ✓ | ✓ | ✓ | ✓ | — |
-| `BMS-WebView-1` | ✓ | ✓ | ✓ | — | ✓ | — |
-| `BMS-WebView-2` | ✓ | ✓ | ✓ | — | ✓ | — |
-| `Chainstore` | ✓ | — | — | — | — | — |
-| `Chess` | ✓ | — | — | — | — | — |
-| `Connect` | ✓ | ✓ | ✓ | ✓ | ✓ | — |
-| `FAA-accidents_merged` | ✓ | ✓ | ✓ | ✓ | ✓ | — |
-| `FAA-accidents_unmerged` | ✓ | ✓ | — | ✓ | ✓ | — |
-| `Foodmart` | ✓ | — | — | — | — | — |
-| `Kosarak` | ✓ | ✓ | ✓ | ✓ | ✓ | — |
-| `Mushroom` | ✓ | — | — | — | — | — |
-| `PUMSB` | ✓ | ✓ | ✓ | ✓ | ✓ | — |
-| `PUMSB-STAR` | ✓ | ✓ | ✓ | ✓ | ✓ | — |
-| `Retail` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `T10I4D100K` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `T20I6D100K` | ✓ | ✓ | ✓ | ✓ | ✓ | — |
-| `T40I10D100K` | ✓ | — | — | — | — | — |
+| Dataset | transactional | temporal | utility | externalUtility | fuzzyTransactional | fuzzyTemporal | georeferencedTransactional | georeferencedTemporal | uncertain |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `Accidents` | ✓ | — | — | ✓ | — | — | — | — | — |
+| `aerosolOpticalDepth` | — | — | — | — | — | — | ✓ | ✓ | — |
+| `Air pollution Japan` | ✓ | ✓ | ✓ | — | — | — | — | — | ✓ |
+| `BMS-POS` | ✓ | ✓ | ✓ | ✓ | — | — | — | — | ✓ |
+| `BMS-WebView-1` | ✓ | ✓ | ✓ | ✓ | — | — | — | — | ✓ |
+| `BMS-WebView-2` | ✓ | ✓ | ✓ | ✓ | — | — | — | — | ✓ |
+| `Chainstore` | ✓ | — | — | — | — | — | — | — | — |
+| `Chess` | ✓ | ✓ | — | ✓ | — | — | — | — | ✓ |
+| `Connect` | ✓ | ✓ | ✓ | — | — | — | — | — | ✓ |
+| `FAA-accidents_merged` | ✓ | ✓ | ✓ | — | — | — | — | — | ✓ |
+| `FAA-accidents_unmerged` | ✓ | ✓ | ✓ | — | — | — | — | — | ✓ |
+| `Foodmart` | ✓ | — | — | — | — | — | — | — | — |
+| `globalDrought` | — | — | — | — | — | — | ✓ | ✓ | — |
+| `japan_minRain1` | ✓ | ✓ | — | — | ✓ | ✓ | ✓ | ✓ | — |
+| `Kosarak` | ✓ | ✓ | ✓ | ✓ | — | — | — | — | ✓ |
+| `Kosarak-dedup-x10` | — | ✓ | — | — | — | — | — | — | — |
+| `Kosarak-x10` | — | ✓ | — | — | — | — | — | — | — |
+| `modisAOD` | ✓ | ✓ | — | — | — | — | — | — | — |
+| `modisEVI` | ✓ | ✓ | — | — | ✓ | ✓ | — | — | — |
+| `modisNDVI` | ✓ | ✓ | — | — | ✓ | ✓ | — | — | — |
+| `modisWildfire` | ✓ | ✓ | — | — | ✓ | ✓ | — | — | — |
+| `Mushroom` | ✓ | — | — | — | — | — | — | — | — |
+| `pollution_15` | ✓ | ✓ | — | — | ✓ | ✓ | — | — | — |
+| `PUMSB` | ✓ | ✓ | ✓ | ✓ | — | — | — | — | ✓ |
+| `PUMSB-STAR` | ✓ | ✓ | ✓ | ✓ | — | — | — | — | ✓ |
+| `Retail` | ✓ | ✓ | ✓ | ✓ | — | — | — | — | ✓ |
+| `Retail-x10` | — | ✓ | — | — | — | — | — | — | — |
+| `soramame` | — | — | — | — | — | — | ✓ | ✓ | — |
+| `T10I4D1000K` | — | — | — | ✓ | — | — | — | — | — |
+| `T10I4D100K` | ✓ | ✓ | ✓ | ✓ | — | — | — | — | ✓ |
+| `T10I4D100K-x10` | — | ✓ | — | — | — | — | — | — | — |
+| `T20I1000D1M` | — | ✓ | — | — | — | — | — | — | — |
+| `T20I6D100K` | ✓ | ✓ | ✓ | ✓ | — | — | — | — | ✓ |
+| `T40I10D100K` | ✓ | — | — | — | — | — | — | — | — |
+| `vegetationIndex` | — | — | — | — | — | — | ✓ | ✓ | — |
+| `WebDocs` | — | ✓ | — | — | — | — | — | — | — |
+| `wildFire` | — | — | — | — | — | — | ✓ | ✓ | — |
 
 ## Sources
 

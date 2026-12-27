@@ -12,6 +12,7 @@ that prints much is never blocked by a full pipe.
 """
 
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -52,12 +53,35 @@ def items(key):
             out += POINT.findall(str(x)) or [str(x).strip()]
         return sorted(out)
     text = str(key)
-    return sorted(POINT.findall(text) or [x for x in re.split(r"[\t ]+", text.strip()) if x])
+    return sorted(POINT.findall(text) or [x for part in re.split(spec["split"], text) if part.strip()
+                                          for x in words(part.strip())])
+
+known = set()
+
+def words(part):
+    # most miners join the items of a pattern by a tab and some by a space, which an item may contain as well: the
+    # words are put together to the items that the database holds
+    if " " not in part:
+        return [part]
+    if not known:
+        with open(spec["database"], encoding="utf-8", errors="replace") as file:
+            for line in file:
+                known.update(x.strip() for x in re.split(spec["split"] + "|:", line))
+        known.add("")
+    if part in known:
+        return [part]
+    left, out = part.split(), []
+    while left:
+        size = next((n for n in range(len(left), 0, -1) if " ".join(left[:n]) in known), 1)
+        out.append(" ".join(left[:size]))
+        left = left[size:]
+    return out
 
 def sequence(key):
     # a sequential pattern ends each of its itemsets with -1 or a colon
     if isinstance(key, str):
-        key = ast.literal_eval(key) if key[:1] in ("(", "[") else key.split()
+        key = ast.literal_eval(key) if key[:1] in ("(", "[") else \
+            [x for part in re.split(spec["split"], key) if part.strip() for x in words(part.strip())]
     itemsets = [[]]
     for x in map(str, key):
         if x in ("-1", "-2", ":"):
@@ -257,6 +281,8 @@ def run(algorithm, database, parameters, output, sep="\t", timeout=300, memoryLi
     spec = {"algorithm": algorithm, "output": str(output),
             "arguments": arguments(entry, database, parameters, sep, timeout, memoryLimitMB),
             "mine": mineArguments(entry, parameters), "keepKeys": bool(keepKeys), "form": form(entry),
+            # a comma within an item, such as (1,a), does not separate items
+            "split": r"\t" if sep == "\t" else r"\t|" + re.escape(sep) + r"(?![^()]*\))", "database": str(database),
             "nested": entry["family"] in ("localPeriodicPattern", "recurringPattern")}
     started = time.time()
     folder = Path(output).resolve().parent

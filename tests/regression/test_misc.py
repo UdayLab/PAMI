@@ -916,6 +916,7 @@ def gtcp(path, **kwargs):
 
 
 def test_bug45_gtcp_constructor_does_not_mine(tmp_path):
+    pytest.importorskip("bitarray")
     (tmp_path / "g.txt").write_text(GRAPHS)
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
@@ -925,12 +926,14 @@ def test_bug45_gtcp_constructor_does_not_mine(tmp_path):
 
 
 def test_bug46_gtcp_labels_need_not_be_integers(tmp_path):
+    pytest.importorskip("bitarray")
     (tmp_path / "l.txt").write_text(LABELLED)
     obj = mine(gtcp(tmp_path / "l.txt", minSup=2, minGTC=0.1, minGTPC=1.0, maxOR=0.5))
     assert obj.getPatterns() == [([0], 1.0), ([1], 1.0)]
 
 
 def test_bug47_gtcp_second_run(tmp_path):
+    pytest.importorskip("bitarray")
     (tmp_path / "g.txt").write_text(GRAPHS)
     obj = mine(gtcp(tmp_path / "g.txt", minSup=0.3, minGTC=0.4, minGTPC=1.0, maxOR=0.5))
     assert mine(obj).getPatterns() == [([0, 2], 1.0)]

@@ -13,6 +13,7 @@ import inspect
 import math
 import re
 
+from PAMI import _databaseIO as _dbIO
 from PAMI.constraints import InvalidParameterError
 
 
@@ -151,7 +152,8 @@ def checkingThresholds(init, names=None):
     Only the outermost constructor of an object checks, so that a subclass may pass internal values to the
     constructor of its base class. If the arguments do not fit the signature, the original constructor is called
     unchecked and raises its own TypeError. A NumPy number given as a threshold is passed on as the Python int or
-    float it stands for.
+    float it stands for, a path as a str, and a data frame whose items are not all str as a copy in which they are
+    (:func:`PAMI._databaseIO.plainInput`).
 
     Parameters
     ----------
@@ -207,6 +209,9 @@ def checkingThresholds(init, names=None):
                     for name, value in kwargs.items():
                         if name not in signature.parameters and isThreshold(name):
                             checkThreshold(name, value, algorithm)
+            # a path becomes a str and the items of a data frame become str, as they are read from a file
+            args = tuple(map(_dbIO.plainInput, args))
+            kwargs = {name: _dbIO.plainInput(value) for name, value in kwargs.items()}
         init(self, *args, **kwargs)
 
     checked._checksThresholds = True

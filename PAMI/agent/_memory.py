@@ -10,10 +10,12 @@ import re
 import shutil
 from pathlib import Path
 
-from PAMI.agent._state import now, sha256
+from PAMI.agent._registry import compatible
+from PAMI.agent._state import isAlive, now, sha256
 
 _ID = re.compile(r"\d{8}T\d{6}-[0-9a-f]{6}")
 FILE = "memory.json"
+RUNNING = "running.json"                                               # exists while an experiment is run
 
 
 def _read(path):
@@ -45,8 +47,11 @@ class Memory:
     def _folders(self):
         if not self.folder.is_dir():
             return []
-        return sorted((path for path in self.folder.iterdir() if _ID.fullmatch(path.name) and path.is_dir()
-                       and not path.is_symlink() and (path / "state.json").is_file()), reverse=True)
+        found = [path for path in self.folder.iterdir() if _ID.fullmatch(path.name) and path.is_dir()
+                 and not path.is_symlink() and (path / "state.json").is_file()]
+        # the name holds the second in which an experiment was created, and its state the exact time
+        return sorted(found, reverse=True, key=lambda path: (path.name[:15], (_read(path / "state.json") or {}).get(
+            "created", 0), path.name))
 
     def entries(self):
         """The experiments, the newest first.
@@ -87,18 +92,30 @@ class Memory:
         ------
         KeyError
             If there is no such experiment.
+        ValueError
+            If it is still running: the run would write its files again.
         """
         folder = next((path for path in self._folders() if path.name == name), None)
         if folder is None:
             raise KeyError(f"there is no experiment {name!r}")
+        if isRunning(folder):
+            raise ValueError(f"the experiment {name} is still running; stop it before you delete it")
         shutil.rmtree(folder)
 
     def clear(self):
-        """Delete all experiments; returns their number."""
-        folders = self._folders()
+        """Delete all experiments, except those that are still running; returns the number of the deleted ones."""
+        folders = [folder for folder in self._folders() if not isRunning(folder)]
         for folder in folders:
             shutil.rmtree(folder)
         return len(folders)
+
+
+def isRunning(folder):
+    """Whether a program is still running the experiment in ``folder``."""
+    try:
+        return isAlive(json.loads((folder / RUNNING).read_text()))
+    except (OSError, ValueError):
+        return False
 
 
 def defaultFolder():
@@ -108,15 +125,16 @@ def defaultFolder():
     return cacheFolder() / "experiments"
 
 
-def remember(experiment, database, spec, sep, kind, preparation, parameters, algorithm, patterns):
-    """Write ``memory.json`` of an experiment that has ended with a result."""
+def remember(experiment, database, spec, sep, kind, preparation, parameters, algorithm, patterns, databaseScale=1):
+    """Write ``memory.json`` of an experiment that has ended with a result. ``databaseScale`` is the number by which the
+    utilities in the file ``database`` were multiplied when it was made from a DataFrame."""
     database = Path(database).resolve()
     absolute = lambda values: {name: str(Path(value).resolve()) if isinstance(value, str) and Path(value).is_file()
                                else value for name, value in values.items()}
     spec, parameters = dict(spec, parameters=absolute(spec["parameters"])), absolute(parameters)
     kept = {"time": now(), "request": experiment.objective, "database": str(database), "sha256": sha256(database),
             "sep": sep, "kind": kind, "preparation": preparation, "spec": spec, "parameters": parameters,
-            "algorithm": algorithm, "patterns": patterns}
+            "algorithm": algorithm, "patterns": patterns, "databaseScale": databaseScale}
     (experiment.folder / FILE).write_text(json.dumps(kept, indent=1, default=str), encoding="utf-8")
 
 
@@ -139,6 +157,10 @@ def merge(kept, changes, controls):
     given = changes.get("parameters") or {}
     # a threshold that the agent has advised is kept, so that the experiment is really the same
     earlier = dict(kept["spec"]["parameters"], **({} if kept["spec"].get("goal") else kept["parameters"]))
+    if spec["output"] != kept["spec"]["output"]:                       # such as k, which only a top-k miner has
+        accepted = {item["name"] for entry in compatible(spec["family"], spec["output"], ("cpu", "cuda", "spark"))
+                    for item in entry["parameters"] + entry.get("mineParameters", [])}
+        earlier = {name: value for name, value in earlier.items() if name in accepted}
     spec["parameters"] = dict(earlier if sameFamily else {}, **given)
     if not changes.get("goal") and any(name in given for name in controls):
         spec["goal"] = None

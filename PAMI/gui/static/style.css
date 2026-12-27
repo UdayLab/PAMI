@@ -47,6 +47,7 @@ code { font: 13px/1.5 ui-monospace, monospace; }
 .error { color: var(--bad); }
 .good { color: var(--good); }
 .card { border: 1px solid var(--line); border-radius: 8px; padding: 14px; }
+.card { overflow-wrap: anywhere; }
 .card h2 { font-size: 15px; margin: 0 0 2px; }
 .fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin: 12px 0; }
 label { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--soft); }
@@ -65,7 +66,8 @@ footer { border-top: 1px solid var(--line); padding: 10px 16px 14px; }
 footer > * { max-width: 820px; margin: 0 auto; }
 #datasets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 #datasets:empty { display: none; }
-#datasets button { font-size: 13px; padding: 2px 9px; }
+#datasets button { font-size: 13px; padding: 2px 9px; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; }
 #text { width: 100%; resize: vertical; margin-bottom: 8px; display: block; }
 #model { max-width: 260px; }
 dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--back); color: var(--text);
@@ -76,6 +78,6 @@ dialog form > *, dialog .stack > * { margin-bottom: 12px; }
 dialog pre { overflow: auto; background: var(--side); padding: 10px; border-radius: 6px; max-height: 230px; }
 body.drop main { outline: 3px dashed var(--accent); outline-offset: -8px; }
 @media (max-width: 760px) {
-  #sidebar { position: fixed; inset: 0 auto 0 0; z-index: 2; }
+  #sidebar { position: fixed; inset: 0 60px 0 0; width: auto; max-width: 300px; z-index: 2; }
   #model { max-width: 150px; }
 }

@@ -344,6 +344,8 @@ class TKG(_ab._TKG):
 
     def _subgraphBlocks(self):
         """Text of every top-k subgraph, in decreasing order of support, with the labels of the input file."""
+        if self._kSubgraphs is None:      # before mine()
+            return []
         return ["\n".join([f"t # {i} * {subgraph.support}"] + self._subgraphLines(subgraph))
                 for i, subgraph in enumerate(self.getSubgraphsList())]
 

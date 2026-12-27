@@ -64,8 +64,8 @@ class createDatabase:
     1	dog:1:1
     >>> db.saveAsUncertainTransactionalDB("uncertain.txt", "\t")
     >>> print(open("uncertain.txt").read(), end="")
-    car	person:1:0.9	0.95
-    dog:1:0.8
+    car	person:0.9	0.95
+    dog:0.8
 
     From a terminal, the program reads one image per line of ``iFile``, every detection written as
     ``objectClass:score`` and the detections separated by ``sep``, and writes an uncertain temporal database:
@@ -219,7 +219,7 @@ class createDatabase:
     # creating uncertain transactional database
 
     def saveAsUncertainTransactionalDB(self, outputFile: str, sep: str) -> None:
-        """Write an uncertain transactional database ``items:1:probabilities``.
+        """Write an uncertain transactional database ``items:probabilities``.
 
         Parameters
         ----------
@@ -237,13 +237,13 @@ class createDatabase:
             if self.itemList[i]:
                 writeLine = sep.join(map(str, self.itemList[i]))
                 writeLine2 = sep.join(map(str, self.probabilityValuesList[i]))
-                writeFile.write(writeLine + ":1:" + writeLine2 + '\n')
+                writeFile.write(writeLine + ":" + writeLine2 + '\n')
         writeFile.close()
 
     # creating uncertain Temporal database
 
     def saveAsUncertainTemporalDB(self, outputFile: str, sep: str) -> None:
-        """Write an uncertain temporal database ``ts<sep>items:1:probabilities``.
+        """Write an uncertain temporal database ``ts<sep>items:probabilities``.
 
         Parameters
         ----------
@@ -261,7 +261,7 @@ class createDatabase:
             if self.itemList[i]:
                 writeLine = sep.join(map(str, self.itemList[i]))
                 writeLine2 = sep.join(map(str, self.probabilityValuesList[i]))
-                writeFile.write(str(i) + str(sep) + writeLine + ":1:" + writeLine2 + '\n')
+                writeFile.write(str(i) + str(sep) + writeLine + ":" + writeLine2 + '\n')
         writeFile.close()
 
 def _readDetections(iFile: str, sep: str) -> list:

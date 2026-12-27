@@ -109,7 +109,7 @@ class GeoreferencedTemporalDatabase:
     Maximum Inter Arrival Period : 2
     Minimum periodicity : 2
     Average periodicity : 2.3333333333333335
-    Maximum periodicicty : 3
+    Maximum periodicity : 3
     Standard Deviation Transaction Size : 0.4714045207910317
     Variance : 0.2222222222222222
     Sparsity : 0.4444444444444444
@@ -280,7 +280,7 @@ class GeoreferencedTemporalDatabase:
         """
         itemFrequencies = {}
         for tid in self.database:
-            for item in self.database[tid]:
+            for item in dict.fromkeys(self.database[tid]):
                 itemFrequencies[item] = itemFrequencies.get(item, 0)
                 itemFrequencies[item] += 1
         return {k: v for k, v in sorted(itemFrequencies.items(), key=lambda x: x[1], reverse=True)}
@@ -447,7 +447,7 @@ class GeoreferencedTemporalDatabase:
         print(f'Maximum Inter Arrival Period : {self.getMaximumInterArrivalPeriod()}')
         print(f'Minimum periodicity : {self.getMinimumPeriodOfItem()}')
         print(f'Average periodicity : {self.getAveragePeriodOfItem()}')
-        print(f'Maximum periodicicty : {self.getMaximumPeriodOfItem()}')
+        print(f'Maximum periodicity : {self.getMaximumPeriodOfItem()}')
         print(f'Standard Deviation Transaction Size : {self.getStandardDeviationTransactionLength()}')
         print(f'Variance : {self.getVarianceTransactionLength()}')
         print(f'Sparsity : {self.getSparsity()}')

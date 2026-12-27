@@ -195,7 +195,7 @@ class _Dataset:
                                            _dbIO.UTILITY + ('PMUs',),
                                            note=", 'PMUs' holding the probable maximum utilities")
         with _dbIO.openDatabase(datasetpath, sep) as f:
-            lines = f.readlines()
+            lines = _dbIO.utilityLines(f, sep)
             for line in lines:
                 if not line.strip():
                     continue

@@ -19,7 +19,7 @@ from PAMI._families import DATABASES, FAMILIES
 from PAMI.agent import _definitions, _execute, _explain, _prepare, _significance, _validate
 from PAMI.agent._profile import ProfileError, profile
 from PAMI.agent._registry import registry
-from PAMI.chat._store import now
+from PAMI.chat._store import now, thisProcess
 
 #: kinds of a dataset that the user may name; a neighbourhood or weight file is an auxiliary input of a run,
 #: and a table is a file with a header that must be prepared first
@@ -32,10 +32,17 @@ _RESERVED = ("iFile", "sep", "timeout", "memoryLimitMB", "verbose", "keepCandida
 DEFAULT_SECONDS, DEFAULT_MEMORY = 300, 4096
 _CHECKED_PATTERNS = 200_000
 P_VALUE = "Corrected p-value"
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+_FORMULA = re.compile(r"[=+@\t\r]|-(?!\d+(?:\.\d+)?$)")                 # a negative number is no formula
 
 
 class MiningError(ValueError):
-    """The request of the user or of the model cannot be carried out; the message says why."""
+    """The request of the user or of the model cannot be carried out; the message says why. ``public`` is a form of the
+    message without cells of the data, which the language model may read."""
+
+    def __init__(self, message, public=None):
+        super().__init__(message)
+        self.public = public or message
 
 
 # ---- datasets
@@ -43,7 +50,9 @@ class MiningError(ValueError):
 def safeName(name):
     """A file name without folders or control characters."""
     name = re.sub(r"[\x00-\x1f\x7f]", "", str(name).replace("\\", "/").rsplit("/", 1)[-1]).strip()
-    return name[:120] or "dataset.txt"
+    suffix = re.search(r"\.[A-Za-z0-9]{1,8}$", name)
+    suffix = suffix.group() if suffix else ""
+    return (name[:len(name) - len(suffix)][:120] + suffix) or "dataset.txt"
 
 
 def addDataset(chat, name, source, size, limit):
@@ -89,16 +98,17 @@ def _convert(chat, dataset, path):
                 line = line.decode("utf-8") if isinstance(line, bytes) else line
                 file.write(line if line.endswith("\n") else line + "\n")
     except Exception as error:                                         # each format raises errors of its own package
-        raise MiningError(f"the file {dataset['name']} cannot be read: {error}") from None
+        raise MiningError(f"the file {dataset['name']} cannot be read: {error}",
+                          f"the file {dataset['name']} cannot be read") from None
     dataset["file"] = target.name
 
 
-def _table(chat, dataset, force=False):
+def _table(chat, dataset, force=False, options=None):
     """The raw table in the file of a dataset, or None if it is not one."""
     try:
-        return _prepare.readTable(chat.folder / dataset["file"], dataset["sep"], force)
+        return _prepare.openTable(chat.folder / dataset["file"], dataset["sep"], options, force)
     except _prepare.PreparationError as error:
-        raise MiningError(str(error).replace(dataset["file"], dataset["name"])) from None
+        raise MiningError(str(error).replace(dataset["file"], dataset["name"]), error.public) from None
     except Exception:                                                  # each format raises errors of its own package
         return None
 
@@ -109,7 +119,7 @@ def _profile(chat, dataset):
         if table is None:
             raise MiningError(f"the file {dataset['name']} is not a table with a header")
         dataset["profile"] = {"kind": "table", "separator": table.sep, "rows": len(table.rows),
-                              "columns": [name[:60] for name in table.columns[:60]]}
+                              "columns": [name[:60] for name in table.columns[:60]], "header": table.firstLine}
         if len(table.columns) > 60:
             dataset["profile"]["numberOfColumns"] = len(table.columns)
         return
@@ -125,7 +135,8 @@ def _profile(chat, dataset):
         found = profile(path, sep=dataset["sep"], kind=dataset["kind"])
     except (ProfileError, ValueError, IndexError) as error:
         message = str(error).replace(str(path), dataset["name"])
-        raise MiningError(f"the file {dataset['name']} is not a database that PAMI can read: {message}") from None
+        raise MiningError(f"the file {dataset['name']} is not a database that PAMI can read: {message}",
+                          f"the file {dataset['name']} is not a database of this kind that PAMI can read") from None
     keep = ("kind", "separator", "transactions", "items", "minLength", "averageLength", "maxLength", "density",
             "itemSupport", "problems", "temporal", "blankLinesNote", "truncated")
     dataset["profile"] = {key: found[key] for key in keep if found.get(key) not in (None, {}, [])}
@@ -150,7 +161,11 @@ def removeDataset(chat, dataset):
         if any(run["status"] in ("running", "checking") for run in chat.data["runs"]):
             raise MiningError("wait for the run to end, or stop it, before you remove a dataset")
         chat.data["datasets"].remove(dataset)
-        chat.data["notes"].append(f"The user removed the dataset {dataset['id']} ({dataset['name']}).")
+        # what the model has not been told yet about the dataset, it need not know any more
+        named = f"{dataset['id']} ({dataset['name']})"
+        kept = [note for note in chat.data["notes"] if named not in note]
+        added = any(note.startswith("The user added") and named in note for note in chat.data["notes"])
+        chat.data["notes"] = kept + ([] if added else [f"The user removed the dataset {named}."])
         for path in chat.folder.glob(f"{dataset['id']}.*"):
             path.unlink(missing_ok=True)
         chat.save()
@@ -225,12 +240,21 @@ def _continue(chat, dataset):
 
     target, path = preparation["target"], chat.folder / f"{dataset['id']}.prepared"
     try:
-        steps, scale = _prepare.prepare(_table(chat, dataset, force=True), target, path, approve,
-                                        preparation["options"])
+        table = _table(chat, dataset, True, preparation["options"])
+        if not answers:
+            # try it with every step approved, so that the user learns at once, and not after ten steps, what is missing
+            _prepare.prepare(table, target, path, lambda step: True, preparation["options"])
+            path.unlink()
+        if table.firstLine and answers.get("first line"):
+            dataset["profile"]["header"] = "confirmed"
+        steps, scale = _prepare.prepare(table, target, path, approve, preparation["options"])
     except _Unanswered:
         chat.save()
         return None
-    except (_prepare.PreparationError, _prepare.Refused) as error:
+    except _prepare.PreparationError as error:
+        path.unlink(missing_ok=True)
+        raise MiningError(str(error), error.public) from None
+    except _prepare.Refused as error:
         raise MiningError(str(error)) from None
     identifier = chat.nextId("datasets")
     prepared = {"id": identifier, "name": f"{dataset['name'].rpartition('.')[0] or dataset['name']} ({target})",
@@ -259,9 +283,19 @@ def preview(chat, dataset, lines=12):
         return [line.rstrip("\n")[:300] for _, line in zip(range(lines), file)]
 
 
+def publicProfile(dataset):
+    """What the language model learns of a dataset: its kind and statistics, without its rows. The first line of a table
+    may be a row, so that it is left out until the user has confirmed that it names the columns."""
+    facts = dict(dataset["profile"])
+    if facts.pop("header", None) is True:
+        facts["numberOfColumns"] = facts.get("numberOfColumns", len(facts["columns"]))
+        facts["columns"] = "known after the user has approved the step 'first line' of a preparation"
+    return facts
+
+
 def describe(dataset):
-    """One line for the language model: the name, kind and statistics of a dataset, without its rows."""
-    return f"{dataset['id']} ({dataset['name']}): {json.dumps(dataset['profile'], ensure_ascii=False)}"
+    """One line for the language model: the name and the public profile of a dataset."""
+    return f"{dataset['id']} ({dataset['name']}): {json.dumps(publicProfile(dataset), ensure_ascii=False)}"
 
 
 def exampleDataset(chat):
@@ -282,7 +316,8 @@ def algorithms(database=None):
     families = {}
     for entry in registry().values():
         title, kind, definition = FAMILIES[entry["family"]]
-        if entry["available"] and not entry["knownFailure"] and database in (None, kind):
+        if entry["available"] and not entry["knownFailure"] and database in (None, kind) and not (
+                set(entry["thresholds"]) & set(_RESERVED)):            # HUPMS needs the name of an output file
             family = families.setdefault(entry["family"], {"title": title, "database": kind,
                                                            "definition": definition, "algorithms": []})
             family["algorithms"].append({"id": entry["id"], "name": entry["name"], "patterns": entry["output"],
@@ -403,8 +438,9 @@ def start(chat, run, parameters=None, seconds=None, memory=None):
                                   f"and {high}")
             limits[name] = value
         run.update(limits, parameters={name: str(value) for name, value in shown.items()}, status="running",
-                   started=now(), message=None, process=os.getpid())
+                   started=now(), message=None, process=thisProcess())
         chat.cancelled.discard(run["id"])
+        (chat.folder / f"{run['id']}.cancel").unlink(missing_ok=True)
         chat.save()
     thread = threading.Thread(target=_execution, args=(chat, run, dataset, entry, arguments), daemon=True)
     thread.start()
@@ -416,7 +452,7 @@ def _execution(chat, run, dataset, entry, arguments):
     separator = dataset["profile"]["separator"]
     try:
         result = _execute.run(entry["id"], database, arguments, output, separator, run["seconds"], run["memoryMB"],
-                              keepKeys=True, cancelled=lambda: run["id"] in chat.cancelled)
+                              keepKeys=True, cancelled=lambda: chat.stopped(run["id"]))
     except Exception as error:                                         # a run must always end in a final state
         result = {"status": "error", "error": type(error).__name__, "message": str(error)[:500]}
     outcome = {key: result.get(key) for key in ("status", "error", "message", "patterns", "peakMemoryMB", "columns")
@@ -448,8 +484,9 @@ def _execution(chat, run, dataset, entry, arguments):
         chat.save()
 
 
-def summary(run):
-    """One line for the language model on the state of a run."""
+def summary(run, forUser=False):
+    """One line on the state of a run. The message of an error may quote the data (``invalid literal: 'x'``), so that
+    only the user sees it, and the language model learns the type of the error."""
     text = f"{run['id']} ({run['name']} on {run['dataset']} with {json.dumps(run['parameters'])}) "
     if run["status"] == "ok":
         checked = run.get("check") or {}
@@ -457,7 +494,11 @@ def summary(run):
         return text + (f"; check against the definition: {checked['status']}." if checked else ".")
     if run["status"] == "proposed":
         return text + "waits for the approval of the user."
-    return text + f"has the status {run['status']}" + (f": {run['message']}." if run.get("message") else ".")
+    text += f"has the status {run['status']}"
+    if run["status"] == "error" and not forUser:
+        return text + (f": {run.get('error') or 'Error'}. The message, which may quote the data, is shown to the user "
+                       "only: ask for it if you need it.")
+    return text + (f": {run['message']}." if run.get("message") else ".")
 
 
 # ---- patterns
@@ -537,8 +578,9 @@ def patterns(chat, run, search="", minLength=1, sort=None, descending=True, numb
         if sort not in names:
             raise MiningError(f"sort must be length, pattern or one of the measures {', '.join(names)}")
         index = names.index(sort)
-        rows = sorted((row for row in rows if len(row[2]) > index and row[2][index] is not None),
-                      key=lambda row: row[2][index], reverse=descending)
+        known = [row for row in rows if len(row[2]) > index and row[2][index] is not None]
+        without = [row for row in rows if not (len(row[2]) > index and row[2][index] is not None)]
+        rows = sorted(known, key=lambda row: row[2][index], reverse=descending) + without      # none is lost
     return names, rows
 
 
@@ -557,12 +599,15 @@ def significance(chat, run, alpha=_significance.ALPHA, seconds=60):
     if dataset is None:
         raise MiningError("the dataset of this run was removed")
     entry = resolve(run["algorithm"])
+    reason = _significance.applicable(entry)
+    if reason:
+        raise MiningError(f"no significance test: {reason}")
     _, arguments = _checked(chat, dataset, entry, run["parameters"])
     try:
         tester = _significance.Tester(entry, str(chat.folder / dataset["file"]), arguments,
                                       dataset["profile"]["separator"])
     except ValueError as error:
-        raise MiningError(str(error)) from None
+        raise MiningError(str(error), "the significance of these patterns cannot be tested") from None
     # with the level 1 no test ends early, so that the p-values of all patterns are exact
     found = tester.testAll([tuple(parts) for _, parts, _ in rows], alpha=1, seconds=seconds)
     values = [found.get(tuple(parts)) for _, parts, _ in rows]
@@ -643,7 +688,8 @@ def export(names, rows, fileFormat):
         return json.dumps([dict(zip(names, values), Pattern=items) for _, items, values in rows],
                           ensure_ascii=False, indent=1).encode()
     header = ["Pattern", "Length", *names]
-    table = ([", ".join(items), len(items), *values] for _, items, values in rows)
+    # control characters are not allowed in a sheet and useless in a text file
+    table = ([_CONTROL.sub("", ", ".join(items)), len(items), *values] for _, items, values in rows)
     if fileFormat == "xlsx":
         if len(rows) >= 1_048_576:
             raise MiningError("an Excel sheet cannot hold so many patterns; save them as csv")
@@ -664,6 +710,7 @@ def export(names, rows, fileFormat):
     text = io.StringIO()
     writer = csv.writer(text, delimiter="," if fileFormat == "csv" else "\t", lineterminator="\r\n")
     writer.writerow(header)
-    writer.writerows(table)
+    # a spreadsheet would compute a cell such as =1+1; the apostrophe marks it as text
+    writer.writerows([("'" if _FORMULA.match(row[0]) else "") + row[0], *row[1:]] for row in table)
     # the byte order mark tells Excel that a csv file is UTF-8, so that Japanese item names are shown correctly
     return text.getvalue().encode("utf-8-sig" if fileFormat == "csv" else "utf-8")

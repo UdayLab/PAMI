@@ -4,7 +4,7 @@
 
 These terms govern your use of the online services of the PAMI (PAttern MIning) project, namely the hosted datasets,
 the documentation site, the issue tracker and the discussion channels (the "Services"). They are not a licence of the
-software. The software PAMI, including the Python package `pami`, PAMI.agent and PAMI.assistant (the "Software"), is
+software. The software PAMI, including the Python package `pami`, PAMI.agent, PAMI.chat, PAMI.gui and PAMI.assistant (the "Software"), is
 licensed to you under the [GNU Affero General Public License, version 3 or any later version](LICENSE)
 (AGPL-3.0), and by nothing in these terms, and you may run it without
 accepting these terms.
@@ -44,12 +44,12 @@ You are responsible for:
    it;
 3. every decision that you make, and every action that you take or omit, on the basis of patterns found or missed by
    PAMI or of text produced by a language model;
-4. the security of your systems and of the credentials, such as API keys, that you give PAMI.agent or PAMI.assistant;
+4. the security of your systems and of the credentials, such as API keys, that you give PAMI.agent, PAMI.chat, PAMI.gui or PAMI.assistant;
 5. your compliance with the terms, policies and licences of third parties, as described in Section 4.
 
 ## 4. Third-party software and services
 
-PAMI depends on third-party Python packages, each under its own licence. PAMI.agent and PAMI.assistant can use
+PAMI depends on third-party Python packages, each under its own licence. PAMI.agent, PAMI.chat, PAMI.gui and PAMI.assistant can use
 language models and services provided by third parties, such as Anthropic, Hugging Face, an OpenAI-compatible server,
 Discord or Google. Your use of each such service is governed by that provider's terms and privacy policy, which you
 must accept with the provider; we are not party to that relationship, and we are not responsible for the availability,

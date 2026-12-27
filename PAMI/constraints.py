@@ -299,7 +299,8 @@ OVERRIDES = {
         "cuFPFPMiner": ("maxPer",), "GPFPMiner": ("maxPer",), "STEclat": ("maxPer",),
         "LPPGrowth": ("maxPer", "maxSoPer", "minDur"), "LPPMBreadth": ("maxPer", "maxSoPer", "minDur"),
         "LPPMDepth": ("maxPer", "maxSoPer", "minDur"), "GPFgrowth": ("maxPer",), "GPPF_DFS": ("maxPer",),
-        "PPF_DFS": ("maxPer",), "cuGPPMiner": ("maxPer",), "PPGrowth": ("maxPer",), "EPCPGrowth": ("maxPer",),
+        "PPF_DFS": ("maxPer",), "partialPeriodicFrequentPattern.cuGPPMiner": ("maxPer",),
+        "PPGrowth": ("maxPer",), "EPCPGrowth": ("maxPer",),
         "RPGrowth": ("maxPer",), "SPPEclat": ("maxPer", "maxLa"), "SPPGrowth": ("maxPer", "maxLa"),
         "TSPIN": ("maxPer", "maxLa"), "WFRIMiner": ("maxPer",)}.items() for parameter in parameters},
     # an absolute duration: a float is a number of time units, not a proportion
@@ -453,9 +454,11 @@ def _canonical(name, parameter, method="__init__", stacklevel=3):
     return new
 
 
-def _rule(name, parameter):
-    """The rule of a parameter of the algorithm of class name ``name``, the key of :data:`OVERRIDES`."""
-    return OVERRIDES.get((name, parameter)) or RULES.get(parameter) or Rule("free")
+def _rule(name, parameter, family=None):
+    """The rule of a parameter of the algorithm of class name ``name``, the key of :data:`OVERRIDES`; an algorithm whose
+    name occurs in two families has the key ``family.name``."""
+    return (OVERRIDES.get((f"{family}.{name}", parameter)) or OVERRIDES.get((name, parameter)) or
+            RULES.get(parameter) or Rule("free"))
 
 
 def rule(algorithm, parameter):
@@ -495,8 +498,8 @@ def rule(algorithm, parameter):
     ...     constraints.rule("PPPGrowth", "period") == constraints.rule("PPPGrowth", "maxPer")
     True
     """
-    name = _algorithm(algorithm)[0]
-    return _rule(name, _canonical(name, parameter))
+    name, family = _algorithm(algorithm)[:2]
+    return _rule(name, _canonical(name, parameter), family)
 
 
 def durationBase(algorithm, name):
@@ -535,11 +538,11 @@ def durationBase(algorithm, name):
     >>> print(constraints.durationBase("FPGrowth", "minSup"), constraints.durationBase("FPGrowth", "maxPer"))
     None None
     """
-    algorithm, _, _, parameters, _ = _algorithm(algorithm)
+    algorithm, family, _, parameters, _ = _algorithm(algorithm)
     name = _canonical(algorithm, name)
     if name not in parameters:
         return None
-    current = _rule(algorithm, name)
+    current = _rule(algorithm, name, family)
     return current.base if current.kind == "duration" else None
 
 
@@ -554,7 +557,7 @@ def constraints(algorithm):
     name, family, database, parameters, source = _algorithm(algorithm)
     found = []
     for parameter in parameters:
-        current = _rule(name, parameter)
+        current = _rule(name, parameter, family)
         text = current.text()
         if parameter == "iFile":
             text += "".join(f"; {invariant}" for invariant in
@@ -688,7 +691,7 @@ def check(algorithm, *, mine=None, **arguments):
     ...     constraints.check("PPPGrowth", minPS=2, period=3)
     {'minPS': 2, 'maxPer': 3}
     """
-    name, _, _, parameters, source = _algorithm(algorithm)
+    name, family, _, parameters, source = _algorithm(algorithm)
     ofMine = MINE_ARGUMENTS.get(name, {})
     problems = []
     renamed = {}
@@ -718,7 +721,7 @@ def check(algorithm, *, mine=None, **arguments):
                 problem += f"; {parameter} is an argument of mine(): pass it as mine={{{parameter!r}: ...}}"
             problems.append(problem)
             continue
-        reason = _rule(name, parameter).problem(value)
+        reason = _rule(name, parameter, family).problem(value)
         if reason:
             problems.append(f"{parameter}={_shown(value)} is invalid: {reason}")
     for parameter, value in (mine or {}).items():

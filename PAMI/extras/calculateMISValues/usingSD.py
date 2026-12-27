@@ -19,6 +19,7 @@ Copyright (C)  2021 Rage Uday Kiran
      You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
+import os
 import sys as _sys
 import math as _math
 import pandas as _pd
@@ -94,7 +95,7 @@ class usingSD:
 
 
     def __init__(self, iFile: str, threshold: int, sep: str):
-        self._iFile = iFile
+        self._iFile = os.fspath(iFile) if isinstance(iFile, os.PathLike) else iFile
         self._threshold = threshold
         self._sep = sep
         self._oFile = str
@@ -146,13 +147,14 @@ class usingSD:
         self._lno = 0
         for transaction in self._Database:
             self._lno = self._lno + 1
-            for item in transaction:
+            for item in dict.fromkeys(transaction):
                 if item not in tidData:
                     tidData[item] = [self._lno]
                 else:
                     tidData[item].append(self._lno)
-        mini = min([len(k) for k in tidData.values()])
-        sd = _statistics.stdev([len(k) for k in tidData.values()])
+        supports = [len(k) for k in tidData.values()]
+        mini = min(supports, default=0)
+        sd = _statistics.stdev(supports) if len(supports) > 1 else 0       # one value does not deviate
         frequentTidData = {k: len(v) - sd for k, v in tidData.items()}
         return mini, frequentTidData
 

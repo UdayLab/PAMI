@@ -294,7 +294,7 @@ class GSP(_ab._sequentialPatterns):
         """
         To convert the list to list separated by sepSeq
 
-        :param L:list pattren in one list
+        :param L:list pattern in one list
         :return:  return_L:list pattern separated by each sequence  
         """
         return_L,tmp = [],[]

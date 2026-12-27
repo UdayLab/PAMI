@@ -1,6 +1,7 @@
 """The memory of PAMI.agent: earlier experiments are listed, repeated with changes, and really deleted."""
 
 import json
+import shutil
 
 import pytest
 
@@ -118,7 +119,8 @@ def test_a_model_refers_to_the_last_experiment(tmp_path, database):
     provider.answers.pop(0)
     assert _run(agent, objective="the same with minSup 2").parameters == {"minSup": 2}
     assert provider.contexts[0]["lastExperiment"] == {"family": "frequentPattern", "output": "all", "goal": None,
-                                                      "significant": False, "parameters": {"minSup": 3}}
+                                                      "primary": "runtime", "significant": False, "alpha": None,
+                                                      "parameters": {"minSup": 3}}
     assert "db.txt" not in json.dumps(provider.contexts)
     result = agent.run("find frequent patterns")                       # a file is never guessed
     assert result.state == "REQUIRES_USER_INPUT" and "no database was given" in result.reason
@@ -166,3 +168,60 @@ def test_terminal(tmp_path, database, capsys, monkeypatch):
 
 def test_whole():
     assert _agent._whole(4.5 * 10) == 45 and _agent._whole(0.55) == 0.55 and isinstance(_agent._whole(7.0), int)
+
+
+# ---- defects that an independent review has found
+
+def test_a_running_experiment_is_not_deleted(tmp_path, database):
+    memory, seen = Memory(tmp_path / "e"), []
+
+    def approve(request):
+        name = memory.entries()[0]["id"]
+        with pytest.raises(ValueError, match="still running"):
+            memory.delete(name)
+        seen.append(memory.clear())
+        return True
+
+    agent = PAMIAgent(None, Policy(autonomy="semi"), approve, tmp_path / "e")
+    result = _run(agent, database=str(database), spec=FREQUENT)
+    assert set(seen) == {0} and result.getPatterns() and memory.clear() == 1 and not memory.entries()
+
+
+def test_a_deleted_folder_ends_the_run(tmp_path, database):
+    agent = PAMIAgent(None, Policy(autonomy="semi"), lambda request: shutil.rmtree(next((tmp_path / "e").iterdir()))
+                      or True, tmp_path / "e")
+    result = agent.run(database=str(database), spec=FREQUENT)
+    assert result.state == "CANCELLED" and "was deleted" in result.reason and not list((tmp_path / "e").iterdir())
+
+
+def test_another_output_drops_thresholds_that_do_not_apply(tmp_path, database):
+    agent = _agent_(tmp_path)
+    _run(agent, database=str(database), spec={"family": "frequentPattern", "output": "topk", "parameters": {"k": 2}})
+    result = _run(agent, spec={"previous": True, "output": "all", "parameters": {"minSup": 3}})
+    assert result.parameters == {"minSup": 3}
+
+
+def test_a_request_switches_a_setting_off(tmp_path, database):
+    keep = {"family": "frequentPattern", "output": "all", "parameters": [], "primary": None, "goal": None,
+            "significant": None, "alpha": None, "missing": [], "previous": True}
+    agent = _agent_(tmp_path, Reader(keep, dict(keep, significant=False)))
+    _run(agent, database=str(database), spec=dict(FREQUENT, significant=True, primary="memory"))
+    same = _run(agent, objective="the same again")
+    assert same.spec["significant"] and same.spec["primary"] == "memory"
+    assert not _run(agent, objective="the same, but all patterns").spec["significant"]
+
+
+def test_the_last_experiment_of_a_second(tmp_path, monkeypatch):
+    monkeypatch.setattr(_agent, "now", lambda: "2026-12-27T10:00:00+09:00")
+    agent = _agent_(tmp_path)
+    names = [agent._new("x").id for _ in range(8)]
+    assert [entry["id"] for entry in Memory(tmp_path / "e").entries()] == names[::-1]
+
+
+def test_again_in_the_terminal_changes_the_output(tmp_path, database, capsys):
+    folder = ["--folder", str(tmp_path / "e")]
+    assert main(["--database", str(database), "--family", "frequentPattern", "--minSup", "2", "--yes", *folder]) == 0
+    assert main(["--again", "--output", "maximal", "--memory", "--yes", *folder]) == 0
+    kept = Memory(tmp_path / "e").recall()
+    assert kept["spec"]["output"] == "maximal" and kept["spec"]["primary"] == "memory"
+    capsys.readouterr()

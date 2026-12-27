@@ -20,6 +20,7 @@ Copyright (C)  2021 Rage Uday Kiran
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
+import os
 from PAMI.extras.fuzzyTransformation import abstract as _ab
 
 class utilityToFuzzy(_ab._convert):
@@ -89,7 +90,7 @@ class utilityToFuzzy(_ab._convert):
 
     def __init__(self, iFile: str, fuzFile: str, oFile: str, sep: str = '\t'):
         super().__init__(iFile, fuzFile, sep)
-        self._iFile = iFile
+        self._iFile = os.fspath(iFile) if isinstance(iFile, os.PathLike) else iFile
         self._fuzFile = fuzFile
         self._oFile = oFile
         self._sep = sep

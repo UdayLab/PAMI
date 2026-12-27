@@ -133,7 +133,7 @@ class PPF_DFS(partialPeriodicPatterns):
     6, whose periods are 2, 1, 3 and 0; with maxPer = 2 three of the four periods are interesting, so that
     :math:`PR(butter) = 3/4 = 0.75`.
 
-    The old documentation of this program gives no publication for the algorithm itself; [1]_ defines the model.
+    The model is that of [1]_.
 
     The program was written by Nakamura and revised by Tarun Sreepada under the supervision of Professor Rage Uday
     Kiran.

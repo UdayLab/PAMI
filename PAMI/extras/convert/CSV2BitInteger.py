@@ -94,6 +94,8 @@ class csvToBitInteger:
         with open(file,'r') as f:
 
             for line in f:
+                if not line.strip():
+                    continue
                 line = line.strip().split(sep)
                 timestamp = int(line[0])
                 if timestamp > maxTS:

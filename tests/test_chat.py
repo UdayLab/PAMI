@@ -3,17 +3,22 @@
 import io
 import json
 import random
+import re
+import subprocess
+import sys
 import threading
 import time
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.util import find_spec
 from types import SimpleNamespace
 
+import psutil
 import pytest
 
 from PAMI.chat import ChatError, ChatProvider, _conversation, _mining, _providers, _store, _tools
 from PAMI.chat._store import Store
-from PAMI.chat._terminal import Terminal, clean
+from PAMI.chat._terminal import Terminal, clean, shown
 from PAMI.gui._server import Server
 
 DATA = b"a\tb\tc\na\tb\na\tc\nb\tc\na\tb\tc\n"
@@ -145,10 +150,12 @@ def test_significance_adds_a_measure(chat):
     names, rows = _mining.patterns(chat, run)
     assert [row[2][:1] for row in rows] == [row[2] for row in before]
     assert all((row[2][1] is None) == (len(row[1]) == 1) for row in rows)
-    for form in ("csv", "tsv", "json", "xlsx"):                        # a single item has no p-value
+    forms = ("csv", "tsv", "json") + (("xlsx",) if find_spec("openpyxl") else ())
+    for form in forms:                                                 # a single item has no p-value
         assert _mining.export(names, rows, form)
     ordered = [row[2][1] for row in _mining.patterns(chat, run, sort=_mining.P_VALUE, descending=False)[1]]
-    assert ordered == sorted(ordered)
+    known = [value for value in ordered if value is not None]          # those without a value come last
+    assert ordered == sorted(known) + [None] * (len(ordered) - len(known)) and len(ordered) == len(before)
     result, failed = _tools.call(chat, "test_significance", {"run": "R1"})
     assert not failed and json.loads(result)["mostSignificant"][0]["values"][1] < 1e-6
     with pytest.raises(_mining.MiningError, match="between 0 and 1"):
@@ -255,12 +262,14 @@ TABLE = b"receipt,product,price\n" + b"".join(
 def test_table_is_prepared_step_by_step(chat, models, service):
     table = add(chat, TABLE, "sales.csv")
     assert table["profile"] == {"kind": "table", "separator": ",", "rows": 13, "columns": [
-        "receipt", "product", "price"]}
+        "receipt", "product", "price"], "header": True}
+    assert "receipt" not in _mining.describe(table)                    # the first line may be a row of the data
     with pytest.raises(_mining.MiningError, match="must first be prepared"):
         _mining.propose(chat, "D1", "Apriori", {"minSup": 2})
     service.replies += [[("propose_preparation", {"dataset": "D1", "target": "transactional"})], "Decide.", "Good."]
     events = list(_conversation.answer(chat, models, "What is bought together?"))
     assert {"type": "preparation", "dataset": "D1"} in events and len(chat.data["datasets"]) == 1
+    assert _mining.answerStep(chat, table, "first line", True) is None and '"receipt"' in _mining.describe(table)
     assert table["preparation"]["next"]["name"] == "repeated items" and table["preparation"]["next"]["required"]
     assert _mining.answerStep(chat, table, "repeated items", True) is None
     with pytest.raises(_mining.MiningError, match="does not wait"):    # a second click
@@ -278,6 +287,7 @@ def test_table_is_prepared_step_by_step(chat, models, service):
 def test_preparation_can_be_refused_stopped_or_corrected(chat):
     table = add(chat, TABLE, "sales.csv")
     _mining.prepareDataset(chat, table, "utility", {"price": "price"})
+    _mining.answerStep(chat, table, "first line", True)
     with pytest.raises(_mining.MiningError, match="preparation has ended.*'utility' was not approved"):
         _mining.answerStep(chat, table, "utility", False)
     assert table["preparation"] is None and "required step was refused" in chat.data["notes"][-1]
@@ -343,7 +353,9 @@ def test_failed_turn_is_taken_back(chat, models, service):
 
 def test_remote_model_needs_permission(chat, store, monkeypatch):
     models = _conversation.Models(store)
-    added = models.add("openai", None, {"service": "other", "url": "https://user:pw@example.org/v1"}, False)
+    with pytest.raises(ChatError, match="without a user name"):
+        models.add("openai", None, {"service": "other", "url": "https://user:pw@example.org/v1"}, False)
+    added = models.add("openai", None, {"service": "other", "url": "https://example.org/v1"}, False)
     chat.data["model"] = {"connection": added["id"], "model": "m"}
     monkeypatch.setattr(_providers, "_open", lambda *a: pytest.fail("a request was sent"))
     with pytest.raises(_conversation.PermissionNeeded) as error:
@@ -467,6 +479,8 @@ def test_terminal(store, service, tmp_path):
     assert terminal.run([str(tmp_path / "shop.txt")]) == 0
     text = "\n".join(written)
     assert "R1: 7 patterns" in text and "unknown command" in text and "\x1b" not in text
+    assert re.search(r"^ +1  \S.* \d+$", text, re.M) and "Error" not in text                  # the table of patterns
+    assert [shown(value) for value in (None, 1234567, 3.0, 0.123456789)] == ["", "1234567", "3", "0.123457"]
     assert len(output.read_text(encoding="utf-8-sig").splitlines()) == 8
     assert "0 of 4 tested patterns are significant at 0.05" in text
     assert significant.read_text(encoding="utf-8-sig") == "Pattern,Length,Support,Corrected p-value\n"
@@ -474,13 +488,14 @@ def test_terminal(store, service, tmp_path):
 
 def test_terminal_prepares_a_table(store, tmp_path):
     (tmp_path / "sales.csv").write_bytes(TABLE)
-    typed = iter(["n", "/prepare D1 transactional item=product", "y", "y", "/run D2 Apriori minSup=2", "y", "/quit"])
+    typed = iter(["n", "/prepare D1 transactional item=product", "y", "y", "y", "/run D2 Apriori minSup=2", "y",
+                  "/quit"])
     written = []
     terminal = Terminal(lambda prompt: next(typed), lambda *a, **k: written.append(" ".join(map(str, a))))
     assert terminal.run([str(tmp_path / "sales.csv")]) == 0
     text = "\n".join(written)
     assert "a table with 13 rows and the columns receipt, product, price" in text
-    assert "1. repeated items: 1 rows repeat an item of the same receipt" in text and "R1: 7 patterns" in text
+    assert "2. repeated items: 1 rows repeat an item of the same receipt" in text and "R1: 7 patterns" in text
 
 
 def test_terminal_shows_and_deletes_notes(store):
@@ -570,8 +585,8 @@ def test_server_prepares_a_table(server):
     status, answer = call(server, "POST", path, {"target": "temporal"})
     assert status == 400 and b"needs a column with the time" in answer
     view = json.loads(call(server, "POST", path, {"target": "transactional", "options": {"item": ""}})[1])
-    assert view["datasets"][0]["preparation"]["next"]["name"] == "repeated items"
-    for step in ("repeated items", "transactions"):
+    assert view["datasets"][0]["preparation"]["next"]["name"] == "first line"
+    for step in ("first line", "repeated items", "transactions"):
         view = json.loads(call(server, "PATCH", path, {"step": step, "approve": True})[1])
     assert [item["id"] for item in view["datasets"]] == ["D1", "D2"]
     assert call(server, "DELETE", path)[0] == 200
@@ -591,3 +606,78 @@ def test_two_programs_share_a_chat(chat):
     add(chat)
     other.refresh()
     assert other.data["datasets"][0]["name"] == "shop.txt"
+
+
+# ---- defects that an independent review has found
+
+@pytest.mark.parametrize("text, target, options", [
+    ("receipt,product,price\n" + "r1,a,2\nr2,b,SECRET\n" * 6, "utility", {"price": "price"}),
+    ("receipt,product,date\n" + "r1,a,2026-01-02\nr2,b,SECRET\n" * 6, "temporal", {"time": "date"}),
+    ("receipt,product,date\n" + "r1,a,2026-01-02\nr2,b,SECRET\n" * 6, "transactional", {"item": "x"}),
+    ("SECRET,product,date\n" + "r1,a,2026-01-02\nr2,b,2026-01-03\n" * 6, "transactional", {"item": "x"}),
+    ("receipt,product\n" + "r1,SECRET x\nr2,SECRET_x\n" * 6, "sequence", {}),
+    ("receipt,product,date\n" + "r1,a,20/01/2026\nr2,SECRET,01/20/2026\n" * 6, "temporal", {})])
+def test_no_cell_of_a_table_reaches_the_model(chat, text, target, options):
+    add(chat, text.encode(), "t.csv")
+    result, failed = _tools.call(chat, "propose_preparation", {"dataset": "D1", "target": target, "options": options})
+    assert failed and "SECRET" not in result and "20/01" not in result
+    assert "SECRET" not in _mining.describe(chat.data["datasets"][0]) + " ".join(chat.data["notes"])
+
+
+def test_an_unexpected_error_of_a_tool_is_not_quoted(chat, monkeypatch):
+    def broken(chat, query):
+        raise RuntimeError("SECRET")
+
+    monkeypatch.setitem(_tools._FUNCTIONS, "search_documentation", broken)
+    result, failed = _tools.call(chat, "search_documentation", {"query": "x"})
+    assert failed and "RuntimeError" in result and "SECRET" not in result
+
+
+def test_a_table_without_a_header_is_prepared(chat):
+    table = add(chat, TABLE, "sales.csv")
+    _mining.prepareDataset(chat, table, "transactional", {"header": "no", "transaction": "column 1", "item": "column 2"})
+    assert table["preparation"]["next"]["name"] != "first line"
+    while table["preparation"]:
+        prepared = _mining.answerStep(chat, table, table["preparation"]["next"]["name"], True)
+    assert prepared["profile"]["transactions"] == 6                    # the first line is a transaction, too
+
+
+def test_another_program_works_on_the_chat(chat):
+    other = Store().chat(chat.id)
+    process = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE)
+    try:
+        started = psutil.Process(process.pid).create_time()
+        (chat.folder / "busy.json").write_text(json.dumps([process.pid, started]))
+        with pytest.raises(_store.ChatBusy):
+            other.requireFree()
+        (chat.folder / "busy.json").write_text(json.dumps([process.pid, started - 100]))
+        other.requireFree()                                            # the pid now belongs to another program
+    finally:
+        process.communicate()
+
+
+def test_stop_reaches_the_program_that_answers(chat):
+    other = Store().chat(chat.id)
+    chat.beginAnswer()
+    assert not chat.stopped()
+    other.requestStop()
+    assert chat.stopped()
+    chat.endAnswer()
+    chat.beginAnswer()
+    assert not chat.stopped()                                          # an old request does not stop the next answer
+    chat.endAnswer()
+
+
+def test_formulas_and_control_characters_in_exports():
+    data = _mining.export(["Support"], [(1, ["=cmd()", "a\x01b"], [3]), (2, ["-1"], [2])], "csv").decode("utf-8-sig")
+    assert "'=cmd()" in data and "\x01" not in data and "'-1" not in data
+
+
+@pytest.mark.parametrize("answer, status", [
+    ("\u725b\u4e73\u3068\u30d1\u30f3\u306f3\u56de\u4e00\u7dd2\u306b\u8cb7\u308f\u308c\u307e\u3057\u305f\u3002", "supported"),
+    ("\u725b\u4e73\u3068\u30d1\u30f3\u306f9\u56de\u4e00\u7dd2\u306b\u8cb7\u308f\u308c\u307e\u3057\u305f\u3002", "unsupported")])
+def test_numbers_in_japanese_are_checked(chat, answer, status):
+    add(chat, "\u725b\u4e73\t\u30d1\u30f3\n\u725b\u4e73\t\u30d1\u30f3\n\u725b\u4e73\t\u30d1\u30f3\n\u725b\u4e73\n".encode())
+    finished(chat, "Apriori", {"minSup": 1})
+    chat.data["messages"] = [{"role": "user", "content": "?"}, {"role": "assistant", "content": answer}]
+    assert _mining.checkAnswer(chat, 0)["status"] == status

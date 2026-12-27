@@ -39,6 +39,13 @@ def clean(text):
     return _ESCAPES.sub("", str(text))
 
 
+def shown(value):
+    """A measure as text: every digit of a whole number, six digits of another one, and nothing for None."""
+    if value is None:
+        return ""
+    return str(int(value)) if float(value).is_integer() else f"{value:.6g}"
+
+
 class Terminal:
     """A conversation in the terminal.
 
@@ -102,10 +109,12 @@ class Terminal:
         self._chat.refresh()                                           # the browser may show the same chat
         try:
             function(*arguments)
-        except (ValueError, KeyError, OSError, ChatError) as error:    # MiningError is a ValueError
+        except (ValueError, ChatError) as error:                       # MiningError is a ValueError
             self._write(f"! {clean(error)}")
         except (KeyboardInterrupt, EOFError):
             self._write("\n(stopped)")
+        except Exception as error:                                     # a defect must not end the conversation either
+            self._write(f"! {type(error).__name__}: {clean(error)}")
 
     def _terms(self):
         if termsAccepted() is None:
@@ -223,7 +232,7 @@ class Terminal:
                             f"{time.time() - started:.0f} s ", end="", flush=True)
                 time.sleep(0.2)
             except KeyboardInterrupt:
-                self._chat.cancelled.add(run["id"])
+                self._chat.requestStop(run["id"])
         self._write()
         if run["status"] != "ok":
             self._write(f"! {run['id']} ended without a result: {clean(run.get('message') or run['status'])}")
@@ -247,7 +256,7 @@ class Terminal:
         for number, items, values in rows[:limit]:
             text = clean(", ".join(items))
             text = text if len(text) <= width else text[:width - 3] + "..."
-            measures = "  ".join(("" if value is None else f"{value:g}").rjust(len(name))
+            measures = "  ".join(shown(value).rjust(len(name))
                                  for name, value in zip(names, values))
             self._write(f"{number:>6}  {text:<{width}}  {measures}")
         if len(rows) > limit:
@@ -258,7 +267,14 @@ class Terminal:
     # ---- commands
 
     def _command(self, line):
-        name, *arguments = shlex.split(line)
+        name, _, rest = line.partition(" ")
+        rest = rest.strip()
+        if name == "/remember" and rest or name == "/add" and Path(rest).expanduser().is_file():
+            arguments = [rest]                                         # as it is, with its apostrophes and spaces
+        elif name == "/patterns":
+            arguments = rest.split()
+        else:
+            arguments = shlex.split(rest)
         commands = {"/help": (0, 0, lambda: self._write(HELP)), "/add": (1, 1, self._add),
                     "/example": (0, 0, self._example), "/datasets": (0, 0, self._datasets),
                     "/kind": (2, 2, self._kind), "/prepare": (2, 9, self._prepare),
@@ -272,6 +288,8 @@ class Terminal:
                     "/open": (1, 1, self._openListed), "/delete": (0, 0, self._delete)}
         if name not in commands:
             raise ValueError(f"unknown command {name}; /help lists the commands")
+        if name in ("/add", "/example", "/kind", "/prepare", "/run", "/significant"):
+            self._chat.requireFree()
         low, high, function = commands[name]
         if not low <= len(arguments) <= high:
             raise ValueError(f"{name} is not complete; /help shows how it is written")
@@ -344,7 +362,7 @@ class Terminal:
 
     def _runs(self):
         for run in self._chat.data["runs"]:
-            self._write(clean(_mining.summary(run)))
+            self._write(clean(_mining.summary(run, forUser=True)))
         if not self._chat.data["runs"]:
             self._write("No runs yet.")
 
@@ -468,7 +486,7 @@ class Terminal:
             connection = self._addConnection()
             if connection is None:
                 return
-        models = self._models.provider(connection["id"]).models()
+        models = self._models.models(connection["id"])
         if not models:
             raise ChatError(f"{connection['label']} offers no model.")
         index = 0 if len(models) == 1 else self._pick("Models:", [model["name"] for model in models])

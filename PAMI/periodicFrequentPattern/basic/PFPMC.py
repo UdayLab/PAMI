@@ -125,8 +125,8 @@ class PFPMC(_ab._periodicFrequentPatterns):
     The tid-set of a pattern :math:`X` is the set of the rows of :math:`TDB` that contain :math:`X`, and its
     diffset is the set of the timestamps of the rows that do not contain it. The value of a pattern in
     :meth:`getPatterns` is ``[support, periodicity, diffset]``, where the diffset is taken with respect to all
-    transactions of the database. The old docstring gives no publication of PFPMC; the references are the model
-    of periodic-frequent patterns and the diffset technique.
+    transactions of the database. The references describe the model of
+    periodic-frequent patterns and the diffset technique.
 
     The program was written by P. Likhitha under the supervision of Professor Rage Uday Kiran.
 

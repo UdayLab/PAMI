@@ -112,7 +112,7 @@ class temporalDatabase:
     Maximum Inter Arrival Period : 2
     Minimum periodicity : 2
     Average periodicity : 3.25
-    Maximum periodicicty : 5
+    Maximum periodicity : 5
     Standard Deviation Transaction Size : 0.7483314773547883
     Variance : 0.56
     Sparsity : 0.45
@@ -293,7 +293,7 @@ class temporalDatabase:
         """
         itemFrequencies = {}
         for tid in self.database:
-            for item in self.database[tid]:
+            for item in dict.fromkeys(self.database[tid]):
                 itemFrequencies[item] = itemFrequencies.get(item, 0)
                 itemFrequencies[item] += 1
         return {k: v for k, v in sorted(itemFrequencies.items(), key=lambda x: x[1], reverse=True)}
@@ -460,7 +460,7 @@ class temporalDatabase:
         print(f'Maximum Inter Arrival Period : {self.getMaximumInterArrivalPeriod()}')
         print(f'Minimum periodicity : {self.getMinimumPeriodOfItem()}')
         print(f'Average periodicity : {self.getAveragePeriodOfItem()}')
-        print(f'Maximum periodicicty : {self.getMaximumPeriodOfItem()}')
+        print(f'Maximum periodicity : {self.getMaximumPeriodOfItem()}')
         print(f'Standard Deviation Transaction Size : {self.getStandardDeviationTransactionLength()}')
         print(f'Variance : {self.getVarianceTransactionLength()}')
         print(f'Sparsity : {self.getSparsity()}')

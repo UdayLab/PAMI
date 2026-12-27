@@ -446,7 +446,7 @@ class WFRIMiner(_fp._weightedFrequentRegularPatterns):
     *Termination.* A branch ends when a conditional pattern base is empty. :meth:`getNumberOfCandidates` counts the
     items of the first scan and every item of a conditional pattern base whose measures are computed.
 
-    *Running example* (the database and weights of the Examples, WS = 2.5, regularity = 3). Here :math:`w_{max} = 0.9`.
+    *Running example* (the database and weights of the Examples, minWS = 2.5, maxPer = 3). Here :math:`w_{max} = 0.9`.
     jam has the periodicity 5 and is removed, whereas bread (support 5, periodicity 2), milk (4, 3) and butter (3, 3)
     pass both tests. The conditional pattern base of butter holds the paths (bread, milk) with the timestamps 2 and 6
     and (bread) with the timestamp 3; milk has the periodicity 4 there and is removed, and (butter, bread) has the
@@ -478,7 +478,7 @@ class WFRIMiner(_fp._weightedFrequentRegularPatterns):
     ['milk'] 4 3 3.2
     ['milk', 'bread'] 4 3 2.8
 
-    WS = 0.5 is a proportion: the threshold is :math:`0.5 \cdot 5 = 2.5`. The patterns can also be written to a
+    minWS = 0.5 is a proportion: the threshold is :math:`0.5 \cdot 5 = 2.5`. The patterns can also be written to a
     file, or returned as a data frame with the columns ``Patterns``, ``Support``, ``Periodicity`` and
     ``Weighted Support``:
 

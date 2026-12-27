@@ -275,7 +275,7 @@ class SPAM(_ab._sequentialPatterns):
         """
         To make 1 length frequent patterns by breadth-first search technique   and update Database to sequential database
         """
-        self._maxSeqLen=max([len(i) for i in self._Database])
+        self._maxSeqLen=max([len(i) for i in self._Database], default=0)
         lineNumber=0
         idDatabase={}
         for line in self._Database:

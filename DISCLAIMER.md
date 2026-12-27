@@ -3,7 +3,7 @@
 *Effective 27 December 2026. This disclaimer is part of the [Consumer Terms of Use](CONSUMER_TERMS.md).*
 
 PAMI (PAttern MIning) is a library of algorithms that discover patterns in databases, together with two components,
-PAMI.agent and PAMI.assistant, that use language models to plan experiments and to explain pattern mining. In this
+PAMI.agent, PAMI.chat, PAMI.gui and PAMI.assistant, that use language models to plan experiments and to explain pattern mining. In this
 document, "we" means the University of Aizu together with the authors and maintainers of PAMI, and "you" means any person or organisation that uses PAMI
 or its results.
 
@@ -28,7 +28,7 @@ because of:
    before it completes;
 4. the inherent limits of the mining model, since every model finds only the kind of pattern that it defines and
    misses every other kind;
-5. the behaviour of a language model used by PAMI.agent or PAMI.assistant, as described in Section 3.
+5. the behaviour of a language model used by PAMI.agent, PAMI.chat, PAMI.gui or PAMI.assistant, as described in Section 3.
 
 You decide how to use the patterns that PAMI reports, and you should check them, and allow for those that it missed,
 before you act on them. The validity constraints, error messages and validation checks of PAMI reduce the risk of a
@@ -37,7 +37,7 @@ misleading result, but they cannot eliminate it. Our liability is governed only 
 
 ## 3. Language models
 
-PAMI.agent and PAMI.assistant use language models, which may run on your machine or be provided by a third party.
+PAMI.agent, PAMI.chat, PAMI.gui and PAMI.assistant use language models, which may run on your machine or be provided by a third party.
 Language models can produce text that is incorrect, incomplete, outdated, biased or inconsistent between runs, and
 they can misread a request. A model may therefore choose an unsuitable algorithm or threshold, explain a concept
 wrongly, or describe a result in a misleading way. Its output reflects the data on which it was trained and the
@@ -47,7 +47,7 @@ guarantee the correctness, neutrality or fitness of any text that a model produc
 
 ## 4. No professional advice
 
-Nothing that PAMI, PAMI.agent or PAMI.assistant produces is medical, legal, financial, safety, engineering or other
+Nothing that PAMI, PAMI.agent, PAMI.chat, PAMI.gui or PAMI.assistant produces is medical, legal, financial, safety, engineering or other
 professional advice. Do not base a decision that affects the health, safety, rights, finances or legal position of a
 person on a result of PAMI without independent verification by a qualified person.
 

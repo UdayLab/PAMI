@@ -139,6 +139,9 @@ class FindNeighboursUsingEuclidean:
 
         if self.coords.shape[0] == 0:
             print("No coordinates found.")
+            self.within_dist = np.zeros((0, 0), dtype=bool)                # save() then writes an empty file
+            self.result = []
+            self._endTime = time.time()
             return
 
         # Compute Euclidean distances

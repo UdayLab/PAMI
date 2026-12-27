@@ -229,7 +229,7 @@ class _Dataset:
         if isinstance(datasetPath, str):
             if _ab._validators.url(datasetPath):
                 data = _dbIO.openUrl(datasetPath, self.sep)
-                for line in data:
+                for line in _dbIO.utilityLines(data, self.sep):
                     if not line.strip():
                         continue
                     line = line.decode("utf-8")
@@ -243,7 +243,7 @@ class _Dataset:
             else:
                 try:
                     with _dbIO.openDatabase(datasetPath, self.sep) as f:
-                        for line in f:
+                        for line in _dbIO.utilityLines(f, self.sep):
                             if not line.strip():
                                 continue
                             trans_list = line.strip().split(':')

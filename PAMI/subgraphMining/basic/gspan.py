@@ -598,21 +598,21 @@ class GSpan(_ab._gSpan):
 
 
     def gspanDFS(self, c: _ab.DFSCode, graphDb, subgraphId):
-        """The ``gspanDFS`` function recursively explores graph patterns using the gSpan algorithm to find frequent subgraphs in a graph database.
+        """Extend the subgraph of a DFS code by every rightmost-path extension that is frequent, depth first.
 
         Parameters
         ----------
         c : _ab.DFSCode
-            In the provided code snippet, the parameter ``c`` is an instance of the ``_ab.DFSCode`` class. It is used as an input to the ``gspanDFS`` method for performing Depth-First Search (DFS) traversal in a graph mining algorithm. The ``c`` parameter represents.
-        graphDb
-            The ``graphDb`` parameter refers to a graph database that the algorithm is operating on.
-        subgraphId
-            The ``subgraphId`` parameter in the ``gspanDFS`` method refers to an ID represents a specific subgraph within the graph database ``graphDb``.
+            DFS code of the subgraph to extend.
+        graphDb : list
+            The graphs of the database.
+        subgraphId : set
+            The identifiers of the graphs that contain the subgraph.
 
         Returns
         -------
-        object
-            The ``gspanDFS`` method is a recursive function that is called within itself to explore the graph structure and find frequent subgraphs. The function does not have a return value, but it modifies the ``self.frequentSubgraphs`` list by appending new frequent subgraphs found during the DFS traversal.
+        None
+            The frequent subgraphs are appended to the list of the frequent subgraphs.
         """
 
         if c.size >= self._maxNumberOfEdges:

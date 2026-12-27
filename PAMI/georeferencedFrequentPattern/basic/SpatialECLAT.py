@@ -235,6 +235,8 @@ class SpatialECLAT(_ab._spatialFrequentPatterns):
                 self._Database = self._iFile['Transactions'].tolist()
             if 'Patterns' in i:
                 self._Database = self._iFile['Patterns'].tolist()
+            self._Database = [[item.strip() for item in cell.split(self._sep) if item.strip()]
+                              if isinstance(cell, str) else cell for cell in self._Database]
 
         if isinstance(self._iFile, str):
             if _ab._validators.url(self._iFile):

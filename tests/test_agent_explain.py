@@ -55,7 +55,8 @@ WRONG = [
     ("Bread and butter occur together 3.4 times as often as expected.", ["3.4"]),
     ("5 patterns contain bread.", ["5"]),
     ("The supports range from 10 to 30.", ["10"]),
-    ("The minSup of 15 was used.", []),                                          # a proposal, not a claim
+    ("The minSup of 15 was used.", ["15"]),
+    ("Try a minSup of 15.", []),                                                 # a proposal, not a claim
     ("Bread and eggs occur together 13 times.", ["13"]),                         # the run did not report this pattern
     ("Bread and butter are bought together in more than 40% of the receipts.", ["40"]),
 ]
@@ -124,3 +125,37 @@ def test_result_of_the_agent(tmp_path):
                                               "significant": True, "alpha": 5})
     with pytest.raises(ValueError, match="no patterns"):
         checkExplanation(good, stopped)
+
+
+# ---- defects that an independent review has found: bread 24, butter 20, both 16, milk 10 of 40 transactions
+
+SHOP = _explain.Facts([(["bread"], [24]), (["butter"], [20]), (["bread", "butter"], [16]), (["milk"], [10]),
+                       (["bread", "milk"], [4])], 40, {}, {}, {"minSup": 2})
+NUMBERED = _explain.Facts([(["1"], [15]), (["2"], [9]), (["1", "2"], [6])], 21)
+
+
+@pytest.mark.parametrize("text", [
+    "16 transactions do not contain bread.", "Bread or butter appears in 28 transactions.",
+    "The support of milk is 10, which is 14 fewer than bread.", "Bread is 2.4 times as frequent as milk.",
+    "Bread is bought in 24 of the 40 transactions.", "Bread and butter occur in 16 of 40 baskets.",
+    "In 40 transactions, bread appears 24 times.", "Milk is bought in 1 in 4 baskets.", "Bread is in 3 in 5 baskets.",
+    "Butter is bought in half of the transactions.", "The database has 40 transactions."])
+def test_correct_sentences_raise_no_alarm(text):
+    assert _explain.check(text, [SHOP])["status"] == "supported"
+
+
+@pytest.mark.parametrize("text", [
+    "Bread and butter occur together 40 times.", "Bread and butter occur together 2 times.",
+    "Bread and butter are bought together fifteen times.", "Bread and butter are bought together twenty times.",
+    "Bread and butter occur in a quarter of the transactions.", "The run used minSup = 7.",
+    "Those 90 transactions contain bread.", "Bread occurs 3x as often as butter.", "Bread sells 1.5k units.",
+    "Milk is bought in 1 in 3 baskets."])
+def test_likely_errors_are_found(text):
+    assert _explain.check(text, [SHOP])["status"] == "unsupported"
+
+
+@pytest.mark.parametrize("text, status", [
+    ("Items 1 and 2 occur together 6 times.", "supported"), ("Items 1 and 2 occur together 5 times.", "unsupported"),
+    ("The database has 2 transactions.", "unsupported"), ("Item 1 occurs 2 times.", "unsupported")])
+def test_items_that_are_numbers(text, status):
+    assert _explain.check(text, [NUMBERED])["status"] == status

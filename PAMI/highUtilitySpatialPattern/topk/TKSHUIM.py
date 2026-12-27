@@ -37,7 +37,7 @@ class Transaction:
         items: list
             A list of items in transaction 
         utilities: list
-            A list of utilites of items in transaction
+            A list of utilities of items in transaction
         transactionUtility: int
             represent total sum of all utilities in the database
         pmus: list
@@ -185,7 +185,7 @@ class Dataset:
         datasetpath = _dbIO.sectionColumns(datasetpath, 'TKSHUIM', 'utility', _dbIO.UTILITY, optional=('PMUs',),
                                            note=", and may have a column 'PMUs'")
         with _dbIO.openDatabase(datasetpath, sep) as f:
-            lines = f.readlines()
+            lines = _dbIO.utilityLines(f, sep)
             for line in lines:
                 if not line.strip():
                     continue

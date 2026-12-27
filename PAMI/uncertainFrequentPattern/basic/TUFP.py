@@ -44,7 +44,7 @@ class _Item:
         self.probability = probability
 
 
-from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes
+from PAMI._parameterNames import deprecatedAttributes as _deprecatedAttributes, renamedParameters as _renamedParameters
 
 
 @_deprecatedAttributes(oFile='_oFile')
@@ -108,8 +108,8 @@ class TUFP(_ab._frequentPatterns):
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
        - ``keepCandidates``: True, False or None (None, the default, takes the default of the class).
 
-       Deprecated parameter names: ``k`` (use ``minSup``). They are still accepted, with a DeprecationWarning, and
-       will be removed in a future version.
+       Deprecated parameter names: ``k`` (use ``minSup``) and ``oFile`` of save() (use ``outFile``). They are still
+       accepted, with a DeprecationWarning, and will be removed in a future version.
 
     See Also
     --------
@@ -243,6 +243,7 @@ class TUFP(_ab._frequentPatterns):
     _memoryRSS = float()
 
 
+    @_renamedParameters(k='minSup')
     def __init__(self, iFile, minSup, sep='\t'):
         self._finalPatterns = {}
         self._Database = []

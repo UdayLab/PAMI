@@ -194,8 +194,8 @@ class PositionMining(_TabularPatternMiner):
         self._data = None
         self._symbolFreq = None
         self._totalLength = None
-        self._startTime = None
-        self._endTime = None
+        self._startTime = float()
+        self._endTime = float()
         self._memoryUSS = float()
         self._memoryRSS = float()
         self._table = None

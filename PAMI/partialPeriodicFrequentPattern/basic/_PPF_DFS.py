@@ -110,23 +110,23 @@ class PPF_DFS(partialPeriodicPatterns):
     :Methods:
 
         getPer_Sup(tids)
-            caluclate ip / (sup+1)
+            calculate ip / (sup+1)
         getPerSup(tids)
-            caluclate ip
+            calculate ip
         oneItems(path)
             scan all lines in database
         save(prefix,suffix,tidsetx)
             save prefix pattern with support and periodic ratio
         Generation(prefix, itemsets, tidsets)
-            Userd to implement prefix class equibalence method to generate the periodic patterns recursively
+            Used to implement prefix class equivalence method to generate the periodic patterns recursively
         mine()
             Mining process will start from here
         getPartialPeriodicPatterns()
             Complete set of patterns will be retrieved with this function
         save(ouputFile)
-            Complete set of frequent patterns will be loaded in to an ouput file
+            Complete set of frequent patterns will be loaded in to an output file
         getPatternsAsDataFrame()
-            Complete set of frequent patterns will be loaded in to an ouput file
+            Complete set of frequent patterns will be loaded in to an output file
         getMemoryUSS()
             Total amount of USS memory consumed by the mining process will be retrieved from this function
         getMemoryRSS()
@@ -381,7 +381,7 @@ class PPF_DFS(partialPeriodicPatterns):
 
     def __Generation(self, prefix, itemsets, tidsets):
         """
-        here equibalence class is followed amd checks from the patterns generated for periodic frequent patterns.
+        here equivalence class is followed amd checks from the patterns generated for periodic frequent patterns.
         :param prefix: main equivalence prefix
         :type prefix: periodic-frequent item or pattern
         :param itemsets: patterns which are items combined with prefix and satisfy the periodicity

@@ -231,7 +231,8 @@ def test_every_parameter_has_its_canonical_camel_case_name(key):
         existing = {"__init__": constructor, "mine": ofMine, "save": ofSave}[method]
         for old, new in aliases.items():
             assert old not in existing and new in existing, (entry["name"], method, old, new)
-            assert ALIASES.get(old, CLASS_SPECIFIC_ALIASES.get(old)) == new
+            special = "minSup" if (entry["name"], old) == ("TUFP", "k") else CLASS_SPECIFIC_ALIASES.get(old)
+            assert ALIASES.get(old, special) == new
 
 
 def test_the_aliases_of_the_registry():

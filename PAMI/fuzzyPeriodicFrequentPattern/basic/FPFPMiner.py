@@ -407,7 +407,7 @@ class FPFPMiner(_ab._fuzzyPeriodicFrequentPatterns):
 
         :type o1: _FFList
 
-        :return: Comparision Value
+        :return: Comparison Value
 
         :rtype: int
         """
@@ -474,8 +474,8 @@ class FPFPMiner(_ab._fuzzyPeriodicFrequentPatterns):
                     items = parts[0].split(self._sep)
                     quantities = parts[1].split(self._sep)
                     self._ts.append(int(items[0]))
-                    self._transactions.append([x for x in items[1:]])
-                    self._fuzzyValues.append([float(x) for x in quantities])
+                    self._transactions.append([x for x in items[1:] if x])
+                    self._fuzzyValues.append([float(x) for x in quantities if x])
                     count += 1
             else:
                 try:
@@ -491,8 +491,8 @@ class FPFPMiner(_ab._fuzzyPeriodicFrequentPatterns):
                             items = parts[0].split(self._sep)
                             quantities = parts[1].split(self._sep)
                             self._ts.append(int(items[0]))
-                            self._transactions.append([x for x in items[1:]])
-                            self._fuzzyValues.append([float(x) for x in quantities])
+                            self._transactions.append([x for x in items[1:] if x])
+                            self._fuzzyValues.append([float(x) for x in quantities if x])
                             count += 1
                 except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
@@ -660,7 +660,7 @@ class FPFPMiner(_ab._fuzzyPeriodicFrequentPatterns):
         :type UList: FFI-List
         :param tid:transaction id
         :type tid: int
-        :return: element eith tid as given
+        :return: element with tid as given
         :rtype: element if exist or None
         """
         List_ = UList.elements
@@ -678,7 +678,7 @@ class FPFPMiner(_ab._fuzzyPeriodicFrequentPatterns):
 
     def _WriteOut(self, prefix: List[int], prefixLen: int, item: int, sumLUtil: float, period: int) -> None:
         """
-        To Store the patten
+        To Store the pattern
 
         :param prefix: prefix of itemSet
         :type prefix: list

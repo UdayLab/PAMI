@@ -311,10 +311,10 @@ def test_gpu3_one_key_type(gpu, name):
 
 @pytest.mark.parametrize("name", ["cuEclat", "cuEclatBit"])
 def test_gpu4_items_of_keys_in_ascending_order(gpu, name):
-    # 9 is inserted before 1 and both fall in the same slot of a small set, so that the set yields 9 first
+    # the items of a data frame are read as str
     miner = gpu[name](pd.DataFrame({"Transactions": [[9, 1], [9, 1], [9, 1, 17]]}), 2)
     _quiet(miner.mine)
-    assert miner.getPatterns()[(1, 9)] == 3
+    assert miner.getPatterns()[("1", "9")] == 3
     assert all(list(k) == sorted(k) for k in miner.getPatterns())
 
 

@@ -805,7 +805,7 @@ cuGPPMiner (cuda)
 
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every line starts with an int timestamp, and the timestamps should not decrease from one line to the next.
 - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
-- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the number of transactions); a str is read as a number.
+- ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the largest timestamp); a str is read as a number.
 
 Deprecated parameter names: ``periodicSupport`` (use ``minPS``), ``period`` (use ``maxPer``) and ``oFile`` of save()
 (use ``outFile``). They are still accepted, with a DeprecationWarning, and will be removed in a future version.
@@ -1787,8 +1787,8 @@ TUFP (basic)
 - ``iFile``: the name of an existing file, a URL, or a pandas DataFrame, in the format described under Parameters; every item carries an existential probability in [0, 1], and an item of probability 0 does not occur.
 - ``minSup``: an int of at least 1 (the number k of patterns to keep; no proportion is accepted).
 
-Deprecated parameter names: ``k`` (use ``minSup``). They are still accepted, with a DeprecationWarning, and will be
-removed in a future version.
+Deprecated parameter names: ``k`` (use ``minSup``) and ``oFile`` of save() (use ``outFile``). They are still
+accepted, with a DeprecationWarning, and will be removed in a future version.
 
 TubeP (basic)
 ~~~~~~~~~~~~~

@@ -20,13 +20,14 @@ A3,2024-03-05,Milk,1,1
 
 
 def _prepared(tmp_path, text, target="transactional", refuse=(), name="table.csv", **options):
-    """(lines of the database, names of the steps)."""
+    """(lines of the database, names of the steps after the one that confirms the header)."""
     path = tmp_path / name
     path.write_text(text)
     table = _prepare.readTable(path)
     assert table is not None, "not recognised as a table"
     steps, _ = _prepare.prepare(table, target, tmp_path / "database.txt", lambda step: step.name not in refuse, options)
     assert path.read_text() == text                                    # the original file is never changed
+    assert steps.pop(0)["step"] == "first line"
     return (tmp_path / "database.txt").read_text().splitlines(), [step["step"] for step in steps]
 
 
@@ -65,7 +66,7 @@ def test_binary_table(tmp_path):
     text = "id,bread,milk,eggs\n1,1,0,1\n2,1,1,0\n3,0,0,0\n4,0,1,1\n"
     lines, steps = _prepared(tmp_path, text)
     assert _sets(lines) == [{"bread", "eggs"}, {"bread", "milk"}, {"milk", "eggs"}]
-    assert steps == ["transactions", "unused columns", "empty transactions"]
+    assert steps == ["unused columns", "transactions", "empty transactions"]
     lines, _ = _prepared(tmp_path, text, refuse=["empty transactions"])
     assert len(lines) == 4 and lines[2] == ""                          # a customer who has bought nothing
     lines, _ = _prepared(tmp_path, "bread;milk\nyes;no\nno;yes\nYes;YES\n")
@@ -87,7 +88,7 @@ def test_attribute_table(tmp_path):
     lines, steps = _prepared(tmp_path, _patients())
     items = {item for line in _sets(lines) for item in line}
     assert items == {"age<30", "30<=age<40", "age>=40", "smoker=yes", "smoker=no", "ward=north", "ward=south"}
-    assert steps == ["missing values", "transactions", "ranges of age", "unused columns"]
+    assert steps == ["missing values", "ranges of age", "unused columns", "transactions"]
     lines, _ = _prepared(tmp_path, _patients(), bins=2)
     assert {"age<35", "age>=35"} <= {item for line in _sets(lines) for item in line}
 
@@ -111,7 +112,7 @@ def test_a_step_is_approved_before_it_changes_anything(tmp_path):
         return True
 
     _prepare.prepare(_prepare.readTable(tmp_path / "table.csv"), "transactional", tmp_path / "database.txt", approve)
-    assert "1 rows repeat an item of the same invoice" in seen[1].summary and seen[1].required
+    assert "1 rows repeat an item of the same invoice" in seen[2].summary and seen[2].required
     assert "The 7 rows are grouped by invoice into 3 transactions" in seen[-1].summary
     assert "Not used: date, qty, unit price" in seen[-1].summary
 
@@ -190,17 +191,19 @@ def test_agent_asks_for_every_step_in_every_mode(tmp_path):
     assert result.state == "COMPLETED", result.reason
     assert result.getPatterns() == {("Tea",): [3], ("Milk",): [2], ("Milk", "Tea"): [2]}
     assert [request["details"]["preparation"]["step"] for request in asked] == [
-        "spelling", "repeated items", "transactions"]
-    assert [step["step"] for step in result.extra["preparation"]] == ["spelling", "repeated items", "transactions"]
+        "first line", "spelling", "repeated items", "transactions"]
+    assert [step["step"] for step in result.extra["preparation"]] == [
+        "first line", "spelling", "repeated items", "transactions"]
     assert "## Preparation [L" in open(result.report).read() and result.validation["status"] == "validated"
 
 
 def test_agent_stops_when_a_required_step_is_refused(tmp_path):
     (tmp_path / "shop.csv").write_text(LONG)
-    agent, asked = _agent(tmp_path, lambda request: False, autonomy="full")
+    agent, asked = _agent(tmp_path, lambda request: request["details"]["preparation"]["step"] == "first line",
+                          autonomy="full")
     result = agent.run(database=str(tmp_path / "shop.csv"), spec={"family": "frequentPattern",
                                                                    "parameters": {"minSup": 2}})
-    assert result.state == "CANCELLED" and "repeated items" in result.reason and len(asked) == 2
+    assert result.state == "CANCELLED" and "repeated items" in result.reason and len(asked) == 3
 
 
 @pytest.mark.parametrize("family, parameters", [
@@ -241,3 +244,186 @@ def test_terminal(tmp_path, capsys):
                  "--folder", str(tmp_path / "e"), "--prepare", "transaction=a", "--prepare", "item=b"])
     output = capsys.readouterr().out
     assert code == 0 and "grouped by a into 2 transactions" in output and "Patterns: 1 in" in output
+
+
+# ---- defects that an independent review has found
+
+BASKETS = [["milk", "bread"], ["milk", "eggs"], ["bread", "eggs", "milk"], ["tea"], ["bread", "tea"], ["milk"]] * 3
+
+
+def _long(header, row, sep=","):
+    lines = [sep.join(row(number, item)) for number, basket in enumerate(BASKETS) for item in basket]
+    return "\n".join([header, *lines]) + "\n"
+
+
+def _expected(lines):
+    assert _sets(lines) == [set(basket) for basket in BASKETS]
+
+
+@pytest.mark.parametrize("header, row, sep", [
+    (",receipt,product", lambda k, item: [str(7 * k), f"R{k}", item], ","),                # the index of pandas
+    ("receipt,product,discount,quantity", lambda k, item: [f"R{k}", item, "0", "1"], ","),   # a discount is no count
+    ("customer_id,order_id,product", lambda k, item: [f"C{k % 4}", f"R{k}", item], ","),
+    ("product_id,order_id,qty", lambda k, item: [item, f"R{k}", "1"], ","),
+    ("Order;Article;Preis", lambda k, item: [f"R{k}", item, f"{k % 3},50"], ";"),          # a decimal comma
+    ("OrderID,ProductName,UnitPrice", lambda k, item: [f"R{k}", item, "1.5"], ",")])
+def test_the_right_columns_are_taken(tmp_path, header, row, sep):
+    text = _long(header, row, sep)
+    if header.startswith(","):                                         # pandas counts the rows
+        first, *rest = text.splitlines()
+        text = "\n".join([first, *(f"{k},{line.split(',', 1)[1]}" for k, line in enumerate(rest))]) + "\n"
+    _expected(_prepared(tmp_path, text)[0])
+
+
+def test_names_with_commas_are_items(tmp_path):
+    text = _long("receipt,product", lambda k, item: [f"R{k}", f'"{item}, fresh"'])
+    lines, _ = _prepared(tmp_path, text)
+    assert _sets(lines) == [{f"{item}, fresh" for item in basket} for basket in BASKETS]
+
+
+def test_another_grouping_is_mentioned(tmp_path):
+    (tmp_path / "t.csv").write_text(_long("customer_id,order_id,date,product", lambda k, item: [
+        f"C{k % 3}", str(k % 6), f"2026-01-{1 + k // 6:02}", item]))
+    seen = []
+    _prepare.prepare(_prepare.readTable(tmp_path / "t.csv"), "transactional", tmp_path / "db.txt",
+                     lambda step: seen.append(step) or True)
+    assert "with the option transaction=customer_id" in seen[-1].summary
+    assert "use the option transaction=order_id+date" in seen[-1].summary      # the numbers start again every day
+    lines, _ = _prepared(tmp_path, (tmp_path / "t.csv").read_text(), transaction="order_id+date")
+    _expected(lines)
+    # a sequence is what a customer does over time
+    lines, _ = _prepared(tmp_path, (tmp_path / "t.csv").read_text(), "sequence")
+    assert len(lines) == 3 and all(line.count("-1") == 3 for line in lines)
+
+
+def test_sequences_without_a_time(tmp_path):
+    lines, steps = _prepared(tmp_path, "customer,product\nc1,b\nc2,x\nc1,a\nc1,b\nc2,a\n", "sequence")
+    assert [line.split() for line in lines] == [["b", "-1", "a", "-1", "b", "-1", "-2"], ["x", "-1", "a", "-1", "-2"]]
+    assert steps[0] == "order of the rows"
+
+
+@pytest.mark.parametrize("dates, message", [
+    (["2026-02-03", "04/02/2026", "2026-02-05"], None), (["20260203", "20260204", "20260205"], None),
+    (["20/01/2026", "01/25/2026", "02/03/2026"], "mix day/month and month/day"),
+    (["2026-02-03", "soon", "2026-02-05"], "needs a column with the time")])
+def test_dates_are_never_guessed_cell_by_cell(tmp_path, dates, message):
+    text = "order,date,item\n" + "".join(f"{k},{date},x\n{k},{date},y\n" for k, date in enumerate(dates, 7))
+    if message:
+        with pytest.raises(_prepare.PreparationError, match=message) as error:
+            _prepared(tmp_path, text, "temporal")
+        assert not any(date in error.value.public for date in dates)
+    else:
+        assert [line.split("\t")[0] for line in _prepared(tmp_path, text, "temporal")[0]] == ["1", "2", "3"]
+
+
+def test_a_table_without_a_header(tmp_path):
+    path = tmp_path / "t.csv"
+    path.write_text("".join(f"{k},item{k % 3},2026-01-0{1 + k % 5}\n" for k in range(20)))
+    assert _prepare.readTable(path) is None                            # the first line holds a number and a date
+    for first in ("yes,no,birthday", "a,2026-01-01,b"):
+        path.write_text(first + "\n" + "x,y,z\nu,v,w\n" * 9)
+        assert _prepare.readTable(path) is None
+    path.write_text(_long("R99,tea", lambda k, item: [f"R{k}", item]))
+    table = _prepare.openTable(path, None, {"header": "no"})
+    assert table.columns == ["column 1", "column 2"] and table.rows[0] == ["R99", "tea"]
+    _prepare.prepare(table, "transactional", tmp_path / "db.txt", lambda step: True,
+                     {"header": "no", "transaction": "column 1", "item": "column 2"})
+    assert _sets((tmp_path / "db.txt").read_text().splitlines()) == [{"tea"}, *map(set, BASKETS)]
+
+
+@pytest.mark.parametrize("change, message", [
+    (lambda lines: ["Sales of 2026", *lines], "title above a table"),
+    (lambda lines: [*lines[:9], lines[9] + ",late", *lines[10:]], "row 10 of the table has 3 cells")])
+def test_nearly_a_table_is_not_mined_as_a_database(tmp_path, change, message):
+    lines = _long("receipt,product", lambda k, item: [f"R{k}", item]).splitlines()
+    (tmp_path / "t.csv").write_text("\n".join(change(lines)) + "\n")
+    agent, _ = _agent(tmp_path, autonomy="full")
+    result = agent.run(database=str(tmp_path / "t.csv"), spec={"family": "frequentPattern", "parameters": {"minSup": 2}})
+    assert result.state == "REQUIRES_USER_INPUT" and message in result.reason
+
+
+def test_a_possible_header_is_mentioned_in_the_plan(tmp_path):
+    (tmp_path / "t.txt").write_text("city\tshop\n" + "Aizu\tA\nKoriyama\tB\nAizu\tB\n" * 2)
+    agent, asked = _agent(tmp_path)
+    agent.run(database=str(tmp_path / "t.txt"), spec={"family": "frequentPattern", "parameters": {"minSup": 1}})
+    assert "The first line (city, shop) may be a header" in asked[-1]["summary"]
+
+
+@pytest.mark.parametrize("encoding", ["utf-8-sig", "utf-16", "cp1252", "cp932"])
+def test_encodings(tmp_path, encoding):
+    items = ["\u725b\u4e73", "\u30d1\u30f3"] if encoding != "cp1252" else ["caf\u00e9", "caf\u00e8"]
+    text = "receipt,product\n" + "".join(f"R{k},{items[k % 2]}\nR{k},x\n" for k in range(12))
+    (tmp_path / "t.csv").write_bytes(text.encode(encoding))
+    table, seen = _prepare.readTable(tmp_path / "t.csv"), []
+    _prepare.prepare(table, "transactional", tmp_path / "db.txt", lambda step: seen.append(step.name) or True)
+    lines = (tmp_path / "db.txt").read_text(encoding="utf-8").splitlines()
+    assert _sets(lines)[:2] == [{items[0], "x"}, {items[1], "x"}]
+    assert ("encoding" in seen) == (encoding != "utf-8-sig")            # a guess is confirmed
+
+
+def test_line_breaks_in_a_cell(tmp_path):
+    lines, steps = _prepared(tmp_path, _long("receipt,product", lambda k, item: [f"R{k}", f'"{item}\n(1 pc)"']))
+    assert len(lines) == len(BASKETS) and "names of items" in steps
+
+
+@pytest.mark.parametrize("line, sep", [("item901 item902 item903", "\t"), ("course91,course92,course93", ",")])
+def test_numbered_items_are_no_header(tmp_path, line, sep):
+    names = line.replace(" ", sep)
+    draw = random.Random(1)
+    stem = "item" if "item" in line else "course"
+    (tmp_path / "t.csv").write_text("\n".join([names] + [sep.join(
+        f"{stem}{n}" for n in draw.sample(range(30), 3)) for _ in range(50)]) + "\n")
+    assert _prepare.readTable(tmp_path / "t.csv") is None
+
+
+def test_utilities_of_totals_and_missing_prices(tmp_path):
+    lines, _ = _prepared(tmp_path, "receipt,product,quantity,total\nr1,a,2,10\nr1,b,1,3\nr2,a,1,5\nr2,b,2,6\n",
+                         "utility")
+    assert lines == ["a\tb:13:10\t3", "a\tb:11:5\t6"]                  # the total holds the quantity already
+    lines, steps = _prepared(tmp_path, "receipt,product,price\nr1,a,2\nr1,b,\nr2,a,1\nr2,b,4\n", "utility")
+    assert lines == ["a:2:2", "a\tb:5:1\t4"] and "rows without a utility" in steps
+
+
+def test_flags_with_names(tmp_path):
+    text = "name,bread,milk,tea\n" + "".join(f"person {k},{k % 2},{(k + 1) % 2},1\n" for k in range(12))
+    lines, _ = _prepared(tmp_path, text)
+    assert _sets(lines)[:2] == [{"milk", "tea"}, {"bread", "tea"}]
+
+
+def test_nullable_dataframe():
+    pandas = pytest.importorskip("pandas")
+    table = _prepare.fromDataFrame(pandas.DataFrame({"a": pandas.array([1, None], dtype="Int64"), "b": ["x", pandas.NA]}))
+    assert table.rows == [["1", "x"], ["", ""]]
+
+
+def test_items_with_spaces_stay_whole(tmp_path):
+    rows = [["whole milk", "rye bread"], ["whole milk", "eggs"], ["whole milk", "rye bread", "eggs"], ["eggs"]] * 3
+    (tmp_path / "db.txt").write_text("".join("\t".join(row) + "\n" for row in rows))
+    agent, _ = _agent(tmp_path, autonomy="full")
+    for output, parameters in (("closed", {"minSup": 6}), ("maximal", {"minSup": 6}), ("topk", {"k": 3})):
+        result = agent.run(database=str(tmp_path / "db.txt"), spec={"family": "frequentPattern", "output": output,
+                                                                     "parameters": parameters})
+        assert result.state == "COMPLETED", result.reason
+        assert {item for items in result.getPatterns() for item in items} <= {"whole milk", "rye bread", "eggs"}
+
+
+def test_repeating_a_prepared_dataframe_keeps_the_unit(tmp_path):
+    pandas = pytest.importorskip("pandas")
+    frame = pandas.DataFrame({"receipt": ["r1", "r1", "r2", "r2", "r3"], "product": ["a", "b", "a", "b", "a"],
+                              "price": [1.5, 2.0, 1.5, 0.5, 4.5]})
+    agent, _ = _agent(tmp_path, autonomy="full")
+    first = agent.run(database=frame, spec={"family": "highUtilityPattern", "parameters": {"minUtil": 5}})
+    assert first.getPatterns() == {("a",): [75], ("a", "b"): [55]}
+    again = agent.run(spec={"previous": True, "parameters": {"minUtil": 7}})
+    assert again.state == "COMPLETED" and again.getPatterns() == {("a",): [75]}
+
+
+def test_the_options_apply_to_the_next_file(tmp_path):
+    for month in ("jan", "feb"):
+        (tmp_path / f"{month}.csv").write_text(_long("kunde,ware,wert", lambda k, item: [f"K{k}", item, "3"]))
+    agent, _ = _agent(tmp_path, autonomy="full")
+    options = {"transaction": "kunde", "item": "ware"}
+    spec = {"family": "frequentPattern", "parameters": {"minSup": 3}}
+    first = agent.run(database=str(tmp_path / "jan.csv"), spec=spec, preparation=options)
+    again = agent.run(database=str(tmp_path / "feb.csv"), spec={"previous": True})
+    assert again.state == "COMPLETED" and again.getPatterns() == first.getPatterns()

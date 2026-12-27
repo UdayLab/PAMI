@@ -31,7 +31,7 @@ project; PAMI.agent asks once whether you accept them, and it runs whatever you 
    for your data, and record the algorithm, its parameters and the PAMI version with every result.
 3. **Verify results before relying on them.** Check the patterns against domain knowledge or a second method, and
    do not treat a pattern as a cause or as advice.
-4. **Decide what may leave your machine.** Before using a remote provider with PAMI.agent or PAMI.assistant, decide
+4. **Decide what may leave your machine.** Before using a remote provider with PAMI.agent, PAMI.chat, PAMI.gui or PAMI.assistant, decide
    whether your request and the summary statistics of your database may be sent to it, and use the local model
    otherwise ([Privacy](PRIVACY.md), Section 2).
 5. **Accept the licence of a model before downloading it.** PAMI.assistant downloads open-weight models whose

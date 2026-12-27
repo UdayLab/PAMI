@@ -382,7 +382,7 @@ class HDSHUIM(_ab._utilityPatterns):
 
         :type o1: _FFList
 
-        :return: Comparision Value
+        :return: Comparison Value
 
         :rtype: int
         """
@@ -430,7 +430,7 @@ class HDSHUIM(_ab._utilityPatterns):
         with _dbIO.openDatabase(_dbIO.sectionColumns(self._iFile, 'HDSHUIM', 'utility', _dbIO.UTILITY,
                                                      optional=('PMUs',)),
                                 self._sep) as file:
-            for line in file:
+            for line in _dbIO.utilityLines(file, self._sep):
                 if not line.strip():
                     continue
                 parts = line.split(":")
@@ -471,7 +471,7 @@ class HDSHUIM(_ab._utilityPatterns):
         with _dbIO.openDatabase(_dbIO.sectionColumns(self._iFile, 'HDSHUIM', 'utility', _dbIO.UTILITY,
                                                      optional=('PMUs',)),
                                 self._sep) as file:
-            for line in file:
+            for line in _dbIO.utilityLines(file, self._sep):
                 if not line.strip():
                     continue
                 parts = line.split(":")
@@ -544,13 +544,13 @@ class HDSHUIM(_ab._utilityPatterns):
     def _ExploreSearchTree(self, prefix: List[str], uList: List[_CUList], exNeighbours: set, minUtil: int) -> None:
         """
         A method to find all high utility itemSets
-        :parm prefix: it represents all items in prefix
+        :param prefix: it represents all items in prefix
         :type prefix :list
-        :parm uList:projected Utility list.
+        :param uList:projected Utility list.
         :type uList: list
-        :parm exNeighbours: keep track of common Neighbours
+        :param exNeighbours: keep track of common Neighbours
         :type exNeighbours: set
-        :parm minUtil:user minUtil
+        :param minUtil:user minUtil
         :type minUtil:int
         :return: None
         """
@@ -581,17 +581,17 @@ class HDSHUIM(_ab._utilityPatterns):
     def _constructCUL(self, x: _Element, compactUList: List[_CUList], st: int, minUtil: int, length: int, exNeighbours: set) -> List[_CUList]:
         """
         A method to construct CUL's database
-        :parm x: Compact utility list
+        :param x: Compact utility list
         :type x: Node
-        :parm compactUList:list of Compact utility lists.
+        :param compactUList:list of Compact utility lists.
         :type compactUList:list
-        :parm st: starting pos of compactUList
+        :param st: starting pos of compactUList
         :type st:int
-        :parm minUtil: user minUtil
+        :param minUtil: user minUtil
         :type minUtil:int
-        :parm length: length of x
+        :param length: length of x
         :type length:int
-        :parm exNeighbours: common Neighbours
+        :param exNeighbours: common Neighbours
         :type exNeighbours: set
         :return: projected database of list X
         :rtype: list or set
@@ -676,19 +676,19 @@ class HDSHUIM(_ab._utilityPatterns):
     def _updateClosed(self, x: _Element, compactUList: List[_CUList], st: int, exCul: List[_CUList], newT: List[int], ex: _Element, eyTs: List[int], length: int) -> None:
         """
         A method to update closed values
-        :parm x: Compact utility list.
+        :param x: Compact utility list.
         :type x: list
-        :parm compactUList:list of Compact utility lists.
+        :param compactUList:list of Compact utility lists.
         :type compactUList:list
-        :parm st: starting pos of compactUList
+        :param st: starting pos of compactUList
         :type st:int
-        :parm newT:transaction to be updated
+        :param newT:transaction to be updated
         :type newT:list
-        :parm ex: element ex
+        :param ex: element ex
         :type ex:element
-        :parm eyTs:list of tss
+        :param eyTs:list of tss
         :type eyTs:ts
-        :parm length: length of x
+        :param length: length of x
         :type length:int
         :return: None
         """
@@ -704,21 +704,21 @@ class HDSHUIM(_ab._utilityPatterns):
     def _updateElement(self, z: _Element, compactUList: List[_CUList], st: int, exCul: List[_CUList], newT: List[int], ex: _Element, duPrevPos: int, eyTs: List[int]) -> None:
         """
         A method to updates vales for duplicates
-        :parm z: Compact utility list
+        :param z: Compact utility list
         :type z: list
-        :parm compactUList:list of Compact utility lists
+        :param compactUList:list of Compact utility lists
         :type compactUList:list
-        :parm st: starting pos of compactUList
+        :param st: starting pos of compactUList
         :type st:int
-        :parm exCul:list of compactUList
+        :param exCul:list of compactUList
         :type exCul:list
-        :parm newT:transaction to be updated
+        :param newT:transaction to be updated
         :type newT:list
-        :parm ex: element ex
+        :param ex: element ex
         :type ex:element
-        :parm duPrevPos: position of z in exCul
+        :param duPrevPos: position of z in exCul
         :type duPrevPos:int
-        :parm eyTs:list of tss
+        :param eyTs:list of tss
         :type eyTs:ts
         :return: None
         """
@@ -738,11 +738,11 @@ class HDSHUIM(_ab._utilityPatterns):
     def _saveItemSet(self, prefix: List[str], prefixLen: int, item: str, utility: int) -> None:
         """
          A method to save itemSets
-        :parm prefix: it represents all items in prefix
+        :param prefix: it represents all items in prefix
         :type prefix :list
-        :parm item:item
+        :param item:item
         :type item: int
-        :parm utility:utility of itemSet
+        :param utility:utility of itemSet
         :type utility:int
         :return: None
         """

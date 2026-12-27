@@ -119,6 +119,8 @@ class _Handler(BaseHTTPRequestHandler):
             self._json({"error": "not found"}, 404)
         except (ValueError, ChatError) as error:                       # MiningError is a ValueError
             self._json({"error": str(error)}, 400)
+        except RecursionError:
+            self._json({"error": "the request is nested too deeply"}, 400)
         except (BrokenPipeError, ConnectionError, TimeoutError):
             self.close_connection = True
         except Exception as error:
@@ -192,7 +194,7 @@ class _Handler(BaseHTTPRequestHandler):
             models.remove(rest[0])
             return {}
         if rest[1:] == ["models"] and method == "GET":
-            return models.provider(rest[0]).models()
+            return models.models(rest[0])
         if rest[1:] == ["permission"] and method == "POST":
             models.allow(rest[0], self._body().get("allow") is True)
             return {}
@@ -216,6 +218,9 @@ class _Handler(BaseHTTPRequestHandler):
             return json.loads(json.dumps(dict(view, messages=messages, answering=chat.answering.locked())))
 
     def _chat(self, chat, rest, method, query):
+        reading = method in ("GET", "DELETE") and rest[:1] != ["datasets"] or method == "GET"
+        if not reading and rest[-1:] not in (["stop"], ["cancel"]):
+            chat.requireFree()                                         # before the file of an upload is written
         if not rest:
             if method == "PATCH":
                 self._change(chat, self._body())
@@ -228,7 +233,7 @@ class _Handler(BaseHTTPRequestHandler):
         if rest == ["messages"] and method == "POST":
             return self._answer(chat, self._body())
         if rest == ["stop"] and method == "POST":
-            chat.stop.set()
+            chat.requestStop()
             return {}
         if rest == ["example"] and method == "POST":
             _mining.exampleDataset(chat)
@@ -297,7 +302,7 @@ class _Handler(BaseHTTPRequestHandler):
             _mining.start(chat, run, body.get("parameters"), body.get("seconds"), body.get("memoryMB"))
             return self._view(chat)
         if rest[1] == "cancel" and method == "POST":
-            chat.cancelled.add(run["id"])
+            chat.requestStop(run["id"])
             return {}
         if rest[1] == "significance" and method == "POST":
             _mining.significance(chat, run, self._body().get("alpha", 0.05))

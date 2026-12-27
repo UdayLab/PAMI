@@ -126,8 +126,13 @@ The package :doc:`agent` chooses, runs and validates an algorithm for a request,
    usage: python -m PAMI.agent [-h] [--database DATABASE] [--family FAMILY] [--output OUTPUT]
                                [--memory] [--kind KIND] [--sep SEP] [--autonomy {semi,full,manual}]
                                [--yes] [--max-seconds MAX_SECONDS] [--max-memory MAX_MEMORY] [--gpu]
-                               [--spark] [--folder FOLDER] [--local] [--url URL] [--model MODEL]
-                               [--anthropic] [--constraints ALGORITHM]
+                               [--spark] [--min-patterns MIN_PATTERNS] [--max-patterns MAX_PATTERNS]
+                               [--min-length MIN_LENGTH] [--prepare NAME=VALUE] [--significant]
+                               [--alpha ALPHA] [--max-rounds MAX_ROUNDS]
+                               [--budget-seconds BUDGET_SECONDS] [--folder FOLDER] [--local]
+                               [--url URL] [--model MODEL] [--anthropic] [--again [ID]] [--history]
+                               [--forget ID] [--constraints ALGORITHM] [--accept-terms]
+                               [--allow-remote]
                                [request]
 
    Terminal interface of PAMI.agent.
@@ -140,10 +145,14 @@ The package :doc:`agent` chooses, runs and validates an algorithm for a request,
        python -m PAMI.agent --database Mushroom.tsv "frequent patterns" --url http://127.0.0.1:8080
        python -m PAMI.agent --constraints PFPGrowth                     # the validity constraints of an algorithm
 
-   Thresholds are given as ``--name value`` after the options (``--minSup 0.3 --maxPer 100``); an int is a count and a
-   float a proportion; with a request in natural language they replace the thresholds that the model reads from it. In
-   the default semi-autonomous mode the plan is shown and must be approved before the full run; ``--yes`` approves every
-   gated step, ``--autonomy full`` starts runs within the limits without asking.
+   Thresholds are given as ``--name value`` after the options (``--minSup 0.3 --maxPer 100``), with the parameter names
+   of PAMI (``--minSup``, ``--maxPer``, ``--minPS``, ...); a deprecated name, such as ``--minsup`` or ``--period``, is
+   still accepted with a note and replaced by its canonical name. An int is a count and a float a proportion; with a
+   request in natural language they replace the thresholds that the model reads from it. In the default semi-autonomous
+   mode the plan is shown and must be approved before the full run; ``--yes`` approves every gated step, ``--autonomy
+   full`` starts runs within the limits without asking. The agent asks once whether the user accepts the
+   terms of use, and before the first request to a remote model whether the data may be sent to it; ``--accept-terms`` and
+   ``--allow-remote`` answer these questions in advance, whereas ``--yes`` does not.
 
    positional arguments:
      request               the request in natural language (needs --local, --url or --anthropic)
@@ -152,7 +161,7 @@ The package :doc:`agent` chooses, runs and validates an algorithm for a request,
      -h, --help            show this help message and exit
      --database DATABASE   the database file
      --family FAMILY       the pattern family, e.g. frequentPattern (instead of a request)
-     --output OUTPUT       all, closed, maximal or topk
+     --output OUTPUT       all (the default), closed, maximal or topk
      --memory              prefer the algorithm that uses the least memory
      --kind KIND           the kind of the database, if the profile is wrong
      --sep SEP             the separator of the items
@@ -166,6 +175,23 @@ The package :doc:`agent` chooses, runs and validates an algorithm for a request,
                            run)
      --spark               allow Spark algorithms (approved once, in every mode, before their first
                            run)
+     --min-patterns MIN_PATTERNS
+                           goal: at least so many patterns; the agent adjusts the threshold that is
+                           not given
+     --max-patterns MAX_PATTERNS
+                           goal: at most so many patterns
+     --min-length MIN_LENGTH
+                           goal: count only patterns with at least so many items
+     --prepare NAME=VALUE  how to read a raw table with a header, such as transaction=receipt,
+                           item=product, time=date, quantity=qty, price=price, bins=3, layout=long,
+                           header=no or encoding=cp932; repeat it for several options
+     --significant         keep only the itemsets that are statistically significant after the
+                           correction for multiple testing
+     --alpha ALPHA         significance level of --significant (default 0.05)
+     --max-rounds MAX_ROUNDS
+                           with a goal, at most so many full runs
+     --budget-seconds BUDGET_SECONDS
+                           with a goal, the time of all full runs
      --folder FOLDER       where to store the experiment
      --local               use the local open-weight model of PAMI.assistant
      --url URL             an OpenAI-compatible chat server
@@ -173,8 +199,16 @@ The package :doc:`agent` chooses, runs and validates an algorithm for a request,
                            that serves one model choose it); with --anthropic, the Claude model
                            (default: claude-opus-5-6); ignored with --local
      --anthropic           use Claude through the anthropic package
+     --again [ID]          repeat the last experiment, or the one with this id, with the thresholds
+                           that you give; without --database on the same file
+     --history             list the experiments that are kept on this computer
+     --forget ID           delete the experiment with this id and all its files, or all experiments
+                           (--forget all), after a question
      --constraints ALGORITHM
                            print the validity constraints and exit
+     --accept-terms        accept the terms of use without the question that the agent asks once
+     --allow-remote        allow sending the request and summary counts of the database to the remote
+                           model (--anthropic, or --url of another machine) without the question
 
 Thresholds are given as ``--name value`` pairs whose name is not an option, as in ``--minSup 0.3 --maxPer 100``; a
 value is read as an ``int``, else as a ``float``, else kept as a string, so that the convention of :doc:`model`
@@ -189,7 +223,9 @@ Since the help does not show the defaults, they are stated here. ``--autonomy`` 
 approved before the full run, and ``--output`` is ``all``. Without ``--yes``, every gated step is asked in the
 terminal and refused when no one can answer, whereas ``--yes`` approves every gated step, namely the plan, the trial
 and validation runs of ``--autonomy manual`` and the GPU or Spark algorithms. These algorithms are allowed only by
-``--gpu`` and ``--spark``, and they are approved once, in every mode, before their first run. The limits of the full
+``--gpu`` and ``--spark``, and they are approved once, in every mode, before their first run. The option
+``--yes`` answers neither the question about the terms of use nor the one about sending data to a remote model;
+``--accept-terms`` and ``--allow-remote`` answer them in advance. The limits of the full
 run are ``--max-seconds``, 300 by default, and ``--max-memory``, 4096 MB by default, each of which must be greater
 than 0, since another value is rejected with exit status 2.
 The command exits with status 0 if the experiment ends ``COMPLETED`` and with status 1 in every other final state,

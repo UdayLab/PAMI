@@ -104,6 +104,9 @@ class SymbolicSequentialDatabase:
         if not hasattr(self, 'symbolCounts'):
             raise RuntimeError("You must call run() before plotGraphs().")
 
+        if not self.symbolCounts:
+            print("No symbols found.")
+            return
         symbols, counts = zip(*sorted(self.symbolCounts.items(), key=lambda x: x[1], reverse=True))
 
         plt.figure(figsize=(12, 6))

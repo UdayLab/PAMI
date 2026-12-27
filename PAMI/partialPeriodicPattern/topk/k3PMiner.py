@@ -118,7 +118,7 @@ class k3PMiner(_abstract.partialPeriodicPatterns):
     occurrence are not counted. The periodic support is anti-monotone, so that a pattern whose periodic support is below
     minPS is never extended.
 
-    In the running example (timestamps 1, 2, 3, 4 and 6) with period = 2, bread has the inter-arrival times 1, 1, 1 and 2
+    In the running example (timestamps 1, 2, 3, 4 and 6) with maxPer = 2, bread has the inter-arrival times 1, 1, 1 and 2
     (:math:`PS = 4`), milk has 1, 2 and 2 (:math:`PS = 3`), butter has 1 and 3 (:math:`PS = 1`), and {bread, milk} has
     :math:`PS = 3`.
 
@@ -163,7 +163,7 @@ class k3PMiner(_abstract.partialPeriodicPatterns):
     *Invariant.* The heap always holds the k patterns of highest periodic support among those evaluated so far, and
     every pattern of a class is stored with its own tid-set.
 
-    *Running example* (the database of the Examples, k = 3, period = 2). The items have the periodic supports bread 4,
+    *Running example* (the database of the Examples, k = 3, maxPer = 2). The items have the periodic supports bread 4,
     milk 3, butter 1 and jam 0, so the heap receives bread, milk and butter (jam has periodic support 0 and does not
     qualify), and the k-th value is 1. The join of bread with milk has the timestamps 1, 2, 4 and 6 and
     :math:`PS = 3`, so {bread, milk} replaces butter and the k-th value becomes 3. Butter and jam no longer qualify

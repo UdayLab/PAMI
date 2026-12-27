@@ -24,32 +24,56 @@ or attached to the wrong measure of the right pattern, passes.
 import json
 import math
 import re
+import unicodedata
 from collections import Counter
 
 from PAMI.agent import _execute
 from PAMI.agent._registry import registry
 
-_NUMBER = re.compile(r"(?<![\w.,])[-+\u2212]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][-+]?\d+)?(?![\w]|[.,]\d)")
+# Chinese, Japanese and Korean characters, between which no space separates the words
+_CJK = r"\u3005\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af"
+# with re.A a letter of another script next to a number, as in Japanese, is no part of it; "3x" and "1.5k" are numbers
+_NUMBER = re.compile(r"(?<![\w.,])[-+\u2212]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][-+]?\d+|k(?!\w))?"
+                     r"(?!(?!x\b)\w|[.,]\d)", re.A)
 _WORDS = {word: value for value, word in enumerate(
-    "zero one two three four five six seven eight nine ten eleven twelve".split())}
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen "
+    "eighteen nineteen twenty".split())}
+_WORDS.update({word: 10 * value for value, word in enumerate(
+    "thirty forty fifty sixty seventy eighty ninety".split(), 3)})
+_FRACTIONS = {"half": 50, "a third": 100 / 3, "one third": 100 / 3, "a quarter": 25, "one quarter": 25,
+              "two thirds": 200 / 3, "three quarters": 75}
+_ROWS = r"(?:transactions?|baskets?|receipts?|purchases|orders|rows|records|customers|visits)\b"
+_CLAIM = re.compile(r"\s*(?:%|(?:times|percent|per cent|occurrences|patterns?)\b|" + _ROWS + r"|\u56de|\u4ef6)", re.I)
+# the words around the number of all transactions, by which it differs from a wrong support
+_ALL_BEFORE = re.compile(r"(?:\b(?:of|among|all|out of|from|total(?: of)?)(?:\s+(?:the|all|these|those|its|only))*"
+                         r"|\b(?:database|dataset|data|file)\s+(?:has|contains|holds|with)"
+                         r"|\d[^.]*\bin(?: the| all)?|^\W*in"
+                         r"|\b(?:the|these|those)|/)\s*$", re.I)
+_ALL_AFTER = re.compile(r"\s*(?:" + _ROWS + r"\s+(?:in total|in all|of the (?:database|dataset|file))|\u4ef6?\u4e2d"
+                        r"|\u4ef6?\u306e(?:\u30c8\u30e9\u30f3\u30b6\u30af\u30b7\u30e7\u30f3\u306e)?\u3046\u3061)", re.I)
+_NOT = re.compile(r"\b(?:not|without|no|never|neither|nor|lacks?|cannot|\w+n't)\b", re.I)
+_EITHER = re.compile(r"\b(?:or|either|at least one)\b", re.I)
+_COMPARED = re.compile(r"\b(?:more|fewer|less|than|difference|differ|as|ratio|compared|versus|vs)\b", re.I)
 _PATTERNS = r"(?:\w+[- ]){0,3}?(?:patterns?|itemsets?|combinations?|subgraphs?|rules?|associations?)\b"
 _NOT_CLAIMS = [re.compile(expression, re.I | re.M) for expression in (
     r"^\s*(?:#+\s*)?\(?\d+[.)](?:\s|$)",                                                        # the number of a list
     r"^\s*\|\s*\d+\s*\|(?=.*[^\W\d])",                                                    # the first cell of a row
     r"\b(?:No\.?|Nos\.?|number|pattern|run|dataset|step|example|figure|table)\s*#?\d+(?:(?:,\s*|\s+and\s+)\d+)*",
     r"#\d+", r"\b[A-Z]\d+\b", r"\b\d{4}-\d\d(?:-\d\d)?\b", r"\b\d{1,2}:\d\d\b",
-    r"\b(?:top|first|last|these|those|following|other|next)[ -]\d+\b", r"\b\d+\s+(?:most|selected|examples?)\b",
+    r"\b(?:top|first|last|next)[ -]\d+\b", r"\b\d+\s+(?:most|selected|examples?)\b",
+    r"\b(?:these|those|following|other)[ -]\d+\b(?!\s+" + _ROWS + ")",
     r"\bPython\s+[\d.]+")]
 _ABOUT = re.compile(r"(?:\babout|\baround|\broughly|\bapproximately|\bapprox\.?|\bcirca|\bsome|~|\u2248)\s*$", re.I)
 _MORE = re.compile(r"(?:\bmore than|\bover|\babove|\bexceed(?:s|ing)?|>)\s*$", re.I)
 _LESS = re.compile(r"(?:\bless than|\bfewer than|\bunder|\bbelow|\balmost|\bnearly|<)\s*$", re.I)
 _SEPARATELY = re.compile(r"\b(?:respectively|each|items|products|individually|alone|separately)\b", re.I)
 _TOGETHER = re.compile(r"\b(?:together|both|pair|combination|combined|jointly|all three)\b", re.I)
-_BETWEEN = re.compile(r"(?:[\s,;&+*_`'\"{}()\[\]|/<>=\u2192-]|\b(?:and|with|plus|then|followed by)\b)*", re.I)
+_BETWEEN = re.compile(r"(?:[\s,;&+*_`'\"{}()\[\]|/<>=\u2192-]|[\u3068\u3084\u30fb\u3001]|"
+                      r"\b(?:and|with|plus|then|followed by)\b)*", re.I)
 
 
 def _normal(text):
-    return re.sub(r"[\s_\-]+", " ", text.lower()).strip()
+    return re.sub(r"[\s_\-]+", " ", unicodedata.normalize("NFKC", text).lower()).strip()
 
 
 class Facts:
@@ -126,8 +150,10 @@ class Facts:
         value = found[0][0] if found and len(found) == 1 and found[0] else None
         return value if isinstance(value, (int, float)) and value > 0 else None
 
-    def about(self, groups, separately):
-        """What a sentence on these groups of items may state: ``(plain values, ratios, counts of patterns)``."""
+    def about(self, groups, separately, sentence=""):
+        """What a ``sentence`` on these groups of items may state: ``(plain values, ratios, counts of patterns)``. The
+        complement of a support, the support of one item or another, and the comparison of two supports are possible
+        only if the words of the sentence speak of them."""
         sets = [frozenset(group) for group in groups]
         union = frozenset().union(*sets)
         sets = list(dict.fromkeys([*sets, union]))
@@ -162,13 +188,47 @@ class Facts:
                 plain += [(f"the lift of {name}", support / expected), (f"the expected support of {name}", expected)]
         counts = [(f"the number of patterns with {{{', '.join(sorted(items))}}}",
                    sum(len(found) for other, found in self.patterns.items() if items <= other)) for items in sets]
-        plain += [("the number of items of the pattern", len(items)) for items in sets]
+        self._compared(sentence, union, sets, plain, ratios)
         return plain, ratios, counts
+
+
+    def _compared(self, sentence, union, sets, plain, ratios):
+        """Add what the words ``not``, ``or`` and ``than`` of a sentence make of the supports."""
+        sets = list(dict.fromkeys([*sets, *(frozenset([item]) for item in union)]))
+        known = [(", ".join(sorted(items)), self.support(items), items) for items in sets if self.support(items)]
+        found = []
+        if _NOT.search(sentence) and self.transactions:
+            found += [(f"the transactions without {{{name}}}", self.transactions - support)
+                      for name, support, _ in known]
+        pairs = [(a, b) for index, a in enumerate(known) for b in known[index + 1:]][:200]
+        for (one, first, a), (two, second, b) in pairs:
+            both = self.support(a | b)
+            if both and _EITHER.search(sentence) and not a & b:
+                found.append((f"the transactions with {{{one}}} or {{{two}}}", first + second - both))
+            if _COMPARED.search(sentence):
+                plain.append((f"the difference between {{{one}}} and {{{two}}}", abs(first - second)))
+                plain.append((f"the ratio of {{{one}}} and {{{two}}}", max(first, second) / min(first, second)))
+        plain += found
+        if self.transactions:
+            ratios += [(f"the share of {source}", value / self.transactions) for source, value in found]
 
 
 def _mentions(text, facts):
     """[(start, end, item)] of the items that a text names; the longest name wins."""
-    words = [(match.start(), match.end(), match.group().lower()) for match in re.finditer(r"[^\W_]+|[^\w\s]", text)]
+    written = []                                                       # names in a script without spaces
+    lowered = text.lower()
+    for name in sorted((name for name in facts.items if re.search(f"[{_CJK}]", name)), key=len, reverse=True):
+        for match in re.finditer(re.escape(name), lowered if len(lowered) == len(text) else text):
+            written.append((match.start(), match.end(), facts.items[name]))
+            lowered = lowered[:match.start()] + "\n" * len(match.group()) + lowered[match.end():]
+    if written and len(lowered) == len(text):
+        text = "".join(" " if mark == "\n" else char for char, mark in zip(text, lowered))
+    return sorted([*written, *_spacedMentions(text, facts)])
+
+
+def _spacedMentions(text, facts):
+    words = [(match.start(), match.end(), match.group().lower()) for match in re.finditer(
+        rf"(?:(?![{_CJK}])[^\W_])+|[{_CJK}]+|[^\w\s]", text)]
     joined = [_normal(word) for _, _, word in words]
     found, position = [], 0
     while position < len(words):
@@ -212,7 +272,8 @@ def _sentences(text):
     """The sentences of a text; a line of a list or a row of a table is a sentence of its own."""
     for line in text.splitlines():
         start = 0
-        for match in re.finditer(r"(?<!\bNo)(?<!\bapprox)[.!?;](?=\s+[^a-z\d]|\s*$)", line):
+        for match in re.finditer(r"(?<!\bNo)(?<!\bapprox)[.!?;](?=\s+[^a-z\d]|\s*$|[" + _CJK + r"])"
+                                 "|\u3002", line):
             yield line[start:match.end()]
             start = match.end()
         if line[start:].strip():
@@ -239,16 +300,21 @@ def _precision(token):
 
 
 def _numbers(sentence):
-    """The numbers of a sentence that state something: ``(start, end, text, value, precision)``."""
+    """The numbers of a sentence that state something: ``(start, end, text, value, precision,
+    whether it is a share in percent)``."""
     masked = sentence
     for expression in _NOT_CLAIMS:
         masked = expression.sub(lambda match: " " * len(match.group()), masked)
     for match in _NUMBER.finditer(masked):
-        token = match.group().replace(",", "").replace("\u2212", "-")
-        yield match.start(), match.end(), match.group(), float(token), _precision(token)
-    for match in re.finditer(r"\b(" + "|".join(_WORDS) + r")\b(?=\s+" + _PATTERNS + r"|\s+(?:times|percent)\b)", masked,
-                             re.I):
-        yield match.start(), match.end(), match.group(), float(_WORDS[match.group().lower()]), 1.0
+        token, unit = match.group().replace(",", "").replace("\u2212", "-"), 1
+        if token.endswith("k"):
+            token, unit = token[:-1], 1000
+        yield match.start(), match.end(), match.group(), unit * float(token), unit * _precision(token), False
+    for match in re.finditer(r"\b(" + "|".join(_WORDS) + r")\b(?=\s+" + _PATTERNS + r"|\s+(?:times|percent)\b|\s+"
+                             + _ROWS + ")", masked, re.I):
+        yield match.start(), match.end(), match.group(), float(_WORDS[match.group().lower()]), 1.0, False
+    for match in re.finditer(r"\b(?:" + "|".join(_FRACTIONS) + r")(?=\s+(?:of|the)\b)", masked, re.I):
+        yield match.start(), match.end(), match.group(), _FRACTIONS[match.group().lower()], 10.0, True
 
 
 def _parameter(sentence, start, facts):
@@ -265,9 +331,9 @@ def _parameter(sentence, start, facts):
 
 def _judge(sentence, number, groups, allFacts):
     """``(status, source or reason)`` of one number."""
-    start, end, token, stated, precision = number
+    start, end, token, stated, precision, share = number
     before, after = sentence[:start], sentence[end:]
-    percent = re.match(r"\s*(?:%|percent\b|per cent\b)", after, re.I) is not None
+    percent = share or re.match(r"\s*(?:%|percent\b|per cent\b)", after, re.I) is not None
     separately = bool(groups) and not _TOGETHER.search(sentence) and (
         _SEPARATELY.search(sentence) is not None or
         len(list(_numbers(sentence))) >= max(len(group) for group in groups) > 1)
@@ -281,7 +347,7 @@ def _judge(sentence, number, groups, allFacts):
                                                                                        before)):
                     return "supported", f"the parameter {name}"
             continue
-        plain, ratios, counts = facts.about(groups, separately) if groups else ([], [], [])
+        plain, ratios, counts = facts.about(groups, separately, sentence) if groups else ([], [], [])
         counts += facts.counts.items()
         if re.match(r"\s+" + _PATTERNS, after, re.I) and not percent:
             candidates = [(source, value) for source, value in counts]
@@ -294,13 +360,16 @@ def _judge(sentence, number, groups, allFacts):
             if groups:                         # a statistic of the run is not one of the patterns that are named here
                 bound = re.search(r"\b(?:at least|minimum|threshold)\b", before, re.I)
                 unit = re.match(r"\s*(?:s|ms|sec|seconds?|MB|megabytes?)\b", after)
-                general = [(source, value) for source, value in general if source == "the number of transactions"
+                whole = _ALL_BEFORE.search(before) or _ALL_AFTER.match(after)
+                general = [(source, value) for source, value in general if
+                           whole and source == "the number of transactions"
                            or unit and source in ("the runtime", "the peak memory")
                            or bound and source.startswith("the parameter")]
             elif not re.search(r"\b(?:average|mean)\b", sentence, re.I):
                 general = [(source, value) for source, value in general if not source.startswith("the mean")]
             if re.match(r"[\s-]+(?:or (?:more|fewer) )?(?:items?|products?)\b", after, re.I):
                 general += [("the length of a pattern", length) for length in facts.lengths]
+                general += [("the number of items named", sum(map(len, groups)))] if groups else []
             if percent:
                 shares = ratios + [(source, value) for source, value in general if 0 <= value <= 1]
                 if not groups and facts.transactions:
@@ -310,7 +379,8 @@ def _judge(sentence, number, groups, allFacts):
                 candidates = [(source, 100 * value) for source, value in shares]
             else:
                 candidates = plain + ratios + general + (
-                    [] if groups and not re.match(r"\s+(?:\w+\s+)?sequences?\b", after, re.I) else list(counts))
+                    [] if re.match(r"\s*" + _ROWS, after, re.I) or groups and
+                    not re.match(r"\s+(?:\w+\s+)?sequences?\b", after, re.I) else list(counts))
         for source, value in candidates:
             if _close(stated, value, precision, before):
                 return "supported", source
@@ -320,9 +390,13 @@ def _judge(sentence, number, groups, allFacts):
             if whole or part:
                 top, bottom = (stated, float(whole.group(1))) if whole else (float(part.group(1)), stated)
                 for source, value in ratios:
-                    if bottom <= 20 and bottom and _close(top / bottom, value, 1 / bottom, before):
+                    # "1 in 3" is the nearest such share, and "3 in 10" the share itself, rounded
+                    if 0 < bottom <= 20 and (abs(1 / value - bottom) <= 0.5 if top == 1 else
+                                             abs(top / bottom - value) <= 0.05):
                         return "supported", source
     if all(_parameter(sentence, start, facts) for facts in allFacts):
+        if re.search(r"\b(?:used|ran|was run|were run|were found|was found)\b", sentence, re.I):
+            return "unsupported", "no run has used this value of the parameter"
         return "notChecked", "a value of a parameter that no run has used"
     return "unsupported", f"it is not among {named}"
 
@@ -349,8 +423,11 @@ def check(text, allFacts, alsoKnown=()):
     """
     known, results, last = list(alsoKnown), [], []
     code = re.compile(r"```.*?```", re.S)
-    for sentence in _sentences(code.sub(" ", text)):
+    for sentence in _sentences(unicodedata.normalize("NFKC", code.sub(" ", text))):
         mentions = max((_mentions(sentence, facts) for facts in allFacts), key=len, default=[])
+        # the 5 in "5 times" is no item, even if an item is named 5
+        mentions = [(start, end, item) for start, end, item in mentions if not (
+            _NUMBER.fullmatch(sentence[start:end]) and _CLAIM.match(sentence[end:]))]
         covered = [(start, end) for start, end, _ in mentions]
         groups = _groups(sentence, mentions)
         if groups:

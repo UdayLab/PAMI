@@ -17,21 +17,26 @@ Data leaves your machine only in the following cases, each of which you start yo
 | Action | What is sent | To whom |
 |---|---|---|
 | Reading a database from a URL | an HTTP request for that URL | the server that you named |
-| `PAMI.datasets` downloads a benchmark database | an HTTP request with the User-Agent `PAMI dataset loader` | the server of the University of Aizu that hosts the datasets |
-| PAMI.assistant downloads a language model | an HTTP request for the model files | Hugging Face, or the server that you configure |
-| PAMI.agent with a remote provider, such as `AnthropicProvider` or an `OpenAICompatibleProvider` on another machine | your request in natural language, the names and descriptions of the pattern families, and summary statistics of the database (its kind, the numbers of transactions (or of rows, for a raw table) and items, the average length, the density and whether it is temporal), and the pattern family, the output, the goal and the numerical thresholds of your last experiment, so that the request can refer to it | the provider that you chose, under that provider's own terms and privacy policy |
-| PAMI.chat or PAMI.gui with a remote model | the messages of the chat, the notes that you keep for later chats, the names, kinds and summary statistics of its datasets, the names of the columns of a raw table, the parameters and outcomes of its runs, and the patterns that the model asks for, with the names of their items and their measures | the service that you chose, under that service's own terms and privacy policy |
+| `PAMI.datasets` downloads a benchmark database | an HTTP request with the User-Agent `PAMI dataset loader` | the server that hosts the database: the University of Aizu, or, for Mushroom, T40I10D100K and Accidents, fimi.uantwerpen.be, and for Foodmart and Chainstore, www.philippe-fournier-viger.com |
+| PAMI.assistant downloads a language model or the program llama.cpp that runs it | an HTTP request for the files | Hugging Face (models) and GitHub (llama.cpp), or the server that you configure |
+| Map plots of `PAMI.extras.graph` | requests for map tiles, which reveal the area shown | the servers of OpenStreetMap |
+| PAMI.agent with a remote provider, such as `AnthropicProvider` or an `OpenAICompatibleProvider` on another machine | your request in natural language, the names and descriptions of the pattern families, and summary statistics of the database (its kind, the numbers of transactions (or of rows, for a raw table) and items, the average length, the density and whether it is temporal), and the pattern family, the output, the goal, the preference for runtime or memory, the significance setting and the numerical thresholds of your last experiment, so that the request can refer to it | the provider that you chose, under that provider's own terms and privacy policy |
+| PAMI.chat or PAMI.gui: you add the service of a remote model | a request for its list of models, with your key | the service that you chose |
+| PAMI.chat or PAMI.gui with a remote model | the messages of the chat, the notes that you keep for later chats, the names, kinds and summary statistics of its datasets, the names of the columns of a raw table after you have confirmed that its first line holds names and not data, the parameters and outcomes of its runs, and the patterns that the model asks for, with the names of their items and their measures | the service that you chose, under that service's own terms and privacy policy |
 | A chat plugin of another package | what its author decides; the code of a plugin runs with your rights | see the documentation of the plugin |
 | PAMI.assistant with a remote server | your question and the answers of PAMI's tools that the model asks for | the server that you configure |
 | `PAMI.extras.messaging` (Discord, Gmail) | the message that you compose | the service that you use |
 
 The rows of a database are never sent to a language model by PAMI.agent, PAMI.chat or PAMI.gui. Note, however, that your request in natural
 language is sent as you wrote it, so that anything confidential that you write in it reaches the provider. With the
-`LocalProvider` of PAMI.agent, or the default local model of PAMI.assistant, no text leaves your machine. PAMI.agent states what it will send and asks
-for your permission before its first request to each remote provider.
+`LocalProvider` of PAMI.agent, or the default local model of PAMI.assistant, no text leaves your machine. PAMI.agent, PAMI.chat
+and PAMI.gui state what they will send and ask for your permission before they send it to a remote provider for the first time. An error message that
+quotes a cell of your data is shown to you only; the model is told the reason without the cell.
 
 The servers that host the datasets, the documentation, the repository and the packages (the University of Aizu, Read
-the Docs, GitHub and PyPI) receive your IP address when you use them and may log it under their operators' policies.
+the Docs, GitHub and PyPI) receive your IP address when you use them and may log it under their operators' policies. The
+documentation site counts visits with GoatCounter (pami.goatcounter.com), which receives the address of the page and
+your IP address.
 
 ## 3. What PAMI stores on your machine
 
@@ -47,6 +52,8 @@ the Docs, GitHub and PyPI) receive your IP address when you use them and may log
   chats are kept in the file `notes.json` of that folder until you delete them under *Memory* or with `/forget`; a chat
   that has already received a note still contains it. An API key is kept in memory until the
   program ends, or, if you ask for it, in the file `secrets.json` of that folder, unencrypted but readable by you only.
+- `PAMI.datasets` keeps downloaded databases in `~/.cache/pami/datasets`. The environment variable `PAMI_CACHE` moves
+  the folder `~/.cache/pami` of all these files.
 - PAMI.assistant stores downloaded models and its registry of algorithms in its cache folder.
 - The `save()` methods of the miners write only the files that you name.
 

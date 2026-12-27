@@ -19,6 +19,7 @@ Copyright (C)  2021 Rage Uday Kiran
      You should have received a copy of the GNU Affero General Public License
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
+import os
 import sys
 import statistics
 import pandas as pd
@@ -99,7 +100,7 @@ class UncertainTransactionalDatabase:
     """
 
     def __init__(self, inputFile: str, sep: str='\t') -> None:
-        self.inputFile = inputFile
+        self.inputFile = os.fspath(inputFile) if isinstance(inputFile, os.PathLike) else inputFile
         self.lengthList = []
         self.sep = sep
         self.database = {}
@@ -136,6 +137,8 @@ class UncertainTransactionalDatabase:
             if validators.url(self.inputFile):
                 data = urlopen(self.inputFile)
                 for line in data:
+                    if not line.strip():
+                        continue                                         # as the uncertain miners
                     numberOfTransaction += 1
                     line = line.strip()
                     line = line.decode("utf-8")
@@ -147,6 +150,8 @@ class UncertainTransactionalDatabase:
                 try:
                     with open(self.inputFile, 'r', encoding='utf-8') as f:
                         for line in f:
+                            if not line.strip():
+                                continue                                         # as the uncertain miners
                             numberOfTransaction += 1
                             line = line.strip()
                             temp = line.split(':')
@@ -299,7 +304,7 @@ class UncertainTransactionalDatabase:
         """
         itemFrequencies = {}
         for tid in self.database:
-            for item in self.database[tid]:
+            for item in dict.fromkeys(self.database[tid]):
                 itemFrequencies[item] = itemFrequencies.get(item, 0)
                 itemFrequencies[item] += 1
         return {k: v for k, v in sorted(itemFrequencies.items(), key=lambda x: x[1], reverse=True)}

@@ -263,7 +263,7 @@ class FFIMiner(_ab._fuzzyFrequentPatterns):
         findElementWithTID(uList, tid)
             To find element with same tid as given
         WriteOut(prefix, prefixLen, item, sumIUtil)
-            To Store the patten
+            To Store the pattern
 
     **Executing the code on terminal :**
     -----------------------------------------
@@ -657,7 +657,7 @@ class FFIMiner(_ab._fuzzyFrequentPatterns):
 
     def _WriteOut(self, prefix: List[int], prefixLen: int, item: int, sumIUtil: float) -> None:
         """
-        To Store the patten
+        To Store the pattern
 
         :param prefix: prefix of itemSet
         :type prefix: list

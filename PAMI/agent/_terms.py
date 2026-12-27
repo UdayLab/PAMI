@@ -29,7 +29,7 @@ TERMS_VERSION = "2026-12-27"
 TERMS_URL = "https://github.com/UdayLab/PAMI/blob/main/CONSUMER_TERMS.md"
 
 TERMS_SUMMARY = f"""PAMI.agent is free software under the AGPL-3.0; you may run it without accepting further terms.
-  - It comes without warranty (AGPL-3.0, Sections 15 and 16). Check the results, including the text of a language
+  - It comes without warranty (AGPL-3.0, Sections 15 to 17). Check the results, including the text of a language
     model, before you rely on them: patterns can be found or missed because of defects, data, thresholds or bias.
   - We ask you to follow the usage policy and to make sure that you may process your data.
   - The online services of the project, such as the hosted datasets, have terms of use (version {TERMS_VERSION}):
@@ -212,9 +212,9 @@ def mayUse(provider):
 The language model of {name} is remote. PAMI.agent will send to it your request as you wrote it, the names
 and descriptions of the pattern families, and summary counts of the database (its kind, the numbers of transactions
 and items, the average length and the density), but not its rows. So that you can refer to your last experiment, its
-pattern family, output and numerical thresholds are sent as well. The provider's own terms and privacy policy apply,
-and the data may leave your country. Do not write personal or confidential information in the request unless you may
-send it to this provider.""")
+pattern family, output, goal, settings and numerical thresholds are sent as well. The provider's own terms and
+privacy policy apply, and the data may leave your country. Do not write personal or confidential information in the
+request unless you may send it to this provider.""")
     if not _yes("Send these data to the provider?"):
         return False
     allowRemote(name)

@@ -63,6 +63,8 @@ def _parseLine(line, sep):
     sections = line.split(':')
     first = [value.strip() for value in sections[0].split(sep) if value.strip()]
     probabilities = [float(value) for value in sections[1].split(sep) if value.strip()]
+    if len(first) - 1 != len(probabilities):
+        raise ValueError(f"the line {line!r} has {len(first[1:])} items but {len(probabilities)} probabilities")
     # an item of probability 0 does not occur; the timestamp is kept, since it can end the database
     return int(first[0]), [(item, p) for item, p in zip(first[1:], probabilities) if p > 0]
 

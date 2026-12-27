@@ -201,6 +201,8 @@ Datasets and utilities
      - ``PAMI.constraints``
    * - :doc:`Validity constraints and PAMI.agent: the programming interface <agent>`
      - ``PAMI.constraints``, ``PAMI.agent``
+   * - :doc:`Assistant, chat and GUI: the programming interface <chat>`
+     - ``PAMI.assistant``, ``PAMI.chat``, ``PAMI.gui``
 
 .. toctree::
    :hidden:
@@ -256,3 +258,4 @@ Datasets and utilities
    extras
    constraints
    agent
+   chat

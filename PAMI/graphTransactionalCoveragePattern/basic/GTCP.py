@@ -196,10 +196,10 @@ class GTCP(_PatternMiner):
 
         self._nol = None
         self._nol1 = None
-        self._endTime = None
+        self._endTime = float()
         self._memoryUSS = None
         self._memoryRSS = None
-        self._startTime = None
+        self._startTime = float()
         self._df=None
         self._nol1Temp = []
         self._sf=[]

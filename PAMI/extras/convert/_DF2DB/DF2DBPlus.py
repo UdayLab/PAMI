@@ -67,7 +67,7 @@ class DF2DBPlus:
 
              obj.getTDB("outputFileName")   # To create a temporal database
 
-             obj.getUDB("outputFileName")    # To craete a utility database
+             obj.getUDB("outputFileName")    # To create a utility database
     """
 
     def __init__(self, inputDF, thresholdConditionDF, DFtype='sparse') -> None:

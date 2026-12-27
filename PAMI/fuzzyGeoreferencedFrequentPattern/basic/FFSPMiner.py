@@ -344,7 +344,7 @@ class FFSPMiner(_ab._fuzzySpatialFrequentPatterns):
         :type o1: _FFList
         :param o2: Second FFI-list
         :type o2: _FFList
-        :return: Comparision Value
+        :return: Comparison Value
         :rtype: int
         """
         compare = self._mapItemSum[o1.item] - self._mapItemSum[o2.item]
@@ -403,8 +403,8 @@ class FFSPMiner(_ab._fuzzySpatialFrequentPatterns):
                     parts[1] = parts[1].strip()
                     items = parts[0].split(self._sep)
                     quantities = parts[1].split(self._sep)
-                    self._transactions.append([x for x in items])
-                    self._fuzzyValues.append([float(x) for x in quantities])
+                    self._transactions.append([x for x in items if x])
+                    self._fuzzyValues.append([float(x) for x in quantities if x])
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
@@ -417,8 +417,8 @@ class FFSPMiner(_ab._fuzzySpatialFrequentPatterns):
                             parts[1] = parts[1].strip()
                             items = parts[0].split(self._sep)
                             quantities = parts[1].split(self._sep)
-                            self._transactions.append([x for x in items])
-                            self._fuzzyValues.append([float(x) for x in quantities])
+                            self._transactions.append([x for x in items if x])
+                            self._fuzzyValues.append([float(x) for x in quantities if x])
                 except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
@@ -643,7 +643,7 @@ class FFSPMiner(_ab._fuzzySpatialFrequentPatterns):
 
     def _WriteOut(self, prefix: List, prefixLen: int, item: int, sumIUtil: float) -> None:
         """
-        To Store the patten
+        To Store the pattern
 
         :param prefix: prefix of itemSet
         :type prefix: list

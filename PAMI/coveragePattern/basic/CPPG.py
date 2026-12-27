@@ -252,7 +252,7 @@ class CPPG(_ab._coveragePatterns):
                     line.strip()
                     line = line.decode("utf-8")
                     temp = [i.rstrip() for i in line.split(self._sep)]
-                    temp = [x for x in temp if x]
+                    temp = list(dict.fromkeys(x for x in temp if x))
                     self._Database.append(temp)
             else:
                 try:
@@ -260,7 +260,7 @@ class CPPG(_ab._coveragePatterns):
                         for line in f:
                             line.strip()
                             temp = [i.rstrip() for i in line.split(self._sep)]
-                            temp = [x for x in temp if x]
+                            temp = list(dict.fromkeys(x for x in temp if x))
                             self._Database.append(temp)
                 except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error

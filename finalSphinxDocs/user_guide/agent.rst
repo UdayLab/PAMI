@@ -34,8 +34,9 @@ further terms, the agent runs whatever the answer; the answer is recorded on the
 function :func:`~PAMI.agent.acceptTerms` and the option ``--accept-terms`` accept them without the question.
 
 A second question protects the user's data. Before the first request to each remote language model, the agent states
-what it will send, namely the request as the user wrote it, the names and descriptions of the pattern families and
-summary counts of the database, and asks whether it may send them. Without a yes nothing is sent, and the experiment
+what it will send, namely the request as the user wrote it, the names and descriptions of the pattern families,
+summary counts of the database and, if there is one, the pattern family, the output, the goal, the preference for
+runtime or memory, the significance setting and the numerical thresholds of the last experiment, and asks whether it may send them. Without a yes nothing is sent, and the experiment
 stops in ``REQUIRES_USER_INPUT``. Where no question can be answered, as in a notebook or a scheduled job, the user
 allows a provider with :func:`~PAMI.agent.allowRemote` or ``--allow-remote``. The option ``--yes``, which approves the
 steps of a run, answers neither question, and a language model that calls the agent must leave both to the user.
@@ -169,8 +170,11 @@ sequences. The table has one of four layouts.
      - a transaction described by its columns; the items are ``weather=rainy`` or ``20<=age<40``
      - ``weather, road, age``
 
-The preparation consists of steps, such as leaving out rows without a value, joining different spellings of an item,
-or grouping the rows. Before a step changes anything, the agent asks for its approval, in every mode of autonomy, and
+The preparation consists of steps, such as confirming that the first line holds the names of the columns, leaving out
+rows without a value, joining different spellings of an item, or grouping the rows. The step that groups the rows shows
+the first transactions, by which you see whether the table was understood, and names another column by which the rows
+could be grouped. Check it, since the later validation compares the patterns with the prepared database and cannot
+detect that a column was misread; ``--yes`` approves all steps without you. Before a step changes anything, the agent asks for its approval, in every mode of autonomy, and
 states what the step does and how many rows it concerns. A step that is refused is left out, or ends the experiment if
 the database cannot be made without it. The file itself is never changed: the database is ``database.txt`` in the
 folder of the experiment, and ``result.extra["preparation"]`` lists the steps. The utility miners read integers, so
@@ -183,8 +187,10 @@ that prices with decimal places are multiplied by a power of ten, together with 
                             preparation={"transaction": "receipt", "item": "product"})
 
 ``preparation`` is needed only if the columns are not recognised. Its options are ``layout``, the columns
-``transaction``, ``item``, ``time``, ``quantity`` and ``price``, and ``bins``, the number of ranges into which a column
-of numbers is divided (3 by default). On the command line they are given as ``--prepare item=product``. If a database
+``transaction``, ``item``, ``time``, ``quantity`` and ``price``, ``bins``, the number of ranges into which a column
+of numbers is divided (3 by default), ``header``, which is ``no`` if the first line is data (the columns are then
+``column 1``, ``column 2``, ...), and ``encoding``. Receipt numbers that start again every day need two columns, as in
+``transaction=receipt+date``. Dates must have one order of day and month in the whole column. On the command line they are given as ``--prepare item=product``. If a database
 is taken for a table by mistake, ``kind="transactional"`` (or another kind) states what it is. Tables for fuzzy,
 uncertain, geo-referenced and graph databases are not prepared; :mod:`PAMI.extras` has functions that convert them.
 
@@ -196,7 +202,7 @@ Goals on the number of patterns
 A user often knows how many patterns are useful, but not which threshold yields them. A *goal* states the least number
 of patterns ``minPatterns``, the largest number ``maxPatterns``, or both, and optionally ``minLength``, the number of
 items that a counted pattern must have. The *control* is the one threshold among ``minSup``, ``minPS`` and ``minUtil``
-that the specification does not give (for top-k mining it is ``k``, which the goal determines directly).
+that the specification does not give (for top-k mining it is ``k``, which the goal determines directly or, with ``minLength``, by increasing ``k``).
 
 .. code-block:: python
 
@@ -279,6 +285,9 @@ the database. The comparison respects the precision at which a number is written
 28.5%, and words such as *about* or *more than* widen it. The numbers of lists and runs, dates, and values proposed for
 a parameter are not claims and are not checked.
 
+Supports of the transactions without an item, of one item or another, and comparisons such as *2.4 times as frequent*
+are computed only if the sentence speaks of them. Texts in Japanese are checked as well.
+
 The check finds invented and mistyped numbers, but it does not judge the words: a right number with a wrong
 interpretation passes, and a right number in an unusual wording may be reported. In :doc:`chat`, every answer about a
 run is checked in this way.
@@ -306,11 +315,12 @@ language can refer to it as well, for example "the same as last time, but with a
 
 Without ``database``, the same file is mined again, and the plan states whether it has changed since. A threshold that
 the agent had advised is kept. A goal applies again, unless a threshold that it determines is given. Every approval is
-asked for again, including the steps that prepare a raw table.
+asked for again, including the steps that prepare a raw table. With ``database``, another file of the same form, such
+as that of the next month, is read with the same options.
 
 The memory consists of nothing but these folders, so that ``delete`` removes everything that the agent has kept of an
 experiment: the request, the ledger, the patterns, the report, and the database if the agent has made one. Your own
-files are not touched. On the command line, ``--history`` lists the experiments, ``--again`` repeats the last one with
+files are not touched. An experiment that is still running cannot be deleted. On the command line, ``--history`` lists the experiments, ``--again`` repeats the last one with
 the thresholds that you give, and ``--forget ID`` or ``--forget all`` deletes.
 
 .. _agent-example:
@@ -419,7 +429,7 @@ yield an empty or a wrong result. The following procedure avoids these failures,
       the dict lacks, such as ``minSup`` in ``mine={}``, whereas ``check("Muse")`` without ``mine=`` checks only the
       constructor arguments, so that existing calls are unaffected. The tool ``run_algorithm`` of
       ``PAMI.assistant`` and ``PAMI.agent`` take these arguments among the parameters and pass them to ``mine()``
-      themselves, and since the assistant always passes ``mine=``, a run of Muse without ``minsup`` returns an
+      themselves, and since the assistant always passes ``mine=``, a run of Muse without ``minSup`` returns an
       :class:`~PAMI.constraints.InvalidParameterError` that names it rather than a :class:`TypeError`. The code
       should handle :class:`~PAMI.constraints.InvalidParameterError`, :class:`TimeoutError`, :class:`MemoryError`
       and :class:`FileNotFoundError`.

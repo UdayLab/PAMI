@@ -70,6 +70,7 @@ ALIASES = {
 
 #: The deprecated names whose canonical name depends on the algorithm: ``k`` of a fuzzy miner is the number of fuzzy
 #: regions kept per item (``numRegions``), whereas ``k`` of a top-k miner is the number of patterns and keeps its name.
+#: Only TUFP, whose number of patterns is called ``minSup``, takes ``k`` as another name of it.
 CLASS_SPECIFIC_ALIASES = {'k': 'numRegions'}
 
 #: The concepts and their parameters: (concept, canonical name, deprecated names, meaning). The user guide and the

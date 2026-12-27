@@ -89,7 +89,7 @@ class _partialPeriodicSpatialPatterns(_TabularPatternMiner):
         :type iFile: str
         :param nFile: Neighbourhood name of the input
         :type nFile: str
-        :param maxPer: constraint to prune the itemsest which are < maxPer
+        :param maxPer: constraint to prune the itemset which are < maxPer
         :type maxPer: int or float or str
         :param minPS: constraint to prune the itemsets which are > minPS
         :type minPS: int or float or str

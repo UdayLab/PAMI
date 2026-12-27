@@ -6,7 +6,7 @@
 #     python tools/docs/generate_api.py
 #     sphinx-build -b html finalSphinxDocs finalSphinxDocs/_build/html
 #
-# The API pages under api/ are generated from tools/docs/families.py; see contributing/documentation.rst.
+# The API pages under api/ are generated from PAMI/_families.py; see contributing/documentation.rst.
 
 import os
 import sys

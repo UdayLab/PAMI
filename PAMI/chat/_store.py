@@ -14,6 +14,7 @@ import threading
 import uuid
 from datetime import datetime, timezone
 
+from PAMI.agent._state import isAlive, thisProcess
 from PAMI.assistant._download import cacheFolder
 
 _ID = re.compile(r"[0-9a-f]{12}")
@@ -88,10 +89,12 @@ def deleteNote(name):
         writeJson(root() / "notes.json", left)
 
 
-def _alive(process):
-    import psutil
+class ChatBusy(ValueError):
+    """Another program answers in this chat, or runs an algorithm for it, so that it cannot be changed now."""
 
-    return process is not None and psutil.pid_exists(process)
+    def __init__(self):
+        super().__init__("another program, such as the terminal beside the browser, works on this chat; wait until "
+                         "it has ended")
 
 
 class Chat:
@@ -124,8 +127,47 @@ class Chat:
 
     def runsHere(self):
         """Whether this program executes a run of the chat."""
-        return any(run["status"] in ("running", "checking") and run.get("process") == os.getpid()
+        return any(run["status"] in ("running", "checking") and run.get("process") == thisProcess()
                    for run in self.data["runs"])
+
+    def requireFree(self):
+        """Raise :class:`ChatBusy` if another program answers in this chat or runs an algorithm for it: the changes of
+        one program would overwrite those of the other."""
+        if not self.folder.is_dir():
+            raise ValueError("another program has deleted this chat; start a new one")
+        holder = readJson(self.folder / "busy.json", None)
+        runs = [run.get("process") for run in self.data["runs"] if run["status"] in ("running", "checking")]
+        if any(process != thisProcess() and isAlive(process) for process in [holder, *runs]):
+            raise ChatBusy
+
+    def beginAnswer(self):
+        """Tell other programs that this one answers in the chat, until :meth:`endAnswer`."""
+        self.requireFree()
+        self.stop.clear()
+        (self.folder / "stop").unlink(missing_ok=True)
+        writeJson(self.folder / "busy.json", thisProcess())
+
+    def endAnswer(self):
+        (self.folder / "busy.json").unlink(missing_ok=True)
+
+    def requestStop(self, run=None):
+        """Stop the answer, or the run with this id, whichever program works on it."""
+        if run is None:
+            self.stop.set()
+        else:
+            self.cancelled.add(run)
+        try:
+            (self.folder / (f"{run}.cancel" if run else "stop")).touch()
+        except OSError:                                                # the chat was deleted
+            pass
+
+    def stopped(self, run=None):
+        """Whether the user, in any program, has stopped the answer or the run, or has deleted the chat."""
+        if not self.folder.is_dir():
+            return True
+        if run is None:
+            return self.stop.is_set() or (self.folder / "stop").exists()
+        return run in self.cancelled or (self.folder / f"{run}.cancel").exists()
 
     @property
     def id(self):
@@ -188,6 +230,8 @@ class Store:
         if not _ID.fullmatch(name or ""):
             raise KeyError(name)
         with self._lock:
+            if name in self._chats and not (root() / "chats" / name / "chat.json").exists():
+                self._chats.pop(name).stop.set()                       # another program has deleted it
             if name not in self._chats:
                 folder = root() / "chats" / name
                 data = readJson(folder / "chat.json", None)
@@ -198,7 +242,7 @@ class Store:
         chat.refresh()
         with chat.lock:
             for run in chat.data["runs"]:
-                if run["status"] in ("running", "checking") and not _alive(run.get("process")):
+                if run["status"] in ("running", "checking") and not isAlive(run.get("process")):
                     run.update(status="error", message="the program was closed during the run")
         return chat
 
@@ -238,6 +282,13 @@ class Store:
             if secrets:
                 (stored if remember else self._keys)[connection["id"]] = secrets
             writeJson(root() / "secrets.json", stored)
+
+    def updateConnection(self, name, **values):
+        with self._lock:
+            connections = self.connections()
+            if name in connections:
+                connections[name].update(values)
+                writeJson(root() / "connections.json", connections)
 
     def deleteConnection(self, name):
         with self._lock:

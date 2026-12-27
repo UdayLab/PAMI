@@ -91,7 +91,7 @@ class cuGPPMiner(_ab._partialPeriodicPatterns):
          the next.
        - ``minPS``: an int of at least 1 (a count) or a float in (0, 1] (a proportion); a str is read as a number.
        - ``maxPer``: an int of at least 1, in the unit of the timestamps, or a float in (0, 1] (a proportion of the
-         number of transactions); a str is read as a number.
+         largest timestamp); a str is read as a number.
        - ``sep``: a non-empty str that does not occur inside an item.
        - ``timeout``: None (no limit) or a number greater than 0 (seconds).
        - ``memoryLimitMB``: None (no limit) or a number greater than 0 (MB).
@@ -118,7 +118,7 @@ class cuGPPMiner(_ab._partialPeriodicPatterns):
     occurrence are not counted. The periodic support is anti-monotone, so that a pattern whose periodic support is below
     minPS is never extended.
 
-    In the running example (timestamps 1, 2, 3, 4 and 6) with period = 2, bread has the inter-arrival times 1, 1, 1 and 2
+    In the running example (timestamps 1, 2, 3, 4 and 6) with maxPer = 2, bread has the inter-arrival times 1, 1, 1 and 2
     (:math:`PS = 4`), milk has 1, 2 and 2 (:math:`PS = 3`), butter has 1 and 3 (:math:`PS = 1`), and {bread, milk} has
     :math:`PS = 3`.
 
@@ -130,7 +130,7 @@ class cuGPPMiner(_ab._partialPeriodicPatterns):
     level are joined if they share all items but the last; one CUDA thread computes the periodic support of one
     candidate. The class needs an NVIDIA GPU and CuPy (``cupy``); its module cannot be imported without it.
     The example below was not run on a GPU; it shows the calls only. By the definition, the result on the running
-    example with periodicSupport = 2 and period = 2 is {bread} (PS 4), {milk} (PS 3) and {bread, milk} (PS 3).
+    example with minPS = 2 and maxPer = 2 is {bread} (PS 4), {milk} (PS 3) and {bread, milk} (PS 3).
 
     The program was written by Tarun Sreepada under the supervision of Professor Rage Uday Kiran.
 
@@ -172,7 +172,7 @@ class cuGPPMiner(_ab._partialPeriodicPatterns):
     time of 0 between them; the periodic supports are those of :class:`PPP_ECLAT` and :class:`PPPGrowth` also when
     timestamps repeat or the input is not sorted by timestamp.
 
-    *Running example* (the database of the Examples, periodicSupport = 2, period = 2). The five transactions, with
+    *Running example* (the database of the Examples, minPS = 2, maxPer = 2). The five transactions, with
     the timestamps 1, 2, 3, 4 and 6, take the bit positions 0 to 4 of one word. The bits of bread are 0 to 4
     (timestamps 1, 2, 3, 4 and 6, :math:`PS = 4`), those of milk 0, 1, 3 and 4 (timestamps 1, 2, 4 and 6,
     :math:`PS = 3`), those of butter 1, 2 and 4 (:math:`PS = 1`) and that of jam 3 (:math:`PS = 0`), so bread and

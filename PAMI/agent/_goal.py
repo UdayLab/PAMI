@@ -92,8 +92,8 @@ def search(measure, goal, start, high, rounds):
     while len(trail) < rounds:
         try:
             number = measure(value)
-        except StopIteration:
-            return False, trail, "the time budget is spent"
+        except StopIteration as stopped:
+            return False, trail, str(stopped) or "the time budget is spent"
         trail.append((value, number))
         verdict = judge(goal, number)
         if verdict == "met":
@@ -110,6 +110,32 @@ def search(measure, goal, start, high, rounds):
             if tooLow == high:
                 return False, trail, "even the highest threshold gives more patterns"
             return False, trail, f"no value between {tooLow} and {tooHigh} is left"
+    return False, trail, f"the {rounds} rounds are used up"
+
+
+def searchTopK(measure, goal, start, rounds, exhausted):
+    """Adjust the number k of a top-k miner, from ``start``, until enough patterns are as long as the goal asks; the
+    number of patterns increases with k, whereas it decreases with the thresholds of :func:`search`. ``exhausted()``
+    says whether the last run returned fewer than k patterns, so that a larger k returns no more."""
+    low, high, value, trail = 0, None, max(1, start), []
+    while len(trail) < rounds:
+        try:
+            number = measure(value)
+        except StopIteration as stopped:
+            return False, trail, str(stopped) or "the time budget is spent"
+        trail.append((value, number))
+        verdict = judge(goal, number)
+        if verdict == "met":
+            return True, trail, "the goal is met"
+        if verdict == "few":
+            if exhausted():
+                return False, trail, "the database has no more such patterns"
+            low = value
+        else:
+            high = value
+        value = 2 * value if high is None else (low + high) // 2
+        if value <= low:
+            return False, trail, f"no value between {low} and {high} is left"
     return False, trail, f"the {rounds} rounds are used up"
 
 

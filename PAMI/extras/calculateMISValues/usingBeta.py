@@ -20,6 +20,7 @@ Copyright (C)  2021 Rage Uday Kiran
      along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
+import os
 import sys
 import math
 #import sys as _sys
@@ -101,7 +102,7 @@ class usingBeta:
     _LS: int = int()
 
     def __init__(self, iFile: Union[str, _pd.DataFrame], beta: int, LS: int, sep: str="\t"):
-        self._iFile = iFile
+        self._iFile = os.fspath(iFile) if isinstance(iFile, os.PathLike) else iFile
         self._beta = beta
         self._LS = LS
         self._sep = sep
@@ -151,7 +152,7 @@ class usingBeta:
         self._lno = 0
         for transaction in self._Database:
             self._lno = self._lno + 1
-            for item in transaction:
+            for item in dict.fromkeys(transaction):
                     if item not in tidData:
                         tidData[item] = [self._lno]
                     else:

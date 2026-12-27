@@ -169,6 +169,8 @@ def _parseUncertainLine(line, sep, bracketFormat):
     sections = line.split(':')
     items = [item.strip() for item in sections[0].split(sep) if item.strip()]
     probabilities = [float(value) for value in sections[1].split(sep) if value.strip()]
+    if len(items) != len(probabilities):
+        raise ValueError(f"the line {line!r} has {len(items)} items but {len(probabilities)} probabilities")
     return _occurring(zip(items, probabilities))
 
 

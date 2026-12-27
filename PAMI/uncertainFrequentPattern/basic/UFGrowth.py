@@ -173,8 +173,8 @@ class UFGrowth(_ab._frequentPatterns):
     UF-growth [1]_ discovers the frequent patterns of an uncertain transactional database from the uncertain
     frequent-pattern tree (UF-tree), in which two transactions share a node only if their item has the same
     existential probability, so that the expected support can be computed from the tree without a
-    verification scan. The patterns are grown from conditional UF-trees as in FP-growth. The old
-    documentation of this class cited the PUF-tree paper [2]_.
+    verification scan. The patterns are grown from conditional UF-trees as in FP-growth; the
+    PUF-tree [2]_ is a related structure with capped prefixes.
 
     Parameters
     ----------

@@ -120,7 +120,7 @@ class PPPClose(_abstract._partialPeriodicPatterns):
     occurrence are not counted. The periodic support is anti-monotone, so that a pattern whose periodic support is below
     minPS is never extended.
 
-    In the running example (timestamps 1, 2, 3, 4 and 6) with period = 2, bread has the inter-arrival times 1, 1, 1 and 2
+    In the running example (timestamps 1, 2, 3, 4 and 6) with maxPer = 2, bread has the inter-arrival times 1, 1, 1 and 2
     (:math:`PS = 4`), milk has 1, 2 and 2 (:math:`PS = 3`), butter has 1 and 3 (:math:`PS = 1`), and {bread, milk} has
     :math:`PS = 3`.
 
@@ -161,7 +161,7 @@ class PPPClose(_abstract._partialPeriodicPatterns):
     closedness during the search, this implementation keeps every partial periodic pattern in memory until the
     check.
 
-    *Running example* (the database of the Examples, periodicSupport = 2, period = 2). The items milk
+    *Running example* (the database of the Examples, minPS = 2, maxPer = 2). The items milk
     (:math:`PS = 3`) and bread (:math:`PS = 4`) reach minPS, whereas butter (:math:`PS = 1`) and jam
     (:math:`PS = 0`) do not. The join of milk with bread has the tid-set {0, 1, 3, 4}, with four rows, and the
     timestamps 1, 2, 4 and 6 give :math:`PS = 3`. The table holds {milk}: 3, {bread}: 4 and {bread, milk}: 3;

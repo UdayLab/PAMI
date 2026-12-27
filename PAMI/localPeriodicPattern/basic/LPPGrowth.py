@@ -60,8 +60,8 @@ def _periodicTimeIntervals(stamps: List[int], tsMax: int, maxPer: float, maxSoPe
     ts_k - ts_{k-1} is at most maxPer; while it is open the spillover is soPer = max(0, soPer + per - maxPer). When
     soPer exceeds maxSoPer, the interval closes at the last occurrence before that period. The period from the last
     occurrence to the last timestamp of the database (tsMax) is processed the same way, and an interval that is
-    still open after it ends at tsMax. An interval is kept if its end minus its start is at least minDur; the
-    reported end is the end used for this duration test.
+    still open after it ends at tsMax, but this period opens no interval. An interval is kept if its
+    end minus its start is at least minDur; the reported end is the end used for this duration test.
 
     As in the earlier PAMI implementations, soPer is set to maxSoPer when an interval opens (before the opening
     period is added), so the spillover a pattern can absorb is built up by periods shorter than maxPer.
@@ -266,7 +266,8 @@ class LPPGrowth(_ab._localPeriodicPatterns):
 
     An interval opens at :math:`ts^X_{k-1}` when :math:`per_k \leq maxPer`, and closes at the last occurrence before
     the period that makes the spillover exceed maxSoPer; the period from the last occurrence to the last timestamp
-    of the database is processed in the same way, and an interval that is still open ends at that last timestamp. As
+    of the database is processed in the same way, except that it opens no interval, and an interval that is still
+    open ends at that last timestamp. As
     in the earlier PAMI implementations, the spillover is set to maxSoPer (not 0) when an interval opens, so that
     the spillover a pattern can absorb is built up by periods shorter than maxPer.
 

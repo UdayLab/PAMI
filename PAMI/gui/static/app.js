@@ -73,8 +73,9 @@ function inline(text) {
     if (match[1]) parts.push(el("code", {textContent: match[1]}));
     else if (match[2]) parts.push(el("strong", {textContent: match[2]}));
     else if (match[3]) parts.push(el("em", {textContent: match[3]}));
-    else parts.push(el("a", {textContent: `${match[4]} (${new URL(match[5]).host})`, href: match[5],
-      target: "_blank", rel: "noopener noreferrer"}));
+    else if (URL.canParse(match[5])) parts.push(el("a", {textContent: `${match[4]} (${new URL(match[5]).host})`,
+      href: match[5], target: "_blank", rel: "noopener noreferrer"}));
+    else parts.push(match[0]);
     last = match.index + match[0].length;
   }
   parts.push(text.slice(last));
@@ -82,6 +83,10 @@ function inline(text) {
 }
 
 function markdown(text) {
+  try { return blocks(text); } catch { return [el("p", {textContent: text})]; }  // no text may break the page
+}
+
+function blocks(text) {
   const nodes = [], lines = text.split("\n");
   const cells = line => line.trim().replace(/^\||\|$/g, "").split("|").map(cell => cell.trim());
   for (let i = 0; i < lines.length;) {
@@ -132,7 +137,7 @@ async function loadState() {
   state = await api("GET", "state");
   $("chats").replaceChildren(...state.chats.map(item => el("button", {textContent: item.title,
     className: chat && item.id === chat.id ? "current" : "", title: new Date(item.updated).toLocaleString(),
-    onclick: guard(() => openChat(item.id))})));
+    onclick: guard(async () => { await openChat(item.id); if (narrow()) $("sidebar").classList.add("closed"); })})));
   await showModels();
 }
 
@@ -154,10 +159,17 @@ async function newChat() {
   $("text").focus();
 }
 
+function showDatasets() {
+  $("datasets").replaceChildren(...chat.datasets.map(item => el("button", {title: item.name,
+    textContent: `${item.id} ${item.name} (${item.profile.kind})`, onclick: guard(() => showDataset(item))})));
+}
+
+// During an answer, the text that is being written must stay: only the datasets are shown again.
+const redraw = () => busy ? showDatasets() : render();
+
 function render() {
   $("title").textContent = document.title = chat.title;
-  $("datasets").replaceChildren(...chat.datasets.map(item => el("button", {
-    textContent: `${item.id} ${item.name} (${item.profile.kind})`, onclick: guard(() => showDataset(item))})));
+  showDatasets();
   const nodes = [], runsAt = index => chat.runs.filter(run => run.position === index).map(card);
   chat.messages.forEach((message, index) => {
     nodes.push(...runsAt(index));
@@ -175,19 +187,21 @@ function render() {
   if (chat.answering && !busy) nodes.push(el("div", {className: "note", textContent: "The model is answering ..."}));
   $("log").replaceChildren(...nodes);
   clearTimeout(poll);
-  if (!busy && (chat.answering || chat.runs.some(active))) poll = setTimeout(guard(refresh), 700);
+  // the slow repetition shows what another window or the terminal does in this chat
+  if (!busy) poll = setTimeout(guard(refresh), chat.answering || chat.runs.some(active) ? 700 : 4000);
 }
 
 const active = run => run.status === "running" || run.status === "checking";
 
 async function refresh() {
   if (busy) return;
+  if (document.hidden) { poll = setTimeout(guard(refresh), 4000); return; }
   const id = chat.id, next = await api("GET", chatPath());
   if (chat.id !== id || busy) return;
   const changed = JSON.stringify(next) !== JSON.stringify(chat);
   chat = next;
   if (changed) render();
-  else poll = setTimeout(guard(refresh), 700);
+  else poll = setTimeout(guard(refresh), chat.answering || chat.runs.some(active) ? 700 : 4000);
 }
 
 function welcome() {
@@ -271,17 +285,18 @@ const upload = guard(async files => {
     chat = await api("POST", chatPath(`datasets?name=${encodeURIComponent(file.name)}`), file, true);
   }
   banner();
-  render();
+  redraw();
 });
 
 function preparationCard(item) {
   const plan = item.preparation, step = plan.next, path = chatPath(`datasets/${item.id}/preparation`);
   const answer = approve => guard(async () => {
     try { chat = await api("PATCH", path, {step: step.name, approve}); banner(); }
-    finally { chat = await api("GET", chatPath()); render(); }
+    finally { chat = await api("GET", chatPath()); redraw(); }
     $("log").scrollTop = $("log").scrollHeight;
+    (document.querySelector(".card.step button") || $("text")).focus();            // for users of the keyboard
   });
-  return el("div", {className: "card"}, el("h2", {textContent: `Preparation of ${item.id}: ${item.name}`}),
+  return el("div", {className: "card step"}, el("h2", {textContent: `Preparation of ${item.id}: ${item.name}`}),
     el("div", {className: "note", textContent: `The table becomes a ${plan.target} database. ` +
       "Your file is not changed."}),
     el("p", {}, el("strong", {textContent: `Step ${step.number}, ${step.name}: `}), step.summary),
@@ -297,13 +312,22 @@ function prepareDialog(item) {
     ...names.map(name => el("option", {value: name, textContent: name})));
   const target = el("select", {}, ...Object.entries(state.targets).map(([name, about]) =>
     el("option", {value: name, textContent: `${name}: ${about}`})));
-  const inputs = {layout: choose(state.layouts, "recognise it")}, problem = el("p", {className: "error"});
+  const header = el("select", {}, el("option", {value: "", textContent: "names of the columns"}),
+    el("option", {value: "no", textContent: "data, no names"}));
+  header.onchange = () => {
+    for (const role of ["transaction", "item", "time", "quantity", "price"])
+      inputs[role].replaceChildren(el("option", {value: "", textContent: "recognise it"}), ...item.profile.columns.map(
+        (name, place) => header.value ? `column ${place + 1}` : name).map(name =>
+        el("option", {value: name, textContent: name})));
+  };
+  const inputs = {header, layout: choose(state.layouts, "recognise it")}, problem = el("p", {className: "error"});
   for (const role of ["transaction", "item", "time", "quantity", "price"])
     inputs[role] = choose(item.profile.columns, "recognise it");
   dialog(`Prepare ${item.id} ${item.name}`, el("p", {className: "note", textContent: "PAMI turns the table into a " +
     "database in steps, and you approve every step. Name a column only if it is not recognised."}),
   el("div", {className: "stack"}, el("label", {}, "Kind of database", target), el("div", {className: "fields"},
-    ...Object.entries(inputs).map(([name, input]) => el("label", {}, name, input))), problem,
+    ...Object.entries(inputs).map(([name, input]) =>
+      el("label", {}, name === "header" ? "first line" : name, input))), problem,
   el("div", {className: "row"}, el("button", {textContent: "Prepare", className: "primary", onclick: async () => {
     try {
       chat = await api("POST", chatPath(`datasets/${item.id}/preparation`), {target: target.value,
@@ -326,7 +350,8 @@ async function showDataset(item) {
       ? `A table with ${facts.rows} rows. It must be prepared before a run.` : `${facts.lines || ""} lines`}),
     el("pre", {textContent: lines.join("\n")}),
     el("p", {className: "note", textContent: "Change the kind if PAMI has not recognised it. A file of neighbours or " +
-      "weights is auxiliary."}),
+      "weights is auxiliary. Remove deletes the copy of the dataset; the patterns of its runs stay until the chat is " +
+      "deleted."}),
     el("div", {className: "fields"}, el("label", {}, "Kind", kind), el("label", {}, "Separator (\\t is a tab)", sep)),
     el("div", {className: "row"},
       facts.kind === "table" ? el("button", {textContent: "Prepare", className: "primary",
@@ -335,9 +360,9 @@ async function showDataset(item) {
         close();
         chat = await api("PATCH", chatPath(`datasets/${item.id}`), {kind: kind.value,
           sep: sep.value.replaceAll("\\t", "\t") || null});
-        render(); })}),
+        redraw(); })}),
       el("button", {textContent: "Remove", onclick: guard(async () => {
-        close(); chat = await api("DELETE", chatPath(`datasets/${item.id}`)); render(); })}),
+        close(); chat = await api("DELETE", chatPath(`datasets/${item.id}`)); redraw(); })}),
       el("button", {textContent: "Close", onclick: close})));
 }
 
@@ -368,7 +393,8 @@ function card(run) {
       check === "validated" ? el("span", {className: "good", textContent: "The result agrees with the definition."})
         : check === "failed" ? el("strong", {className: "error", textContent: "The result does not agree with the " +
           "definition of the patterns; do not rely on it."}) : null));
-    if (run.patterns) box.append(tables[chat.id + run.id] ||= patternTable(run));
+    const key = chat.id + run.id + JSON.stringify(run.significance || null);         // a test adds a measure
+    if (run.patterns) box.append(tables[key] ||= patternTable(run));
   } else {
     if (run.message) box.append(el("p", {className: "error", textContent: run.message}));
     else if (run.status !== "proposed") box.append(el("p", {className: "error", textContent: `Ended: ${run.status}`}));
@@ -410,7 +436,6 @@ function patternTable(run) {
       test.textContent = "Testing ...";
       try {
         chat = await api("POST", `${path}/significance`, {});
-        delete tables[chat.id + run.id];
         render();
       } finally { test.disabled = false; test.textContent = "Test significance"; }})}) : null;
   const query = () => new URLSearchParams({search: search.value, minLength: least.value || 1, sort, descending,
@@ -593,7 +618,8 @@ function addModel(vendor) {
     } catch (error) { problem.textContent = error.message; }
   };
   dialog(vendor.displayName, el("form", {onsubmit: submit}, el("p", {className: "note",
-    textContent: vendor.description}), ...fields, problem, el("div", {className: "row"},
+    textContent: vendor.description + " Adding it asks the service for its models, with your key. No message is sent " +
+      "to another computer before you allow it."}), ...fields, problem, el("div", {className: "row"},
     el("button", {type: "submit", textContent: "Add", className: "primary"}),
     el("button", {type: "button", textContent: "Cancel", onclick: close}))));
 }
@@ -619,7 +645,14 @@ $("file").onchange = async () => { const files = [...$("file").files]; $("file")
 $("manual").onclick = guard(manualRun);
 $("memory").onclick = guard(showMemory);
 $("manageModels").onclick = guard(manageModels);
-$("toggle").onclick = () => $("sidebar").classList.toggle("closed");
+const narrow = () => matchMedia("(max-width: 760px)").matches;
+$("toggle").onclick = event => { event.stopPropagation(); $("sidebar").classList.toggle("closed"); };
+document.querySelector("main").onclick = () => { if (narrow()) $("sidebar").classList.add("closed"); };
+document.addEventListener("keydown", event => {
+  if (event.key !== "Escape" || !narrow() || $("dialog").open) return;
+  $("sidebar").classList.add("closed");
+  $("toggle").focus();
+});
 $("model").onchange = guard(async () => {
   const value = $("model").value;
   if (value === "add") { await showModels(); await manageModels(); return; }
@@ -650,7 +683,7 @@ document.ondrop = event => {
 };
 
 guard(async () => {
-  if (matchMedia("(max-width: 760px)").matches) $("sidebar").classList.add("closed");
+  if (narrow()) $("sidebar").classList.add("closed");
   state = await api("GET", "state");
   const last = state.chats.find(item => item.id === sessionStorage.getItem("chat")) || state.chats[0];
   await (last ? openChat(last.id) : newChat());

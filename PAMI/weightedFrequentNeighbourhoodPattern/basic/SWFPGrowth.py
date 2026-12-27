@@ -577,7 +577,10 @@ class SWFPGrowth(_fp._weightedFrequentSpatialPatterns):
                 else:
                     # one transaction per row, written as a line of the file: items:weights
                     for line in transactions:
-                        if isinstance(line, str) and line.strip():
+                        if not isinstance(line, str) or line.strip() and ':' not in line:
+                            raise ValueError("SWFPGrowth: a data frame without the column 'Weights' must hold a line "
+                                             f"items:weights in every cell of 'Transactions'; found {line!r}")
+                        if line.strip():
                             self._Database.append(self.__parseLine(line))
         if isinstance(self._iFile, str):
             if _fp._validators.url(self._iFile):

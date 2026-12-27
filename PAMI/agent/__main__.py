@@ -46,6 +46,7 @@ def _history(folder, forget, approved):
         print(f"{len(entries)} experiments in {memory.folder}")
         return 0
     chosen = entries if forget == "all" else [entry for entry in entries if entry["id"] == forget]
+    deleted = 0
     if not chosen:
         print(f"there is no experiment {forget!r} in {memory.folder}", file=sys.stderr)
         return 2
@@ -57,9 +58,13 @@ def _history(folder, forget, approved):
                  ).strip().lower() not in ("y", "yes"):
             return 1
     for entry in chosen:
-        memory.delete(entry["id"])
-    print(f"Deleted {len(chosen)} experiments.")
-    return 0
+        try:
+            memory.delete(entry["id"])
+            deleted += 1
+        except ValueError as error:                                    # it is still running
+            print(error, file=sys.stderr)
+    print(f"Deleted {deleted} experiments.")
+    return 0 if deleted == len(chosen) else 1
 
 
 def main(argv=None):
@@ -69,7 +74,7 @@ def main(argv=None):
                                                    "--anthropic)")
     parser.add_argument("--database", help="the database file")
     parser.add_argument("--family", help="the pattern family, e.g. frequentPattern (instead of a request)")
-    parser.add_argument("--output", default="all", help="all, closed, maximal or topk")
+    parser.add_argument("--output", help="all (the default), closed, maximal or topk")
     parser.add_argument("--memory", action="store_true", help="prefer the algorithm that uses the least memory")
     parser.add_argument("--kind", help="the kind of the database, if the profile is wrong")
     parser.add_argument("--sep", help="the separator of the items")
@@ -89,7 +94,7 @@ def main(argv=None):
     parser.add_argument("--min-length", type=int, help="goal: count only patterns with at least so many items")
     parser.add_argument("--prepare", action="append", default=[], metavar="NAME=VALUE", help="how to read a raw "
                         "table with a header, such as transaction=receipt, item=product, time=date, quantity=qty, "
-                        "price=price, bins=3 or layout=long; repeat it for several options")
+                        "price=price, bins=3, layout=long, header=no or encoding=cp932; repeat it for several options")
     parser.add_argument("--significant", action="store_true", help="keep only the itemsets that are statistically "
                         "significant after the correction for multiple testing")
     parser.add_argument("--alpha", type=float, help="significance level of --significant (default 0.05)")
@@ -179,7 +184,7 @@ def main(argv=None):
             provider = AnthropicProvider(args.model if args.model != "default" else "claude-opus-5-6")
         else:
             parser.error("a request in natural language needs --local, --url or --anthropic; or give --family")
-        if args.output != "all" or args.memory:
+        if args.output or args.memory:
             parser.error("--output and --memory apply only with --family; with a request in natural language, state "
                          "the output (closed, maximal, ...) and the preference for memory in the request")
     if args.allow_remote and provider is not None and provider.remote:
@@ -198,10 +203,14 @@ def main(argv=None):
     agent = PAMIAgent(provider, policy, approve, args.folder)
     spec = None
     if args.family or args.again:
-        spec = {"family": args.family, "output": args.output, "parameters": parameters,
+        spec = {"family": args.family, "output": args.output or "all", "parameters": parameters,
                 "primary": "memory" if args.memory else "runtime"}
         if args.again:
             spec = {"previous": args.again, "parameters": parameters}
+            if args.output:
+                spec["output"] = args.output
+            if args.memory:
+                spec["primary"] = "memory"
         goal = {"minPatterns": args.min_patterns, "maxPatterns": args.max_patterns, "minLength": args.min_length}
         goal = {name: value for name, value in goal.items() if value is not None}
         if not args.again or goal:

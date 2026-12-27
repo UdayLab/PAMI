@@ -11,9 +11,9 @@ Build
    $ python tools/docs/generate_api.py       # the pages in finalSphinxDocs/api
    $ sphinx-build -b html finalSphinxDocs finalSphinxDocs/_build/html
 
-The API reference is generated: ``tools/docs/families.py`` registers every family with its title, the kind of database
+The API reference is generated: ``PAMI/_families.py`` registers every family with its title, the kind of database
 and its definition, and ``generate_api.py`` lists the algorithms of each family by parsing the source tree. A new
-family is added to ``families.py``; a new algorithm in an existing family appears without further changes.
+family is added to ``_families.py``; a new algorithm in an existing family appears without further changes.
 
 Check
 -----

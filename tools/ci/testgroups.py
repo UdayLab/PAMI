@@ -1,6 +1,6 @@
 """Assign every test of PAMI to one *data group*, the kind of database its algorithm mines.
 
-The groups are the database kinds registered in ``tools/docs/families.py`` (transactional, temporal, geo, utility,
+The groups are the database kinds registered in ``PAMI/_families.py`` (transactional, temporal, geo, utility,
 fuzzy, uncertain, sequence, graph, rules) plus ``general`` for tests of no single kind (input/output, utilities,
 the shared infrastructure). The continuous-integration workflow runs one job per group, so that the jobs stay short
 as PAMI grows; since every test is assigned exactly one group, the jobs together run every test.

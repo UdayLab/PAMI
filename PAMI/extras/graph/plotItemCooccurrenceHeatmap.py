@@ -157,7 +157,7 @@ class plotItemCooccurrenceHeatmap:
         else:
             freq = Counter()
             for transaction in self._readTransactions():
-                freq.update(transaction)
+                freq.update(set(transaction))
                 for a, b in combinations(sorted(set(transaction)), 2):
                     pairs[frozenset((a, b))] = pairs.get(frozenset((a, b)), 0) + 1
             singles = dict(freq)

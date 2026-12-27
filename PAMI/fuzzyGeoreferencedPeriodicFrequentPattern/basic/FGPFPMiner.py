@@ -452,8 +452,8 @@ class FGPFPMiner(_ab._fuzzySpatialFrequentPatterns):
                     items = parts[0].split(self._sep)
                     quantities = parts[1].split(self._sep)
                     self._ts.append(int(items[0]))
-                    self._transactionsDB.append([x for x in items[1:]])
-                    self._fuzzyValuesDB.append([float(x) for x in quantities])
+                    self._transactionsDB.append([x for x in items[1:] if x])
+                    self._fuzzyValuesDB.append([float(x) for x in quantities if x])
             else:
                 try:
                     with _dbIO.openDatabase(self._iFile, self._sep) as f:
@@ -467,8 +467,8 @@ class FGPFPMiner(_ab._fuzzySpatialFrequentPatterns):
                             items = parts[0].split(self._sep)
                             quantities = parts[1].split(self._sep)
                             self._ts.append(int(items[0]))
-                            self._transactionsDB.append([x for x in items[1:]])
-                            self._fuzzyValuesDB.append([float(x) for x in quantities])
+                            self._transactionsDB.append([x for x in items[1:] if x])
+                            self._fuzzyValuesDB.append([float(x) for x in quantities if x])
                 except FileNotFoundError as error:
                     raise FileNotFoundError(f"File Not Found: {error.filename or error}") from error
 
@@ -748,7 +748,7 @@ class FGPFPMiner(_ab._fuzzySpatialFrequentPatterns):
 
     def _WriteOut(self, prefix, prefixLen, _FFListObject, sumIUtil):
         """
-        To Store the patten
+        To Store the pattern
 
         :param prefix: prefix of itemSet
         :type prefix: list

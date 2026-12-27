@@ -340,6 +340,9 @@ Every rule has one of the following kinds.
      - ``None`` or an ``int`` of at least 1, respectively of at least 0
    * - ``positiveIntOrInf``
      - an ``int`` of at least 1, or ``inf`` (no limit)
+   * - ``localFile``, ``fileOrUrl``
+     - the name of an existing file (``iFile`` of GSpan, TKG and Muse), respectively of a file or a URL (PositionMining);
+       a data frame is not accepted
    * - ``positive``
      - a number greater than 0
    * - ``limit``
@@ -367,11 +370,13 @@ every algorithm.
    * - Parameters
      - Valid values
    * - ``iFile``, ``nFile``, ``wFile``, ``MIS``
-     - an existing file, a URL or a :class:`pandas.DataFrame`
+     - an existing file, a URL or a :class:`pandas.DataFrame`; GSpan, TKG and Muse accept only a file, and
+       PositionMining a file or a URL
    * - ``sep``, ``sepSeq``
      - a non-empty ``str`` that does not occur inside an item
    * - ``minSup``, ``minPS``, ``itemSup``, ``expSup``, ``expWSup``, ``minRF``, ``minCS``, and ``minWS`` of WFRIMiner
-     - an ``int`` of at least 1 (a count) or a ``float`` in (0, 1] (a proportion)
+     - an ``int`` of at least 1 (a count) or a ``float`` in (0, 1] (a proportion); for TUFP, ``minSup`` is the number
+       of patterns, an ``int`` of at least 1
    * - ``maxPer``, ``maxSoPer``, ``minDur``, ``maxLa``
      - an ``int`` of at least 1 (in the unit of the timestamps) or a ``float`` in (0, 1], a proportion of
        :math:`ts_{max}` or, for the algorithms listed in ``OVERRIDES``, of :math:`|TDB|`; these include GPFgrowth,
@@ -572,7 +577,7 @@ prints them.
    * - a wrong number of constructor arguments
      - Python raises :class:`TypeError`, for example ``FrequentPatternMiner.__init__() missing 1 required positional
        argument: 'minSup'``, ``FrequentPatternMiner.__init__() takes from 3 to 4 positional arguments but 5 were
-       given`` or, for PFP, ``_periodicFrequentPatterns.__init__() missing 1 required positional argument:
+       given`` or, for PFP, ``PFPGrowth.__init__() missing 1 required positional argument:
        'maxPer'``; a misspelt keyword gives ``... got an unexpected keyword argument 'minsup'``
      - reports a misspelt name; a missing argument is not checked
    * - ``timeout=-1`` or ``memoryLimitMB=0``

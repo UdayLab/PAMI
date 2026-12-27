@@ -575,7 +575,7 @@ class F3PMiner(_ab._fuzzyPartialPeriodicPatterns):
 
     def _WriteOut(self, prefix, prefixLen, item, sumIUtil):
         """
-        To Store the patten
+        To Store the pattern
 
         :param prefix: prefix of itemSet
         :type prefix: list

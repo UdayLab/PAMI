@@ -2,7 +2,7 @@
 
 Every algorithm in PAMI must return the **complete and correct** set of patterns of its pattern type. This folder holds
 the reference results against which that is checked, and the GitHub workflow
-[`correctness-benchmark.yml`](../.github/workflows/correctness-benchmark.yml) runs the check on every pull request. A pull
+[`correctness-benchmark.yml`](../../.github/workflows/correctness-benchmark.yml) runs the check on every pull request. A pull
 request that adds or changes an algorithm can be merged only if the algorithm reproduces the expected results.
 
 | File | Content |
