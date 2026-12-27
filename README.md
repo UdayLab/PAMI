@@ -20,7 +20,7 @@ PAMI is a free Python library with **159 algorithms** that discover **47 familie
 
 *A recorded run on the public dataset Retail; the waiting times are shortened, and the notice of the first start is left out.*
 
-![The five steps: you ask, the agent plans, you approve, PAMI mines, and the agent checks the result](images/pamiSteps.png)
+![The five steps: you ask, the agent plans, you approve, PAMI mines, and the agent checks the result](images/pamiSteps.jpg)
 
 ```shell
 python -m PAMI.agent --database purchases.txt --family frequentPattern
@@ -51,6 +51,8 @@ The agent examines the database, advises `minSup`, compares algorithms on a samp
 ## What is pattern mining?
 
 Pattern mining finds combinations that occur together in data more often than a limit that you choose. A shop, for example, may learn from its receipts that bread, milk and butter are often bought together; a city may learn which streets are congested at the same time; a hospital may learn which symptoms return at regular intervals.
+
+![Animation: five receipts of a shop; bread is in four of them, milk in four, butter in three, bread with butter in three, and bread with milk in three; jam, and butter with milk, are in two only and are dropped](images/pamiMining.gif)
 
 Four words are enough to begin:
 
@@ -117,6 +119,8 @@ print(miner.getPatternsAsDataFrame())
 miner.save("patterns.txt")
 ```
 
+![Animation: the program above and its output, a table of five patterns with their supports](images/pamiQuickStart.gif)
+
 The result says that bread is in four receipts, and that bread and butter are together in three:
 
 | Patterns | Support |
@@ -138,6 +142,10 @@ python -m PAMI.gui                     # in your browser
 python -m PAMI.chat purchases.csv      # in the terminal
 ```
 
+![A recorded session in the browser: an example dataset is added, an algorithm is run with minSup 0.2, 16 patterns are found, those with bread are searched, and the button to save them is shown](images/pamiChat.gif)
+
+*The browser chat, recorded without a language model: with "Run an algorithm" you choose everything yourself. With a model, you ask in your own words.*
+
 Both work on your own computer and share the same chats. Choose the language model when you start:
 
 | Model | Cost | What you need |
@@ -152,7 +160,9 @@ Both work on your own computer and share the same chats. Choose the language mod
 
 ## Which pattern do I need?
 
-Find your question, and start with the algorithm beside it.
+![Ten questions and the patterns that answer them, such as: what occurs together often? Frequent patterns, with FPGrowth](images/pamiQuestions.jpg)
+
+The table adds the thresholds that you choose for each of them.
 
 | You want to know | Pattern | Start with | You choose |
 |---|---|---|---|

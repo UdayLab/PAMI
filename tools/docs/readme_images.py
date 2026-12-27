@@ -1,18 +1,28 @@
 """Render the images of the README from the templates in tools/docs/readme.
 
-* ``images/pamiBanner.jpg``: the banner; the screens of the robot show the patterns of the quick start, mined by PAMI;
-* ``images/pamiAgent.gif``: a recorded run of PAMI.agent (``readme/demo.json``) on the database Retail;
-* ``images/pamiSteps.png``: the steps of the agent, with the numbers of that run;
-* ``images/pamiOverview.jpg``: the overview, with the numbers of the registry.
+* ``pamiBanner.jpg``: the banner; the screens of the robot show the patterns of the quick start, mined by PAMI;
+* ``pamiAgent.gif``: a recorded run of PAMI.agent (``readme/demo.json``) on the database Retail;
+* ``pamiSteps.jpg``: the steps of the agent, with the numbers of that run;
+* ``pamiOverview.jpg``: the overview, with the numbers of the registry;
+* ``pamiMining.gif``: pattern mining on the receipts of the quick start, compared with the result of PAMI;
+* ``pamiQuickStart.gif``: the quick start of the README and its real output;
+* ``pamiChat.gif``: PAMI.gui in a browser, running an algorithm on its example dataset;
+* ``pamiQuestions.jpg``: the questions that the patterns answer.
 
-Usage: python tools/docs/readme_images.py    (needs the packages playwright and pillow, Google Chrome and the font Lato)
+Usage: python tools/docs/readme_images.py [name ...]    (all images without a name, such as pamiChat.gif)
+
+It needs the packages playwright and pillow, Google Chrome and the font Lato.
 """
 
+import base64
 import html
 import io
 import json
+import os
 import re
 import sys
+import tempfile
+import threading
 from collections import Counter
 from itertools import combinations
 from pathlib import Path
@@ -32,6 +42,7 @@ KINDS = {"transactional": ("Transactions", "frequent, correlated, coverage, maxi
          "sequence": ("Sequences", "ordered and contiguous patterns"),
          "graph": ("Graphs", "frequent subgraphs, coverage"),
          "rules": ("Association rules", "confidence, lift, leverage")}
+COLORS = ["blue", "teal", "green", "orange", "pink", "violet", "teal", "violet", "blue"]
 BACKENDS = {"cpu": "on processors (CPU)", "cuda": "on NVIDIA GPUs (CUDA)", "spark": "on clusters (Apache Spark)"}
 
 
@@ -54,21 +65,26 @@ def numbers():
     if set(kinds) != set(KINDS) or set(backends) != set(BACKENDS):
         raise SystemExit("a kind of database or a backend is missing in tools/docs/readme_images.py")
     return {"ALGORITHMS": len(entries), "FAMILIES": len({entry["family"] for entry in entries}),
-            "KINDS": "\n".join(f'<div class="card kind"><i>{kinds[kind]}</i><div><b>{title}</b>{text}</div></div>'
-                               for kind, (title, text) in KINDS.items()),
+            "KINDS": "\n".join(f'<div class="card white kind"><i class="{color}">{kinds[kind]}</i><div><b>{title}</b>{text}'
+                               '</div></div>' for (kind, (title, text)), color in zip(KINDS.items(), COLORS)),
             "BACKENDS": " &middot; ".join(f"<b>{backends[name]}</b> {text}" for name, text in BACKENDS.items())}
 
 
-def robot():
-    """The robot; its screens show the lattice of four products with the patterns of minSup=3, and their supports."""
+def supports():
+    """The patterns of the receipts in the quick start with minSup=3, found by PAMI: {pattern: support}."""
     import pandas as pd
 
     from PAMI.frequentPattern.basic.FPGrowth import FPGrowth
 
     miner = FPGrowth(pd.DataFrame({"Transactions": RECEIPTS}), minSup=3)
     miner.mine()
-    frequent = {frozenset(row.Patterns.split()) if isinstance(row.Patterns, str) else frozenset(row.Patterns): row.Support
-                for row in miner.getPatternsAsDataFrame().itertuples()}
+    return {frozenset(row.Patterns.split()) if isinstance(row.Patterns, str) else frozenset(row.Patterns): row.Support
+            for row in miner.getPatternsAsDataFrame().itertuples()}
+
+
+def robot():
+    """The robot; its screens show the lattice of four products with the patterns of minSup=3, and their supports."""
+    frequent = supports()
     items = ["butter", "bread", "milk", "jam"]
     place = {}
     for size in range(5):
@@ -114,41 +130,179 @@ def screens(demo):
     yield mark(text) + "\n$ \u2588", 6.0
 
 
-def main():
-    """Write the images."""
-    from PIL import Image
-    from playwright.sync_api import sync_playwright
+def agent():
+    """The recorded run of the agent."""
+    demo = json.loads((TEMPLATES / "demo.json").read_text(encoding="utf-8"))
+    for screen, seconds in screens(demo):
+        yield fill("demo", {"SCREEN": screen, "HEIGHT": 420, "TITLE": "PAMI.agent"}), seconds
 
+
+def quickStart():
+    """The program of the quick start, typed line by line, and its real output."""
+    import contextlib
+
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    program = re.search(r"## Quick start.*?```python\n(.*?)```", readme, re.S).group(1).rstrip()
+    output = io.StringIO()
+    folder = os.getcwd()
+    with tempfile.TemporaryDirectory() as empty, contextlib.redirect_stdout(output):
+        os.chdir(empty)
+        try:
+            exec(program, {})    # the program printed in the README of this repository
+        finally:
+            os.chdir(folder)
+
+    def color(text):
+        text = html.escape(text, quote=False)
+        text = re.sub(r"(#.*)$", r"<u>\1</u>", text, flags=re.M)
+        text = re.sub(r'("[^"\n]*")', r"<em>\1</em>", text)
+        return re.sub(r"\b(import|from|as)\b(?![^<]*</)", r"<b>\1</b>", text)
+
+    def page(text):
+        return fill("demo", {"SCREEN": text, "HEIGHT": 668, "TITLE": "quickstart.py"})
+
+    lines = program.split("\n")
+    for end in range(1, len(lines) + 1):
+        yield page(color("\n".join(lines[:end])) + "\u2588"), 0.28
+    yield page(color(program)), 1.5
+    yield page(color(program) + "\n\n<b>" + html.escape(output.getvalue().strip()) + "</b>"), 7.0
+
+
+def mining():
+    """The search for the patterns of the receipts."""
+    frequent = supports()
+    candidates = [["bread"], ["milk"], ["butter"], ["jam"], ["bread", "butter"], ["bread", "milk"], ["butter", "milk"]]
+    counts = [sum(set(candidate) <= set(receipt) for receipt in RECEIPTS) for candidate in candidates]
+    if {frozenset(c): n for c, n in zip(candidates, counts) if n >= 3} != frequent:
+        raise SystemExit("the animation differs from the result of PAMI")
+
+    def page(number, counted):
+        chosen = set(candidates[number]) if number < len(candidates) else set()
+        receipts = "".join(
+            f'<div class="receipt white{" hit" if chosen and chosen <= set(receipt) or not chosen else ""}"><em>{row}</em>'
+            + "".join(f'<span class="item{" on" if item in chosen else ""}">{item}</span>' for item in receipt) + "</div>"
+            for row, receipt in enumerate(RECEIPTS, 1))
+        found = "".join(
+            f'<div class="found white{"" if count >= 3 else " no"}">{" + ".join(candidate)}<u '
+            f'style="width:{count * 20}%"></u><s>{count} {"&#10003;" if count >= 3 else "&#10007;"}</s></div>'
+            for candidate, count in list(zip(candidates, counts))[:number + counted])
+        return fill("mining", {"RECEIPTS": receipts, "FOUND": found})
+
+    for number in range(len(candidates)):
+        yield page(number, 0), 0.9
+        yield page(number, 1), 1.1
+    yield page(len(candidates), 0), 4.0
+
+
+def chat(browser):
+    """A real session in the browser chat, without a language model: screenshots and seconds."""
+    os.environ["PAMI_CACHE"] = tempfile.mkdtemp()
+    from PAMI.gui._server import Server
+
+    server = Server()
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    tab = browser.new_page(viewport={"width": 1100, "height": 679}, device_scale_factor=1.5)
+    tab.set_default_timeout(30000)
+
+    def shot(target=None):
+        if target is None:
+            return tab.screenshot()
+        target.scroll_into_view_if_needed()
+        target.evaluate("e => { e.style.outline = '4px solid #ff4fb8'; e.style.outlineOffset = '2px'; }")
+        picture = tab.screenshot()
+        target.evaluate("e => { e.style.outline = ''; e.style.outlineOffset = ''; }")
+        return picture
+
+    tab.goto(server.url)
+    tab.click("text=I accept")
+    example = tab.get_by_text("Try an example dataset")
+    yield shot(), 1.2
+    yield shot(example), 1.2
+    example.click()
+    tab.wait_for_selector("#datasets button")
+    yield shot(tab.locator("#manual")), 1.6
+    tab.click("#manual")
+    tab.wait_for_selector("dialog >> text=Algorithm")
+    yield shot(), 1.6
+    tab.locator("dialog label", has_text="minSup").locator("input").fill("0.2")
+    start = tab.locator("dialog button.primary")
+    yield shot(start), 1.6
+    start.click()
+    tab.wait_for_selector(".card table")
+    tab.wait_for_timeout(500)
+    yield shot(), 2.6
+    search = tab.locator(".card input[type=search]").first
+    search.fill("bread")
+    tab.wait_for_timeout(900)
+    yield shot(search), 2.2
+    save = tab.locator(".card").get_by_text("Save", exact=True).first
+    yield shot(save), 3.0
+    server.shutdown()
+
+
+def still(name, browser):
+    """Write one of the pictures."""
     demo = json.loads((TEMPLATES / "demo.json").read_text(encoding="utf-8"))
     run = re.search(r"Patterns: (\d+) in ([\d.]+) s", "\n".join(demo["result"]))
     size = int(re.search(r"\((\d+) transactions\)", demo["plan"]).group(1))
-    values = numbers()
-    pages = {"pamiBanner.jpg": fill("banner", {**values, "ROBOT": robot()}),
-             "pamiSteps.png": fill("steps", {"PATTERNS": run.group(1), "SECONDS": f"{float(run.group(2)):.2f}",
-                                             "TRANSACTIONS": f"{size:,}"}),
-             "pamiOverview.jpg": fill("overview", values)}
+    template, values = {
+        "pamiBanner.jpg": ("banner", lambda: {**numbers(), "ROBOT": robot()}),
+        "pamiSteps.jpg": ("steps", lambda: {"PATTERNS": run.group(1), "SECONDS": f"{float(run.group(2)):.2f}",
+                                            "TRANSACTIONS": f"{size:,}"}),
+        "pamiOverview.jpg": ("overview", numbers),
+        "pamiQuestions.jpg": ("questions", dict)}[name]
+    tab = browser.new_page(viewport={"width": 1280, "height": 100}, device_scale_factor=2)
+    tab.set_content(fill(template, values()))
+    tab.screenshot(path=ROOT / "images" / name, full_page=True, type="jpeg", quality=90)
+
+
+def animation(name, browser):
+    """Write one of the animations."""
+    from PIL import Image
+
+    def recorded():
+        for picture, seconds in chat(browser):
+            yield fill("chat", {"PICTURE": base64.b64encode(picture).decode()}), seconds
+
+    pages = {"pamiAgent.gif": agent, "pamiQuickStart.gif": quickStart, "pamiMining.gif": mining, "pamiChat.gif": recorded}
+    height = {"pamiAgent.gif": 420, "pamiQuickStart.gif": 668, "pamiMining.gif": 500, "pamiChat.gif": 640}[name]
+    tab = browser.new_page(viewport={"width": 960, "height": height}, device_scale_factor=1.5)
+    shots = []
+    for page, seconds in pages[name]():
+        tab.set_content(page)
+        shots.append((tab.screenshot(), seconds))
+    frames = [Image.open(io.BytesIO(picture)).convert("RGB") for picture, _ in shots]
+    # one palette for all frames, from four of them, so that the colours do not flicker
+    width, height = frames[0].size
+    accents = ["#ff9bf0", "#6fe9ff", "#b9a0ff", "#ff4fb8", "#5562d8"]    # they cover few pixels, but matter
+    sample = Image.new("RGB", (width, 4 * height + 100 * len(accents)))
+    for number, accent in enumerate(accents):
+        sample.paste(accent, (0, 4 * height + 100 * number, width, 4 * height + 100 * (number + 1)))
+    for number in range(4):
+        sample.paste(frames[(len(frames) - 1) * number // 3], (0, number * height))
+    palette = sample.quantize(200)
+    frames = [frame.quantize(palette=palette, dither=Image.Dither.NONE) for frame in frames]
+    frames[0].save(ROOT / "images" / name, save_all=True, append_images=frames[1:], loop=0, optimize=True,
+                   duration=[round(1000 * seconds) for _, seconds in shots])
+
+
+STILLS = ["pamiBanner.jpg", "pamiSteps.jpg", "pamiOverview.jpg", "pamiQuestions.jpg"]
+ANIMATIONS = ["pamiAgent.gif", "pamiMining.gif", "pamiQuickStart.gif", "pamiChat.gif"]
+
+
+def main():
+    """Write the images named on the command line, or all."""
+    from playwright.sync_api import sync_playwright
+
+    names = sys.argv[1:] or STILLS + ANIMATIONS
+    unknown = set(names) - set(STILLS + ANIMATIONS)
+    if unknown:
+        raise SystemExit(f"unknown image: {', '.join(sorted(unknown))}")
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel="chrome")
-        tab = browser.new_page(viewport={"width": 1280, "height": 100}, device_scale_factor=2)
-        for name, page in pages.items():
-            tab.set_content(page)
-            options = {"type": "jpeg", "quality": 90} if name.endswith("jpg") else {}
-            tab.screenshot(path=ROOT / "images" / name, full_page=True, **options)
-        tab = browser.new_page(viewport={"width": 960, "height": 420}, device_scale_factor=1.5)
-        frames, times = [], []
-        for screen, seconds in screens(demo):
-            tab.set_content(fill("demo", {"SCREEN": screen}))
-            frames.append(Image.open(io.BytesIO(tab.screenshot())).convert("RGB"))
-            times.append(round(seconds * 1000))
+        for name in names:
+            (still if name in STILLS else animation)(name, browser)
         browser.close()
-    # the last two screens together hold every colour
-    both = Image.new("RGB", (frames[-1].width, 2 * frames[-1].height))
-    both.paste(frames[-1], (0, 0))
-    both.paste(frames[-1].crop((0, 300, 420, 360)).resize(frames[-1].size, Image.Resampling.NEAREST), (0, frames[-1].height))
-    palette = both.quantize(96)
-    frames = [frame.quantize(palette=palette, dither=Image.Dither.NONE) for frame in frames]
-    frames[0].save(ROOT / "images/pamiAgent.gif", save_all=True, append_images=frames[1:], duration=times, loop=0,
-                   optimize=True)
 
 
 if __name__ == "__main__":
