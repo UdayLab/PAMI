@@ -4,6 +4,7 @@ that it covers, and name exactly the patterns that are wrong or missing."""
 import itertools
 import random
 
+import numpy as np
 import pytest
 
 from PAMI.agent import _certify, _definitions, _execute, registry
@@ -120,6 +121,25 @@ def test_patterns_of_the_same_cover_share_a_scan(tmp_path):
     # a, b, c, ab, ac, bc, abc have the covers {a, b, ab}, {c} and {ac, bc, abc}; the patterns that end with the last
     # item of the order need no scan
     assert result["reached"] == 7 and result["scans"] <= 4
+
+
+def test_both_forms_of_the_scan_are_equal(tmp_path):
+    draw = random.Random(3)
+    path = tmp_path / "d.txt"
+    path.write_text("".join("\t".join(draw.sample("abcdefghij", draw.randint(1, 10))) + "\n" for _ in range(70)))
+    entry = registry()["PAMI.frequentPattern.basic.FPGrowth.FPGrowth"]
+    checker = _certify.Checker(_definitions.model(entry, *_definitions.read(entry, path), {"minSup": 9}))
+    for _ in range(30):
+        rows = np.array(sorted(draw.sample(range(70), draw.randint(1, 70))))
+        last = draw.randint(-1, len(checker.items) - 2)
+        allowed = None if draw.random() < 0.5 else np.array([draw.random() < 0.6 for _ in checker.items])
+        forms = []
+        for reads in (True, False):
+            # the size of the database decides on the form
+            checker.model.size = 10 ** 12 if reads else 70
+            forms.append(checker.scan(rows, last, None, allowed) if reads else checker.intersect(rows, last, allowed))
+        assert [(code, cover.tolist()) for code, cover, _ in forms[0]] == \
+            [(code, cover.tolist()) for code, cover, _ in forms[1]]
 
 
 def test_partial_certificate_is_limited_to_the_finished_items(tmp_path, monkeypatch):

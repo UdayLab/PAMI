@@ -7,7 +7,8 @@ the definition is therefore reached, by induction on its prefixes, and compared 
 
 *Extension scan.* One scan of the transactions that contain *X* (the *cover* of *X*) gives the measures of all patterns
 ``X + {i}`` at once. The minimal patterns that are not in the result, whose number can exceed that of the patterns by
-orders of magnitude, are never listed one by one.
+orders of magnitude, are never listed one by one. The scan reads the items of these transactions or, if the
+transactions are long, intersects bit vectors.
 
 *Shared covers.* Patterns with the same cover have the same extensions. For databases without values, the number of
 scans is therefore the number of distinct covers, i.e., of closed patterns, and not the number of patterns. Sharing is
@@ -124,6 +125,7 @@ class Checker:
             # at most the error of the sums of nonnegative numbers, so that rounding never cuts a subtree
             slack = 0 if self.whole else 1e-6 * max(1, abs(bound)) + 8 * len(values) * np.finfo(float).eps * largest
             self.bound = bound - slack
+        self.bits = None                                               # bit vectors of the items, made when they pay
         self.near = None
         if model.neighbours is not None:
             self.near = np.array([[a == b or model._near(a, (b,)) for b in self.items] for a in self.items], dtype=bool)
@@ -144,6 +146,9 @@ class Checker:
         self.scans += 1
         if not len(ends) or not ends[-1]:
             return []
+        # reading an entry takes about 10 ns, and one intersection 300 ns and 0.3 ns for every transaction
+        if self.how is None and 10 * ends[-1] > (len(self.items) - last - 1) * (300 + 0.3 * self.model.size):
+            return self.intersect(rows, last, allowed)
         entries = np.repeat(begin - ends + sizes, sizes) + np.arange(ends[-1])
         codes, positions = self.codes[entries], np.repeat(np.arange(len(rows)), sizes)
         counts = np.bincount(codes, minlength=len(self.items))
@@ -166,6 +171,26 @@ class Checker:
             before = old + new if self.how == "sum" else np.minimum(old, new) if self.how == "min" else old * new
         return [(int(code), covers[a:b], None if before is None else before[a:b])
                 for code, a, b in zip(found, cuts[:-1], cuts[1:])]
+
+    def intersect(self, rows, last, allowed):
+        """:meth:`scan` for a database without values, by bit vectors: faster if the transactions are long."""
+        size = self.model.size
+
+        def vector(members):
+            marks = np.zeros(size, dtype=np.uint8)
+            marks[members] = 1
+            return int.from_bytes(np.packbits(marks, bitorder="little").tobytes(), "little")
+
+        if self.bits is None:
+            self.bits = [vector(np.fromiter(self.model.columns[item], np.int64)) for item in self.items]
+        cover, found = vector(rows), []
+        for code in range(last + 1, len(self.items)):
+            if allowed is None or allowed[code]:
+                common = cover & self.bits[code]
+                if common.bit_count() >= self.least:
+                    marks = np.frombuffer(common.to_bytes((size + 7) // 8, "little"), dtype=np.uint8)
+                    found.append((code, np.flatnonzero(np.unpackbits(marks, bitorder="little")), None))
+        return found
 
     def extensions(self, rows, last, held, allowed):
         """:meth:`scan`, with one scan for all patterns of the same cover if the database has no values."""
@@ -202,6 +227,10 @@ class Checker:
             else:
                 weight = self.total(self.totals[cover]) if self.how == "sum" else None
                 rows = Rows(cover, self.total(before), weight)
+            if self.name == "_frequent":                         # the measures depend on the size of the cover only
+                if len(cover) not in verdicts:
+                    verdicts[len(cover)] = model._verdict(items, rows)
+                return verdicts[len(cover)]
             if self.how is None and self.name in ("_periodicFrequent", "_mostPeriodic", "_partialPeriodic", "_local",
                                                   "_recurring", "_stable", "_partialPeriodicFrequent"):
                 key = cover.tobytes()                            # the measures depend on the cover only
